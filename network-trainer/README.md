@@ -445,4 +445,4 @@ The CCNA Practice Track is a subsection of Network Sysadmin and reuses the same 
 
 ## CCNA Network Access practice expansion
 
-The selectable CCNA 200-301 track now includes hands-on Network Access practice for trunk allowed-VLAN troubleshooting, spanning-tree root election and loop prevention, and LACP EtherChannel formation. Each exercise uses the Cisco-style CLI, a seeded topology, a diagnosis gate, and a tested reference solution. These are deterministic simulator exercises, not Cisco IOS images or live equipment.
+The selectable CCNA 200-301 track now includes hands-on Network Access practice for trunk allowed-VLAN troubleshooting, spanning-tree root election and loop prevention, LACP EtherChannel formation, and single-area OSPF adjacency and route learning. Each exercise uses the Cisco-style CLI, a seeded topology, a diagnosis gate, and a tested reference solution. These are deterministic simulator exercises, not Cisco IOS images or live equipment.

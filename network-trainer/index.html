@@ -5816,6 +5816,47 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-ospf-single-area',
+    chapter: 'CCNA · IP Connectivity',
+    track: 'ccna',
+    domain: '3.0 IP Connectivity',
+    title: 'Establish a single-area OSPF neighbor',
+    story: 'A new branch router is cabled and addressed. HQ can reach its directly connected neighbor, but the branch LAN is missing from the routing table because OSPF has not been enabled on the required interfaces.',
+    objective: 'Enable OSPF area 0 on the transit and LAN-facing interfaces, form the r1-r2 adjacency, learn 10.0.50.0/24 on r1, and restore HQ-to-branch reachability.',
+    ticket: { id: 'CCNA-007', from: 'Routing lab', priority: 'P1', symptom: 'The branch link is up, but HQ has no route to the branch LAN and users cannot reach its application server.' },
+    diagnose: { q: 'The routers can ping each other on 10.0.12.0/24, but r1 has no route to 10.0.50.0/24. What must be configured?', options: ['Enable OSPF in area 0 on the transit link and advertise the branch LAN', 'Add the branch LAN as a VLAN on the access switch', 'Change the transit link to a trunk'], answer: 0, because: 'IP reachability to the neighbor is already present. OSPF must run on both ends of the transit link, and r2 must include its branch-facing interface in area 0 so the LAN is advertised.' },
+    console: 'r1',
+    hints: ['Check ospf neighbor on r1 before making changes.', 'Enable area 0 on r1 eth1 and r2 eth0 to form the adjacency.', 'Enable area 0 on r2 eth1 to advertise 10.0.50.0/24, then verify show ip route and ping the server.'],
+    build: () => ({
+      devices: {
+        hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) }),
+        r2: R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [
+        L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth0'),
+        L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+      { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' },
+      { type: 'reachable', a: 'hq', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'ospf eth1 area 0'],
+      ['r2', 'ospf eth0 area 0'],
+      ['r2', 'ospf eth1 area 0'],
+      ['r1', 'ospf eth0 area 0']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
