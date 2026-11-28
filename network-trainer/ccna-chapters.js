@@ -95,6 +95,104 @@ const ccnaChapters = [
     ]
   }
 
+
+  { id: 'ccna-trunk-allowed-vlan',
+    chapter: 'CCNA · Network Access',
+    track: 'ccna',
+    domain: '2.0 Network Access',
+    title: 'Carry the right VLANs across a trunk',
+    story: 'Two access switches serve the same user VLAN. The inter-switch uplink is operational, but its allowed-VLAN list excludes VLAN 10. The hosts share an IPv4 subnet, yet Layer-2 traffic cannot cross the uplink.',
+    objective: 'Configure both ends of the uplink as trunks, allow VLANs 10 and 20, and restore connectivity between h1 and srv.',
+    ticket: { id: 'CCNA-004', from: 'Switching lab', priority: 'P2', symptom: 'Users on different access switches cannot reach the file server, while the uplink remains up.' },
+    diagnose: { q: 'The access ports are in VLAN 10 and the trunk is up, but VLAN 10 is absent from the trunk allow-list. What should you change?', options: ['Permit VLAN 10 on the trunk at both ends', 'Change the hosts to different subnets', 'Disable spanning tree'], answer: 0, because: 'A trunk forwards only VLANs in its allowed list. Both ends must carry VLAN 10 for the same broadcast domain to span the switches.' },
+    console: 'sw1',
+    hints: ['Inspect show interfaces trunk on both switches.', 'The physical uplink is already up; its allowed-VLAN list is the fault.', 'On both ends use interface p2 or interface p1, switchport mode trunk, and switchport trunk allowed vlan 10,20.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]);
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }]);
+      sw1.vlans = [1, 10, 20]; sw2.vlans = [1, 10, 20];
+      sw1.ifaces.p2.mode = 'trunk'; sw1.ifaces.p2.allowedVlans = [20];
+      sw2.ifaces.p1.mode = 'trunk'; sw2.ifaces.p1.allowedVlans = [20];
+      return { devices: {
+        h1: H('h1', '10.30.0.10', 24), srv: SRV('srv', '10.30.0.20', 24, null, { 445: 'smb' }), sw1, sw2
+      }, links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('srv', 'eth0', 'sw2', 'p2')] };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['sw1', 'interface p2'], ['sw1', 'switchport mode trunk'], ['sw1', 'switchport trunk allowed vlan 10,20'], ['sw1', 'exit'],
+      ['sw2', 'interface p1'], ['sw2', 'switchport mode trunk'], ['sw2', 'switchport trunk allowed vlan 10,20'], ['sw2', 'exit']
+    ]
+  },
+
+  { id: 'ccna-stp-root-election',
+    chapter: 'CCNA · Network Access',
+    track: 'ccna',
+    domain: '2.0 Network Access',
+    title: 'Elect the intended STP root bridge',
+    story: 'Three campus switches form a redundant triangle. The access layer has become the root bridge after an unintended priority change. Restore the distribution switch as the root and verify the redundant path is safely blocked.',
+    objective: 'Make sw3 the root bridge for VLAN 10, confirm sw2/p1 is blocking, and verify h1 can still reach srv.',
+    ticket: { id: 'CCNA-005', from: 'Campus switching lab', priority: 'P1', symptom: 'The wrong switch is root for VLAN 10 and a redundant path is not in the expected state.' },
+    diagnose: { q: 'Which STP setting determines the preferred root bridge when switches exchange bridge information?', options: ['The lowest bridge priority, with bridge ID breaking ties', 'The highest interface speed', 'The switch with the most access ports'], answer: 0, because: 'STP elects the lowest bridge ID. Lowering the intended root bridge priority makes its role deterministic.' },
+    console: 'sw3',
+    hints: ['Run show spanning-tree vlan 10 on the switches and identify the current root.', 'A lower bridge priority wins the election.', 'Set sw3 to priority 4096 with spanning-tree vlan 10 priority 4096, then verify the root and blocked port.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }, { n: 'p3' }]);
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2' }]);
+      const sw3 = SW('sw3', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3', v: 10 }]);
+      for (const sw of [sw1, sw2, sw3]) sw.vlans = [1, 10];
+      for (const [sw, ports] of [[sw1,['p2','p3']],[sw2,['p1','p2']],[sw3,['p1','p2']]]) {
+        for (const port of ports) { sw.ifaces[port].mode = 'trunk'; sw.ifaces[port].allowedVlans = [10]; }
+      }
+      return { devices: {
+        h1: H('h1', '10.40.0.10', 24), srv: SRV('srv', '10.40.0.20', 24, null, { 445: 'smb' }), sw1, sw2, sw3
+      }, links: [
+        L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw3', 'p3'),
+        L('sw1', 'p2', 'sw2', 'p1'), L('sw2', 'p2', 'sw3', 'p1'), L('sw3', 'p2', 'sw1', 'p3')
+      ] };
+    },
+    success: [
+      { type: 'stp_root', dev: 'sw1', vlan: 10, root: 'sw3' },
+      { type: 'stp_blocked', dev: 'sw2', vlan: 10, port: 'p1' },
+      { type: 'mac_entry', dev: 'sw1', vlan: 10, device: 'h1', port: 'p1' },
+      { type: 'mac_entry', dev: 'sw1', vlan: 10, device: 'srv', port: 'p3' },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['sw3', 'spanning-tree vlan 10 priority 4096'], ['h1', 'ping srv'],
+      ['sw1', 'show spanning-tree vlan 10'], ['sw1', 'show mac address-table dynamic']
+    ]
+  },
+
+  { id: 'ccna-etherchannel-lacp',
+    chapter: 'CCNA · Network Access',
+    track: 'ccna',
+    domain: '2.0 Network Access',
+    title: 'Bundle redundant links with LACP',
+    story: 'Two distribution switches have parallel physical uplinks. Spanning tree blocks one independent link to prevent a loop. The design calls for an LACP EtherChannel so the two links operate as one logical connection.',
+    objective: 'Configure both physical links on both switches in LACP channel-group 1 and verify the bundle is up while h1 can reach srv.',
+    ticket: { id: 'CCNA-006', from: 'Switching lab', priority: 'P2', symptom: 'One of two parallel uplinks is blocked and the intended link redundancy is not being used.' },
+    diagnose: { q: 'Which negotiation protocol can dynamically form an EtherChannel using active/passive modes?', options: ['LACP', 'STP', 'VTP'], answer: 0, because: 'LACP negotiates link aggregation. Both ends must configure compatible channel-group membership for the member links to form one bundle.' },
+    console: 'sw1',
+    hints: ['Configure the same channel-group number on both ends of each physical link.', 'Use LACP active mode on p3 and p4 of both switches.', 'Verify with show etherchannel summary and check end-to-end reachability.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.40.0.10', 24), srv: SRV('srv', '10.40.0.20', 24, null, { 445: 'smb' }),
+        sw1: { ...SW('sw1', [{ n: 'p1' }, { n: 'p3' }, { n: 'p4' }]), stpPriority: 4096 },
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p3' }, { n: 'p4' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw2', 'p1'), L('sw1', 'p3', 'sw2', 'p3'), L('sw1', 'p4', 'sw2', 'p4')]
+    }),
+    success: [
+      { type: 'etherchannel_up', dev: 'sw1', group: 1 },
+      { type: 'etherchannel_up', dev: 'sw2', group: 1 },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['sw1', 'interface p3'], ['sw1', 'channel-group 1 mode active'], ['sw1', 'interface p4'], ['sw1', 'channel-group 1 mode active'],
+      ['sw2', 'interface p3'], ['sw2', 'channel-group 1 mode active'], ['sw2', 'interface p4'], ['sw2', 'channel-group 1 mode active']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
