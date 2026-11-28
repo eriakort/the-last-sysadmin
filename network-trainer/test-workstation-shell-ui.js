@@ -55,13 +55,16 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const appTabs = page.locator('nav.apptabs');
   const environmentTabs = appTabs.locator('a.apptab');
   const environmentLabels = (await environmentTabs.allTextContents()).map(text => text.trim());
-  if (await appTabs.isVisible() && await environmentTabs.count() === 3 &&
-      await environmentTabs.nth(0).isVisible() && await environmentTabs.nth(1).isVisible() && await environmentTabs.nth(2).isVisible() &&
+  const trackSelect = page.locator('#networkTrackSelect');
+  const trackOptions = await trackSelect.locator('option').allTextContents();
+  if (await appTabs.isVisible() && await environmentTabs.count() === 2 &&
+      await environmentTabs.nth(0).isVisible() && await environmentTabs.nth(1).isVisible() &&
       environmentLabels.some(label => label.includes('Linux Sysadmin')) &&
       environmentLabels.some(label => label.includes('Network Sysadmin')) &&
-      environmentLabels.some(label => label.includes('CCNA Prep')))
-    ok('application switcher remains visible and all tracks are reachable on mobile');
-  else fail('application switcher is hidden or a track link is unavailable on mobile: ' + environmentLabels.join(' | '));
+      await trackSelect.isVisible() &&
+      trackOptions.some(label => label.includes('CCNA 200-301')))
+    ok('application switcher and in-workspace learning tracks remain reachable on mobile');
+  else fail('application switcher or in-workspace track selector is unavailable on mobile: tabs=' + environmentLabels.join(' | ') + ', tracks=' + trackOptions.join(' | '));
   const railBox = await rail.boundingBox();
   const mainBox = await page.locator('#mainArea').boundingBox();
   if (railBox && mainBox && Math.abs(railBox.width - 390) < 3 && mainBox.width >= 380)
