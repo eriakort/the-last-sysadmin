@@ -361,12 +361,12 @@ const ccnaChapters = [
     id: 'ccna-dhcp-relay',
     chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'Relay DHCP across subnets',
-    story: 'Branch clients cannot lease addresses because the DHCP server is on a different subnet.',
-    objective: 'Build a DHCP pool on srv, relay requests on r1, and verify h1 receives a valid lease.',
-    ticket: { id: 'CCNA-011', from: 'CCNA lab', priority: 'P2', symptom: 'h1 has no DHCP lease.' },
-    diagnose: { q: 'Why is a relay needed?', options: ['DHCP discover is a local broadcast routers do not forward', 'DHCP uses TCP only', 'Switches cannot learn remote MACs'], answer: 0, because: 'ip helper-address forwards the client request to a remote DHCP server.' },
+    story: 'Branch clients need leases from a remote DHCP server.',
+    objective: 'Configure the server pool and relay; renew h1's lease.',
+    ticket: { id: 'CCNA-011', from: 'CCNA lab', priority: 'P2', symptom: 'h1 cannot obtain a DHCP lease.' },
+    diagnose: { q: 'Why use a DHCP relay?', options: ['Routers do not forward local DHCP broadcasts', 'DHCP is TCP-only', 'Switches block DHCP'], answer: 0, because: 'The helper forwards DHCP requests to the remote server.' },
     console: 'r1',
-    hints: ['On srv exclude 10.10.10.1–10.10.10.20 and create a 10.10.10.0/24 pool.', 'Set default-router 10.10.10.1 and DNS 10.10.20.10.', 'On r1 eth0 add ip helper-address 10.10.20.10; renew h1 and inspect the binding.'],
+    hints: ['On srv exclude .1–.20 and create pool 10.10.10.0/24.', 'Set gateway .1 and DNS 10.10.20.10.', 'Set the helper on r1 eth0, renew h1, then check the lease.'],
     build: () => ({
       devices: {
         h1: H('h1'),
