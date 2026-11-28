@@ -540,11 +540,22 @@ const ccnaChapters = [
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'), L('r1', 'eth1', 'core', 'eth0'), L('r2', 'eth1', 'core', 'eth1'), L('srv', 'eth0', 'sw9', 'p1'), L('core', 'eth2', 'sw9', 'p2')]
     }),
     success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Backup' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Master' }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [
-      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'vrrp 1 ip 10.30.0.1'], ['r1', 'vrrp 1 priority 110'], ['r1', 'vrrp 1 preempt'], ['r1', 'vrrp 1 track eth1 decrement 20'], ['r1', 'end'],
-      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'], ['r2', 'vrrp 1 ip 10.30.0.1'], ['r2', 'vrrp 1 priority 100'], ['r2', 'vrrp 1 preempt'], ['r2', 'end'],
-      ['r1', 'configure terminal'], ['r1', 'interface eth1'], ['r1', 'shutdown'], ['r1', 'end'], ['r2', 'show vrrp'], ['h1', 'ping srv']
-    ]
+    solution: s => {
+      // Keep each router's IOS session selected while entering its configuration;
+      // switching devices resets the simulator's EXEC privilege context.
+      s.on('r1');
+      ['enable', 'configure terminal', 'interface eth0',
+        'vrrp 1 ip 10.30.0.1', 'vrrp 1 priority 110', 'vrrp 1 preempt',
+        'vrrp 1 track eth1 decrement 20', 'end',
+        'configure terminal', 'interface eth1', 'shutdown', 'end'
+      ].forEach(command => s.run(command));
+      s.on('r2');
+      ['enable', 'configure terminal', 'interface eth0',
+        'vrrp 1 ip 10.30.0.1', 'vrrp 1 priority 100', 'vrrp 1 preempt',
+        'end', 'show vrrp'
+      ].forEach(command => s.run(command));
+      s.on('h1').run('ping srv');
+    }
   },
   { id: 'ccna-vpn-pki-trust', chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
     title: 'The VPN that won’t authenticate',
