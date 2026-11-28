@@ -54,7 +54,7 @@ const ccnaChapters = [
     }),
     success: [{ type: 'reachable', a: 'h1', b: 'h2' }],
     solution: [
-      ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'vlan 20'],
+      ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'vlan 20'], ['sw1', 'exit'],
       ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 20'],
       ['sw1', 'interface p2'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 20'],
       ['sw1', 'end'], ['sw1', 'show vlan brief']
