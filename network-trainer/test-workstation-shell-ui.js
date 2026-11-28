@@ -71,6 +71,31 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
     ok('navigation and workbench reflow for a mobile viewport');
   else fail('mobile shell layout is incorrect: rail=' + JSON.stringify(railBox) + ', main=' + JSON.stringify(mainBox));
 
+  const ccnaPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  ccnaPage.on('pageerror', e => errors.push('CCNA: ' + e.message));
+  await ccnaPage.goto(URL + '?track=ccna', { waitUntil: 'load' });
+  await ccnaPage.waitForTimeout(200);
+  if (await ccnaPage.locator('#overview .ccna-hero').isVisible() &&
+      (await ccnaPage.locator('#overview').innerText()).includes('CCNA Learning Centre'))
+    ok('CCNA opens its dedicated learning-centre dashboard');
+  else fail('CCNA did not render its dedicated learning-centre dashboard');
+  if (await ccnaPage.locator('#navCcnaDomains').isVisible() &&
+      await ccnaPage.locator('#navCcnaLabs').isVisible() &&
+      await ccnaPage.locator('#navIncidents').isHidden())
+    ok('CCNA has its own learning navigation instead of the Network Ops incident menu');
+  else fail('CCNA-specific navigation is incomplete or generic operations navigation is visible');
+  await ccnaPage.locator('#navCcnaDomains').click();
+  if (await ccnaPage.locator('#ccnaDomainsView').isVisible() &&
+      (await ccnaPage.locator('#ccnaDomainsView').innerText()).includes('Network Fundamentals'))
+    ok('CCNA exam-domain view groups the track curriculum');
+  else fail('CCNA exam-domain view did not render its curriculum');
+  await ccnaPage.locator('#navCcnaLabs').click();
+  if (await ccnaPage.locator('#ccnaLabsView').isVisible() &&
+      await ccnaPage.locator('#ccnaLabsView [data-ccna-mission]').count() > 0)
+    ok('CCNA practice-lab catalogue opens and exposes hands-on exercises');
+  else fail('CCNA practice-lab catalogue is empty or unavailable');
+  await ccnaPage.close();
+
   await browser.close();
   if (errors.length) { console.error('\\nWORKSTATION SHELL TEST FAILED (' + errors.length + ')'); process.exit(1); }
   console.log('\\nWORKSTATION SHELL OK.');
