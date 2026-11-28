@@ -458,8 +458,7 @@ const ccnaChapters = [
       ['fw', 'enable'], ['fw', 'configure terminal'],
       ['fw', 'object network WEB-SERVER'], ['fw', 'host 10.20.0.10'],
       ['fw', 'nat (inside,outside) static interface service tcp 443 443'],
-      ['fw', 'end'], ['fw', 'show nat'],
-      ['outside', 'curl https://198.51.100.1']
+      ['fw', 'end'], ['fw', 'show nat']
     ]
   }
 
