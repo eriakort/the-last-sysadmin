@@ -650,6 +650,82 @@ const ccnaChapters = [
       ['h1', 'ping srv']
     ]
   },
+
+
+  ,{
+    id: 'ccna-dns-resolution',
+    chapter: 'CCNA · IP Services', track: 'ccna', domain: '4.0 IP Services',
+    title: 'Restore internal DNS resolution',
+    story: 'The branch router can reach the application subnet, but users report that the portal hostname no longer works. Direct IP connectivity is healthy. The router is pointing at an obsolete DNS address.',
+    objective: 'Identify the stale resolver, configure the reachable internal DNS server, and verify that portal.corp.local resolves to the application server.',
+    ticket: { id: 'CCNA-020', from: 'Branch service desk', priority: 'P2', symptom: 'The portal is reachable by IP but fails when users browse to portal.corp.local.' },
+    diagnose: { q: 'Direct IP connectivity works, but the hostname fails with a DNS timeout. What should you verify first?', options: ['The configured DNS resolver address and reachability to UDP/53', 'The default route on the application server', 'The switch access VLAN on the router uplink'], answer: 0, because: 'A working IP path rules out basic routing. The router is configured with a stale resolver address; point it at the reachable internal DNS server and verify the expected record.' },
+    console: 'r1',
+    hints: ['Use ping 10.0.10.53 to verify the DNS server is reachable.', 'Inspect the current configuration with show running-config and locate ip name-server.', 'Replace the stale resolver with ip name-server 10.0.10.53, then verify the hostname resolves.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.0.20.1', 24) });
+      r1.resolver = ip('10.0.10.54');
+      const dns = SRV('dns', '10.0.10.53', 24, null, { 53: 'dns' });
+      dns.dns = { 'portal.corp.local': ip('10.0.20.10') };
+      return {
+        devices: {
+          r1, dns,
+          app: SRV('app', '10.0.20.10', 24, '10.0.20.1', { 443: 'https' }),
+          sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
+          sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        },
+        links: [L('dns', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+      };
+    },
+    success: [
+      { type: 'resolves', dev: 'r1', name: 'portal.corp.local', ip: '10.0.20.10' },
+      { type: 'reachable', a: 'r1', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show running-config'],
+      ['r1', 'configure terminal'], ['r1', 'no ip name-server 10.0.10.54'],
+      ['r1', 'ip name-server 10.0.10.53'], ['r1', 'end'],
+      ['r1', 'ping 10.0.10.53'], ['r1', 'ping portal.corp.local']
+    ]
+  }
+
+  ,{
+    id: 'ccna-edge-acl-service-policy',
+    chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
+    title: 'Enforce a least-privilege server ACL',
+    story: 'A branch server must remain available over HTTPS, and ICMP diagnostics must continue to work. An old policy was removed during a change window, exposing the server to legacy Telnet access.',
+    objective: 'Apply an inbound extended ACL on the user-facing router interface that permits HTTPS and ICMP to the server while explicitly denying Telnet. Generate verification traffic and confirm both outcomes.',
+    ticket: { id: 'CCNA-021', from: 'Security operations', priority: 'P1', symptom: 'A security review found TCP/23 reachable on the application server after an ACL was removed.' },
+    diagnose: { q: 'Which ACL design meets the requirement without disrupting HTTPS or basic diagnostics?', options: ['Permit TCP/443, deny TCP/23, then permit ICMP to the server', 'Deny all IP traffic to the server', 'Permit all TCP and UDP traffic from the user subnet'], answer: 0, because: 'An ordered extended ACL can allow only the required application service, explicitly block Telnet, and preserve ICMP diagnostics. Apply it inbound where user traffic enters the router.' },
+    console: 'r1',
+    hints: ['The user LAN enters r1 on eth0; apply the policy inbound there.', 'Use a named extended ACL with explicit sequence numbers and host 10.0.20.10.', 'After applying it, test HTTPS on TCP/443, Telnet on TCP/23, and ICMP reachability; inspect show access-lists.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
+        app: SRV('app', '10.0.20.10', 24, '10.0.20.1', { 23: 'telnet', 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.0.20.1', 24) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+    }),
+    success: [
+      { type: 'acl_blocks', src: 'h1', dst: '10.0.20.10', proto: 'tcp', dport: 23 },
+      { type: 'reachable', a: 'h1', b: 'app', proto: 'icmp' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'ip access-list extended SERVER-EDGE'],
+      ['r1', '10 permit tcp any host 10.0.20.10 eq 443'],
+      ['r1', '20 deny tcp any host 10.0.20.10 eq 23'],
+      ['r1', '30 permit icmp any host 10.0.20.10'],
+      ['r1', 'exit'], ['r1', 'interface eth0'],
+      ['r1', 'ip access-group SERVER-EDGE in'], ['r1', 'end'],
+      ['h1', 'ping 10.0.20.10'], ['h1', 'curl https://10.0.20.10'],
+      ['h1', 'telnet 10.0.20.10'], ['r1', 'show access-lists']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
