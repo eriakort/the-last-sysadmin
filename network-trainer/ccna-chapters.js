@@ -683,8 +683,7 @@ const ccnaChapters = [
     ],
     solution: [
       ['r1', 'enable'], ['r1', 'show running-config'],
-      ['r1', 'configure terminal'], ['r1', 'no ip name-server 10.0.10.54'],
-      ['r1', 'ip name-server 10.0.10.53'], ['r1', 'end'],
+      ['r1', 'configure terminal'], ['r1', 'ip name-server 10.0.10.53'], ['r1', 'end'],
       ['r1', 'ping 10.0.10.53'], ['r1', 'ping portal.corp.local']
     ]
   }
