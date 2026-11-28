@@ -5982,41 +5982,30 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-dhcp-relay',
-    chapter: 'CCNA · IP Connectivity',
-    track: 'ccna',
-    domain: '3.0 IP Connectivity',
-    title: 'Provide DHCP leases across a routed network',
-    story: 'A new branch client VLAN is ready, but workstations cannot obtain IPv4 configuration. The DHCP server sits in a separate server subnet, so broadcasts cannot reach it without a relay.',
-    objective: 'Configure an IPv4 DHCP pool on the server, relay client requests from the router interface, and verify that the client receives a lease with the correct gateway.',
-    ticket: { id: 'CCNA-011', from: 'CCNA configuration lab', priority: 'P2', symptom: 'The client remains unconfigured because its DHCP server is in another subnet.' },
-    diagnose: { q: 'Why does a DHCP client on one subnet need a relay to reach a server on another subnet?', options: ['The initial DHCP discover is a local broadcast and routers do not forward it by default', 'DHCP uses only TCP', 'A switch cannot learn MAC addresses across VLANs'], answer: 0, because: 'A router interface configured with ip helper-address forwards the client broadcast as a relay request to the remote DHCP server.' },
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Relay DHCP across subnets',
+    story: 'Branch clients cannot lease addresses because the DHCP server is on a different subnet.',
+    objective: 'Build a DHCP pool on srv, relay requests on r1, and verify h1 receives a valid lease.',
+    ticket: { id: 'CCNA-011', from: 'CCNA lab', priority: 'P2', symptom: 'h1 has no DHCP lease.' },
+    diagnose: { q: 'Why is a relay needed?', options: ['DHCP discover is a local broadcast routers do not forward', 'DHCP uses TCP only', 'Switches cannot learn remote MACs'], answer: 0, because: 'ip helper-address forwards the client request to a remote DHCP server.' },
     console: 'r1',
-    hints: ['On srv, exclude the gateway and infrastructure addresses before creating a pool for 10.10.10.0/24.', 'Set the pool default-router to 10.10.10.1 and DNS server to 10.10.20.10.', 'On r1 eth0, configure ip helper-address 10.10.20.10. Renew h1 with dhclient eth0 and inspect show ip dhcp binding on srv.'],
+    hints: ['On srv exclude 10.10.10.1–10.10.10.20 and create a 10.10.10.0/24 pool.', 'Set default-router 10.10.10.1 and DNS 10.10.20.10.', 'On r1 eth0 add ip helper-address 10.10.20.10; renew h1 and inspect the binding.'],
     build: () => ({
       devices: {
         h1: H('h1'),
         srv: Object.assign(SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' }), { dhcp: { name: '', network: null, defaultRouter: null, dnsServer: null, excluded: [], lease: 7 } }),
         r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
     }),
-    success: [
-      { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' },
-      { type: 'reachable', a: 'h1', b: 'srv' }
-    ],
+    success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
-      ['srv', 'enable'], ['srv', 'configure terminal'],
-      ['srv', 'ip dhcp excluded-address 10.10.10.1 10.10.10.20'],
-      ['srv', 'ip dhcp pool BRANCH-CLIENTS'],
-      ['srv', 'network 10.10.10.0 255.255.255.0'],
-      ['srv', 'default-router 10.10.10.1'],
-      ['srv', 'dns-server 10.10.20.10'], ['srv', 'lease 7'], ['srv', 'end'],
-      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'],
-      ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'],
-      ['srv', 'show ip dhcp pool'], ['srv', 'show ip dhcp binding'],
-      ['h1', 'dhclient eth0'], ['h1', 'ip route'], ['h1', 'ping 10.10.20.10']
+      ['srv', 'enable'], ['srv', 'configure terminal'], ['srv', 'ip dhcp excluded-address 10.10.10.1 10.10.10.20'],
+      ['srv', 'ip dhcp pool BRANCH-CLIENTS'], ['srv', 'network 10.10.10.0 255.255.255.0'],
+      ['srv', 'default-router 10.10.10.1'], ['srv', 'dns-server 10.10.20.10'], ['srv', 'lease 7'], ['srv', 'end'],
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'],
+      ['srv', 'show ip dhcp binding'], ['h1', 'dhclient eth0'], ['h1', 'ping 10.10.20.10']
     ]
   }
 
