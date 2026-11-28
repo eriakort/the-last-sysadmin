@@ -309,6 +309,8 @@ function dashboardSnapshot() {
 const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes', 'ccna-domains', 'ccna-labs']);
 function workspaceViewFromUrl() {
   const requested = new URLSearchParams(window.location.search).get('view');
+  if (ACTIVE_TRACK_ID === 'ccna' && ['incidents','infrastructure','protocols','design','automation','changes'].includes(requested)) return 'overview';
+  if (ACTIVE_TRACK_ID !== 'ccna' && ['ccna-domains','ccna-labs'].includes(requested)) return 'overview';
   return WORKSPACE_VIEWS.has(requested) ? requested : 'overview';
 }
 function showWorkspaceView(view, options = {}) {
@@ -3203,10 +3205,12 @@ function wireGlobalPalette() {
 /* ---------- boot ---------- */
 function boot() {
   applyTheme(PROG.theme);
+  document.body.classList.toggle('ccna-track', ACTIVE_TRACK_ID === 'ccna');
+  ensureTrackInterfaceStyles();
   document.getElementById('app').innerHTML = `
     <header id="top">
       <div class="apphdr">
-        <div class="brand"><span class="mark" aria-hidden="true"></span><div><div class="name">THE LAST SYSADMIN</div><div class="sub">Learn Network Administration</div></div></div>
+        <div class="brand"><span class="mark" aria-hidden="true"></span><div><div class="name">THE LAST SYSADMIN</div><div class="sub">${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA 200-301 Exam Preparation' : 'Learn Network Administration'}</div></div></div>
         <nav class="apptabs" aria-label="Application navigation">
           <a class="apptab" href="../" title="Return to Linux system administration"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg>Linux Sysadmin</a>
           <a class="apptab on" href="#" aria-current="page" title="Current Network Sysadmin workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg>Network Sysadmin</a>
@@ -3223,26 +3227,27 @@ function boot() {
     </header>
     <div id="shell">
       <aside id="navRail" aria-label="Network workspace navigation">
-        <div class="nav-brand"><span class="nav-brand-mark" aria-hidden="true">N</span><div><strong>NETWORK OPS</strong><small>Engineering workstation</small></div></div>
+        <div class="nav-brand"><span class="nav-brand-mark" aria-hidden="true">${ACTIVE_TRACK_ID === 'ccna' ? 'C' : 'N'}</span><div><strong>${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA ACADEMY' : 'NETWORK OPS'}</strong><small>${ACTIVE_TRACK_ID === 'ccna' ? 'Exam preparation environment' : 'Engineering workstation'}</small></div></div>
         <div class="nav-section">Learning track</div>
         <label for="networkTrackSelect">Currently working on</label>
         <select id="networkTrackSelect" aria-label="Select learning track">
           <option value="network">Network Sysadmin</option>
           <option value="ccna">CCNA 200-301</option>
         </select>
-        <div class="nav-section">Workspace</div>
-        <button class="nav-item" id="navOverview" title="Overview of the current lab and recent activity" data-view="overview" type="button" aria-current="page"><span class="nav-glyph">▦</span>Overview</button>
-        <button class="nav-item" id="navIncidents" title="Review and work incident tickets" data-view="incidents" type="button"><span class="nav-glyph">◈</span>Incidents</button>
+        <div class="nav-section">${ACTIVE_TRACK_ID === 'ccna' ? 'Learning' : 'Workspace'}</div>
+        <button class="nav-item" id="navOverview" title="Open the ${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA learning dashboard' : 'network operations overview'}" data-view="overview" type="button" aria-current="page"><span class="nav-glyph">▦</span>${ACTIVE_TRACK_ID === 'ccna' ? 'Dashboard' : 'Overview'}</button>
+        ${ACTIVE_TRACK_ID === 'ccna' ? '<button class="nav-item" id="navCcnaDomains" data-view="ccna-domains" type="button"><span class="nav-glyph">▤</span>Exam domains</button><button class="nav-item" id="navCcnaLabs" data-view="ccna-labs" type="button"><span class="nav-glyph">⌘</span>Practice labs</button>' : ''}
+        <button class="nav-item" id="navIncidents" title="Review and work incident tickets" data-view="incidents" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">◈</span>Incidents</button>
         <button class="nav-item" id="navWorkbench" title="Operate the active network simulation" data-view="workbench" type="button"><span class="nav-glyph">⌘</span>Workbench</button>
-        <button class="nav-item" id="navInfrastructure" title="Inspect devices, links and infrastructure" data-view="infrastructure" type="button"><span class="nav-glyph">▤</span>Infrastructure</button>
-        <button class="nav-item" id="navProtocols" title="Explore how network protocols exchange packets" data-view="protocols" type="button"><span class="nav-glyph">⇄</span>Protocol labs</button>
-        <button class="nav-item" id="navDesign" title="Practise enterprise network architecture decisions" data-view="design" type="button"><span class="nav-glyph">⌘</span>Design academy</button>
-        <button class="nav-item" id="navAutomation" title="Practise repeatable network configuration workflows" data-view="automation" type="button"><span class="nav-glyph">⚙</span>Automation lab</button>
-        <div class="nav-section">Reference & records</div>
+        <button class="nav-item" id="navInfrastructure" title="Inspect devices, links and infrastructure" data-view="infrastructure" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">▤</span>Infrastructure</button>
+        <button class="nav-item" id="navProtocols" title="Explore how network protocols exchange packets" data-view="protocols" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Protocol labs</button>
+        <button class="nav-item" id="navDesign" title="Practise enterprise network architecture decisions" data-view="design" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⌘</span>Design academy</button>
+        <button class="nav-item" id="navAutomation" title="Practise repeatable network configuration workflows" data-view="automation" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⚙</span>Automation lab</button>
+        <div class="nav-section">Resources</div>
         <button class="nav-item" id="navKnowledge" title="Browse command references and troubleshooting playbooks" data-view="knowledge" type="button"><span class="nav-glyph">⌕</span>Knowledge</button>
         <button class="nav-item" id="navJournal" title="Review saved investigation notes and evidence" data-view="journal" type="button"><span class="nav-glyph">▧</span>Journal</button>
-        <button class="nav-item" id="navChanges" title="Review configuration changes and history" data-view="changes" type="button"><span class="nav-glyph">⇄</span>Changes</button>
-        <div class="nav-spacer"></div><div class="nav-foot">LAB STATUS · SIMULATED<br>LOCAL PROGRESS ENABLED</div>
+        <button class="nav-item" id="navChanges" title="Review configuration changes and history" data-view="changes" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Changes</button>
+        <div class="nav-spacer"></div><div class="nav-foot">${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA 200-301 · PRACTICE LABS' : 'LAB STATUS · SIMULATED<br>LOCAL PROGRESS ENABLED'}</div>
       </aside>
       <div id="mainArea">
     <section id="overview" aria-label="Operations overview"></section>
@@ -3254,6 +3259,8 @@ function boot() {
     <section id="knowledgeView" aria-label="Network knowledge centre" hidden></section>
     <section id="journalView" aria-label="Engineering journal" hidden></section>
     <section id="changeView" aria-label="Change management" hidden></section>
+    <section id="ccnaDomainsView" aria-label="CCNA exam domains" hidden></section>
+    <section id="ccnaLabsView" aria-label="CCNA practice labs" hidden></section>
     <div id="cols" hidden>
       <aside id="brief"></aside>
       <main class="workbench"><div class="deskbar"><div><span class="eyebrow">Operations floor</span><strong>Live network topology</strong><span class="desk-hint">Double-click a device or click Console to run CLI commands</span></div><div class="desk-tools" aria-label="Topology controls"><button class="btn sm primary console-launch" id="workbenchTerminalBtn" type="button" aria-pressed="false" title="Toggle the floating device console">&gt;_ Console</button><button class="btn sm" id="topoZoomOut" type="button" title="Zoom out" aria-label="Zoom out topology">−</button><button class="btn sm" id="topoZoomIn" type="button" title="Zoom in" aria-label="Zoom in topology">＋</button><button class="btn sm" id="topoFit" title="Fit topology">Fit</button><button class="btn sm" id="topoFocus" title="Center selected device">Focus</button><button class="btn sm" id="topoPorts" title="Toggle interface labels on links">Ports</button><button class="btn sm" id="topoArrange" title="Auto-arrange devices">Arrange</button></div><span class="live-indicator"><i></i> SIMULATION LIVE</span></div><div id="topoWrap"></div><div id="flows"></div><section id="term"><div id="sessionBar" class="session-bar"><div class="session-meta"><span class="session-label">DEVICE SESSIONS</span><span class="session-shortcuts">Alt + ← / → to switch</span></div><div id="sessionTabs"></div><div class="session-actions"><button class="btn sm" id="sessionPrev" type="button" title="Previous device session" aria-label="Previous device session">‹</button><button class="btn sm" id="sessionNext" type="button" title="Next device session" aria-label="Next device session">›</button><button class="btn sm" id="sessionClear" title="Clear output; keep command history">Clear output</button></div></div><div class="term-head"><b>DEVICE CONSOLE</b><span>Per-device history and output</span><button class="btn sm" id="termCopyOutput">Copy output</button><label class="term-evidence-ticket">Incident <select id="termEvidenceTicket" aria-label="Link evidence to incident"><option value="">Unlinked evidence</option></select></label><button class="btn sm" id="termSaveEvidence">Save evidence</button><button class="btn sm" id="termDownload">Download</button><button class="btn sm" id="termConfigSave">Save checkpoint</button><button class="btn sm" id="termConfigReview">Review drift</button><button class="btn sm" id="termConfigHistory">History</button><button class="btn sm" id="termConfigExport">Export archive</button><button class="btn sm" id="termHelp">Command help</button><span id="termEvidenceStatus" role="status" aria-live="polite"></span></div><pre id="tout"></pre><div class="tline"><span id="termTarget">—</span><input id="tin" autocomplete="off" placeholder="Enter a command for the selected device…"/></div></section></main>
@@ -3287,9 +3294,12 @@ function boot() {
     const nextUrl = new URL(window.location.href);
     if (nextTrack.id === 'network') nextUrl.searchParams.delete('track');
     else nextUrl.searchParams.set('track', nextTrack.id);
+    nextUrl.searchParams.delete('view');
     window.location.assign(nextUrl.toString());
   });
   $('#navOverview').addEventListener('click', () => showWorkspaceView('overview'));
+  $('#navCcnaDomains')?.addEventListener('click', () => showWorkspaceView('ccna-domains'));
+  $('#navCcnaLabs')?.addEventListener('click', () => showWorkspaceView('ccna-labs'));
   $('#navWorkbench').addEventListener('click', () => { if (MODE==='build') reloadMission(0); else showWorkspaceView('workbench'); });
   $('#navIncidents').addEventListener('click', () => showWorkspaceView('incidents'));
   $('#navInfrastructure').addEventListener('click', () => showWorkspaceView('infrastructure'));
