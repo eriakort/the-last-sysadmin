@@ -387,6 +387,137 @@ const ccnaChapters = [
   }
 
 
+  ,{
+    id: 'ccna-ebgp-peering',
+    chapter: 'CCNA · IP Connectivity',
+    track: 'ccna',
+    domain: '3.0 IP Connectivity',
+    title: 'Restore an eBGP peering and branch route',
+    story: 'A new provider handoff is physically connected, but the edge routers have no BGP peering. The branch prefix is not being exchanged, leaving the two sites isolated.',
+    objective: 'Configure matching eBGP neighbors between AS 65010 and AS 65020, advertise each connected LAN, and restore reachability between hq and the branch application.',
+    ticket: { id: 'CCNA-012', from: 'Enterprise routing lab', priority: 'P1', symptom: 'The WAN handoff is up, but neither edge router learns the remote site prefix.' },
+    diagnose: { q: 'The WAN interfaces can ping each other, but no remote LAN route is present. Which BGP settings must match?', options: ['Each neighbor address and the peer\'s remote AS number', 'The LAN VLAN number on both routers', 'The router hostnames and interface descriptions'], answer: 0, because: 'An eBGP session requires reciprocal neighbor statements, reachable peer addresses, and each side configured with the other router\'s AS number.' },
+    console: 'r1',
+    hints: ['Inspect show ip bgp summary on both routers.', 'Use bgp asn, bgp neighbor <peer-ip> remote-as <peer-as>, and bgp network <connected-prefix>.', 'Verify the session is Established and the remote LAN appears in show ip route.'],
+    build: () => ({
+      devices: {
+        hq: H('hq', '10.10.10.10', 24, '10.10.10.1'),
+        app: SRV('app', '10.20.20.10', 24, '10.20.20.1', { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.255.0.1', 30) }),
+        r2: R('r2', 'router', { eth0: iface('10.255.0.2', 30), eth1: iface('10.20.20.1', 24) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [
+        L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth0'),
+        L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'bgp_session', dev: 'r1', peer: 'r2' },
+      { type: 'bgp_route', dev: 'r1', cidr: '10.20.20.0/24' },
+      { type: 'reachable', a: 'hq', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'bgp asn 65010'], ['r1', 'bgp neighbor 10.255.0.2 remote-as 65020'], ['r1', 'bgp network 10.10.10.0/24'],
+      ['r2', 'bgp asn 65020'], ['r2', 'bgp neighbor 10.255.0.1 remote-as 65010'], ['r2', 'bgp network 10.20.20.0/24'],
+      ['r1', 'show ip bgp summary'], ['r1', 'show ip route']
+    ]
+  }
+
+  ,{
+    id: 'ccna-static-pat-publishing',
+    chapter: 'CCNA · Security Fundamentals',
+    track: 'ccna',
+    domain: '5.0 Security Fundamentals',
+    title: 'Publish an internal HTTPS service with static PAT',
+    story: 'A public-facing application has moved behind the edge firewall. The inside server is healthy, but external users cannot reach it through the firewall\'s outside address.',
+    objective: 'Create a static TCP port-address translation from the firewall outside interface on port 443 to the internal web server, then verify the external client reaches the correct host.',
+    ticket: { id: 'CCNA-013', from: 'Perimeter services lab', priority: 'P1', symptom: 'The public HTTPS endpoint is not forwarding connections to the internal web server.' },
+    diagnose: { q: 'Which translation is appropriate when one public TCP port must map to an internal server and port?', options: ['Static PAT / port forwarding', 'Dynamic routing with BGP', 'A DHCP relay helper address'], answer: 0, because: 'Static PAT maps a public address and transport port to a specific private server and port.' },
+    console: 'fw',
+    hints: ['Check the firewall interface names before creating the object NAT rule.', 'Create a network object for the internal server and bind TCP 443 to the outside interface.', 'Use show nat, then test the public address from the outside client.'],
+    build: () => ({
+      devices: {
+        outside: H('outside', '198.51.100.10', 24, '198.51.100.1'),
+        app: SRV('app', '10.20.0.10', 24, '10.20.0.1', { 443: 'https' }),
+        fw: {
+          id: 'fw', kind: 'firewall', firewallOS: 'asa',
+          ifaces: {
+            eth0: { ...iface('10.20.0.1', 24), nameif: 'inside', securityLevel: 100 },
+            eth1: { ...iface('198.51.100.1', 24), nameif: 'outside', securityLevel: 0 }
+          },
+          routes: [], nat: [], acls: [], asaObjects: {}
+        }
+      },
+      links: [L('app', 'eth0', 'fw', 'eth0'), L('outside', 'eth0', 'fw', 'eth1')]
+    }),
+    success: [{ type: 'port_forward', from: 'outside', public: '198.51.100.1', dport: 443, server: 'app', proto: 'tcp' }],
+    solution: [
+      ['fw', 'enable'], ['fw', 'configure terminal'],
+      ['fw', 'object network WEB-SERVER'], ['fw', 'host 10.20.0.10'],
+      ['fw', 'nat (inside,outside) static interface service tcp 443 443'],
+      ['fw', 'end'], ['fw', 'show nat'],
+      ['outside', 'curl https://198.51.100.1']
+    ]
+  }
+
+  ,{
+    id: 'ccna-ntp-time-synchronization',
+    chapter: 'CCNA · Network Fundamentals',
+    track: 'ccna',
+    domain: '1.0 Network Fundamentals',
+    title: 'Synchronize network devices to an NTP source',
+    story: 'The branch router has an incorrect clock. Time-stamped troubleshooting evidence is inconsistent across the site, even though the approved time server is reachable.',
+    objective: 'Configure r1 to use the approved NTP server at 10.30.0.10 and verify that the router reports synchronization.',
+    ticket: { id: 'CCNA-014', from: 'Network operations lab', priority: 'P2', symptom: 'Router event timestamps cannot be correlated because its clock is unsynchronized.' },
+    diagnose: { q: 'What must be true before a router can synchronize to a configured NTP peer?', options: ['The NTP server must be reachable and provide an NTP service', 'The peer must share the router\'s hostname', 'The router must learn the server through BGP'], answer: 0, because: 'NTP synchronization requires a reachable peer that is actually serving time over UDP/123.' },
+    console: 'r1',
+    hints: ['Inspect show ntp status before changing the router.', 'Configure the approved peer with ntp server 10.30.0.10.', 'Recheck show ntp status and confirm the synchronized source.'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: iface('10.30.0.1', 24) }),
+        time: { ...SRV('time', '10.30.0.10', 24, null, { 123: 'ntp' }), ntp: { master: true, stratum: 3 } },
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('r1', 'eth0', 'sw1', 'p1'), L('time', 'eth0', 'sw1', 'p2')]
+    }),
+    success: [{ type: 'ntp_sync', dev: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ntp server 10.30.0.10'], ['r1', 'end'],
+      ['r1', 'show ntp status']
+    ]
+  }
+
+  ,{
+    id: 'ccna-centralized-syslog',
+    chapter: 'CCNA · Security Fundamentals',
+    track: 'ccna',
+    domain: '5.0 Security Fundamentals',
+    title: 'Forward device events to a central Syslog collector',
+    story: 'The operations team can only inspect events locally on the branch router. The central log collector is online, but the router is not forwarding its event stream.',
+    objective: 'Set the router logging severity to informational, configure the central collector at 10.40.0.10, and verify that the collector receives events from r1.',
+    ticket: { id: 'CCNA-015', from: 'Network observability lab', priority: 'P2', symptom: 'Branch router events are missing from the central operations log.' },
+    diagnose: { q: 'Which transport port is conventionally used by Syslog over UDP?', options: ['UDP 514', 'TCP 443', 'UDP 123'], answer: 0, because: 'The simulator forwards Syslog events to a reachable collector on UDP/514.' },
+    console: 'r1',
+    hints: ['Confirm the collector is reachable and offers a Syslog service.', 'Set logging trap 6, then configure logging host 10.40.0.10.', 'Use show logging and inspect the collector evidence after the configuration event is generated.'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: iface('10.40.0.1', 24) }),
+        collector: { ...SRV('collector', '10.40.0.10', 24, null, { 514: 'syslog' }), syslogCollector: true },
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('r1', 'eth0', 'sw1', 'p1'), L('collector', 'eth0', 'sw1', 'p2')]
+    }),
+    success: [{ type: 'syslog_received', collector: 'collector', source: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'logging trap 6'],
+      ['r1', 'logging host 10.40.0.10'], ['r1', 'end'], ['r1', 'show logging']
+    ]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
