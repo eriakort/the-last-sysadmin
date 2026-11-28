@@ -17,11 +17,11 @@ const targets = [
   {
     label: 'Network Trainer',
     file: 'network-trainer/index.html',
-    // Raised 208/168 -> 224/182 for Phase 4 breadth work; CCNA DHCP and
-    // enterprise routing/services content now use a 227 KiB gzip ceiling.
-    // Brotli remains the tighter guard against sustained bundle growth.
-    gzipBudget: 227 * 1024,
-    brotliBudget: 182 * 1024
+    // The CCNA advanced-routing/security batch adds four complete, tested labs.
+    // Keep the increase tightly bounded to the measured bundle growth; Brotli
+    // remains the tighter guard against sustained bundle growth.
+    gzipBudget: 230 * 1024,
+    brotliBudget: 183 * 1024
   }
 ];
 
