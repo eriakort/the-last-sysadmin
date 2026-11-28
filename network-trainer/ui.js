@@ -40,6 +40,8 @@ const REWARD = 100, HINT_COST = 25;
 const RANKS = [[0, 'Cadet'], [120, 'Apprentice'], [280, 'Technician'], [460, 'Engineer'], [640, 'Senior Engineer'], [820, 'Network Architect']];
 const THEMES = [['', 'Network Ops (cyan)'], ['halcyon', 'Halcyon Dark'], ['amber', 'Amber CRT'], ['green', 'Green Phosphor'], ['tokyo-night', 'Tokyo Night'], ['dracula', 'Dracula'], ['catppuccin', 'Catppuccin Mocha'], ['gruvbox', 'Gruvbox'], ['solarized', 'Solarized Dark'], ['rose-pine', 'Rosé Pine'], ['latte', 'Catppuccin Latte'], ['solarized-light', 'Solarized Light']];
 
+const TRACK_PROGRESS = window.createTrackProgressStore(ACTIVE_TRACK_ID, () => chapters);
+
 let RUN = null, SEL = null, HINTS = 0, PROG = loadProg(), LAST_COMMAND = null;
 let TSTART = 0, TICK = null, SOLVED_NOW = false;   // per-ticket timer
 let DIAGNOSED = false;                              // diagnosis gate cleared?
@@ -67,7 +69,6 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /* ---------- persistence ---------- */
-const TRACK_PROGRESS = window.createTrackProgressStore(ACTIVE_TRACK_ID, () => chapters);
 function loadProg() { return TRACK_PROGRESS.load(); }
 function saveProg() { TRACK_PROGRESS.save(PROG); }
 const rankFor = xp => { let r = RANKS[0][1]; for (const [t, n] of RANKS) if (xp >= t) r = n; return r; };
