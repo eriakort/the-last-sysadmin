@@ -250,7 +250,7 @@ const ccnaChapters = [
     build: () => ({
       devices: {
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
-        app: SRV('app', '10.0.50.10', 24, null, { 443: 'https' }),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
         r1: R('r1', 'router', {
           eth0: iface('10.0.10.2', 24), eth1: iface('10.0.12.1', 30)
         }, [{ dest: ip('10.0.50.0'), mask: 24, via: ip('10.0.12.2') }]),
