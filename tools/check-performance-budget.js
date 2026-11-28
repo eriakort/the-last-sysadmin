@@ -17,9 +17,9 @@ const targets = [
   {
     label: 'Network Trainer',
     file: 'network-trainer/index.html',
-    // Raised 208/168 -> 224/182 for the Phase 4 breadth work (VPN/PKI, VRRP,
-    // LACP, IPv6 dual-stack). Current page ~203 KiB gzip / ~164 KiB Brotli.
-    gzipBudget: 224 * 1024,
+    // Raised 208/168 -> 224/182 for Phase 4 breadth work; allow 1 KiB for CCNA DHCP relay.
+    // Brotli remains the tighter guard against sustained bundle growth.
+    gzipBudget: 225 * 1024,
     brotliBudget: 182 * 1024
   }
 ];

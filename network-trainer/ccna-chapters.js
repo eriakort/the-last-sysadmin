@@ -356,6 +356,37 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-dhcp-relay',
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Relay DHCP across subnets',
+    story: 'Branch DHCP clients have no leases.',
+    objective: 'Configure the server pool and relay; renew the h1 lease.',
+    ticket: { id: 'CCNA-011', from: 'CCNA lab', priority: 'P2', symptom: 'h1 cannot obtain a DHCP lease.' },
+    diagnose: { q: 'Why relay DHCP?', options: ['Routers do not forward DHCP broadcasts', 'DHCP uses TCP', 'Switches block DHCP'], answer: 0, because: 'The helper forwards requests to the server.' },
+    console: 'r1',
+
+    build: () => ({
+      devices: {
+        h1: H('h1'),
+        srv: Object.assign(SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' }), { dhcp: { name: '', network: null, defaultRouter: null, dnsServer: null, excluded: [], lease: 7 } }),
+        r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+    }),
+    success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['srv', 'enable'], ['srv', 'configure terminal'], ['srv', 'ip dhcp excluded-address 10.10.10.1 10.10.10.20'],
+      ['srv', 'ip dhcp pool BRANCH-CLIENTS'], ['srv', 'network 10.10.10.0 255.255.255.0'],
+      ['srv', 'default-router 10.10.10.1'], ['srv', 'dns-server 10.10.20.10'], ['srv', 'lease 7'], ['srv', 'end'],
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'],
+      ['srv', 'show ip dhcp binding'], ['h1', 'dhclient eth0'], ['h1', 'ping 10.10.20.10']
+    ]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
