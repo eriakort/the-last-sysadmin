@@ -519,6 +519,126 @@ const ccnaChapters = [
   }
 
 
+
+  // Advanced routing and security practice imported into the dedicated CCNA track.
+  { id: 'ccna-vrrp-failover', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'One gateway, two routers (VRRP)',
+    story: 'The office LAN 10.30.0.0/24 is served by two routers, r1 and r2, both reachable to the core and the server farm. Hosts use a single default gateway 10.30.0.1, but today that address lives on r1 alone — if r1 or its uplink fails, the office is stranded even though r2 is healthy. Standardize on VRRP (the branch is multi-vendor, so HSRP is off the table).',
+    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 the master (priority 110) and r2 the backup (priority 100), with r1 tracking its uplink eth1 so it yields on failure. h1 must reach the server srv through the virtual gateway.',
+    ticket: { id: 'CCNA-016', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Whenever r1 reboots or loses its uplink, the whole office drops off — workstations keep sending to the same gateway and the backup router never takes over. We need automatic first-hop failover without touching every workstation, and it has to be vendor-neutral.' },
+    diagnose: { q: 'Both routers sit on the user LAN, but hosts only have one default gateway. What presents a single gateway address that survives a router or uplink failure?', options: ['A VRRP group sharing one virtual IP on both routers, with r1 tracking its uplink so its priority drops on failure', 'Give each workstation two default gateways and rely on host timeouts', 'Configure the same real interface IP on both routers'], answer: 0, because: 'A first-hop redundancy protocol presents one virtual gateway; the higher-priority router is master, and tracking the uplink makes it yield to the backup when its upstream path fails — with no change to host configuration.' },
+    console: 'r1',
+    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify with `show vrrp` — r1 should be Master, r2 Backup — then ping srv from h1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.30.0.10', 24, '10.30.0.1'), srv: SRV('srv', '10.30.9.10', 24, '10.30.9.1', { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.30.0.2', 24), eth1: iface('10.30.1.1', 30) }, [{ dest: ip('10.30.9.0'), mask: 24, via: ip('10.30.1.2') }]),
+        r2: R('r2', 'router', { eth0: iface('10.30.0.3', 24), eth1: iface('10.30.2.1', 30) }, [{ dest: ip('10.30.9.0'), mask: 24, via: ip('10.30.2.2') }]),
+        core: R('core', 'router', { eth0: iface('10.30.1.2', 30), eth1: iface('10.30.2.2', 30), eth2: iface('10.30.9.1', 24) }, [{ dest: ip('10.30.0.0'), mask: 24, via: ip('10.30.1.1') }, { dest: ip('10.30.0.0'), mask: 24, via: ip('10.30.2.1') }]),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]), sw9: SW('sw9', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'), L('r1', 'eth1', 'core', 'eth0'), L('r2', 'eth1', 'core', 'eth1'), L('srv', 'eth0', 'sw9', 'p1'), L('core', 'eth2', 'sw9', 'p2')]
+    }),
+    success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Master' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Backup' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'vrrp 1 ip 10.30.0.1'], ['r1', 'vrrp 1 priority 110'], ['r1', 'vrrp 1 preempt'], ['r1', 'vrrp 1 track eth1 decrement 20'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'], ['r2', 'vrrp 1 ip 10.30.0.1'], ['r2', 'vrrp 1 priority 100'], ['r2', 'vrrp 1 preempt'], ['r2', 'end'],
+      ['r1', 'configure terminal'], ['r1', 'interface eth1'], ['r1', 'shutdown'], ['r1', 'end'], ['r2', 'show vrrp'], ['h1', 'ping srv']
+    ]
+  },,
+  { id: 'ccna-vpn-pki-trust', chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
+    title: 'The VPN that won’t authenticate',
+    story: 'The HQ–branch VPN was migrated from a pre-shared key to certificate authentication. Both routers present valid certificates issued by CorpRoot-CA, and both tunnels are configured, but the tunnel stays DOWN. On r1, `ip tunnel` shows the tunnel is pki but not established.',
+    objective: 'Diagnose why certificate authentication is failing and establish the missing trust anchor on r1 so the VPN comes up and h1 can reach srv.',
+    ticket: { id: 'CCNA-017', from: 'Security engineering', priority: 'P2', symptom: 'We moved the site-to-site VPN to certificate auth. The branch brought up their side and trusts our root CA. Our side still shows the tunnel DOWN even though both certs are valid. Nothing reaches the branch LAN.' },
+    diagnose: { q: 'Both endpoints have tunnels and valid certificates from CorpRoot-CA, yet the tunnel will not authenticate. The branch already trusts CorpRoot-CA. What is wrong on r1?', options: ['r1 does not trust the CA (CorpRoot-CA) that issued the branch certificate', 'the pre-shared keys do not match', 'the branch server is powered off'], answer: 0, because: 'Mutual certificate authentication requires each end to trust the CA that signed the other’s certificate. The branch trusts CorpRoot-CA, but r1 has no trust anchor for it, so it rejects the branch certificate.' },
+    console: 'r1',
+    hints: ['Mutual PKI auth needs BOTH ends to trust the other’s issuer — not just one.', 'The branch certificate is issued by CorpRoot-CA. Check what r1 trusts.', 'Add the trust anchor on r1: `ip tunnel trust CorpRoot-CA`, then re-check with `ip tunnel`.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
+        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
+        r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
+        isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')]
+    }),
+    success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'tun0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [['r1', 'ip tunnel trust CorpRoot-CA']]
+  },,
+  { id: 'ccna-bgp-prefix-filtering', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Stop leaking the office network to the ISP',
+    story: 'A customer edge router peers with an upstream provider. During a route-policy change, the ISP began learning the office RFC1918 prefix alongside the customer public DMZ. The provider route to the internet is present, but the NOC has raised a route-leak incident and wants the customer advertisement set tightened without breaking the DMZ or outbound reachability.',
+    objective: 'Apply outbound prefix filtering on the customer edge so only the public DMZ prefix is advertised, apply inbound filtering on the provider-facing peer, verify the leaked private prefix is withdrawn, and confirm users can still reach the external service.',
+    ticket: { id: 'CCNA-018', from: 'NOC · ISP peering', priority: 'P1', symptom: 'Our provider says they are receiving 10.10.10.0/24 from our edge router. That is an internal office subnet and must never leave our AS. The public DMZ and internet access must remain online while we correct the advertisements.' },
+    diagnose: { q: 'The BGP session is Established and the ISP has learned both 10.10.10.0/24 and 198.51.100.0/24. What is the safest correction?', options: ['Apply an outbound prefix-list to the customer neighbor that permits the public DMZ prefix and denies the private office prefix', 'Shut down the BGP session and remove every network statement', 'Change the office subnet to a public address'], answer: 0, because: 'The peering session is healthy; the fault is route policy. Filter advertisements per neighbor so the required public prefix remains available while the private prefix is withdrawn. A broad session shutdown would cause an avoidable outage.' },
+    console: 'edge',
+    hints: ['Run show ip bgp summary on edge and isp, then show ip bgp on the ISP. Separate a healthy session from an incorrect advertised prefix.', 'Build CUSTOMER-OUT on edge. Permit 198.51.100.0/24; explicitly deny 10.10.10.0/24. Attach it outbound to neighbor 203.0.113.1.', 'Build PROVIDER-IN on isp to permit the customer DMZ prefix 198.51.100.0/24 and attach it inbound to 203.0.113.2. Verify the ISP no longer learns 10.10.10.0/24, still learns the DMZ, and hq can ping remote.'],
+    build: () => ({
+      devices: {
+        hq: H('hq','10.10.10.10',24,'10.10.10.1'),
+        dmz: SRV('dmz','198.51.100.10',24,'198.51.100.1',{443:'https',80:'http'}),
+        remote: H('remote','192.0.2.10',24,'192.0.2.1'),
+        edge: Object.assign(R('edge','router',{eth0:iface('10.10.10.1',24),eth1:iface('203.0.113.2',30),eth2:iface('198.51.100.1',24)}),{
+          bgp:{asn:65010,neighbors:[{ip:ip('203.0.113.1'),remoteAs:64500}],networks:['10.10.10.0/24','198.51.100.0/24'],prefixLists:{}}
+        }),
+        isp: Object.assign(R('isp','router',{eth0:iface('203.0.113.1',30),eth1:iface('192.0.2.1',24)},
+          [{dest:ip('10.10.10.0'),mask:24,via:ip('203.0.113.2')}]),{
+          bgp:{asn:64500,neighbors:[{ip:ip('203.0.113.2'),remoteAs:65010}],networks:['192.0.2.0/24'],prefixLists:{}}
+        })
+      },
+      links:[L('hq','eth0','edge','eth0'),L('edge','eth1','isp','eth0'),L('edge','eth2','dmz','eth0'),L('isp','eth1','remote','eth0')]
+    }),
+    success:[
+      {type:'bgp_session',dev:'edge',peer:'isp'},
+      {type:'bgp_route',dev:'edge',cidr:'192.0.2.0/24'},
+      {type:'bgp_route',dev:'isp',cidr:'198.51.100.0/24'},
+      {type:'bgp_route_absent',dev:'isp',cidr:'10.10.10.0/24'},
+      {type:'reachable',a:'hq',b:'remote'}
+    ],
+    solution:[
+      ['edge','enable'],
+      ['edge','bgp prefix-list CUSTOMER-OUT permit 198.51.100.0/24'],
+      ['edge','bgp prefix-list CUSTOMER-OUT deny 10.10.10.0/24'],
+      ['edge','bgp neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out'],
+      ['isp','enable'],
+      ['isp','bgp prefix-list PROVIDER-IN permit 198.51.100.0/24'],
+      ['isp','bgp neighbor 203.0.113.2 prefix-list PROVIDER-IN in'],
+      ['edge','show ip bgp summary'],['edge','show ip bgp advertised-routes 203.0.113.1'],
+      ['isp','show ip bgp'],['isp','show ip route'],['hq','ping remote'],
+      ['edge','enable'],['edge','write memory'],['isp','enable'],['isp','write memory']
+    ]
+  },,
+  { id: 'ccna-port-security-recovery', chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+    title: 'The switch shut the port',
+    story: 'A contractor connected an unmanaged device to the Finance access port. The switch detected an unauthorised source MAC and placed p1 into err-disabled state. The contractor device has been removed and the approved Finance workstation is back on the port, but users still cannot reach the file server.',
+    objective: 'Verify the port-security violation, recover the approved access port without removing its security policy, and confirm the workstation can reach the file server.',
+    ticket: { id: 'CCNA-019', from: 'Service desk · Finance floor', priority: 'P2', symptom: 'The Finance workstation was disconnected after a contractor plugged in an unmanaged device. The device is gone, but the switch port still shows down and the shared drive is unavailable.' },
+    diagnose: { q: 'The interface is err-disabled and show port-security interface p1 reports one violation. The approved workstation is now connected. What is the safest next action?', options: ['Confirm the unauthorised device is removed, inspect the secure MAC and violation evidence, then recover p1 with no shutdown', 'Disable port security permanently so any device can connect', 'Move the workstation to a different VLAN to bypass the port policy'], answer: 0, because: 'Err-disabled with a recorded port-security violation means the switch shut the port after an unauthorised MAC appeared. Once the offending device is removed and the approved endpoint is verified, an operator can administratively recover the port while retaining the secure-MAC policy.' },
+    console: 'sw1',
+    hints: ['Run show port-security interface p1 and confirm the port is err-disabled with a violation count.', 'The approved workstation is already reconnected and its MAC is the secure sticky address. Do not remove the port-security configuration.', 'Enter configuration mode, select p1, run no shutdown, then test reachability from h1 to srv.'],
+    build: () => {
+      const h1 = H('h1', '10.0.1.10', 24);
+      h1.mac = '02:00:00:00:00:10';
+      const sw1 = SW('sw1', [{ n: 'p1' }, { n: 'p2' }]);
+      sw1.ifaces.p1.portSecurity = { enabled: true, maximum: 1, sticky: true, violation: 'shutdown', secureMacs: [h1.mac], stickyMacs: [h1.mac], violations: 1 };
+      sw1.ifaces.p1.errDisabled = true;
+      return {
+        devices: { h1, srv: SRV('srv', '10.0.1.5', 24, null, { 445: 'smb' }), sw1 },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [
+      { type: 'reachable', a: 'h1', b: 'srv' },
+      { type: 'mac_entry', dev: 'sw1', device: 'h1', vlan: 1, port: 'p1' }
+    ],
+    solution: [
+      ['sw1', 'show port-security interface p1'],
+      ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'interface p1'], ['sw1', 'no shutdown'], ['sw1', 'end'],
+      ['h1', 'ping srv']
+    ]
+  },
 ];
 
 module.exports = { ccnaChapters };
