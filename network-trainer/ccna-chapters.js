@@ -456,6 +456,8 @@ const ccnaChapters = [
     success: [{ type: 'port_forward', from: 'outside', public: '198.51.100.1', dport: 443, server: 'app', proto: 'tcp' }],
     solution: [
       ['fw', 'enable'], ['fw', 'configure terminal'],
+      ['fw', 'access-list OUTSIDE_IN extended permit tcp any host 198.51.100.1 eq 443'],
+      ['fw', 'access-group OUTSIDE_IN in interface outside'],
       ['fw', 'object network WEB-SERVER'], ['fw', 'host 10.20.0.10'],
       ['fw', 'nat (inside,outside) static interface service tcp 443 443'],
       ['fw', 'end'], ['fw', 'show nat']
