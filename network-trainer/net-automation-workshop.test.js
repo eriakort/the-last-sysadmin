@@ -21,3 +21,32 @@ console.log('Network automation workshop unit tests passed.');
  assert.strictEqual(W.restoreSnapshot(lab.net,null),false,'invalid snapshots must be rejected');
 }
 console.log('Configuration snapshot, diff, compliance and rollback tests passed.');
+
+
+{
+ const lab=W.createLab('controller-baseline');
+ const inv=W.inventory(lab.net),json=W.inventoryJSON(lab.net);
+ assert.strictEqual(W.validateIntent(json).valid,true,'inventory JSON should satisfy the intent schema');
+ assert.strictEqual(W.validateIntent('{bad json').valid,false,'malformed JSON must be rejected');
+ assert.strictEqual(W.validateIntent({...inv,schemaVersion:2}).valid,false,'unsupported schema versions must be rejected');
+ const request=W.buildDeploymentRequest('controller-baseline'),cache={};
+ assert.strictEqual(W.validateDeploymentRequest(request).valid,true,'known deployment request should validate');
+ const first=W.executeDeployment(lab,request,cache);
+ assert.strictEqual(first.status,202);assert.strictEqual(first.body.accepted,true);
+ assert.strictEqual(W.evaluate('controller-baseline',lab.net).passed,true,'controller baseline should satisfy all checks');
+ const replay=W.executeDeployment(lab,request,cache);
+ assert.strictEqual(replay.status,200);assert.strictEqual(replay.body.replayed,true,'same idempotency key must not redeploy');
+ const unsafe=JSON.parse(JSON.stringify(request));unsafe.body.steps[0].device='outside-scope';
+ assert.strictEqual(W.validateDeploymentRequest(unsafe).valid,false,'out-of-scope devices must be rejected');
+}
+{
+ const lab=W.createLab('json-vlan-rollout');
+ for(const step of W.getPlaybook('json-vlan-rollout').steps)runAll(lab,step.device,step.commands);
+ assert.strictEqual(W.evaluate('json-vlan-rollout',lab.net).passed,true,'JSON VLAN rollout should pass verification');
+}
+{
+ const lab=W.createLab('controller-ospf-rollout');
+ const request=W.buildDeploymentRequest('controller-ospf-rollout');
+ assert.strictEqual(W.executeDeployment(lab,request,{}).status,202);
+ assert.strictEqual(W.evaluate('controller-ospf-rollout',lab.net).passed,true,'controller OSPF rollout should converge');
+}
