@@ -17,11 +17,10 @@ const targets = [
   {
     label: 'Network Trainer',
     file: 'network-trainer/index.html',
-    // The CCNA advanced-routing/security batch adds four complete, tested labs.
-    // Keep the increase tightly bounded to the measured bundle growth; Brotli
-    // remains the tighter guard against sustained bundle growth.
-    gzipBudget: 230 * 1024,
-    brotliBudget: 183 * 1024
+    // The CCNA automation/programmability batch adds tested controller workflows.
+    // Keep the transfer-size ceiling bounded with modest headroom for this batch.
+    gzipBudget: 234 * 1024,
+    brotliBudget: 186 * 1024
   }
 ];
 
