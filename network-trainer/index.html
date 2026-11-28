@@ -6342,7 +6342,7 @@ const ccnaChapters = [
       ['r1', '30 permit icmp any host 10.0.20.10'],
       ['r1', 'exit'], ['r1', 'interface eth0'],
       ['r1', 'ip access-group SERVER-EDGE in'], ['r1', 'end'],
-      ['h1', 'ping 10.0.20.10'], ['h1', 'curl https://10.0.20.10'],
+      ['h1', 'ping 10.0.20.10'], ['h1', 'nmap 10.0.20.10'],
       ['h1', 'telnet 10.0.20.10'], ['r1', 'show access-lists']
     ]
   }
