@@ -580,7 +580,7 @@ const ccnaChapters = [
   },
   { id: 'ccna-bgp-prefix-filtering', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'Stop leaking the office network to the ISP',
-    story: 'The ISP is learning the office's private prefix as well as the public DMZ route. Tighten BGP policy without breaking the DMZ or internet access.',
+    story: "The ISP is learning the office's private prefix as well as the public DMZ route. Tighten BGP policy without breaking the DMZ or internet access.",
     objective: 'Filter BGP advertisements so only the public DMZ is exported; verify the private route is withdrawn and internet reachability remains.',
     ticket: { id: 'CCNA-018', from: 'NOC · ISP peering', priority: 'P1', symptom: 'The ISP receives private 10.10.10.0/24 from our AS. Withdraw it while preserving the public DMZ and internet access.' },
     diagnose: { q: 'BGP is Established, but the ISP learns both private and public prefixes. What should you change?', options: ['Apply an outbound prefix-list permitting the public DMZ and denying the private office prefix', 'Shut down BGP and remove all network statements', 'Renumber the office with public addresses'], answer: 0, because: 'The session is healthy; correct per-neighbor route policy. Keep the public DMZ route and withdraw the private prefix without disrupting peering.' },
