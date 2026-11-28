@@ -67,8 +67,24 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /* ---------- persistence ---------- */
-function loadProg() { try { const p = JSON.parse(localStorage.getItem('nettrainer') || '{}'); return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0 }; } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {} }; } }
-function saveProg() { try { localStorage.setItem('nettrainer', JSON.stringify(PROG)); } catch (e) {} }
+function loadProg() {
+  const key = ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network';
+  try {
+    let raw = localStorage.getItem(key);
+    if (!raw) {
+      const legacy = JSON.parse(localStorage.getItem('nettrainer') || '{}');
+      if (ACTIVE_TRACK_ID === 'ccna') {
+        const ids = new Set(chapters.map(m => m.id));
+        const done = Object.fromEntries(Object.entries(legacy.done || {}).filter(([id, value]) => ids.has(id) && value));
+        const ticketIds = new Set(chapters.map((m, i) => (m.ticket && m.ticket.id) || ('NET-' + String(i + 1).padStart(4, '0'))));
+        raw = JSON.stringify({ done, xp: Object.keys(done).length * 100, theme: legacy.theme || '', journal: [], configArchives: [], tickets: Object.fromEntries(Object.entries(legacy.tickets || {}).filter(([id]) => ticketIds.has(id))), changes: [], designAcademy: {}, automationWorkshop: {}, changeSequence: 0 });
+      } else raw = JSON.stringify(legacy);
+    }
+    const p = JSON.parse(raw);
+    return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0 };
+  } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {} }; }
+}
+function saveProg() { try { localStorage.setItem(ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network', JSON.stringify(PROG)); } catch (e) {} }
 const rankFor = xp => { let r = RANKS[0][1]; for (const [t, n] of RANKS) if (xp >= t) r = n; return r; };
 function applyTheme(t) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); PROG.theme = t; saveProg(); }
 
@@ -290,7 +306,7 @@ function dashboardSnapshot() {
     solved: chapters.filter(c => PROG.done[c.id]).length, total: chapters.length
   };
 }
-const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes']);
+const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes', 'ccna-domains', 'ccna-labs']);
 function workspaceViewFromUrl() {
   const requested = new URLSearchParams(window.location.search).get('view');
   return WORKSPACE_VIEWS.has(requested) ? requested : 'overview';
@@ -305,8 +321,8 @@ function showWorkspaceView(view, options = {}) {
     if (historyMode === 'replace') window.history.replaceState({ networkWorkspaceView: view }, '', url);
     else if (current !== view) window.history.pushState({ networkWorkspaceView: view }, '', url);
   }
-  const overview = $('#overview'), incidents = $('#incidentsView'), infrastructure = $('#infrastructureView'), protocols = $('#protocolsView'), design = $('#designView'), automation = $('#automationView'), knowledge = $('#knowledgeView'), journal = $('#journalView'), changes = $('#changeView'), cols = $('#cols');
-  if (!overview || !incidents || !infrastructure || !protocols || !design || !automation || !knowledge || !journal || !changes || !cols) return;
+  const overview = $('#overview'), incidents = $('#incidentsView'), infrastructure = $('#infrastructureView'), protocols = $('#protocolsView'), design = $('#designView'), automation = $('#automationView'), knowledge = $('#knowledgeView'), journal = $('#journalView'), changes = $('#changeView'), ccnaDomains = $('#ccnaDomainsView'), ccnaLabs = $('#ccnaLabsView'), cols = $('#cols');
+  if (!overview || !incidents || !infrastructure || !protocols || !design || !automation || !knowledge || !journal || !changes || !ccnaDomains || !ccnaLabs || !cols) return;
   overview.hidden = view !== 'overview';
   incidents.hidden = view !== 'incidents';
   infrastructure.hidden = view !== 'infrastructure';
@@ -316,6 +332,8 @@ function showWorkspaceView(view, options = {}) {
   knowledge.hidden = view !== 'knowledge';
   journal.hidden = view !== 'journal';
   changes.hidden = view !== 'changes';
+  ccnaDomains.hidden = view !== 'ccna-domains';
+  ccnaLabs.hidden = view !== 'ccna-labs';
   cols.hidden = view !== 'workbench' && view !== 'build';
   // The floating console is explicitly minimized when leaving the workbench; its
   // restore action remains available from the fixed top-bar "Build ▾" menu.
@@ -327,6 +345,8 @@ function showWorkspaceView(view, options = {}) {
   const buildButton = $('#btnBuild');
   if (buildButton) { if (view === 'build') buildButton.setAttribute('aria-current', 'page'); else buildButton.removeAttribute('aria-current'); }
   if (view === 'overview') renderOverview();
+  if (view === 'ccna-domains') renderCCNADomains();
+  if (view === 'ccna-labs') renderCCNALabs();
   if (view === 'workbench') setTimeout(() => $('#tin') && $('#tin').focus(), 0);
   if (view === 'incidents') renderIncidentCenter();
   if (view === 'infrastructure') renderInfrastructureView();
@@ -342,7 +362,57 @@ const CROSS_TRACK_KEY = 'lsa-cross-track-web-availability-v1';
 function crossTrackProgress() { try { const value = JSON.parse(localStorage.getItem(CROSS_TRACK_KEY) || '{}'); return value && typeof value === 'object' ? value : {}; } catch (e) { return {}; } }
 function markCrossTrackProgress(track) { const value = crossTrackProgress(); value[track] = true; value.updatedAt = new Date().toISOString(); try { localStorage.setItem(CROSS_TRACK_KEY, JSON.stringify(value)); } catch (e) {} }
 
+function ensureTrackInterfaceStyles() {\n  if (document.getElementById('trackInterfaceStyles')) return;\n  const style = document.createElement('style'); style.id = 'trackInterfaceStyles';\n  style.textContent = "body.ccna-track #top{background:linear-gradient(110deg,#102338,#142b43);border-bottom-color:#315577}\nbody.ccna-track .nav-brand-mark{background:#173b5b;color:#8bd5ff;border-color:#3b82a8}\nbody.ccna-track #navRail{background:#101f31;border-right-color:#29435f}\nbody.ccna-track .nav-section,body.ccna-track .nav-foot{color:#86a8c7}\nbody.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#3678a4;color:#e5f4ff}\n.ccna-page{max-width:1500px;margin:0 auto;padding:clamp(18px,3vw,34px);display:grid;gap:22px;color:var(--ink)}\n.ccna-hero{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(22px,4vw,38px);border:1px solid #315577;border-radius:16px;background:radial-gradient(circle at 85% 20%,#25618b66,transparent 36%),linear-gradient(125deg,#142c45,#102033)}\n.ccna-kicker{display:block;color:#78c7f5;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}\n.ccna-hero h1,.ccna-page-heading h1{font-size:clamp(27px,4vw,40px);line-height:1.12;margin:7px 0 10px;color:#eff8ff}\n.ccna-hero p,.ccna-page-heading p{max-width:70ch;margin:0;color:#bfd2e4}\n.ccna-hero-mark{display:grid;place-items:center;flex:none;width:116px;height:116px;border:2px solid #65b8e8;border-radius:22px;color:#8bd5ff;font:800 25px/1 system-ui;transform:rotate(3deg);box-shadow:0 12px 35px #06132188}\n.ccna-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}\n.ccna-summary article,.ccna-domain-card,.ccna-mission-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:16px;min-width:0}\n.ccna-summary article>span,.ccna-summary article>small{display:block;color:var(--muted);font-size:12px}\n.ccna-summary strong{display:block;font:700 26px var(--f-display);margin:5px 0}.ccna-summary strong small{font-size:14px;color:var(--muted)}\n.ccna-progress{height:7px;background:var(--led-off);border-radius:9px;overflow:hidden;margin-top:8px}.ccna-progress i{display:block;height:100%;background:#38a9e8;border-radius:9px}\n.ccna-actions{display:flex;gap:9px;flex-wrap:wrap}.ccna-section{display:grid;gap:12px}\n.ccna-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ccna-section-head h2{margin:3px 0;font:700 21px var(--f-display)}.ccna-section-head p{margin:0;color:var(--muted);font-size:12px}\n.ccna-domain-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.ccna-domain-card h3,.ccna-mission-card h3{margin:7px 0;font:700 16px var(--f-display)}\n.ccna-domain-card p,.ccna-mission-card p{color:var(--muted);font-size:12px;margin:8px 0 12px}.ccna-domain-count,.ccna-mission-meta{color:var(--muted);font:11px var(--f-mono)}\n.ccna-featured{max-width:650px}.ccna-mission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:11px}.ccna-mission-meta{display:flex;justify-content:space-between;gap:8px}.ccna-state.is-done{color:var(--good)}\n.ccna-lab-toolbar{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;padding:10px 0;border-bottom:1px solid var(--line)}.ccna-page-heading{padding:8px 0 4px}\n@media(max-width:700px){.ccna-summary{grid-template-columns:1fr}.ccna-hero-mark{width:76px;height:76px;font-size:18px}.ccna-hero{align-items:flex-start}}";\n  document.head.appendChild(style);\n}\n\nfunction ccnaDomainGroups() {
+  const groups = new Map();
+  chapters.forEach((mission, index) => {
+    const domain = mission.domain || mission.chapter || 'CCNA practice';
+    if (!groups.has(domain)) groups.set(domain, []);
+    groups.get(domain).push({ mission, index });
+  });
+  return [...groups.entries()].map(([name, missions]) => ({ name, missions }));
+}
+function ccnaMissionCard(item) {
+  const mission = item.mission, index = item.index, done = !!PROG.done[mission.id];
+  return `<article class="ccna-mission-card"><div class="ccna-mission-meta"><span>${esc(mission.ticket && mission.ticket.id || 'PRACTICE')}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div><h3>${esc(mission.title)}</h3><p>${esc(mission.objective || mission.story || '')}</p><button class="btn sm ${done ? '' : 'primary'}" data-ccna-mission="${index}">${done ? 'Review lab' : 'Start lab'} →</button></article>`;
+}
+function wireCCNAMissionButtons(root) {
+  root.querySelectorAll('[data-ccna-mission]').forEach(button => button.addEventListener('click', () => {
+    const index = Number(button.dataset.ccnaMission);
+    if (Number.isInteger(index) && chapters[index]) reloadMission(index);
+  }));
+}
+function renderCCNADashboard() {
+  const root = $('#overview'); if (!root) return;
+  const groups = ccnaDomainGroups(), done = chapters.filter(m => PROG.done[m.id]).length;
+  const next = chapters.findIndex(m => !PROG.done[m.id]), pct = chapters.length ? Math.round(done / chapters.length * 100) : 0;
+  root.innerHTML = `
+    <div class="ccna-page">
+      <header class="ccna-hero"><div><span class="ccna-kicker">Cisco Certified Network Associate · 200-301</span><h1>CCNA Learning Centre</h1><p>A dedicated exam-preparation environment: study the exam domains, practise configuration and troubleshooting, and track your progress through hands-on labs.</p></div><div class="ccna-hero-mark" aria-hidden="true">CCNA</div></header>
+      <section class="ccna-summary"><article><span>Practice labs completed</span><strong>${done}<small> / ${chapters.length}</small></strong></article><article><span>Overall lab progress</span><strong>${pct}%</strong><div class="ccna-progress"><i style="width:${pct}%"></i></div></article><article><span>Learning points</span><strong>${PROG.xp} XP</strong><small>${esc(rankFor(PROG.xp))}</small></article></section>
+      <div class="ccna-actions"><button class="btn primary" id="ccnaContinue">${next >= 0 ? 'Continue learning →' : 'Review completed labs →'}</button><button class="btn" id="ccnaDomains">Explore exam domains</button><button class="btn" id="ccnaLabs">Browse practice labs</button></div>
+      <section class="ccna-section"><div class="ccna-section-head"><div><span class="ccna-kicker">Exam curriculum</span><h2>Exam domains</h2></div><button class="text-action" id="ccnaAllDomains">View all →</button></div><div class="ccna-domain-grid">${groups.map(group => { const complete = group.missions.filter(x => PROG.done[x.mission.id]).length; const total = group.missions.length; return `<article class="ccna-domain-card"><span class="ccna-domain-count">${complete}/${total} labs</span><h3>${esc(group.name)}</h3><div class="ccna-progress"><i style="width:${total ? Math.round(complete / total * 100) : 0}%"></i></div><p>${total} hands-on practice ${total === 1 ? 'lab' : 'labs'} in this domain</p></article>`; }).join('')}</div></section>
+      <section class="ccna-section"><div class="ccna-section-head"><div><span class="ccna-kicker">Recommended next</span><h2>${next >= 0 ? 'Pick up where you left off' : 'All current labs completed'}</h2></div></div><div class="ccna-featured">${next >= 0 ? ccnaMissionCard({mission:chapters[next],index:next}) : '<p>You have completed every currently available CCNA lab. Revisit any exercise to strengthen your skills.</p>'}</div></section>
+    </div>`;
+  root.querySelector('#ccnaContinue')?.addEventListener('click', () => reloadMission(next >= 0 ? next : 0));
+  ['ccnaDomains','ccnaAllDomains'].forEach(id => root.querySelector('#'+id)?.addEventListener('click', () => showWorkspaceView('ccna-domains')));
+  root.querySelector('#ccnaLabs')?.addEventListener('click', () => showWorkspaceView('ccna-labs'));
+  wireCCNAMissionButtons(root);
+}
+function renderCCNADomains() {
+  const root = $('#ccnaDomainsView'); if (!root) return;
+  const groups = ccnaDomainGroups();
+  root.innerHTML = `<div class="ccna-page"><header class="ccna-page-heading"><span class="ccna-kicker">CCNA 200-301 curriculum</span><h1>Exam domains</h1><p>Work through the exam objectives using practical, simulator-based exercises.</p></header>${groups.map(group => { const complete = group.missions.filter(x => PROG.done[x.mission.id]).length; return `<section class="ccna-section"><div class="ccna-section-head"><div><h2>${esc(group.name)}</h2><p>${complete} of ${group.missions.length} labs completed</p></div></div><div class="ccna-mission-grid">${group.missions.map(ccnaMissionCard).join('')}</div></section>`; }).join('')}</div>`;
+  wireCCNAMissionButtons(root);
+}
+function renderCCNALabs() {
+  const root = $('#ccnaLabsView'); if (!root) return;
+  const done = chapters.filter(m => PROG.done[m.id]).length;
+  root.innerHTML = `<div class="ccna-page"><header class="ccna-page-heading"><span class="ccna-kicker">Hands-on simulator practice</span><h1>Practice labs</h1><p>Choose an exercise, investigate the scenario, configure the devices and verify the outcome.</p></header><div class="ccna-lab-toolbar"><span>${chapters.length} available labs</span><span>${done} completed</span></div><div class="ccna-mission-grid">${chapters.map((mission,index)=>ccnaMissionCard({mission,index})).join('')}</div></div>`;
+  wireCCNAMissionButtons(root);
+}
+
 function renderOverview() {
+  if (ACTIVE_TRACK_ID === 'ccna') return renderCCNADashboard();
   const root = $('#overview'); if (!root || !RUN) return;
   const d = dashboardSnapshot();
   const count = status => d.devices.filter(x => x.status === status).length;
