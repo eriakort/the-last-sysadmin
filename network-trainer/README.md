@@ -441,3 +441,8 @@ The Build canvas includes selectable drawing tools for straight lines, direction
 ## CCNA 200-301 practice track
 
 The CCNA Practice Track is a subsection of Network Sysadmin and reuses the same deterministic simulator, CLI, mission runner, and browser-local progress store. Open **CCNA Practice Track** in the Network workspace navigation (or use `?track=ccna`). Its initial practice set is organised around Network Fundamentals, Network Access, and IP Connectivity. The track is an independent curriculum view; it does not replace the general Network Sysadmin incident queue or existing learner progress. The simulator is an educational IOS-style subset, not Cisco IOS/IOS XE software or an exam replica. Each mission's reference solution is covered by the Network mission regression suite.
+
+
+## CCNA Network Access practice expansion
+
+The selectable CCNA 200-301 track now includes hands-on Network Access practice for trunk allowed-VLAN troubleshooting, spanning-tree root election and loop prevention, and LACP EtherChannel formation. Each exercise uses the Cisco-style CLI, a seeded topology, a diagnosis gate, and a tested reference solution. These are deterministic simulator exercises, not Cisco IOS images or live equipment.
