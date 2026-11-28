@@ -37,9 +37,14 @@ const BUILD = fs.readFileSync(path.join(process.cwd(), 'src/version.txt'), 'utf8
   else fail('About does not clearly explain the app purpose and simulation boundary');
   await page.locator('#aboutDone').click();
 
-  if (await page.locator('nav.apptabs a[title]').count() === 3 && await page.locator('#btnNew').getAttribute('title'))
-    ok('primary navigation and destructive action provide tooltips');
-  else fail('navigation tooltips are missing');
+  const primaryTabs = page.locator('nav.apptabs a[title]');
+  const primaryLabels = (await primaryTabs.allTextContents()).map(text => text.trim());
+  if (await primaryTabs.count() === 2 &&
+      primaryLabels.some(label => label.includes('Linux Sysadmin')) &&
+      primaryLabels.some(label => label.includes('Network Sysadmin')) &&
+      await page.locator('#btnNew').getAttribute('title'))
+    ok('two primary application tabs and destructive action provide tooltips');
+  else fail('primary navigation should expose only Linux Sysadmin and Network Sysadmin with tooltips');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);
