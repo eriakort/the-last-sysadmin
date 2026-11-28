@@ -70,21 +70,44 @@ const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s 
 function loadProg() {
   const key = ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network';
   try {
-    let raw = localStorage.getItem(key);
-    if (!raw) {
-      const legacy = JSON.parse(localStorage.getItem('nettrainer') || '{}');
-      if (ACTIVE_TRACK_ID === 'ccna') {
-        const ids = new Set(chapters.map(m => m.id));
-        const done = Object.fromEntries(Object.entries(legacy.done || {}).filter(([id, value]) => ids.has(id) && value));
-        const ticketIds = new Set(chapters.map((m, i) => (m.ticket && m.ticket.id) || ('NET-' + String(i + 1).padStart(4, '0'))));
-        raw = JSON.stringify({ done, xp: Object.keys(done).length * 100, theme: legacy.theme || '', journal: [], configArchives: [], tickets: Object.fromEntries(Object.entries(legacy.tickets || {}).filter(([id]) => ticketIds.has(id))), changes: [], designAcademy: {}, automationWorkshop: {}, changeSequence: 0 });
-      } else raw = JSON.stringify(legacy);
+    const legacy = JSON.parse(localStorage.getItem('nettrainer') || '{}');
+    const raw = localStorage.getItem(key);
+    let p;
+    if (raw) p = JSON.parse(raw);
+    else if (ACTIVE_TRACK_ID === 'ccna') {
+      const ids = new Set(chapters.map(m => m.id));
+      const done = Object.fromEntries(Object.entries(legacy.done || {}).filter(([id, value]) => ids.has(id) && value));
+      const ticketIds = new Set(chapters.map((m, i) => (m.ticket && m.ticket.id) || ('NET-' + String(i + 1).padStart(4, '0'))));
+      p = { done, xp: Object.keys(done).length * 100, theme: legacy.theme || '', journal: [], configArchives: [], tickets: Object.fromEntries(Object.entries(legacy.tickets || {}).filter(([id]) => ticketIds.has(id))), changes: [], designAcademy: {}, automationWorkshop: {}, changeSequence: 0 };
+    } else p = legacy;
+
+    if (ACTIVE_TRACK_ID === 'network') {
+      // Keep the legacy key as a network-only compatibility mirror for Linux
+      // integrated learning and older classroom/browser workflows.
+      const ids = new Set(chapters.map(m => m.id));
+      const done = Object.fromEntries(Object.entries(legacy.done || {}).filter(([id, value]) => ids.has(id) && value));
+      const ticketIds = new Set(chapters.map((m, i) => (m.ticket && m.ticket.id) || ('NET-' + String(i + 1).padStart(4, '0'))));
+      const tickets = Object.fromEntries(Object.entries(legacy.tickets || {}).filter(([id]) => ticketIds.has(id)));
+      const legacyJournal = Array.isArray(legacy.journal) ? legacy.journal : [];
+      const currentJournal = Array.isArray(p.journal) ? p.journal : [];
+      p = {
+        ...p,
+        done: { ...p.done, ...done },
+        xp: Math.max(Number(p.xp) || 0, Number(legacy.xp) || 0),
+        journal: legacyJournal.length >= currentJournal.length ? legacyJournal : currentJournal,
+        tickets: { ...tickets, ...(p.tickets || {}) }
+      };
     }
-    const p = JSON.parse(raw);
     return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0 };
   } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {} }; }
 }
-function saveProg() { try { localStorage.setItem(ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network', JSON.stringify(PROG)); } catch (e) {} }
+function saveProg() {
+  try {
+    const serialized = JSON.stringify(PROG);
+    localStorage.setItem(ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network', serialized);
+    if (ACTIVE_TRACK_ID === 'network') localStorage.setItem('nettrainer', serialized);
+  } catch (e) {}
+}
 const rankFor = xp => { let r = RANKS[0][1]; for (const [t, n] of RANKS) if (xp >= t) r = n; return r; };
 function applyTheme(t) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); PROG.theme = t; saveProg(); }
 
