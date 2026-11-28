@@ -5933,6 +5933,52 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-extended-acl',
+    chapter: 'CCNA · Security Fundamentals',
+    track: 'ccna',
+    domain: '5.0 Security Fundamentals',
+    title: 'Filter application access with an extended ACL',
+    story: 'A campus application must remain available to the IT admin workstation, while the guest workstation must be denied HTTPS access. Both networks currently reach the server because the edge router has no traffic filter.',
+    objective: 'Create an extended ACL that permits HTTPS from the admin host, denies HTTPS from the guest host, permits other IP traffic, and apply it outbound on the server-facing interface.',
+    ticket: { id: 'CCNA-010', from: 'Network security lab', priority: 'P1', symptom: 'Guest devices can open the internal management portal, which should be restricted to IT.' },
+    diagnose: { q: 'Which ACL type can match both source and destination addresses plus TCP destination port 443?', options: ['Extended ACL', 'Standard ACL', 'VLAN access port'], answer: 0, because: 'Extended ACLs can match protocol, source, destination and TCP/UDP ports, allowing precise application access control.' },
+    console: 'r1',
+    hints: ['Use an extended named ACL so you can express host-specific source and destination matches.', 'Order matters: permit the admin HTTPS flow before denying guest HTTPS.', 'Apply WEB-ACCESS outbound on r1 eth2, then verify admin reachability and guest HTTPS is blocked.'],
+    build: () => ({
+      devices: {
+        admin: H('admin', '10.10.10.10', 24, '10.10.10.1'),
+        guest: H('guest', '10.10.20.10', 24, '10.10.20.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https', 22: 'ssh' }),
+        r1: R('r1', 'router', {
+          eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24), eth2: iface('10.0.50.1', 24)
+        }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }]),
+        sw3: SW('sw3', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [
+        L('admin', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('guest', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2'),
+        L('app', 'eth0', 'sw3', 'p1'), L('r1', 'eth2', 'sw3', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'reachable', a: 'admin', b: 'app' },
+      { type: 'acl_blocks', src: 'guest', dst: '10.0.50.10', proto: 'tcp', dport: 443 }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'ip access-list extended WEB-ACCESS'],
+      ['r1', 'permit tcp host 10.10.10.10 host 10.0.50.10 eq 443'],
+      ['r1', 'deny tcp host 10.10.20.10 host 10.0.50.10 eq 443'],
+      ['r1', 'permit ip any any'], ['r1', 'exit'],
+      ['r1', 'interface eth2'], ['r1', 'ip access-group WEB-ACCESS out'], ['r1', 'end'],
+      ['r1', 'show access-lists']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
