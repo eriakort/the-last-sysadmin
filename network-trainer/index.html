@@ -6149,7 +6149,7 @@ const ccnaChapters = [
     story: 'The branch uses 10.30.0.1 as its gateway, but only r1 owns it. Configure vendor-neutral VRRP so r2 takes over if r1 or its uplink fails.',
     objective: 'Configure VRRP group 1 on both routers; prefer r1 (110), keep r2 at 100, track r1 eth1, then verify failover and host reachability.',
     ticket: { id: 'CCNA-016', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Gateway failover is missing when r1 or its uplink fails. Restore automatic, vendor-neutral failover without changing host settings.' },
-    diagnose: { q: 'Which first-hop protocol gives hosts one virtual gateway that survives router or uplink failure?', options: ['VRRP shares one virtual IP; tracking lowers r1 priority when its uplink fails', 'Give hosts two gateways and rely on timeouts', 'Assign the same real IP to both routers'], answer: 0, because: 'VRRP elects the higher-priority router as master. Tracking lowers r1's priority on uplink failure so r2 takes over; hosts keep the same gateway.' },
+    diagnose: { q: 'Which first-hop protocol gives hosts one virtual gateway that survives router or uplink failure?', options: ['VRRP shares one virtual IP; tracking lowers r1 priority when its uplink fails', 'Give hosts two gateways and rely on timeouts', 'Assign the same real IP to both routers'], answer: 0, because: "VRRP elects the higher-priority router as master. Tracking lowers r1's priority on uplink failure so r2 takes over; hosts keep the same gateway." },
     console: 'r1',
     hints: ['On each router enter `enable`, `configure terminal`, `interface eth0`.', 'Set `vrrp 1 ip 10.30.0.1` on both; set r1 priority 110 and track eth1, and r2 priority 100.', 'Check `show vrrp`, shut r1 eth1, confirm r2 becomes Master, then ping srv from h1.'],
     build: () => ({
@@ -6185,9 +6185,9 @@ const ccnaChapters = [
     story: 'The HQ–branch VPN now uses certificates from CorpRoot-CA. Both certificates are valid, but the tunnel remains down because r1 lacks a required trust anchor.',
     objective: 'Add the missing CA trust on r1, establish the VPN, and restore h1-to-srv connectivity.',
     ticket: { id: 'CCNA-017', from: 'Security engineering', priority: 'P2', symptom: 'Certificate VPN is down despite valid certificates; the branch trusts our CA, but HQ cannot reach the branch LAN.' },
-    diagnose: { q: 'Both certificates are valid and the branch trusts CorpRoot-CA. What is missing on r1?', options: ['r1 does not trust CorpRoot-CA, the branch certificate issuer', 'The pre-shared keys differ', 'The branch server is offline'], answer: 0, because: 'Each peer must trust the other's issuing CA. The branch trusts CorpRoot-CA; r1 does not, so it rejects the certificate.' },
+    diagnose: { q: 'Both certificates are valid and the branch trusts CorpRoot-CA. What is missing on r1?', options: ['r1 does not trust CorpRoot-CA, the branch certificate issuer', 'The pre-shared keys differ', 'The branch server is offline'], answer: 0, because: "Each peer must trust the other's issuing CA. The branch trusts CorpRoot-CA; r1 does not, so it rejects the certificate." },
     console: 'r1',
-    hints: ['Both peers must trust the other's certificate issuer.', 'Check which CAs r1 trusts; the branch uses CorpRoot-CA.', 'Run `ip tunnel trust CorpRoot-CA` on r1, then verify `ip tunnel`.'],
+    hints: ["Both peers must trust the other's certificate issuer.", 'Check which CAs r1 trusts; the branch uses CorpRoot-CA.', 'Run `ip tunnel trust CorpRoot-CA` on r1, then verify `ip tunnel`.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
