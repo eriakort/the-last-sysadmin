@@ -95,7 +95,7 @@ const ccnaChapters = [
     ]
   }
 
-
+,
   { id: 'ccna-trunk-allowed-vlan',
     chapter: 'CCNA · Network Access',
     track: 'ccna',
