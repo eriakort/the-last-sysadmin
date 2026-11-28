@@ -71,6 +71,18 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
     ok('navigation and workbench reflow for a mobile viewport');
   else fail('mobile shell layout is incorrect: rail=' + JSON.stringify(railBox) + ', main=' + JSON.stringify(mainBox));
 
+  const rootPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await rootPage.goto('file://' + path.join(process.cwd(), '..', 'index.html'), { waitUntil: 'load' });
+  const rootTabs = rootPage.locator('nav.apptabs a.apptab');
+  const rootLabels = (await rootTabs.allTextContents()).map(text => text.trim());
+  if (await rootTabs.count() === 2 &&
+      rootLabels.some(label => label.includes('Linux Sysadmin')) &&
+      rootLabels.some(label => label.includes('Network Sysadmin')) &&
+      !rootLabels.some(label => label.includes('CCNA')))
+    ok('top-level application navigation contains only Linux Sysadmin and Network Sysadmin');
+  else fail('top-level application navigation should contain only Linux and Network Sysadmin: ' + rootLabels.join(' | '));
+  await rootPage.close();
+
   const ccnaPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   ccnaPage.on('pageerror', e => errors.push('CCNA: ' + e.message));
   await ccnaPage.goto(URL + '?track=ccna', { waitUntil: 'load' });
