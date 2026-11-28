@@ -523,12 +523,12 @@ const ccnaChapters = [
   // Advanced routing and security practice imported into the dedicated CCNA track.
   { id: 'ccna-vrrp-failover', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'One gateway, two routers (VRRP)',
-    story: 'The office LAN 10.30.0.0/24 is served by two routers, r1 and r2, both reachable to the core and the server farm. Hosts use a single default gateway 10.30.0.1, but today that address lives on r1 alone — if r1 or its uplink fails, the office is stranded even though r2 is healthy. Standardize on VRRP (the branch is multi-vendor, so HSRP is off the table).',
-    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 preferred (priority 110) and r2 the backup (priority 100), with r1 tracking eth1. Simulate an uplink failure and verify r2 becomes master while h1 retains reachability.',
-    ticket: { id: 'CCNA-016', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Whenever r1 reboots or loses its uplink, the whole office drops off — workstations keep sending to the same gateway and the backup router never takes over. We need automatic first-hop failover without touching every workstation, and it has to be vendor-neutral.' },
-    diagnose: { q: 'Both routers sit on the user LAN, but hosts only have one default gateway. What presents a single gateway address that survives a router or uplink failure?', options: ['A VRRP group sharing one virtual IP on both routers, with r1 tracking its uplink so its priority drops on failure', 'Give each workstation two default gateways and rely on host timeouts', 'Configure the same real interface IP on both routers'], answer: 0, because: 'A first-hop redundancy protocol presents one virtual gateway; the higher-priority router is master, and tracking the uplink makes it yield to the backup when its upstream path fails — with no change to host configuration.' },
+    story: 'The branch uses 10.30.0.1 as its gateway, but only r1 owns it. Configure vendor-neutral VRRP so r2 takes over if r1 or its uplink fails.',
+    objective: 'Configure VRRP group 1 on both routers; prefer r1 (110), keep r2 at 100, track r1 eth1, then verify failover and host reachability.',
+    ticket: { id: 'CCNA-016', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Gateway failover is missing when r1 or its uplink fails. Restore automatic, vendor-neutral failover without changing host settings.' },
+    diagnose: { q: 'Which first-hop protocol gives hosts one virtual gateway that survives router or uplink failure?', options: ['VRRP shares one virtual IP; tracking lowers r1 priority when its uplink fails', 'Give hosts two gateways and rely on timeouts', 'Assign the same real IP to both routers'], answer: 0, because: 'VRRP elects the higher-priority router as master. Tracking lowers r1's priority on uplink failure so r2 takes over; hosts keep the same gateway.' },
     console: 'r1',
-    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify r1 is initially Master and r2 Backup with `show vrrp`. Then shut r1 eth1, confirm r2 becomes Master, and test h1-to-srv reachability.'],
+    hints: ['On each router enter `enable`, `configure terminal`, `interface eth0`.', 'Set `vrrp 1 ip 10.30.0.1` on both; set r1 priority 110 and track eth1, and r2 priority 100.', 'Check `show vrrp`, shut r1 eth1, confirm r2 becomes Master, then ping srv from h1.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.30.0.10', 24, '10.30.0.1'), srv: SRV('srv', '10.30.9.10', 24, '10.30.9.1', { 443: 'https' }),
@@ -559,12 +559,12 @@ const ccnaChapters = [
   },
   { id: 'ccna-vpn-pki-trust', chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
     title: 'The VPN that won’t authenticate',
-    story: 'The HQ–branch VPN was migrated from a pre-shared key to certificate authentication. Both routers present valid certificates issued by CorpRoot-CA, and both tunnels are configured, but the tunnel stays DOWN. On r1, `ip tunnel` shows the tunnel is pki but not established.',
-    objective: 'Diagnose why certificate authentication is failing and establish the missing trust anchor on r1 so the VPN comes up and h1 can reach srv.',
-    ticket: { id: 'CCNA-017', from: 'Security engineering', priority: 'P2', symptom: 'We moved the site-to-site VPN to certificate auth. The branch brought up their side and trusts our root CA. Our side still shows the tunnel DOWN even though both certs are valid. Nothing reaches the branch LAN.' },
-    diagnose: { q: 'Both endpoints have tunnels and valid certificates from CorpRoot-CA, yet the tunnel will not authenticate. The branch already trusts CorpRoot-CA. What is wrong on r1?', options: ['r1 does not trust the CA (CorpRoot-CA) that issued the branch certificate', 'the pre-shared keys do not match', 'the branch server is powered off'], answer: 0, because: 'Mutual certificate authentication requires each end to trust the CA that signed the other’s certificate. The branch trusts CorpRoot-CA, but r1 has no trust anchor for it, so it rejects the branch certificate.' },
+    story: 'The HQ–branch VPN now uses certificates from CorpRoot-CA. Both certificates are valid, but the tunnel remains down because r1 lacks a required trust anchor.',
+    objective: 'Add the missing CA trust on r1, establish the VPN, and restore h1-to-srv connectivity.',
+    ticket: { id: 'CCNA-017', from: 'Security engineering', priority: 'P2', symptom: 'Certificate VPN is down despite valid certificates; the branch trusts our CA, but HQ cannot reach the branch LAN.' },
+    diagnose: { q: 'Both certificates are valid and the branch trusts CorpRoot-CA. What is missing on r1?', options: ['r1 does not trust CorpRoot-CA, the branch certificate issuer', 'The pre-shared keys differ', 'The branch server is offline'], answer: 0, because: 'Each peer must trust the other's issuing CA. The branch trusts CorpRoot-CA; r1 does not, so it rejects the certificate.' },
     console: 'r1',
-    hints: ['Mutual PKI auth needs BOTH ends to trust the other’s issuer — not just one.', 'The branch certificate is issued by CorpRoot-CA. Check what r1 trusts.', 'Add the trust anchor on r1: `ip tunnel trust CorpRoot-CA`, then re-check with `ip tunnel`.'],
+    hints: ['Both peers must trust the other's certificate issuer.', 'Check which CAs r1 trusts; the branch uses CorpRoot-CA.', 'Run `ip tunnel trust CorpRoot-CA` on r1, then verify `ip tunnel`.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
@@ -580,12 +580,12 @@ const ccnaChapters = [
   },
   { id: 'ccna-bgp-prefix-filtering', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'Stop leaking the office network to the ISP',
-    story: 'A customer edge router peers with an upstream provider. During a route-policy change, the ISP began learning the office RFC1918 prefix alongside the customer public DMZ. The provider route to the internet is present, but the NOC has raised a route-leak incident and wants the customer advertisement set tightened without breaking the DMZ or outbound reachability.',
-    objective: 'Apply outbound prefix filtering on the customer edge so only the public DMZ prefix is advertised, apply inbound filtering on the provider-facing peer, verify the leaked private prefix is withdrawn, and confirm users can still reach the external service.',
-    ticket: { id: 'CCNA-018', from: 'NOC · ISP peering', priority: 'P1', symptom: 'Our provider says they are receiving 10.10.10.0/24 from our edge router. That is an internal office subnet and must never leave our AS. The public DMZ and internet access must remain online while we correct the advertisements.' },
-    diagnose: { q: 'The BGP session is Established and the ISP has learned both 10.10.10.0/24 and 198.51.100.0/24. What is the safest correction?', options: ['Apply an outbound prefix-list to the customer neighbor that permits the public DMZ prefix and denies the private office prefix', 'Shut down the BGP session and remove every network statement', 'Change the office subnet to a public address'], answer: 0, because: 'The peering session is healthy; the fault is route policy. Filter advertisements per neighbor so the required public prefix remains available while the private prefix is withdrawn. A broad session shutdown would cause an avoidable outage.' },
+    story: 'The ISP is learning the office's private prefix as well as the public DMZ route. Tighten BGP policy without breaking the DMZ or internet access.',
+    objective: 'Filter BGP advertisements so only the public DMZ is exported; verify the private route is withdrawn and internet reachability remains.',
+    ticket: { id: 'CCNA-018', from: 'NOC · ISP peering', priority: 'P1', symptom: 'The ISP receives private 10.10.10.0/24 from our AS. Withdraw it while preserving the public DMZ and internet access.' },
+    diagnose: { q: 'BGP is Established, but the ISP learns both private and public prefixes. What should you change?', options: ['Apply an outbound prefix-list permitting the public DMZ and denying the private office prefix', 'Shut down BGP and remove all network statements', 'Renumber the office with public addresses'], answer: 0, because: 'The session is healthy; correct per-neighbor route policy. Keep the public DMZ route and withdraw the private prefix without disrupting peering.' },
     console: 'edge',
-    hints: ['Run show ip bgp summary on edge and isp, then show ip bgp on the ISP. Separate a healthy session from an incorrect advertised prefix.', 'Build CUSTOMER-OUT on edge. Permit 198.51.100.0/24; explicitly deny 10.10.10.0/24. Attach it outbound to neighbor 203.0.113.1.', 'Build PROVIDER-IN on isp to permit the customer DMZ prefix 198.51.100.0/24 and attach it inbound to 203.0.113.2. Verify the ISP no longer learns 10.10.10.0/24, still learns the DMZ, and hq can ping remote.'],
+    hints: ['Check `show ip bgp summary` and the ISP BGP table; confirm the session is healthy and identify the leaked route.', 'On edge, permit 198.51.100.0/24 and deny 10.10.10.0/24 in CUSTOMER-OUT; apply outbound to 203.0.113.1.', 'On isp, apply PROVIDER-IN inbound to 203.0.113.2, permitting the DMZ. Verify the private route is absent and hq can ping remote.'],
     build: () => ({
       devices: {
         hq: H('hq','10.10.10.10',24,'10.10.10.1'),
@@ -623,12 +623,12 @@ const ccnaChapters = [
   },
   { id: 'ccna-port-security-recovery', chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
     title: 'The switch shut the port',
-    story: 'A contractor connected an unmanaged device to the Finance access port. The switch detected an unauthorised source MAC and placed p1 into err-disabled state. The contractor device has been removed and the approved Finance workstation is back on the port, but users still cannot reach the file server.',
-    objective: 'Verify the port-security violation, recover the approved access port without removing its security policy, and confirm the workstation can reach the file server.',
-    ticket: { id: 'CCNA-019', from: 'Service desk · Finance floor', priority: 'P2', symptom: 'The Finance workstation was disconnected after a contractor plugged in an unmanaged device. The device is gone, but the switch port still shows down and the shared drive is unavailable.' },
-    diagnose: { q: 'The interface is err-disabled and show port-security interface p1 reports one violation. The approved workstation is now connected. What is the safest next action?', options: ['Confirm the unauthorised device is removed, inspect the secure MAC and violation evidence, then recover p1 with no shutdown', 'Disable port security permanently so any device can connect', 'Move the workstation to a different VLAN to bypass the port policy'], answer: 0, because: 'Err-disabled with a recorded port-security violation means the switch shut the port after an unauthorised MAC appeared. Once the offending device is removed and the approved endpoint is verified, an operator can administratively recover the port while retaining the secure-MAC policy.' },
+    story: 'A rogue MAC triggered port-security shutdown on Finance port p1. The device is gone and the approved workstation is reconnected, but service is still down.',
+    objective: 'Inspect the violation, safely recover p1 without weakening port security, and restore file-server access.',
+    ticket: { id: 'CCNA-019', from: 'Service desk · Finance floor', priority: 'P2', symptom: 'After a rogue device was removed, Finance port p1 stayed down and the shared drive became unavailable.' },
+    diagnose: { q: 'p1 is err-disabled with one violation; the approved workstation is reconnected. What is the safest recovery?', options: ['Verify the rogue device is gone and the secure MAC is correct, then recover p1 with `no shutdown`', 'Disable port security so any device can connect', 'Move the workstation to another VLAN to bypass policy'], answer: 0, because: 'The violation shut the port after an unauthorised MAC appeared. Once the rogue device is removed and the approved MAC is verified, recover the port while retaining its security policy.' },
     console: 'sw1',
-    hints: ['Run show port-security interface p1 and confirm the port is err-disabled with a violation count.', 'The approved workstation is already reconnected and its MAC is the secure sticky address. Do not remove the port-security configuration.', 'Enter configuration mode, select p1, run no shutdown, then test reachability from h1 to srv.'],
+    hints: ['Run `show port-security interface p1`; confirm err-disabled state and violation count.', 'The approved workstation is back and its MAC is secure/sticky. Keep the port-security policy.', 'Select p1 in interface config, run `no shutdown`, then ping srv from h1.'],
     build: () => {
       const h1 = H('h1', '10.0.1.10', 24);
       h1.mac = '02:00:00:00:00:10';
