@@ -282,6 +282,34 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-ipv6-addressing',
+    chapter: 'CCNA · Network Fundamentals',
+    track: 'ccna',
+    domain: '1.0 Network Fundamentals',
+    title: 'Restore IPv6 host addressing',
+    story: 'A new workstation has been connected to the engineering LAN. IPv4 is not used on this isolated segment; the server is configured for IPv6, but the workstation has no IPv6 address and cannot reach it.',
+    objective: 'Assign h1 a valid address in 2001:db8:10::/64 and verify two-way IPv6 connectivity to the engineering server.',
+    ticket: { id: 'CCNA-009', from: 'Dual-stack fundamentals lab', priority: 'P2', symptom: 'The engineering workstation cannot reach its IPv6-only server after a network refresh.' },
+    diagnose: { q: 'The server is 2001:db8:10::10/64 and h1 is on the same Layer-2 segment. What does h1 need for basic same-subnet IPv6 connectivity?', options: ['A unique IPv6 address and matching /64 prefix on its interface', 'An IPv4 default gateway', 'A static IPv4 route on the switch'], answer: 0, because: 'For same-link communication, the host needs a unique IPv6 address in the server subnet. A router or default route is not required for this local exchange.' },
+    console: 'h1',
+    hints: ['Inspect the current interface state with ip addr show.', 'Use the documentation prefix 2001:db8:10::/64 and choose an unused host address.', 'Configure 2001:db8:10::20/64 on eth0, then verify with ping6 2001:db8:10::10.'],
+    build: () => ({
+      devices: {
+        h1: H('h1'),
+        srv: { ...H('srv'), services: { 443: 'https' }, ifaces: { eth0: { ip6: '2001:db8:10::10', mask6: 64, up: true } } },
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
+    }),
+    success: [{ type: 'reachable6', a: 'h1', b: 'srv' }],
+    solution: [
+      ['h1', 'ip addr add 2001:db8:10::20/64 dev eth0'],
+      ['h1', 'ping6 2001:db8:10::10']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };

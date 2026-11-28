@@ -451,3 +451,8 @@ The selectable CCNA 200-301 track now includes hands-on Network Access practice 
 ## CCNA first-hop redundancy practice
 
 The selectable CCNA 200-301 track now includes **CCNA-008 — Restore gateway redundancy with HSRP**. Learners configure a shared virtual gateway, compare active/standby priority, track an upstream interface, trigger a controlled failover, and verify client reachability without changing the client default gateway. The exercise uses the simulator's deterministic HSRP and interface-tracking model; it is not a packet-level HSRP implementation or live Cisco equipment.
+
+
+## CCNA IPv6 addressing practice
+
+The CCNA 200-301 track includes **CCNA-009 — Restore IPv6 host addressing**. Learners configure a unique IPv6 address and /64 prefix on a workstation, then verify same-link reachability with `ping6`. The exercise uses the simulator's dual-stack IPv6 addressing and forwarding model; it does not model router advertisements, DHCPv6, or full IPv6 routing.
