@@ -5857,6 +5857,54 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-hsrp-failover',
+    chapter: 'CCNA · IP Connectivity',
+    track: 'ccna',
+    domain: '3.0 IP Connectivity',
+    title: 'Restore gateway redundancy with HSRP',
+    story: 'The campus gateway is configured with HSRP, but its active router has lost the upstream path. The standby router is healthy and can reach the application network. Configure interface tracking so the virtual gateway moves to the healthy router automatically.',
+    objective: 'Configure HSRP group 10 on both LAN interfaces, make r1 preferred while healthy, track its upstream interface, trigger failover, and verify h1 can still reach the application server through r2.',
+    ticket: { id: 'CCNA-008', from: 'Campus routing lab', priority: 'P1', symptom: 'The active gateway has lost its upstream link, but clients continue sending traffic to it instead of the healthy standby router.' },
+    diagnose: { q: 'What allows HSRP to move the active gateway role when an upstream interface fails?', options: ['Track the upstream interface and decrement the HSRP priority', 'Change the client default gateway to the standby router manually', 'Disable HSRP on both routers'], answer: 0, because: 'HSRP interface tracking reduces the local router priority when the tracked interface fails, allowing the healthier peer to become active while clients keep using the virtual IP.' },
+    console: 'r1',
+    hints: ['Inspect show standby brief on r1 and r2 before changing anything.', 'Use the same HSRP group and virtual IP on both routers; give r1 priority 110 and r2 priority 100.', 'On r1 track eth1 with a decrement of 30, then shut eth1 to simulate the upstream failure. Verify r2 is Active and ping the application server from h1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+        r1: R('r1', 'router', {
+          eth0: iface('10.0.10.2', 24), eth1: iface('10.0.12.1', 30)
+        }, [{ dest: ip('10.0.50.0'), mask: 24, via: ip('10.0.12.2') }]),
+        r2: R('r2', 'router', {
+          eth0: iface('10.0.10.3', 24), eth1: iface('10.0.12.2', 30), eth2: iface('10.0.50.1', 24)
+        }, [{ dest: ip('10.0.10.0'), mask: 24, via: ip('10.0.12.1') }]),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'),
+        L('r1', 'eth1', 'r2', 'eth1'),
+        L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth2', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'hsrp_state', dev: 'r1', iface: 'eth0', state: 'Standby' },
+      { type: 'hsrp_state', dev: 'r2', iface: 'eth0', state: 'Active' },
+      { type: 'reachable', a: 'h1', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'],
+      ['r1', 'standby 10 ip 10.0.10.1'], ['r1', 'standby 10 priority 110'], ['r1', 'standby 10 preempt'],
+      ['r1', 'standby 10 track eth1 decrement 30'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'],
+      ['r2', 'standby 10 ip 10.0.10.1'], ['r2', 'standby 10 priority 100'], ['r2', 'standby 10 preempt'], ['r2', 'end'],
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth1'], ['r1', 'shutdown'], ['r1', 'end'],
+      ['h1', 'ping 10.0.50.10'], ['r2', 'show standby brief']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };

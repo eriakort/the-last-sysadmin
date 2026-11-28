@@ -446,3 +446,8 @@ The CCNA Practice Track is a subsection of Network Sysadmin and reuses the same 
 ## CCNA Network Access practice expansion
 
 The selectable CCNA 200-301 track now includes hands-on Network Access practice for trunk allowed-VLAN troubleshooting, spanning-tree root election and loop prevention, LACP EtherChannel formation, and single-area OSPF adjacency and route learning. Each exercise uses the Cisco-style CLI, a seeded topology, a diagnosis gate, and a tested reference solution. These are deterministic simulator exercises, not Cisco IOS images or live equipment.
+
+
+## CCNA first-hop redundancy practice
+
+The selectable CCNA 200-301 track now includes **CCNA-008 — Restore gateway redundancy with HSRP**. Learners configure a shared virtual gateway, compare active/standby priority, track an upstream interface, trigger a controlled failover, and verify client reachability without changing the client default gateway. The exercise uses the simulator's deterministic HSRP and interface-tracking model; it is not a packet-level HSRP implementation or live Cisco equipment.
