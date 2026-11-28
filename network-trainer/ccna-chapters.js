@@ -651,8 +651,7 @@ const ccnaChapters = [
     ]
   },
 
-
-  ,{
+  {
     id: 'ccna-dns-resolution',
     chapter: 'CCNA · IP Services', track: 'ccna', domain: '4.0 IP Services',
     title: 'Restore internal DNS resolution',
