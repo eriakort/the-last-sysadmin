@@ -5299,11 +5299,11 @@ const chapters = [
   { id: 'vrrp-gateway-redundancy', chapter: 'Redundancy', mode: 'diagnose',
     title: 'One gateway, two routers (VRRP)',
     story: 'The office LAN 10.30.0.0/24 is served by two routers, r1 and r2, both reachable to the core and the server farm. Hosts use a single default gateway 10.30.0.1, but today that address lives on r1 alone — if r1 or its uplink fails, the office is stranded even though r2 is healthy. Standardize on VRRP (the branch is multi-vendor, so HSRP is off the table).',
-    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 preferred (priority 110) and r2 the backup (priority 100), with r1 tracking eth1. Simulate an uplink failure and verify r2 becomes master while h1 retains reachability.',
+    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 the master (priority 110) and r2 the backup (priority 100), with r1 tracking its uplink eth1 so it yields on failure. h1 must reach the server srv through the virtual gateway.',
     ticket: { id: 'INC-2503', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Whenever r1 reboots or loses its uplink, the whole office drops off — workstations keep sending to the same gateway and the backup router never takes over. We need automatic first-hop failover without touching every workstation, and it has to be vendor-neutral.' },
     diagnose: { q: 'Both routers sit on the user LAN, but hosts only have one default gateway. What presents a single gateway address that survives a router or uplink failure?', options: ['A VRRP group sharing one virtual IP on both routers, with r1 tracking its uplink so its priority drops on failure', 'Give each workstation two default gateways and rely on host timeouts', 'Configure the same real interface IP on both routers'], answer: 0, because: 'A first-hop redundancy protocol presents one virtual gateway; the higher-priority router is master, and tracking the uplink makes it yield to the backup when its upstream path fails — with no change to host configuration.' },
     console: 'r1',
-    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify r1 is initially Master and r2 Backup with `show vrrp`. Then shut r1 eth1, confirm r2 becomes Master, and test h1-to-srv reachability.'],
+    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify with `show vrrp` — r1 should be Master, r2 Backup — then ping srv from h1.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.30.0.10', 24, '10.30.0.1'), srv: SRV('srv', '10.30.9.10', 24, '10.30.9.1', { 443: 'https' }),
@@ -5314,7 +5314,7 @@ const chapters = [
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'), L('r1', 'eth1', 'core', 'eth0'), L('r2', 'eth1', 'core', 'eth1'), L('srv', 'eth0', 'sw9', 'p1'), L('core', 'eth2', 'sw9', 'p2')]
     }),
-    success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Backup' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Master' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Master' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Backup' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
       ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'vrrp 1 ip 10.30.0.1'], ['r1', 'vrrp 1 priority 110'], ['r1', 'vrrp 1 preempt'], ['r1', 'vrrp 1 track eth1 decrement 20'], ['r1', 'end'],
       ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'], ['r2', 'vrrp 1 ip 10.30.0.1'], ['r2', 'vrrp 1 priority 100'], ['r2', 'vrrp 1 preempt'], ['r2', 'end']
@@ -6147,11 +6147,11 @@ const ccnaChapters = [
   { id: 'ccna-vrrp-failover', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'One gateway, two routers (VRRP)',
     story: 'The office LAN 10.30.0.0/24 is served by two routers, r1 and r2, both reachable to the core and the server farm. Hosts use a single default gateway 10.30.0.1, but today that address lives on r1 alone — if r1 or its uplink fails, the office is stranded even though r2 is healthy. Standardize on VRRP (the branch is multi-vendor, so HSRP is off the table).',
-    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 the master (priority 110) and r2 the backup (priority 100), with r1 tracking its uplink eth1 so it yields on failure. h1 must reach the server srv through the virtual gateway.',
+    objective: 'Configure VRRP group 1 for virtual IP 10.30.0.1 on both routers. Make r1 preferred (priority 110) and r2 the backup (priority 100), with r1 tracking eth1. Simulate an uplink failure and verify r2 becomes master while h1 retains reachability.',
     ticket: { id: 'CCNA-016', from: 'NOC · Branch connectivity', priority: 'P2', symptom: 'Whenever r1 reboots or loses its uplink, the whole office drops off — workstations keep sending to the same gateway and the backup router never takes over. We need automatic first-hop failover without touching every workstation, and it has to be vendor-neutral.' },
     diagnose: { q: 'Both routers sit on the user LAN, but hosts only have one default gateway. What presents a single gateway address that survives a router or uplink failure?', options: ['A VRRP group sharing one virtual IP on both routers, with r1 tracking its uplink so its priority drops on failure', 'Give each workstation two default gateways and rely on host timeouts', 'Configure the same real interface IP on both routers'], answer: 0, because: 'A first-hop redundancy protocol presents one virtual gateway; the higher-priority router is master, and tracking the uplink makes it yield to the backup when its upstream path fails — with no change to host configuration.' },
     console: 'r1',
-    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify with `show vrrp` — r1 should be Master, r2 Backup — then ping srv from h1.'],
+    hints: ['Enter interface config on each router: `enable`, `configure terminal`, `interface eth0`.', 'On both: `vrrp 1 ip 10.30.0.1`. On r1: `vrrp 1 priority 110`, `vrrp 1 preempt`, `vrrp 1 track eth1 decrement 20`. On r2: `vrrp 1 priority 100`.', 'Verify r1 is initially Master and r2 Backup with `show vrrp`. Then shut r1 eth1, confirm r2 becomes Master, and test h1-to-srv reachability.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.30.0.10', 24, '10.30.0.1'), srv: SRV('srv', '10.30.9.10', 24, '10.30.9.1', { 443: 'https' }),
@@ -6162,7 +6162,7 @@ const ccnaChapters = [
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'), L('r1', 'eth1', 'core', 'eth0'), L('r2', 'eth1', 'core', 'eth1'), L('srv', 'eth0', 'sw9', 'p1'), L('core', 'eth2', 'sw9', 'p2')]
     }),
-    success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Master' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Backup' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    success: [{ type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Backup' }, { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Master' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
       ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'vrrp 1 ip 10.30.0.1'], ['r1', 'vrrp 1 priority 110'], ['r1', 'vrrp 1 preempt'], ['r1', 'vrrp 1 track eth1 decrement 20'], ['r1', 'end'],
       ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'], ['r2', 'vrrp 1 ip 10.30.0.1'], ['r2', 'vrrp 1 priority 100'], ['r2', 'vrrp 1 preempt'], ['r2', 'end'],
