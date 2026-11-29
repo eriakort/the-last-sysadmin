@@ -5918,6 +5918,35 @@ const ccnaChapters = [
       ['sw1', 'show interfaces trunk'], ['h1', 'ping srv']
     ]
   }
+  ,{
+    id: 'ccna-access-vlan-misassignment-recovery',
+    chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+    title: 'Recover a host on the wrong access VLAN',
+    story: 'A workstation was moved to a different switch port during an office change. The port is up, the host has a valid address, and the server is healthy, but the workstation was left in the wrong access VLAN.',
+    objective: 'Identify the incorrect access VLAN on sw1/p1, restore VLAN 10 membership, and verify h1 can reach the server.',
+    ticket: { id: 'CCNA-029', from: 'Campus NOC · Access-layer incident', priority: 'P2', symptom: 'One workstation cannot reach services on its own subnet after being moved to another switch port.' },
+    diagnose: { q: 'The host address and mask match the server, but show vlan brief places the workstation port in VLAN 20. What is the correct repair?', options: ['Move the access port into VLAN 10', 'Change the host IP to a different subnet', 'Convert the access port into a trunk'], answer: 0, because: 'The access VLAN determines the Layer-2 broadcast domain. The host and server must be in the same VLAN for this same-subnet traffic to pass.' },
+    console: 'sw1',
+    hints: ['Run show vlan brief and identify the VLAN assigned to p1.', 'The workstation is on p1; the server is already on VLAN 10.', 'Enter interface p1 and set switchport access vlan 10, then verify with show vlan brief and ping srv.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 20 }, { n: 'p2', v: 10 }]);
+      const sw2 = SW('sw2', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }]);
+      sw1.vlans = [1, 10, 20]; sw2.vlans = [1, 10, 20];
+      return {
+        devices: {
+          h1: H('h1', '10.70.0.10', 24), srv: SRV('srv', '10.70.0.20', 24, null, { 443: 'https' }),
+          sw1, sw2
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['sw1', 'show vlan brief'], ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'],
+      ['sw1', 'end'], ['sw1', 'show vlan brief'], ['h1', 'ping srv']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
