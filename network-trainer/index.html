@@ -6269,6 +6269,42 @@ const ccnaChapters = [
     ],
     solution: [['r2', 'ospf eth0 area 0']]
   }
+  ,{
+    id: 'ccna-bgp-remote-as-recovery',
+    chapter: C3, track: T, domain: D3,
+    title: 'Restore an eBGP session with the correct remote AS',
+    story: 'The branch edge router can reach its ISP peer over the transit link, but the eBGP session is down after a provider handover. The neighbor address is correct; the configured remote autonomous system number no longer matches the ISP.',
+    objective: 'Identify the remote-AS mismatch, correct the neighbor configuration on r1, establish eBGP, learn the remote application prefix, and restore two-way reachability.',
+    ticket: { id: 'CCNA-039', from: 'Network operations · BGP peering incident', priority: 'P1', symptom: 'The eBGP peer is reachable at Layer 3, but the BGP session is not Established and the remote application route is missing.' },
+    diagnose: { q: 'The peer IP responds to ping, but BGP reports an ASN mismatch. Which setting must match the ISP router’s local AS?', options: ['The neighbor remote-as value on r1', 'The IP address on the transit interface', 'The OSPF area on the branch LAN'], answer: 0, because: 'An eBGP session requires each router’s configured neighbor remote-AS to match the peer’s local AS. Layer-3 reachability alone cannot establish the BGP session.' },
+    console: 'r1',
+    hints: ['Run show ip bgp summary and ping 10.0.12.2 from r1 to separate peer reachability from BGP negotiation.', 'The ISP router r2 uses AS 65020. r1 is incorrectly configured with remote-as 65030.', 'On r1 replace the neighbor setting with bgp neighbor 10.0.12.2 remote-as 65020. Verify Established, the 10.0.50.0/24 route, and hq-to-app reachability.'],
+    build: () => ({
+      devices: {
+        hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+        r1: Object.assign(R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 30) }), {
+          bgp: { asn: 65010, neighbors: [{ ip: ip('10.0.12.2'), remoteAs: 65030 }], networks: ['10.0.1.0/24'], prefixLists: {} }
+        }),
+        r2: Object.assign(R('r2', 'router', { eth0: iface('10.0.12.2', 30), eth1: iface('10.0.50.1', 24) }), {
+          bgp: { asn: 65020, neighbors: [{ ip: ip('10.0.12.1'), remoteAs: 65010 }], networks: ['10.0.50.0/24'], prefixLists: {} }
+        })
+      },
+      links: [L('hq', 'eth0', 'r1', 'eth0'), L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'app', 'eth0')]
+    }),
+    success: [
+      { type: 'bgp_session', dev: 'r1', peer: 'r2' },
+      { type: 'bgp_route', dev: 'r1', cidr: '10.0.50.0/24' },
+      { type: 'bgp_route', dev: 'r2', cidr: '10.0.1.0/24' },
+      { type: 'reachable', a: 'hq', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'show ip bgp summary'], ['r1', 'ping 10.0.12.2'],
+      ['r1', 'bgp neighbor 10.0.12.2 remote-as 65020'],
+      ['r1', 'show ip bgp summary'], ['r1', 'show ip bgp'],
+      ['r2', 'show ip bgp'], ['hq', 'ping app']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
