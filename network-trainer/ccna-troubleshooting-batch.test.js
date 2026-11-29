@@ -119,5 +119,19 @@ run(defaultRouteLab, 'r1', ['ip route add default via 10.1.1.2']);
 assert(defaultRouteLab.results().every(x => x.ok), 'Adding a default route through r2 should restore remote reachability: ' + defaultRouteLab.status());
 console.log('  ✓ CCNA-036 restores a missing default route through the upstream router');
 
+
+const ospfAdvertisement = ccnaChapters.find(m => m.id === 'ccna-ospf-network-advertisement-recovery');
+assert(ospfAdvertisement && ospfAdvertisement.ticket.id === 'CCNA-037' && ospfAdvertisement.domain === '3.0 IP Connectivity', 'CCNA-037 metadata missing');
+const ospfAdvertisementLab = startMission(ospfAdvertisement);
+assert(!ospfAdvertisementLab.done(), 'OSPF network-advertisement recovery should begin unresolved');
+assert(ospfAdvertisementLab.results().some(x => !x.ok), 'The branch LAN must not be reachable while its OSPF network statement is wrong');
+run(ospfAdvertisementLab, 'r1', ['enable', 'show ip ospf neighbor']);
+assert(ospfAdvertisementLab.results().some(x => x.spec.type === 'ospf_neighbor' && x.ok), 'The existing transit OSPF adjacency should remain FULL');
+run(ospfAdvertisementLab, 'r2', ['enable', 'configure terminal', 'router ospf 10', 'no network 10.0.51.0 0.0.0.255 area 0', 'end']);
+assert(!ospfAdvertisementLab.results().every(x => x.ok), 'Removing the incorrect statement alone must not advertise the branch LAN');
+run(ospfAdvertisementLab, 'r2', ['configure terminal', 'router ospf 10', 'network 10.0.50.0 0.0.0.255 area 0', 'end']);
+assert(ospfAdvertisementLab.results().every(x => x.ok), 'Advertising the branch LAN in area 0 should restore the route and reachability: ' + ospfAdvertisementLab.status());
+console.log('  ✓ CCNA-037 restores a missing OSPF branch-network advertisement');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
