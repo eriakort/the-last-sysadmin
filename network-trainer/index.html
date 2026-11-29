@@ -6394,6 +6394,61 @@ const ccnaChapters = [
       ['r1', 'show ip dhcp binding']
     ]
   }
+  ,{
+    id: 'ccna-dhcp-dns-server-recovery',
+    chapter: C4, track: T, domain: D4,
+    title: 'Correct the DNS server handed out by DHCP',
+    story: 'Branch workstations receive valid addresses and can reach the application by IP, but the internal portal hostname fails. The DHCP scope is advertising an obsolete DNS server address.',
+    objective: 'Inspect the DHCP pool, correct its DNS server option to 10.20.10.53, renew h1’s lease, and verify portal.corp.local resolves and the application is reachable.',
+    ticket: { id: 'CCNA-042', from: 'Branch service desk · DHCP/DNS incident', priority: 'P2', symptom: 'Newly leased workstations can reach applications by IP but cannot resolve internal hostnames.' },
+    diagnose: { q: 'A client has a valid DHCP address and gateway, and direct IP connectivity works, but internal names fail. Which DHCP option should you inspect?', options: ['The DNS server option', 'The default-router option', 'The lease duration only'], answer: 0, because: 'The client already has a working route and can reach the application by IP. Its DHCP-provided resolver points to an address that does not host DNS; correcting the scope and renewing the lease supplies the reachable resolver.' },
+    console: 'r1',
+    hints: ['On r1 run show ip dhcp pool and inspect the DNS server field.', 'The internal DNS server is 10.20.10.53; the pool currently advertises 10.20.10.54.', 'Enter ip dhcp pool BRANCH-CLIENTS, set dns-server 10.20.10.53, then renew h1 with dhclient eth0 and test dig portal.corp.local.'],
+    build: () => {
+      const r1 = R('r1', 'router', {
+        eth0: iface('10.20.10.1', 24),
+        eth1: iface('10.20.50.1', 24)
+      });
+      r1.dhcp = {
+        name: 'BRANCH-CLIENTS',
+        network: { net: ip('10.20.10.0'), prefix: 24 },
+        prefix: 24,
+        defaultRouter: ip('10.20.10.1'),
+        dnsServer: ip('10.20.10.54'),
+        excluded: [{ start: ip('10.20.10.1'), end: ip('10.20.10.20') }],
+        bindings: {},
+        leaseDays: 7
+      };
+      const dns = SRV('dns', '10.20.10.53', 24, null, { 53: 'dns' });
+      dns.dns = { 'portal.corp.local': ip('10.20.50.10') };
+      return {
+        devices: {
+          h1: H('h1'),
+          dns,
+          app: SRV('app', '10.20.50.10', 24, '10.20.50.1', { 443: 'https' }),
+          r1,
+          sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+          sw2: SW2('sw2')
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+          L('dns', 'eth0', 'sw1', 'p3'),
+          L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')
+        ]
+      };
+    },
+    success: [
+      { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.20.10.0/24' },
+      { type: 'resolves', dev: 'h1', name: 'portal.corp.local', ip: '10.20.50.10' },
+      { type: 'reachable', a: 'h1', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip dhcp pool'],
+      ['r1', 'configure terminal'], ['r1', 'ip dhcp pool BRANCH-CLIENTS'],
+      ['r1', 'dns-server 10.20.10.53'], ['r1', 'end'],
+      ['h1', 'dhclient eth0'], ['h1', 'dig portal.corp.local']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 

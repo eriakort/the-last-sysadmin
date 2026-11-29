@@ -186,5 +186,22 @@ run(dhcpGatewayLab, 'h1', ['dhclient eth0', 'ping 10.10.50.10']);
 assert(dhcpGatewayLab.results().every(x => x.ok), 'Correcting the DHCP default-router option and renewing the lease should restore remote reachability: ' + dhcpGatewayLab.status());
 console.log('  ✓ CCNA-041 corrects a DHCP scope default gateway and restores remote reachability');
 
+
+const dhcpDns = ccnaChapters.find(m => m.id === 'ccna-dhcp-dns-server-recovery');
+assert(dhcpDns && dhcpDns.ticket.id === 'CCNA-042' && dhcpDns.domain === '4.0 IP Services', 'CCNA-042 metadata missing');
+const dhcpDnsLab = startMission(dhcpDns);
+assert(!dhcpDnsLab.done(), 'DHCP DNS-server recovery should begin unresolved');
+run(dhcpDnsLab, 'r1', ['enable', 'show ip dhcp pool']);
+run(dhcpDnsLab, 'h1', ['dhclient eth0']);
+assert(dhcpDnsLab.results().some(x => x.spec.type === 'dhcp_lease' && x.ok), 'The client should receive a valid DHCP lease');
+assert(dhcpDnsLab.results().some(x => x.spec.type === 'reachable' && x.ok), 'The client should reach the application directly by IP');
+assert(dhcpDnsLab.results().some(x => x.spec.type === 'resolves' && !x.ok), 'The obsolete DHCP DNS server must prevent hostname resolution');
+const staleDnsLookup = dhcpDnsLab.run('dig portal.corp.local');
+assert(staleDnsLookup.code !== 0, 'The portal hostname should fail before the DHCP DNS option is corrected');
+run(dhcpDnsLab, 'r1', ['enable', 'configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'dns-server 10.20.10.53', 'end']);
+run(dhcpDnsLab, 'h1', ['dhclient eth0', 'dig portal.corp.local']);
+assert(dhcpDnsLab.results().every(x => x.ok), 'Correcting the DHCP DNS option and renewing the lease should restore name resolution and application reachability: ' + dhcpDnsLab.status());
+console.log('  ✓ CCNA-042 corrects the DHCP DNS-server option and restores internal name resolution');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
