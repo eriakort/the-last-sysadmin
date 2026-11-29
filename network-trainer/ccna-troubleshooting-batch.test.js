@@ -224,6 +224,7 @@ assert(!dhcpCapacityLab.done(), 'DHCP pool-capacity recovery should begin unreso
 run(dhcpCapacityLab, 'r1', ['enable', 'show ip dhcp pool', 'show ip dhcp binding']);
 run(dhcpCapacityLab, 'h1', ['dhclient eth0']);
 assert(dhcpCapacityLab.results().some(x => x.spec.type === 'dhcp_lease' && x.spec.dev === 'h1' && !x.ok), 'The first client should not yet satisfy the /28 lease objective');
+dhcpCapacityLab.on('h2');
 const secondLease = dhcpCapacityLab.run('dhclient eth0');
 assert(secondLease.code !== 0 && /pool exhausted/.test(secondLease.out), 'The undersized /30 pool should be exhausted when the second client requests a lease');
 run(dhcpCapacityLab, 'r1', ['configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'network 10.44.10.0 255.255.255.240', 'end']);
