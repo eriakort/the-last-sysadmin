@@ -96,5 +96,17 @@ run(adminDownLab, 'sw1', ['configure terminal', 'interface p1', 'no shutdown', '
 assert(adminDownLab.results().every(x => x.ok), 'Re-enabling the workstation-facing port should restore application reachability: ' + adminDownLab.status());
 console.log('  ✓ CCNA-034 restores an administratively disabled access port');
 
+
+const wrongNextHop = ccnaChapters.find(m => m.id === 'ccna-static-route-next-hop-recovery');
+assert(wrongNextHop && wrongNextHop.ticket.id === 'CCNA-035' && wrongNextHop.domain === '3.0 IP Connectivity', 'CCNA-035 metadata missing');
+const wrongNextHopLab = startMission(wrongNextHop);
+assert(!wrongNextHopLab.done(), 'Static-route next-hop recovery should begin unresolved');
+assert(wrongNextHopLab.results().some(x => !x.ok), 'A route pointing at the transit-only router must not reach the application server');
+run(wrongNextHopLab, 'r1', ['enable', 'show ip route']);
+run(wrongNextHopLab, 'r1', ['configure terminal', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2', 'end']);
+assert(wrongNextHopLab.results().every(x => x.ok), 'Replacing the incorrect next hop with r2 should restore application reachability: ' + wrongNextHopLab.status());
+console.log('  ✓ CCNA-035 corrects a static route that points to the wrong next hop');
+
+
 console.log('CCNA troubleshooting batch tests passed.');
 
