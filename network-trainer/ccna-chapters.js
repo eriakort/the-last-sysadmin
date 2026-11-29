@@ -1328,6 +1328,44 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-static-route-prefix-recovery',
+    chapter: C3, track: T, domain: D3,
+    title: 'Correct an undersized static-route prefix',
+    story: 'A branch router has a route to the application network, but only part of the subnet is covered. Hosts in the lower half can reach the application while the production server address falls outside the configured prefix.',
+    objective: 'Identify the overly specific route on r1, replace it with the correct /24 route through r2, and restore h1-to-app connectivity.',
+    ticket: { id: 'CCNA-040', from: 'Network operations · Route scope incident', priority: 'P1', symptom: 'The application subnet is partially reachable; the route exists, but the production server at 10.0.50.200 is unreachable.' },
+    diagnose: { q: 'The destination network is 10.0.50.0/24, but r1 has a route for 10.0.50.0/25. Why does 10.0.50.200 fail?', options: ['The /25 route covers only 10.0.50.0–10.0.50.127, not the full /24', 'The next-hop address is outside the transit subnet', 'The route needs to be configured on the access switch'], answer: 0, because: 'A /25 is more specific than a /24 and covers only half of that /24. The production server at .200 is outside the configured route, so r1 has no matching path for it.' },
+    console: 'r1',
+    hints: ['Run show ip route on r1 and compare the configured prefix with the application subnet.', 'The route points to the correct next hop, 10.1.1.2, but its /25 prefix covers only addresses .0 through .127.', 'Replace it with ip route replace 10.0.50.0/24 via 10.1.1.2, then verify h1 can reach app at 10.0.50.200.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
+        app: SRV('app', '10.0.50.200', 24, '10.0.50.1', { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.1.1.1', 29) }, [
+          { dest: ip('10.0.50.0'), mask: 25, via: ip('10.1.1.2') }
+        ]),
+        r2: R('r2', 'router', { eth0: iface('10.1.1.2', 29), eth1: iface('10.0.50.1', 24) }, [
+          { dest: ip('10.0.10.0'), mask: 24, via: ip('10.1.1.1') }
+        ]),
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth0'),
+        L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+      ]
+    }),
+    success: [{ type: 'reachable', a: 'h1', b: 'app' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip route'],
+      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'],
+      ['r1', 'show ip route'], ['h1', 'ping 10.0.50.200']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
