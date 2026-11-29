@@ -839,4 +839,4 @@ body.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#36
 /* Every first-class workspace view is a constrained, independently scrollable
    region inside the fixed-height desktop shell. Missing a view in this list used
    to inherit #mainArea's overflow:hidden and clip long curricula below the fold. */
-#mainArea>section:not([hidden]){flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto}
+#mainArea>section{flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto}
