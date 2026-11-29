@@ -1014,6 +1014,41 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-access-port-mode-recovery',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Recover an access port configured as a trunk',
+    story: 'A workstation was moved to a switch port that was mistakenly configured as a trunk. The workstation sends untagged traffic, which is classified into the trunk native VLAN instead of the user VLAN. The server remains healthy on VLAN 10.',
+    objective: 'Restore the workstation port to access mode in VLAN 10 and verify that h1 can reach the application server.',
+    ticket: { id: 'CCNA-032', from: 'Campus access team', priority: 'P2', symptom: 'A single workstation cannot reach its VLAN 10 application server after a switch-port change.' },
+    diagnose: { q: 'A workstation sends untagged frames but its switch port is configured as a trunk with native VLAN 20. The server is on VLAN 10. What is the correct repair?', options: ['Set the workstation port to access mode and assign VLAN 10', 'Allow VLAN 10 on the trunk and leave the port mode unchanged', 'Change the workstation IP address to the VLAN 20 subnet'], answer: 0, because: 'An endpoint access port should classify untagged frames into its assigned access VLAN. Trunk mode treats untagged ingress traffic as the native VLAN, placing this workstation in VLAN 20.' },
+    console: 'sw1',
+    hints: ['Inspect show interfaces switchport on sw1 and identify the workstation-facing port.', 'The server and IP subnet are correct; the fault is the workstation-facing port mode.', 'On sw1/p1 configure switchport mode access and switchport access vlan 10, then verify with show vlan brief and ping app.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1' }, { n: 'p2', v: 10 }]);
+      sw1.vlans = [1, 10, 20];
+      sw1.ifaces.p1.mode = 'trunk';
+      sw1.ifaces.p1.nativeVlan = 20;
+      sw1.ifaces.p1.allowedVlans = [10, 20];
+      return {
+        devices: {
+          h1: H('h1', '10.100.10.10', 24), app: SRV('app', '10.100.10.20', 24, null, { 443: 'https' }),
+          sw1
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('app', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'app' }],
+    solution: [
+      ['sw1', 'show interfaces switchport'], ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'end'],
+      ['sw1', 'show vlan brief'], ['h1', 'ping app']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
