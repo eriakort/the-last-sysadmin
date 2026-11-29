@@ -257,5 +257,21 @@ assert(syslogRecoveryLab.results().every(x => x.ok), 'Replacing the retired Sysl
 console.log('  ✓ CCNA-046 replaces a retired Syslog collector and restores event forwarding');
 
 
+const syslogSeverity = ccnaChapters.find(m => m.id === 'ccna-syslog-severity-threshold-recovery');
+assert(syslogSeverity && syslogSeverity.ticket.id === 'CCNA-047' && syslogSeverity.domain === '4.0 IP Services', 'CCNA-047 metadata missing');
+const syslogSeverityLab = startMission(syslogSeverity);
+assert(!syslogSeverityLab.done(), 'Syslog severity-threshold recovery should begin unresolved');
+run(syslogSeverityLab, 'r1', ['enable', 'show logging']);
+assert((syslogSeverityLab.net.devices.collector.syslogEvents || []).length === 0, 'Severity 3 must filter informational events before repair');
+run(syslogSeverityLab, 'r1', ['configure terminal', 'logging trap informational', 'end', 'show logging']);
+assert(syslogSeverityLab.results().every(x => x.ok), 'Raising the Syslog trap threshold to informational should restore central event delivery: ' + syslogSeverityLab.status());
+assert((syslogSeverityLab.net.devices.collector.syslogEvents || []).some(e => e.deviceId === 'r1' && e.severity === 5), 'The collector should receive the configuration event after the threshold is corrected');
+console.log('  ✓ CCNA-047 corrects an overly restrictive Syslog severity threshold');
+
+
+const missingStory = ccnaChapters.filter(m => !m.story).map(m => m.ticket ? m.ticket.id : m.id);
+assert(!missingStory.length, 'Every CCNA mission needs a story for the brief: ' + missingStory.join(', '));
+console.log('  ✓ every CCNA mission brief has a story');
+
 console.log('CCNA troubleshooting batch tests passed.');
 

@@ -60,17 +60,12 @@ __def("./src/feedback", function(module, exports, require){
 });
 __def("./net-model", function(module, exports, require){
 
-/* ---------- IP / subnet math ---------- */
 const ip = s => { const p = String(s).split('.').map(Number); return (((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0); };
 const ipStr = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
 const maskOf = prefix => (prefix <= 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
 const networkOf = (addr, prefix) => (addr & maskOf(prefix)) >>> 0;
 const sameNet = (a, b, prefix) => networkOf(a, prefix) === networkOf(b, prefix);
 const cidr = s => { const [a, p] = String(s).split('/'); return { net: networkOf(ip(a), Number(p)), prefix: Number(p) }; };
-/* ---------- IPv6 address math (128-bit, via BigInt) ----------
- * Dual-stack basics: a parallel L3 space alongside IPv4. Addresses are stored on
- * interfaces as BigInt in `ip6` with prefix length in `mask6`; static v6 routes
- * live in `dev.routes6`. Forwarding reuses the same L2 engine (l2Domain). */
 function ip6(s) {                                  // "2001:db8::1" -> BigInt (null if invalid)
   s = String(s).trim().toLowerCase().split('%')[0];
   if (!/^[0-9a-f:]+$/.test(s) || (s.match(/::/g) || []).length > 1) return null;
@@ -100,7 +95,6 @@ const mask6 = prefix => prefix <= 0 ? 0n : (((1n << BigInt(prefix)) - 1n) << Big
 const networkOf6 = (addr, prefix) => addr & mask6(prefix);
 const sameNet6 = (a, b, prefix) => networkOf6(a, prefix) === networkOf6(b, prefix);
 function cidr6(s) { const [a, p] = String(s).split('/'); const addr = ip6(a); if (addr == null) return null; const prefix = Number(p); if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null; return { net: networkOf6(addr, prefix), prefix }; }
-/* ---------- topology helpers ---------- */
 function ifaceUp(net, dev, name) {
   const d = net.devices[dev]; const f = d && d.ifaces && d.ifaces[name];
   return !!(f && f.up !== false && f.errDisabled !== true);
@@ -137,12 +131,6 @@ function bridgeCompare(net, vlan, a, b) {
   const pa = stpPriority(net.devices[a], vlan), pb = stpPriority(net.devices[b], vlan);
   return pa - pb || String(a).localeCompare(String(b));
 }
-/* ---------- LACP / EtherChannel link aggregation ----------
- * Member ports carry `channelGroup`. A bundle between two switches contributes a
- * single logical link: its deterministic active member link forwards, standby
- * members are skipped by STP and L2 traversal — so no member is ever STP-blocked
- * (the win over two independent links), there is no loop, and the bundle survives
- * the loss of any member. Bandwidth aggregation is conceptual (no bandwidth model). */
 function linkKey(l) { return [l.a[0] + '/' + l.a[1], l.b[0] + '/' + l.b[1]].sort().join('|'); }
 function linkOf(net, devId, portName) {
   return (net.links || []).find(l => (l.a[0] === devId && l.a[1] === portName) || (l.b[0] === devId && l.b[1] === portName)) || null;
@@ -358,7 +346,6 @@ function l2Domain(net, startDev, startIface) {
   }
   return endpoints;
 }
-/* ---------- ARP (deterministic Layer 2 resolution) ---------- */
 function arpResolve(net, srcDev, srcIface, targetIp) {
   const source = net.devices[srcDev], iface = source && source.ifaces && source.ifaces[srcIface];
   if (!source || !iface || iface.up === false || iface.ip == null) {
@@ -390,7 +377,6 @@ function arpResolve(net, srcDev, srcIface, targetIp) {
     vlan, broadcastMac: 'ff:ff:ff:ff:ff:ff', scope: 'local broadcast domain'
   };
 }
-/* ---------- device lookups ---------- */
 const ownsIp = (dev, addr) => Object.values(dev.ifaces || {}).some(f => f.up !== false && f.ip === addr);
 function directIface(dev, addr) {                 // iface whose subnet contains addr
   for (const name in dev.ifaces) {
@@ -468,7 +454,6 @@ function deviceOwning(net, addr) {
   for (const id in net.devices) if (ownsIp(net.devices[id], addr) || ownsVirtualIp(net, id, addr)) return id;
   return null;
 }
-/* ---------- OSPF (minimal: interface areas, neighbors, connected-route learning) ---------- */
 function ospfArea(dev, iface) {
   const f = dev.ifaces[iface];
   return f && f.ospf != null ? String(f.ospf) : null;
@@ -527,7 +512,6 @@ function allRoutes(net, devId) {
   const dev = net.devices[devId];
   return (dev.routes || []).concat(ospfLearned(net, devId)).concat(bgpLearned(net, devId));
 }
-/* ---------- BGP (bounded eBGP/iBGP peering and prefix-list policy) ---------- */
 function bgpConfig(dev) { return dev && dev.bgp || null; }
 function bgpPrefixListAllows(dev, name, dest, mask) {
   if (!name) return true;
@@ -585,7 +569,6 @@ function bgpLearned(net, devId) {
   }
   return learned;
 }
-/* ---------- ACLs: legacy firewall rules plus bound IOS interface ACLs ---------- */
 function aclWildcardMatch(value, base, wildcard) {
   return value != null && base != null && ((value & ~wildcard) === (base & ~wildcard));
 }
@@ -624,7 +607,6 @@ function aclDecision(dev, dir, iface, pkt) {
   for (const r of dev.acls || []) if (!r.aclName && dir === 'in' && aclMatch(r, dir, iface, pkt)) return r.action;
   return 'allow';
 }
-/* ---------- NAT (applied as a packet passes a boundary device) ---------- */
 function applyNat(dev, pkt, ct, reverse) {
   let p = pkt;
   if (reverse) {
@@ -651,7 +633,6 @@ function applySnat(dev, pkt, eg, ct) {
   }
   return pkt;
 }
-/* ---------- the forwarding engine ---------- */
 function forward(net, srcDev, pktIn, opts = {}) {
   const ttl = opts.ttl || 16, path = [];
   const ct = opts.ct, reverse = !!opts.reverse;
@@ -707,7 +688,6 @@ function forward(net, srcDev, pktIn, opts = {}) {
   }
   return { ok: false, path, reason: 'TTL exceeded (routing loop?)' };
 }
-/* ---------- Snort 3 IDS/IPS inspection (educational subset) ---------- */
 function snortInspect(dev, pkt, path = []) {
   const cfg = dev && dev.snort3;
   if (!cfg) return null;
@@ -732,7 +712,6 @@ function snortInspect(dev, pkt, path = []) {
   if (cfg.alerts.length > 200) cfg.alerts.shift();
   return { alert, sid: rule.sid, blocked };
 }
-/* ---------- VPN tunnels & PKI (site-to-site) ---------- */
 function certValid(c) { return !!c && c.valid !== false && c.expired !== true; }
 function trustsCA(net, devId, issuer) {
   const dev = net.devices[devId];
@@ -770,7 +749,6 @@ function sourceIpToward(net, devId, dst) {
   for (const n in d.ifaces) if (d.ifaces[n].ip != null) return d.ifaces[n].ip;
   return null;
 }
-/* ---------- DNS (authoritative, static records) ---------- */
 function resolveName(net, srcDev, name) {
   if (/^\d+\.\d+\.\d+\.\d+$/.test(name)) return { ok: true, ip: ip(name), name };
   const dev = net.devices[srcDev];
@@ -786,7 +764,6 @@ function resolveName(net, srcDev, name) {
   if (rec == null) return { ok: false, reason: 'NXDOMAIN — no DNS record for ' + name };
   return { ok: true, ip: rec, name };
 }
-/* ---------- DHCP (a pool on one segment hands out IP + gateway + DNS) ---------- */
 function dhcpServerFor(net, hostId, ifaceName) {
   for (const [d, i] of l2Domain(net, hostId, ifaceName)) {
     const dev = net.devices[d];
@@ -951,10 +928,6 @@ function ping(net, srcDev, dst, base = {}) {
   const rev = forward(net, dstDev, { src: arrivedDst, dst: arrivedSrc, proto, dport }, { ct, reverse: true });
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : ('reply: ' + rev.reason), forward: fwd, reply: rev };
 }
-/* ---------- IPv6 forwarding (dual-stack basics: direct + static routes) ----------
- * A parallel hop-by-hop path over the same L2 engine. No NDP timers, NAT or v6
- * ACLs in this slice — the teaching core is addressing, static routing and
- * reachability. */
 const eq6 = (a, b) => a != null && b != null && ip6(a) === ip6(b);
 function ownsIp6(dev, dst) { return Object.values(dev.ifaces || {}).some(f => f.ip6 != null && f.up !== false && eq6(f.ip6, dst)); }
 function directIface6(dev, dst) { const d = ip6(dst); if (d == null) return null; for (const [n, f] of Object.entries(dev.ifaces || {})) if (f.ip6 != null && f.up !== false && sameNet6(ip6(f.ip6), d, f.mask6)) return n; return null; }
@@ -996,7 +969,6 @@ function ping6(net, srcDev, dst) {
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : 'reply: ' + rev.reason, forward: fwd, reply: rev };
 }
 function deviceOwning6(net, addr) { for (const id in net.devices) if (ownsIp6(net.devices[id], addr)) return id; return null; }
-/* ---------- packet journey view model ---------- */
 function packetJourney(net, srcDev, destination, opts = {}) {
   const dst = typeof destination === 'number' ? destination : ip(String(destination));
   const proto = opts.proto || 'icmp';
@@ -1284,11 +1256,6 @@ function dispatch(cli, line) {
   if (!H) return err(`${cmd}: command not found (try 'help')`);
   return H(cli, a.slice(1));
 }
-/* ---------------- Cisco IOS-style operational CLI ----------------
- * This is a deliberately bounded command-language layer over the same
- * network model. It is not an IOS image; only commands implemented here
- * mutate the simulator. Legacy Linux commands remain available as a bridge.
- */
 function ciscoMaskPrefix(mask) {
   const parts = String(mask || '').split('.');
   if (parts.length !== 4 || parts.some(x => !/^\d{1,3}$/.test(x) || Number(x) > 255)) return null;
@@ -1635,10 +1602,6 @@ function ciscoShow(cli, words) {
   }
   return err('% Invalid input detected at show command — supported: show version, show running-config, show startup-config, show ip interface brief, show ip route, show vlan brief, show interfaces status|trunk, show mac address-table dynamic, show spanning-tree');
 }
-/* ---------------- Cisco ASA-style firewall operations ----------------
- * A separate, intentionally bounded ASA command profile. It shares the
- * packet engine but does not accept IOS router ACL command syntax.
- */
 function asaPhysical(dev, nameif) {
   return Object.keys(dev.ifaces || {}).find(n => dev.ifaces[n].nameif === nameif) || null;
 }
@@ -1957,18 +1920,6 @@ function runASA(cli, line) {
     return dispatch(cli, raw);
   return err('% Invalid ASA command — use show, packet-tracer, configure terminal, or help');
 }
-/* ---------------- device brands / command dialects ----------------
- * A brand sets which command surface a device presents. `family` is what the
- * simulator can actually EXECUTE:
- *   'linux'     — the generic hybrid command set (today's default)
- *   'ios'       — Cisco IOS; Arista EOS maps here too (IOS-compatible)
- *   'asa'       — Cisco ASA firewall (routed to the ASA engine)
- *   'reference' — no native execution yet; `help` is the accurate vendor
- *                 command card and the device runs the core engine. Used for
- *                 Juniper Junos and Palo Alto PAN-OS, whose set/commit syntax
- *                 would need dedicated parsers.
- * Default is 'generic' so the existing missions (which set no brand) are
- * unaffected. `note` is shown under the help header. */
 const BRANDS = {
   'generic':        { label: 'Generic (Linux)',   kinds: ['host', 'server', 'switch', 'router', 'firewall'], family: 'linux' },
   'cisco-ios':      { label: 'Cisco IOS',          kinds: ['switch', 'router', 'firewall'], family: 'ios' },
@@ -1986,10 +1937,6 @@ function isLinuxDialect(words) {
   if (words[0] === 'ip' && ['addr', 'a', 'link', 'l', 'tunnel', 'tun'].includes(words[1])) return true;   // Linux `ip addr` / `ip link` / `ip tunnel`
   return false;
 }
-/* Accurate, publicly-documented command references for brands the engine does
- * not natively execute. Each item is [command, description, kinds]. These teach
- * the vendor CLI vocabulary; exact syntax/options should be checked against the
- * vendor's current documentation. */
 const JUNOS_REF = {
   intro: 'Juniper Junos reference. Operational commands run from the prompt; configuration is entered under "configure" and applied with "commit".',
   sections: [
@@ -2042,14 +1989,6 @@ const PANOS_REF = {
   ],
 };
 const REFERENCE_CARDS = { 'juniper-junos': JUNOS_REF, 'paloalto-panos': PANOS_REF };
-/* ---------------- vendor execution layers (Juniper Junos, Palo Alto PAN-OS) ----------------
- * These translate vendor CLI into the SAME model mutations the IOS path uses
- * (dev.ifaces[x].ip/mask, dev.routes, dev.ifaces[x].ospf, dev.acls), so they
- * drive the real engine — reachability, routing and ACL filtering all apply.
- * Both model the candidate/commit workflow: set/delete stage changes on
- * cli.cfg, commit applies them. Coverage is the core L3 config+verify loop
- * (plus OSPF for Junos and security policy for PAN-OS); other listed commands
- * remain reference. */
 function vParseCidr(tok) {
   if (!tok) return null;
   const parts = String(tok).split('/'); const ip = parseIPv4(parts[0]); const prefix = parts.length > 1 ? Number(parts[1]) : 32;
@@ -2654,13 +2593,6 @@ function runCisco(cli, line) {
     return dispatch(cli, raw);
   return dispatch(cli, raw);
 }
-/* ---------------- device-scoped help ----------------
- * Each entry is [command, description, kinds]. `help` shows only the entries
- * whose `kinds` include the selected device's kind, so the reference matches
- * what that device can actually run (the handlers enforce the same gating).
- * kinds: 'host' | 'server' | 'switch' | 'router' | 'firewall'; ALL = every kind.
- * An optional 4th element limits an entry to certain brands (e.g. ['generic']
- * for Linux-dialect tools, ['cisco-ios'] for IOS-only hints); omit it for both. */
 const ALL_KINDS = ['host', 'server', 'switch', 'router', 'firewall'];
 const GENERIC = ['linux'], IOS = ['ios'];
 const HELP_SECTIONS = [
@@ -2785,7 +2717,6 @@ function buildHelp(dev) {
   out.push('This is an educational network CLI. Only commands implemented in the simulator are available.');
   return out.join('\n');
 }
-/* ---------------- commands ---------------- */
 const COMMANDS = {
   clear: (cli, a) => {
     const q0 = a.join(' ');
@@ -3377,12 +3308,6 @@ const MAN = {
   'spanning-tree': 'spanning-tree vlan ID priority N — set a switch bridge priority (0–61440 in steps of 4096). Lower priority wins root bridge election.\n  show spanning-tree [vlan ID] — inspect the elected root, root/designated/alternate port roles, and forwarding/blocking state.',
   vlan: 'vlan ID — create a VLAN (1–4094) on the selected switch.\n  interface PORT — enter switch-port configuration mode.\n  switchport mode access|trunk — set the port mode.\n  switchport access vlan ID — assign an existing VLAN to an access port.\n  switchport trunk native vlan ID — set the untagged VLAN on a trunk.\n  switchport trunk allowed vlan all|10,20 — set the VLANs carried by a trunk.\n  switchport port-security — enable access-port MAC security; maximum N, violation protect|restrict|shutdown, mac-address sticky.\n  show port-security [interface PORT] — inspect secure MACs and violation counters.\n  show vlan brief — list VLANs and access ports.\n  show interfaces trunk — inspect trunk native and allowed VLANs.\n  show interfaces switchport — inspect port modes and VLAN membership.'
 };
-/* ---------------- tab completion ----------------
- * Candidate next-tokens for a partial line, derived from the SAME command
- * vocabulary `help` uses (so it is brand/kind-aware automatically), plus dynamic
- * completion of interface names and ping/traceroute targets. A token is a
- * placeholder (matches any typed value, not completed literally) when it carries
- * <>, |, / or . — e.g. <if>, <ip>/<pfx>, 0.0.0.0. */
 const ASA_PHRASES = ['enable', 'disable', 'configure terminal', 'interface <physical-if>', 'nameif <name>', 'ip address <ip> <mask>', 'security-level <n>', 'object network <name>', 'object-group service <name>', 'access-list <name> extended permit <proto> <src> <dst>', 'access-list <name> extended deny <proto> <src> <dst>', 'access-group <name> in interface <name>', 'route <name> <dest> <mask> <gw>', 'show running-config', 'show interface ip brief', 'show route', 'show access-list', 'show nat', 'show xlate', 'packet-tracer input <name> tcp <src> <sport> <dst> <dport>', 'ping <host>', 'traceroute <host>', 'write memory', 'help'];
 function tokenizeTemplate(phrase) { return phrase.trim().split(/\s+/).map(t => ({ t, ph: /[<>|/.]/.test(t) || t === '...' })); }
 function commandTemplates(cli) {
@@ -6583,6 +6508,7 @@ const ccnaChapters = [
     track: T,
     domain: D4,
     title: 'Syslog host',
+    story: "The NOC's central Syslog collector has received nothing from the router since the old logging server was retired. The router is reachable and logging is enabled, but its logging destination still points at the decommissioned host.",
     objective: 'Set 10.46.10.10.',
     ticket: { id: 'CCNA-046', from: 'NOC', priority: 'P2', symptom: 'No events arrive.' },
     diagnose: { q: 'Cause?', options: ['Wrong host', 'Gateway', 'Service'], answer: 0, because: 'Severity is correct.' },
@@ -6605,6 +6531,37 @@ const ccnaChapters = [
       ['r1', 'enable'], ['r1', 'show logging'],
       ['r1', 'configure terminal'], ['r1', 'no logging host 10.46.10.99'],
       ['r1', 'logging host 10.46.10.10'],
+      ['r1', 'end'], ['r1', 'show logging']
+    ]
+  },
+  {
+    id: 'ccna-syslog-severity-threshold-recovery',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Syslog severity threshold',
+    story: "The NOC receives the router's critical alarms, but routine events such as configuration changes never reach the central collector. The collector is reachable and logging is enabled; the trap severity is set too strictly.",
+    objective: 'Forward informational events to the collector.',
+    ticket: { id: 'CCNA-047', from: 'NOC', priority: 'P2', symptom: 'Routine events are missing from the collector.' },
+    diagnose: { q: 'Critical events arrive, but informational events do not. What should you check?', options: ['Syslog trap severity', 'Default gateway', 'Collector subnet'], answer: 0, because: 'Severity 3 excludes informational level 6 messages.' },
+    console: 'r1',
+    hints: ['Check the trap level with show logging.', 'Set logging trap informational, then verify delivery.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.47.10.1', 24) });
+      r1.syslog = { enabled: true, hosts: [ip('10.47.10.10')], severity: 3, local: [], forwarded: 0 };
+      return {
+        devices: {
+          r1,
+          collector: { ...SRV('collector', '10.47.10.10', 24, null, { 514: 'syslog' }), syslogCollector: true },
+          sw1: SW2('sw1')
+        },
+        links: [L('r1', 'eth0', 'sw1', 'p1'), L('collector', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'syslog_received', collector: 'collector', source: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show logging'],
+      ['r1', 'configure terminal'], ['r1', 'logging trap informational'],
       ['r1', 'end'], ['r1', 'show logging']
     ]
   }
@@ -6920,7 +6877,6 @@ function evaluate(id,net){
  const score=checks.filter(x=>x.ok).length;
  return{playbookId:id,score,total:checks.length,percent:Math.round(score/checks.length*100),passed:score===checks.length,checks};
 }
-/* ---------- configuration change control ---------- */
 function captureSnapshot(net,label){
  if(!net||!net.devices||typeof net.devices!=='object')throw new Error('A valid simulator network is required');
  return {label:String(label||'configuration snapshot'),devices:clone(net.devices)};
@@ -6953,7 +6909,6 @@ function evaluateCompliance(id,net){
  const score=checks.filter(x=>x.ok).length;
  return {...result,checks,score,total:checks.length,percent:Math.round(score/checks.length*100),passed:score===checks.length};
 }
-/* ---------- simulated controller API and JSON intent ---------- */
 function inventory(net){
  const devices=Object.values(net&&net.devices||{}).sort((a,b)=>a.id.localeCompare(b.id)).map(d=>({
   id:d.id,kind:d.kind,hostname:d.hostname||d.id,
@@ -7278,12 +7233,10 @@ function canBuild() { return MODE === 'build' || !!(RUN && RUN.mission && (RUN.m
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-/* ---------- persistence ---------- */
 function loadProg() { return TRACK_PROGRESS.load(); }
 function saveProg() { TRACK_PROGRESS.save(PROG); }
 const rankFor = xp => { let r = RANKS[0][1]; for (const [t, n] of RANKS) if (xp >= t) r = n; return r; };
 function applyTheme(t) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); PROG.theme = t; saveProg(); }
-/* ---------- topology (unchanged engine; just drawing) ---------- */
 function layout(net) {
   const ids = Object.keys(net.devices), adj = {};
   ids.forEach(i => adj[i] = new Set());
@@ -7477,7 +7430,6 @@ function renderTopo() {
   }
   return s + '</svg>';
 }
-/* ---------- operations overview ---------- */
 function dashboardSnapshot() {
   const devices = Object.entries((RUN && RUN.net && RUN.net.devices) || {}).map(([id, d]) => {
     const ports = Object.values(d.ifaces || {});
@@ -7667,9 +7619,7 @@ function renderOverview() {
   }));
 }
 function refreshOverview() { if ($('#overview') && !$('#overview').hidden) renderOverview(); }
-/* ---------- panels ---------- */
 function updateHud() { const q = $('#queueOpenCount'); if (q) q.textContent = allTickets().filter(t => t.status !== 'resolved').length; $('#xp').textContent = PROG.xp; $('#rank').textContent = rankFor(PROG.xp); const n = chapters.filter(c => PROG.done[c.id]).length; $('#prog').textContent = `${n}/${chapters.length}`; refreshOverview(); }
-/* ---------- service desk / ticket workflow ---------- */
 const TICKET_STATES = ['new', 'acknowledged', 'investigating', 'resolved'];
 const SLA_TARGET = { P1: '1 hour', P2: '4 hours', P3: '1 business day', P4: '3 business days' };
 function ticketRecord(m, index) {
@@ -8164,7 +8114,6 @@ function renderConfig() {
     <div class="inspector-tabs" role="group" aria-label="Device inspector sections">${tabs}</div>
     <section class="inspector-panel" role="region" aria-label="${esc(panel.label)}">${panel.html}</section>`;
 }
-/* ---------- actions ---------- */
 function renderSessionTabs() {
   if (!RUN) return '';
   return Object.keys(RUN.net.devices).map(id => {
@@ -8486,7 +8435,6 @@ function doCheck() {
     box.className = 'bad'; box.innerHTML = 'Not resolved yet:' + feedback + '<ul>' + unmet.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>';
   }
 }
-/* ---------- settings ---------- */
 function openSettings() {
   const cur = PROG.theme || '';
   const rows = THEMES.map(([id, name]) => `<button class="tm${id === cur ? ' sel' : ''}" data-th="${id}">${name}${id === cur ? ' ✓' : ''}</button>`).join('');
@@ -8502,7 +8450,6 @@ function openSettings() {
   $('#reset').addEventListener('click', () => { if (confirm('Erase all progress and XP?')) { PROG = { done: {}, xp: 0, theme: PROG.theme }; saveProg(); updateHud(); $('#brief').innerHTML = renderBrief(); wireBrief(); closeModal(); } });
   $('#closeS').addEventListener('click', closeModal);
 }
-/* ---------- wiring ---------- */
 function svgPoint(svg, clientX, clientY) {
   const pt = svg.createSVGPoint(); pt.x = clientX; pt.y = clientY;
   const m = svg.getScreenCTM(); if (!m) return [clientX, clientY];
@@ -9239,7 +9186,6 @@ const KNOWLEDGE_PLAYBOOKS = [
   {title:'Routed subnet is unreachable',steps:['Confirm both router interfaces are up/up and correctly addressed','Inspect the routing table for the destination prefix','Verify next-hop reachability and routing protocol neighbours','Review ACLs and return-path routing before changing configuration']},
   {title:'A recent change caused an outage',steps:['Identify the change window, affected service and scope','Compare current configuration with the last known-good record','Validate the smallest suspected change and its dependencies','Rollback safely if needed, then verify service and document evidence']}
 ];
-/* ---------- packet journey explorer ---------- */
 function renderPacketJourneyExplorer(scenario = 'dns', direction = 'request', step = 0) {
   const root = $('#protocolLabResult'); if (!root) return;
   const net = chapters.find(c => c.id === 'name-wont-resolve').build();
@@ -9273,7 +9219,6 @@ function renderPacketJourneyExplorer(scenario = 'dns', direction = 'request', st
   if (prev) prev.addEventListener('click', () => renderPacketJourneyExplorer(scenario, direction, current - 1));
   if (next) next.addEventListener('click', () => renderPacketJourneyExplorer(scenario, direction, current + 1));
 }
-/* ---------- protocol visual labs ---------- */
 function protocolLabPathRows(path, direction) {
   if (!Array.isArray(path) || !path.length) return '<p class="protocol-muted">No hop evidence was produced for this direction.</p>';
   return '<ol class="protocol-path" aria-label="' + direction + ' packet path">' + path.map((hop, index) =>
@@ -9437,7 +9382,6 @@ function networkLearningRecommendation() {
   else if (errors.length && /interface|link|port|ethernet/.test(signal)) focus = { title: 'Interface state and link diagnosis', command: 'show ip interface brief', reason: 'Recent command errors mention interfaces, links or ports. Practise checking administrative and operational state before changing interface settings.', source: errors.length + ' recent command error' + (errors.length === 1 ? '' : 's') };
   return { completed, total, journalCount: journal.length, commandCount: commands.length, errorCount: errors.length, focus };
 }
-/* ---------- network spaced recall ---------- */
 const NETWORK_RECALL_KEY = 'nettrainer-recall-v1';
 let NETWORK_RECALL_QUEUE = [];
 let NETWORK_RECALL_INDEX = 0;
@@ -9863,7 +9807,6 @@ function openStats() {
   wrap.addEventListener('click', e => { if (e.target === wrap) closeModal(); });
   $('#closeS').addEventListener('click', closeModal);
 }
-/* ---------- build mode: scenario authoring + design canvas ---------- */
 const PALETTE = [['host', 'Host'], ['server', 'Server'], ['switch', 'Switch'], ['router', 'Router'], ['firewall', 'Firewall'], ['snort', 'Snort 3 IDS/IPS']];
 function renderPalette() {
   if (!canBuild()) return '';
@@ -9993,7 +9936,6 @@ function playAuthored() {
   if (!v.ok) return showErrors(v.errors, 'playing');
   MODE = 'play'; WIRE = null; runMission(S.toMission(scn));
 }
-/* ---------- cloud / classroom (shared Supabase project with the Linux game) ---------- */
 function sbConfig() { try { return { url: localStorage.getItem('lsa-sb-url') || '', key: localStorage.getItem('lsa-sb-key') || '' }; } catch (e) { return { url: '', key: '' }; } }
 function loadSupabaseLib() {
   if (window.supabase && window.supabase.createClient) return Promise.resolve();
@@ -10130,7 +10072,6 @@ async function renderClassroom(sb, body) {
     catch (e) { out.textContent = 'Assign failed: ' + (e && e.message); }
   });
 }
-/* ---------- network automation workshop ---------- */
 let AUTOMATION_CASE='baseline', AUTOMATION_LAB=null;
 function ensureAutomationLab(){if(!AUTOMATION_LAB||AUTOMATION_LAB.id!==AUTOMATION_CASE){const lab=AW.createLab(AUTOMATION_CASE);AUTOMATION_LAB={id:AUTOMATION_CASE,...lab};}}
 function renderAutomationWorkshop(){
@@ -10161,7 +10102,6 @@ function renderAutomationWorkshop(){
  root.querySelector('#autoCompliance').addEventListener('click',()=>{const result=AW.evaluateCompliance(playbook.id,lab.net);changeOut.textContent='Compliance: '+result.score+'/'+result.total+' checks passed ('+result.percent+'%).\n'+result.checks.map(x=>(x.ok?'PASS ':'GAP  ')+x.label+' — '+x.detail).join('\n');});
  root.querySelector('#autoRollback').addEventListener('click',()=>{const state=changeState();if(!state.baseline){changeOut.textContent='No baseline exists. Capture a baseline before attempting rollback.';return;}if(!AW.restoreSnapshot(lab.net,state.baseline)){changeOut.textContent='Rollback rejected: the saved baseline is invalid.';return;}state.candidate=null;lab.output=[];saveProg();changeOut.textContent='Rollback completed in the isolated simulator. Re-run verification to confirm the restored state.';});
 }
-/* ---------- enterprise network design academy ---------- */
 let DESIGN_CASE='small-office';
 function renderDesignAcademy(){
  const root=$('#designView');if(!root)return;
@@ -10177,7 +10117,6 @@ function renderDesignAcademy(){
  root.querySelector('#designReviewForm').addEventListener('submit',e=>{e.preventDefault();const data=new FormData(e.currentTarget),submitted={};selected.decisions.forEach(d=>submitted[d.id]=String(data.get(d.id)||''));const missing=selected.decisions.find(d=>!submitted[d.id]);if(missing){const statusEl=root.querySelector('#designFormStatus');if(statusEl){statusEl.hidden=false;statusEl.textContent='Complete all four architecture decisions before review (missing: '+missing.label+').';}root.querySelector('select[name="'+missing.id+'"]')?.focus();return;}const review=D.evaluate(selected.id,submitted);PROG.designAcademy[selected.id]={answers:submitted,result:review,reviewedAt:new Date().toISOString()};saveProg();addJournalEntry({type:'design review',text:selected.title+' · '+review.score+'/'+review.total+' decisions aligned'});renderDesignAcademy();});
  root.querySelector('#designReset').addEventListener('click',()=>{delete PROG.designAcademy[selected.id];saveProg();renderDesignAcademy();});
 }
-/* ---------- change management ---------- */
 let CHANGE_SELECTED = null;
 const CHANGE_STATES = ['draft','submitted','approved','implementing','verified','rolled-back'];
 function changeStateLabel(state) { return ({draft:'Draft',submitted:'Awaiting approval',approved:'Approved',implementing:'In progress',verified:'Verified', 'rolled-back':'Rolled back'})[state] || state; }
@@ -10230,7 +10169,6 @@ function renderChangeManagement() {
   bind('changeVerify',()=>{const v=root.querySelector('#changeValidation').value.trim();if(!v){root.querySelector('#changeValidation').focus();return;}transition('verified','Post-change checks recorded; success criteria reviewed.',{validation:v});});
   bind('changeRollback',()=>{const v=root.querySelector('#changeRollbackReason').value.trim();if(!v){root.querySelector('#changeRollbackReason').focus();return;}transition('rolled-back','Rollback executed and recorded.',{rollbackReason:v});});
 }
-/* ---------- global workstation search ---------- */
 let PALETTE_RESULTS = [], PALETTE_ACTIVE = 0;
 function collectPaletteResults(query) {
   const q=query.trim().toLowerCase(), results=[];
@@ -10283,7 +10221,6 @@ function closePalette(){const modal=$('#workstationPalette');if(!modal)return;mo
 function wireGlobalPalette() {
   document.addEventListener('keydown',e=>{if(canBuild()&&RUN&&!/INPUT|TEXTAREA|SELECT/.test((e.target&&e.target.tagName)||'')){const mod=e.ctrlKey||e.metaKey;if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redoTopology():undoTopology();return;}if(mod&&e.key.toLowerCase()==='y'){e.preventDefault();redoTopology();return;}if(mod&&e.key.toLowerCase()==='c'){e.preventDefault();copyTopologySelection();return;}if(mod&&e.key.toLowerCase()==='v'){e.preventDefault();pasteTopologySelection();return;}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();return;} if(canBuild()&&RUN&&!/INPUT|TEXTAREA|SELECT/.test((e.target&&e.target.tagName)||'')){if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='d'&&SEL){e.preventDefault();try{const id=B.cloneDevice(RUN.net,SEL);selectDevice(id);refresh();}catch(err){flashStatus(err.message);}return;}if(e.key==='Delete'&&LINK_SEL!=null){e.preventDefault();B.removeLink(RUN.net,LINK_SEL);LINK_SEL=null;refresh();return;}}if(e.key==='Escape'&&$('#workstationPalette'))closePalette();});
 }
-/* ---------- boot ---------- */
 function boot() {
   applyTheme(PROG.theme);
   document.body.classList.toggle('ccna-track', ACTIVE_TRACK_ID === 'ccna');

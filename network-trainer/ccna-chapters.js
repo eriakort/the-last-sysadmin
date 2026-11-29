@@ -1611,6 +1611,7 @@ const ccnaChapters = [
     track: T,
     domain: D4,
     title: 'Syslog host',
+    story: "The NOC's central Syslog collector has received nothing from the router since the old logging server was retired. The router is reachable and logging is enabled, but its logging destination still points at the decommissioned host.",
     objective: 'Set 10.46.10.10.',
     ticket: { id: 'CCNA-046', from: 'NOC', priority: 'P2', symptom: 'No events arrive.' },
     diagnose: { q: 'Cause?', options: ['Wrong host', 'Gateway', 'Service'], answer: 0, because: 'Severity is correct.' },
@@ -1633,6 +1634,38 @@ const ccnaChapters = [
       ['r1', 'enable'], ['r1', 'show logging'],
       ['r1', 'configure terminal'], ['r1', 'no logging host 10.46.10.99'],
       ['r1', 'logging host 10.46.10.10'],
+      ['r1', 'end'], ['r1', 'show logging']
+    ]
+  },
+
+  {
+    id: 'ccna-syslog-severity-threshold-recovery',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Syslog severity threshold',
+    story: "The NOC receives the router's critical alarms, but routine events such as configuration changes never reach the central collector. The collector is reachable and logging is enabled; the trap severity is set too strictly.",
+    objective: 'Forward informational events to the collector.',
+    ticket: { id: 'CCNA-047', from: 'NOC', priority: 'P2', symptom: 'Routine events are missing from the collector.' },
+    diagnose: { q: 'Critical events arrive, but informational events do not. What should you check?', options: ['Syslog trap severity', 'Default gateway', 'Collector subnet'], answer: 0, because: 'Severity 3 excludes informational level 6 messages.' },
+    console: 'r1',
+    hints: ['Check the trap level with show logging.', 'Set logging trap informational, then verify delivery.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.47.10.1', 24) });
+      r1.syslog = { enabled: true, hosts: [ip('10.47.10.10')], severity: 3, local: [], forwarded: 0 };
+      return {
+        devices: {
+          r1,
+          collector: { ...SRV('collector', '10.47.10.10', 24, null, { 514: 'syslog' }), syslogCollector: true },
+          sw1: SW2('sw1')
+        },
+        links: [L('r1', 'eth0', 'sw1', 'p1'), L('collector', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'syslog_received', collector: 'collector', source: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show logging'],
+      ['r1', 'configure terminal'], ['r1', 'logging trap informational'],
       ['r1', 'end'], ['r1', 'show logging']
     ]
   }

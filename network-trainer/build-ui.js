@@ -18,7 +18,7 @@ const assetUrl = f => './' + f + '?v=' + crypto.createHash('sha256').update(read
 // one level down in network-trainer/, so it references them with a ../ prefix.
 const rootAsset = f => '../' + f + '?v=' + crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', f))).digest('hex').slice(0, 10);
 
-const stripComments = s => s.replace(/^[ \t]*\/\/.*$/gm, '').replace(/\n{2,}/g, '\n');
+const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '').replace(/\n{2,}/g, '\n');
 const MODULES = ['../src/feedback.js', 'net-model.js', 'net-checks.js', 'net-cli.js', 'net-mission.js', 'net-chapters.js', 'ccna-chapters.js', 'net-builder.js', 'net-scenario.js', 'net-classroom.js', 'net-design-academy.js', 'net-automation-workshop.js', 'net-learning-coach.js', 'net-spaced-recall.js'];
 const wrap = f => { const id = f === '../src/feedback.js' ? './src/feedback' : './' + f.replace(/\.js$/, ''); return `__def(${JSON.stringify(id)}, function(module, exports, require){\n${stripComments(read(f))}\n});`; };
 
@@ -275,7 +275,7 @@ table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
 @media(max-width:900px){#cols{grid-template-columns:1fr}#app{height:auto}aside{max-height:none}}
 `;
 
-const compactCss = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n+/g, '').replace(/\s*([{};:])\s*/g, '$1').trim();
+const compactCss = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n+/g, '').replace(/\s*([{};:])\s*/g, '$1').replace(/,\s+/g, ',').replace(/;}/g, '}').trim();
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="${rootAsset('icon.svg')}" type="image/svg+xml">
