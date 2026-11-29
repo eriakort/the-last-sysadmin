@@ -839,7 +839,7 @@ const ccnaChapters = [
     hints: ['Check show ip ospf neighbor and show ip protocols.', 'Under router ospf 10, unpassive eth1 only.', 'Verify FULL, the route, and hq-to-app ping.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
-      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
+      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.1.0'), mask: 24, via: ip('10.0.12.1') }]);
       r1.ospf = { processId: 10, routerId: ip('1.1.1.1'), networks: [
         { address: ip('10.0.1.0'), wildcard: ip('0.0.0.255'), area: '0' },
         { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }
