@@ -1611,12 +1611,12 @@ const ccnaChapters = [
     track: T,
     domain: D4,
     title: 'Restore forwarding to the approved Syslog collector',
-    story: 'The router sends events to a retired collector; the approved collector receives none.',
-    objective: 'Replace 10.46.10.99 with 10.46.10.10 and verify event delivery.',
-    ticket: { id: 'CCNA-046', from: 'Network operations · Branch observability', priority: 'P2', symptom: 'No branch router events appear after the collector migration.' },
-    diagnose: { q: 'Which change restores delivery to the approved Syslog collector?', options: ['Replace the retired host', 'Change the default gateway', 'Disable Syslog'], answer: 0, because: 'Replace the stale destination; severity 6 is already configured.' },
+    story: 'Events go to a retired Syslog collector.',
+    objective: 'Replace the retired Syslog host and verify delivery.',
+    ticket: { id: 'CCNA-046', from: 'Network operations', priority: 'P2', symptom: 'No branch events reach the new collector.' },
+    diagnose: { q: 'How do you restore Syslog delivery?', options: ['Replace the retired host', 'Change the default gateway', 'Disable Syslog'], answer: 0, because: 'Severity 6 is already configured.' },
     console: 'r1',
-    hints: ['Use show logging to inspect destinations.', 'Remove 10.46.10.99 with no logging host 10.46.10.99.', 'Add logging host 10.46.10.10, generate an event, then verify with show logging.'],
+    hints: ['Inspect destinations with show logging.', 'Remove 10.46.10.99.', 'Add logging host 10.46.10.10 and verify with show logging.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.46.10.1', 24) });
       r1.syslog = { enabled: true, hosts: [ip('10.46.10.99')], severity: 6, local: [], forwarded: 0 };
