@@ -145,5 +145,17 @@ run(ospfAreaLab, 'r2', ['enable', 'ospf eth0 area 0']);
 assert(ospfAreaLab.results().every(x => x.ok), 'Correcting the transit area to 0 should restore adjacency, route, and reachability: ' + ospfAreaLab.status());
 console.log('  ✓ CCNA-038 repairs an OSPF transit-area mismatch');
 
+
+const bgpRemoteAs = ccnaChapters.find(m => m.id === 'ccna-bgp-remote-as-recovery');
+assert(bgpRemoteAs && bgpRemoteAs.ticket.id === 'CCNA-039' && bgpRemoteAs.domain === '3.0 IP Connectivity', 'CCNA-039 metadata missing');
+const bgpRemoteAsLab = startMission(bgpRemoteAs);
+assert(!bgpRemoteAsLab.done(), 'BGP remote-AS recovery should begin unresolved');
+assert(bgpRemoteAsLab.results().some(x => !x.ok), 'The incorrect remote AS must prevent BGP route exchange and application reachability');
+run(bgpRemoteAsLab, 'r1', ['enable', 'show ip bgp summary', 'ping 10.0.12.2']);
+assert(bgpRemoteAsLab.results().some(x => x.spec.type === 'bgp_session' && !x.ok), 'The BGP session should remain down before correcting the remote AS');
+run(bgpRemoteAsLab, 'r1', ['bgp neighbor 10.0.12.2 remote-as 65020']);
+assert(bgpRemoteAsLab.results().every(x => x.ok), 'Correcting r1 remote-AS to 65020 should establish eBGP, exchange both LAN routes, and restore reachability: ' + bgpRemoteAsLab.status());
+console.log('  ✓ CCNA-039 repairs an eBGP neighbor remote-AS mismatch');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
