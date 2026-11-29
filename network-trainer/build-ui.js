@@ -281,7 +281,7 @@ const html = `<!doctype html>
 <link rel="icon" href="${rootAsset('icon.svg')}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="${rootAsset('icon-192.png')}">
 <title>Networking Trainer — prototype</title><style>${compactCss}</style><link rel="stylesheet" href="${assetUrl('workstation.css')}"></head>
-<body><div id="app"></div><script src="${assetUrl('track-progress.js')}"></script><script src="${assetUrl('ccna-interface.js')}"></script><script>${bundle}</script><script src="${assetUrl('workstation-shell.js')}"></script><script src="${assetUrl('ai-assist.js')}"></script></body></html>`;
+<body><div id="app"></div><script src="${assetUrl('track-progress.js')}"></script><script src="${assetUrl('ccna-interface.js')}"></script><script src="${assetUrl('terminal-console.js')}"></script><script>${bundle}</script><script src="${assetUrl('workstation-shell.js')}"></script><script src="${assetUrl('ai-assist.js')}"></script></body></html>`;
 
 // index.html so GitHub Pages serves it cleanly at /network-trainer/
 fs.writeFileSync(path.join(__dirname, 'index.html'), html);

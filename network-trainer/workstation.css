@@ -845,3 +845,38 @@ body.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#36
 #mainArea>section{flex:1 1 0%;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto}
 /* Inactive workspace sections must not create invisible hit-test layers. */
 #mainArea>section[hidden]{display:none!important}
+
+
+/* Device console — classic terminal session (PuTTY/SecureCRT feel).
+   A fixed palette independent of the app theme, so the screen reads the same
+   in light and dark themes: yellow prompt, white command, green numbers,
+   cyan addresses and interfaces, red errors, grey output. */
+#term{--con-bg:#0b0d10;--con-bar:#14181d;--con-line:#232a31;--con-fg:#c3cad1;--con-cmd:#f4f6f8;--con-prompt:#e5c07b;--con-num:#98c379;--con-addr:#56b6c2;--con-str:#d19a66;--con-pipe:#c678dd;--con-err:#ef6b73;--con-sys:#6f7a86;--con-font:"JetBrains Mono","Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",ui-monospace,monospace;background:var(--con-bg);border-color:var(--con-line)}
+#term .term-head{background:var(--con-bar);border-color:var(--con-line)}
+#term .term-title{display:inline-flex;align-items:center;gap:7px;color:var(--con-cmd);font:600 11px var(--con-font);letter-spacing:.02em;text-transform:none}
+#term .term-head>span:not(#termEvidenceStatus){display:none}
+#term .term-title #termTarget{color:var(--con-prompt);min-width:0;font-weight:700}
+#term .term-led{width:7px;height:7px;border-radius:50%;background:var(--con-num);box-shadow:0 0 7px var(--con-num)}
+#term #tout{background:var(--con-bg);color:var(--con-fg);font:13px/1.5 var(--con-font);padding:10px 14px 2px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-color:#2e363f transparent}
+#term #tout::selection,#term #tout *::selection{background:#2d4a63;color:#fff}
+#term .tl-cmd{color:var(--con-cmd)}
+#term .tl-err{color:var(--con-err)}
+#term .tl-sys{color:var(--con-sys);font-style:italic}
+#term .t-prompt{color:var(--con-prompt);font-family:var(--con-font)}
+#term .t-num{color:var(--con-num)}
+#term .t-addr,#term .t-if{color:var(--con-addr)}
+#term .t-str{color:var(--con-str)}
+#term .t-pipe{color:var(--con-pipe)}
+/* The input line continues the screen: no divider, same background and font. */
+#term .tline{display:flex;align-items:center;gap:0;padding:0 14px 12px;background:var(--con-bg);border-top:0;font:13px/1.5 var(--con-font)}
+#term .tline #termPrompt{flex:none;white-space:pre;font:inherit}
+#term .tline #termPrompt.t-sep::after{content:" "}
+#term .tin-wrap{position:relative;flex:1;min-width:0;overflow:hidden;display:block}
+#term .tin-mirror{position:absolute;left:0;top:0;white-space:pre;pointer-events:none;color:var(--con-cmd);font:inherit;line-height:inherit}
+#term .tline .tin-mirror span{font-family:inherit}
+#term #tin{position:relative;display:block;width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--con-cmd);font:inherit;line-height:inherit;letter-spacing:0;outline:none}
+#term #tin::placeholder{color:#4c5661;-webkit-text-fill-color:#4c5661;font-style:italic}
+#term #tin::selection{background:#2d4a63;-webkit-text-fill-color:#fff}
+#term .tline:focus-within{box-shadow:inset 2px 0 0 var(--con-prompt)}
+#term .network-mistake-coach{margin:0 14px 8px}
+@media(max-width:760px){#term #tout,#term .tline{font-size:12.5px}#term #tout{padding:8px 10px 2px}#term .tline{padding:0 10px 10px}}
