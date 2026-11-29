@@ -6376,7 +6376,7 @@ const ccnaChapters = [
       }, links: [L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')] };
     },
     success: [{ type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }, { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' }, { type: 'reachable', a: 'hq', b: 'app' }],
-    solution: [['r1', 'router ospf 10'], ['r1', 'no passive-interface eth1'], ['r1', 'end'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']]
+    solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 10'], ['r1', 'no passive-interface eth1'], ['r1', 'end'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']]
   },
 
   {
