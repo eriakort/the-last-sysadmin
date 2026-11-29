@@ -80,7 +80,8 @@ assert(!etherChannelLab.done(), 'EtherChannel member recovery should begin unres
 run(etherChannelLab, 'sw1', ['enable', 'show etherchannel summary']);
 run(etherChannelLab, 'sw2', ['enable', 'show etherchannel summary']);
 assert(etherChannelLab.results().some(x => !x.ok), 'The bundle must remain down while the remote member is not configured');
-run(etherChannelLab, 'sw2', ['configure terminal', 'interface p1', 'channel-group 1 mode active', 'end']);
+assert(etherChannelLab.status().includes('sw2 Po1 is not a formed bundle'), 'The preconfigured sw1 side should leave only the remote sw2 member unresolved: ' + etherChannelLab.status());
+run(etherChannelLab, 'sw2', ['enable', 'configure terminal', 'interface p1', 'channel-group 1 mode active', 'end']);
 assert(etherChannelLab.results().every(x => x.ok), 'Adding the remote interface to LACP group 1 should restore the bundle and reachability: ' + etherChannelLab.status());
 console.log('  ✓ CCNA-033 restores an EtherChannel with missing remote-side membership');
 
