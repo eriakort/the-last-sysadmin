@@ -1143,7 +1143,7 @@ const ccnaChapters = [
         r2: R('r2', 'router', { eth0: iface('10.1.1.2', 29), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.10.0'), mask: 24, via: ip('10.1.1.1') }]),
         r3: R('r3', 'router', { eth0: iface('10.1.1.3', 29) }),
         sw1: SW2('sw1'),
-        sw2: SW2('sw2')
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }, { n: 'p4' }, { n: 'p5' }])
       },
       links: [
         L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
