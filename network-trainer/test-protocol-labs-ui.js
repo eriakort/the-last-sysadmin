@@ -43,6 +43,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
   }
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await mobile.goto(URL, { waitUntil: 'load' });
+  const mobileView = await mobile.locator('#protocolsView').evaluate(el => ({ height: el.getBoundingClientRect().height, main: document.getElementById('mainArea').getBoundingClientRect().height }));
+  if (mobileView.height < 200 || mobileView.main < 200) throw new Error('Protocol labs collapse on a narrow viewport: ' + JSON.stringify(mobileView));
   await mobile.locator('[data-protocol-lab="hsrp"]').click();
   if (!(await mobile.locator('#protocolLabResult').isVisible())) throw new Error('Advanced protocol labs are not visible on a narrow viewport');
   await mobile.close();
