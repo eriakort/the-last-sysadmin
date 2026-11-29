@@ -39,5 +39,14 @@ run(accessLab, 'sw1', ['enable', 'configure terminal', 'interface p1', 'switchpo
 assert(accessLab.results().every(x => x.ok), 'Moving the workstation port into VLAN 10 should restore reachability: ' + accessLab.status());
 console.log('  ✓ CCNA-029 restores a workstation assigned to the wrong access VLAN');
 
+
+const missingVlan = ccnaChapters.find(m => m.id === 'ccna-missing-vlan-database-recovery');
+assert(missingVlan && missingVlan.ticket.id === 'CCNA-030' && missingVlan.domain === '2.0 Network Access', 'CCNA-030 metadata missing');
+const missingVlanLab = startMission(missingVlan);
+assert(!missingVlanLab.done(), 'Missing VLAN recovery should begin unresolved');
+run(missingVlanLab, 'sw1', ['enable', 'configure terminal', 'vlan 30', 'end']);
+assert(missingVlanLab.results().every(x => x.ok), 'Creating VLAN 30 should restore department reachability: ' + missingVlanLab.status());
+console.log('  ✓ CCNA-030 creates a missing VLAN and restores department connectivity');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
