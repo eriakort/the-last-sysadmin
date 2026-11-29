@@ -85,5 +85,16 @@ run(etherChannelLab, 'sw2', ['enable', 'configure terminal', 'interface p1', 'ch
 assert(etherChannelLab.results().every(x => x.ok), 'Adding the remote interface to LACP group 1 should restore the bundle and reachability: ' + etherChannelLab.status());
 console.log('  ✓ CCNA-033 restores an EtherChannel with missing remote-side membership');
 
+
+const adminDown = ccnaChapters.find(m => m.id === 'ccna-admin-down-access-port-recovery');
+assert(adminDown && adminDown.ticket.id === 'CCNA-034' && adminDown.domain === '2.0 Network Access', 'CCNA-034 metadata missing');
+const adminDownLab = startMission(adminDown);
+assert(!adminDownLab.done(), 'Administratively disabled access-port recovery should begin unresolved');
+assert(adminDownLab.results().some(x => !x.ok), 'A shut workstation-facing port must prevent reachability');
+run(adminDownLab, 'sw1', ['enable', 'show interfaces status']);
+run(adminDownLab, 'sw1', ['configure terminal', 'interface p1', 'no shutdown', 'end']);
+assert(adminDownLab.results().every(x => x.ok), 'Re-enabling the workstation-facing port should restore application reachability: ' + adminDownLab.status());
+console.log('  ✓ CCNA-034 restores an administratively disabled access port');
+
 console.log('CCNA troubleshooting batch tests passed.');
 

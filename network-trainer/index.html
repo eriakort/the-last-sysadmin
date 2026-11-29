@@ -6078,6 +6078,37 @@ const ccnaChapters = [
       ['sw1', 'show etherchannel summary'], ['sw2', 'show etherchannel summary'], ['h1', 'ping app']
     ]
   }
+  ,{
+    id: 'ccna-admin-down-access-port-recovery',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Restore an administratively disabled access port',
+    story: 'A desk move was followed by a switch configuration change. The workstation and application server are healthy and remain in VLAN 10, but the workstation-facing switch interface was left administratively shut down.',
+    objective: 'Identify the administratively disabled workstation port, re-enable it, and verify h1 can reach the application server.',
+    ticket: { id: 'CCNA-034', from: 'Campus NOC · Access-port outage', priority: 'P2', symptom: 'A single workstation loses all network connectivity even though its cable is connected and its VLAN assignment is correct.' },
+    diagnose: { q: 'The workstation-facing port appears disabled in show interfaces status, while the server-facing port is connected and both ports are assigned to VLAN 10. What is the correct repair?', options: ['Enter the workstation interface and issue no shutdown', 'Change the workstation access VLAN', 'Add VLAN 10 to a trunk allow-list'], answer: 0, because: 'An administratively shut interface remains disabled regardless of its VLAN configuration. Re-enabling the correct interface restores the physical Layer-2 path without changing the working VLAN design.' },
+    console: 'sw1',
+    hints: ['Run show interfaces status and compare the workstation-facing and server-facing ports.', 'The workstation is connected to p1; its access VLAN is already correct.', 'On sw1 enter interface p1 and issue no shutdown. Verify the port is connected and ping app from h1.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }]);
+      sw1.vlans = [1, 10];
+      sw1.ifaces.p1.up = false;
+      return {
+        devices: {
+          h1: H('h1', '10.120.10.10', 24), app: SRV('app', '10.120.10.20', 24, null, { 443: 'https' }),
+          sw1
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('app', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'app' }],
+    solution: [
+      ['sw1', 'show interfaces status'], ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p1'], ['sw1', 'no shutdown'], ['sw1', 'end'],
+      ['sw1', 'show interfaces status'], ['h1', 'ping app']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
