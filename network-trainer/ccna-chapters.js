@@ -1063,6 +1063,9 @@ const ccnaChapters = [
     build: () => {
       const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]);
       const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }]);
+      // Carry the user VLAN across the inter-switch link; the incident is the missing LACP membership, not VLAN transport.
+      sw1.ifaces.p2.mode = 'trunk';
+      sw2.ifaces.p1.mode = 'trunk';
       sw1.ifaces.p2.channelGroup = 1;
       sw1.ifaces.p2.channelMode = 'active';
       return { devices: {
