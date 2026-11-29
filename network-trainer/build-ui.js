@@ -275,7 +275,7 @@ table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
 @media(max-width:900px){#cols{grid-template-columns:1fr}#app{height:auto}aside{max-height:none}}
 `;
 
-const compactCss = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n+/g, '').replace(/\s*([{};:])\s*/g, '$1').trim();
+const compactCss = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n+/g, '').replace(/\s*([{};:])\s*/g, '$1').replace(/,\s+/g, ',').replace(/;}+/g, '}').trim();
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="${rootAsset('icon.svg')}" type="image/svg+xml">
