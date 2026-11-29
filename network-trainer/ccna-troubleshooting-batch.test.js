@@ -15,7 +15,7 @@ const dhcp = ccnaChapters.find(m => m.id === 'ccna-dhcp-relay-target-recovery');
 assert(dhcp && dhcp.ticket.id === 'CCNA-023' && dhcp.domain === '3.0 IP Connectivity', 'CCNA-023 metadata missing');
 const dhcpLab = startMission(dhcp);
 assert(!dhcpLab.done(), 'DHCP relay recovery should begin unresolved');
-run(dhcpLab, 'r1', ['enable', 'configure terminal', 'interface eth0', 'ip helper-address 10.10.20.10', 'end']);
+run(dhcpLab, 'r1', ['enable', 'configure terminal', 'interface eth0', 'no ip helper-address 10.10.20.11', 'ip helper-address 10.10.20.10', 'end']);
 run(dhcpLab, 'h1', ['dhclient eth0']);
 assert(dhcpLab.results().every(x => x.ok), 'Correct relay destination should lease a branch address and restore reachability: ' + dhcpLab.status());
 console.log('  ✓ CCNA-023 corrects the DHCP relay target and renews a lease');
