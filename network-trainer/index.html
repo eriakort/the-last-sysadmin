@@ -6347,6 +6347,60 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-ospf-passive-interface-recovery',
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Recover an OSPF adjacency blocked by passive-interface',
+    story: 'A routine hardening change made the point-to-point transit interface passive. The routers still have valid addressing and matching OSPF networks, but the neighbor disappeared and the remote application route was withdrawn.',
+    objective: 'Identify the passive transit interface, restore OSPF neighbor formation without making the user LAN active, and verify the remote route and application reachability.',
+    ticket: { id: 'CCNA-022', from: 'NOC · Routing incident', priority: 'P1', symptom: 'OSPF neighbor state is down after a hardening change; the remote LAN route vanished.' },
+    diagnose: { q: 'The transit subnet is included in OSPF on both routers, but r1 has no neighbor. What is the likely cause?', options: ['The transit interface was configured passive, suppressing OSPF hellos', 'The remote LAN must use the same VLAN ID', 'OSPF requires a default route before forming neighbors'], answer: 0, because: 'A passive OSPF interface advertises its network but does not send hellos. The transit interface must be active; the user-facing LAN should remain passive.' },
+    console: 'r1',
+    hints: ['Run show ip ospf neighbor and show ip protocols to confirm the configured passive interface.', 'Enter router ospf 10 and remove passive status from the transit eth1 only.', 'Verify the neighbor reaches FULL, the remote 10.0.50.0/24 route is learned, and hq can ping app.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
+      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
+      r1.ospf = { processId: 10, routerId: ip('1.1.1.1'), networks: [
+        { address: ip('10.0.1.0'), wildcard: ip('0.0.0.255'), area: '0' },
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: ['eth1'] };
+      r2.ospf = { processId: 10, routerId: ip('2.2.2.2'), networks: [
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' },
+        { address: ip('10.0.50.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: ['eth1'] };
+      return { devices: {
+        hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+        r1, r2, sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      }, links: [L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')] };
+    },
+    success: [{ type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }, { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' }, { type: 'reachable', a: 'hq', b: 'app' }],
+    solution: [['r1', 'router ospf 10'], ['r1', 'no passive-interface eth1'], ['r1', 'end'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']]
+  },
+
+  {
+    id: 'ccna-dhcp-relay-target-recovery',
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Correct a DHCP relay destination',
+    story: 'A branch VLAN and DHCP pool are healthy, but newly connected clients time out. Packet captures show relay requests leaving the router for an old server address that is no longer assigned.',
+    objective: 'Correct the helper address on the client-facing interface, obtain a valid lease in the branch subnet, and verify client-to-server connectivity without changing the working pool.',
+    ticket: { id: 'CCNA-023', from: 'Branch service desk · DHCP', priority: 'P2', symptom: 'New clients receive no address even though the DHCP scope and server are operational.' },
+    diagnose: { q: 'The pool has free addresses and the server is reachable from the router. Which fault best explains the failed relay?', options: ['The helper address points to a retired DHCP server IP', 'The client needs a static default route before DHCP', 'The server must be placed in the client VLAN'], answer: 0, because: 'The relay destination must match the live DHCP server. Correct the helper on the client-facing interface; preserve the separate server subnet and existing scope.' },
+    console: 'r1',
+    hints: ['Inspect show running-config on r1 and locate the helper under interface eth0.', 'The DHCP server is 10.10.20.10; remove the stale helper and configure that address.', 'Run dhclient eth0 on h1, inspect the server binding table, then ping the server.'],
+    build: () => {
+      const srv = SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' });
+      srv.dhcp = { name: 'BRANCH-CLIENTS', network: { net: ip('10.10.10.0'), prefix: 24 }, prefix: 24, defaultRouter: ip('10.10.10.1'), dnsServer: ip('10.10.20.10'), excluded: [], bindings: {}, leaseDays: 7 };
+      const r1 = R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) });
+      r1.ifaces.eth0.helperAddress = ip('10.10.20.11');
+      return { devices: { h1: H('h1'), srv, r1, sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }]) },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')] };
+    },
+    success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'no ip helper-address 10.10.20.11'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'], ['h1', 'dhclient eth0'], ['srv', 'show ip dhcp binding'], ['h1', 'ping srv']]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
