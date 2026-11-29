@@ -93,7 +93,7 @@ const ccnaChapters = [
     success: [{ type: 'route_exists', dev: 'r1', cidr: '10.0.50.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
       ['r1', 'enable'], ['r1', 'configure terminal'],
-      ['r1', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2'], ['r1', 'end'],
+      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'], ['r1', 'end'],
       ['r1', 'show ip route']
     ]
   }
@@ -1134,7 +1134,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-035', from: 'Network operations · Static routing incident', priority: 'P1', symptom: 'The application subnet has a static route, but users cannot reach the application because traffic is forwarded to the wrong next-hop router.' },
     diagnose: { q: 'The route to 10.0.50.0/24 is present, but its next hop is the transit-only router. Which repair restores the intended path?', options: ['Replace the route next hop with 10.1.1.2, the application-side router', 'Add a second default route to the same transit-only router', 'Change the workstation subnet mask'], answer: 0, because: 'A static route can exist and still point to the wrong directly connected neighbor. The next hop must be the router that can forward toward the destination network.' },
     console: 'r1',
-    hints: ['Run show ip route on r1 and inspect the next hop for 10.0.50.0/24.', '10.1.1.3 is the transit-only router; r2 at 10.1.1.2 owns the application subnet.', 'Replace the route using ip route 10.0.50.0 255.255.255.0 10.1.1.2, then ping srv from h1.'],
+    hints: ['Run show ip route on r1 and inspect the next hop for 10.0.50.0/24.', '10.1.1.3 is the transit-only router; r2 at 10.1.1.2 owns the application subnet.', 'Replace the route using ip route replace 10.0.50.0/24 via 10.1.1.2, then ping srv from h1.'],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
@@ -1157,7 +1157,7 @@ const ccnaChapters = [
     ],
     solution: [
       ['r1', 'enable'], ['r1', 'show ip route'], ['r1', 'configure terminal'],
-      ['r1', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2'], ['r1', 'end'],
+      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'], ['r1', 'end'],
       ['r1', 'show ip route'], ['h1', 'ping srv']
     ]
   }
