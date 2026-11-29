@@ -234,5 +234,17 @@ assert(dhcpCapacityLab.results().every(x => x.ok), 'Expanding the pool to /28 an
 console.log('  ✓ CCNA-044 expands an undersized DHCP pool and leases addresses to both clients');
 
 
+const dhcpExcluded = ccnaChapters.find(m => m.id === 'ccna-dhcp-excluded-range-recovery');
+assert(dhcpExcluded && dhcpExcluded.ticket.id === 'CCNA-045' && dhcpExcluded.domain === '4.0 IP Services', 'CCNA-045 metadata missing');
+const dhcpExcludedLab = startMission(dhcpExcluded);
+assert(!dhcpExcludedLab.done(), 'DHCP exclusion-range recovery should begin unresolved');
+run(dhcpExcludedLab, 'r1', ['enable', 'show ip dhcp server statistics']);
+assert(dhcpExcludedLab.results().some(x => x.spec.type === 'dhcp_lease' && !x.ok), 'The broad exclusion should prevent the first client from obtaining a lease');
+run(dhcpExcludedLab, 'r1', ['enable', 'configure terminal', 'no ip dhcp excluded-address 10.45.10.2 10.45.10.14', 'end']);
+run(dhcpExcludedLab, 'h1', ['dhclient eth0']);
+run(dhcpExcludedLab, 'h2', ['dhclient eth0']);
+assert(dhcpExcludedLab.results().every(x => x.ok), 'Removing the incorrect exclusion and renewing both clients should restore DHCP service: ' + dhcpExcludedLab.status());
+console.log('  ✓ CCNA-045 removes an incorrect DHCP exclusion range and restores client leases');
+
 console.log('CCNA troubleshooting batch tests passed.');
 

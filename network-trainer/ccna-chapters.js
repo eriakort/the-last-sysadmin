@@ -1556,6 +1556,54 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-dhcp-excluded-range-recovery',
+    chapter: C4, track: T, domain: D4,
+    title: 'Remove an incorrect DHCP exclusion range',
+    story: 'A branch router has a healthy DHCP pool and the LAN is correctly addressed, but new workstations cannot obtain leases. A previous infrastructure reservation accidentally excluded nearly the entire client subnet.',
+    objective: 'Inspect DHCP pool statistics, remove the incorrect excluded-address range 10.45.10.2–10.45.10.14, renew both workstations, and verify valid leases.',
+    ticket: { id: 'CCNA-045', from: 'Branch service desk · DHCP scope incident', priority: 'P2', symptom: 'New workstations report that no DHCP address is available even though the branch subnet has free host addresses.' },
+    diagnose: { q: 'A DHCP pool has available host addresses in its subnet, but clients receive no leases. The excluded-address range covers nearly the entire subnet. What should you do?', options: ['Remove the incorrect excluded-address range', 'Increase the DHCP lease duration', 'Change the switch spanning-tree priority'], answer: 0, because: 'Excluded addresses are withheld from dynamic allocation. An overly broad exclusion can exhaust an otherwise correctly sized DHCP pool.' },
+    console: 'r1',
+    hints: ['Run show ip dhcp server statistics on r1 and inspect the Excluded ranges count.', 'The reservation 10.45.10.2 through 10.45.10.14 leaves no usable client address in this /28 scope.', 'In global configuration mode, run no ip dhcp excluded-address 10.45.10.2 10.45.10.14, then renew h1 and h2.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.45.10.1', 28) });
+      r1.dhcp = {
+        name: 'BRANCH-CLIENTS',
+        network: { net: ip('10.45.10.0'), prefix: 28 },
+        prefix: 28,
+        defaultRouter: ip('10.45.10.1'),
+        dnsServer: ip('10.45.10.53'),
+        excluded: [{ start: ip('10.45.10.2'), end: ip('10.45.10.14') }],
+        bindings: {},
+        leaseDays: 7
+      };
+      return {
+        devices: {
+          h1: H('h1'),
+          h2: H('h2'),
+          r1,
+          sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'),
+          L('h2', 'eth0', 'sw1', 'p2'),
+          L('r1', 'eth0', 'sw1', 'p3')
+        ]
+      };
+    },
+    success: [
+      { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.45.10.0/28' },
+      { type: 'dhcp_lease', dev: 'h2', iface: 'eth0', cidr: '10.45.10.0/28' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip dhcp server statistics'],
+      ['r1', 'configure terminal'], ['r1', 'no ip dhcp excluded-address 10.45.10.2 10.45.10.14'], ['r1', 'end'],
+      ['h1', 'dhclient eth0'], ['h2', 'dhclient eth0'],
+      ['r1', 'show ip dhcp server statistics'], ['r1', 'show ip dhcp binding']
+    ]
+  }
 ];
 
 module.exports = { ccnaChapters };

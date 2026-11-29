@@ -537,6 +537,22 @@ test('IOS local DNS host entries resolve without an upstream resolver', () => {
   has(cli.run('show running-config').out,'ip host portal.branch.local 10.0.2.20','local host persists');
 });
 
+test('IOS removes an incorrect DHCP excluded-address range', () => {
+  const net = { devices: {
+    h1: { id: 'h1', kind: 'host', ifaces: { eth0: { up: true } }, routes: [] },
+    r1: { id: 'r1', kind: 'router', ifaces: { eth0: { ip: ip('10.45.10.1'), mask: 28, up: true } }, routes: [],
+      dhcp: { name: 'BRANCH', network: { net: ip('10.45.10.0'), prefix: 28 }, prefix: 28,
+        defaultRouter: ip('10.45.10.1'), excluded: [{ start: ip('10.45.10.2'), end: ip('10.45.10.14') }], bindings: {} } },
+    sw1: sw('sw1', ['p1', 'p2'])
+  }, links: [link('h1', 'eth0', 'sw1', 'p1'), link('r1', 'eth0', 'sw1', 'p2')] };
+  const server = makeCLI(net, 'r1');
+  server.run('enable'); server.run('configure terminal');
+  eq(makeCLI(net, 'h1').run('dhclient eth0').code, 1, 'overly broad exclusion exhausts the pool');
+  eq(server.run('no ip dhcp excluded-address 10.45.10.2 10.45.10.14').code, 0, 'remove incorrect exclusion');
+  eq(makeCLI(net, 'h1').run('dhclient eth0').code, 0, 'client receives a lease after exclusion is removed');
+  eq(net.devices.h1.ifaces.eth0.ip, ip('10.45.10.2'), 'first available address is leased');
+});
+
 test('incomplete DHCP pools fail cleanly and report server statistics', () => {
   const net={devices:{srv:{id:'srv',kind:'host',ifaces:{eth0:{ip:ip('10.0.1.1'),mask:24,up:true}},routes:[]},h1:{id:'h1',kind:'host',ifaces:{eth0:{up:true}},routes:[]}},links:[link('srv','eth0','h1','eth0')]};
   const server=makeCLI(net,'srv');server.run('enable');server.run('configure terminal');server.run('ip dhcp pool EMPTY');server.run('exit');
