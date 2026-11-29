@@ -1162,6 +1162,45 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-default-route-recovery',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Restore a missing default route',
+    story: 'A branch router can reach its directly connected LAN and transit neighbor, but traffic for remote networks is discarded because its default route was removed during a maintenance change.',
+    objective: 'Identify the missing default route on r1, restore the route through r2, and verify h1 can reach the remote application server.',
+    ticket: { id: 'CCNA-036', from: 'Network operations · Branch connectivity incident', priority: 'P1', symptom: 'Branch users can reach local resources but cannot reach services on remote networks.' },
+    diagnose: { q: 'The branch router has its LAN and transit interfaces up, but no specific route or default route for the remote application subnet. What is the correct repair?', options: ['Install a default route through the directly connected upstream router', 'Change the branch host subnet mask', 'Add the remote server subnet to the local switch VLAN database'], answer: 0, because: 'A default route provides a next hop for destinations that do not match a more specific route. It must point to the directly connected upstream router.' },
+    console: 'r1',
+    hints: ['Run show ip route on r1 and confirm there is no 0.0.0.0/0 route.', 'The upstream router r2 is directly reachable at 10.1.1.2 on the transit network.', 'Add the default route with ip route add default via 10.1.1.2, then verify the route and ping srv from h1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.10.10.10', 24, '10.10.10.1'),
+        srv: SRV('srv', '10.20.50.10', 24, '10.20.50.1', { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.1.1.1', 29) }),
+        r2: R('r2', 'router', { eth0: iface('10.1.1.2', 29), eth1: iface('10.20.50.1', 24) }, [{ dest: ip('10.10.10.0'), mask: 24, via: ip('10.1.1.1') }]),
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth0'),
+        L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'route_exists', dev: 'r1', cidr: '0.0.0.0/0' },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip route'],
+      ['r1', 'ip route add default via 10.1.1.2'],
+      ['r1', 'show ip route'], ['h1', 'ping srv']
+    ]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
