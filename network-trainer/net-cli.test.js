@@ -962,6 +962,23 @@ test('tab completion is brand/kind-aware and completes interfaces and targets', 
   no1(completions(cli, ''), 'router', 'switch has no router ospf verb at top');
 });
 
+
+test('IOS removes a retired Syslog destination without disturbing the approved collector', () => {
+  const net = { devices: {
+    r1: { id: 'r1', kind: 'router', ifaces: { eth0: { ip: ip('10.46.10.1'), mask: 24, up: true } }, routes: [],
+      syslog: { enabled: true, hosts: [ip('10.46.10.99'), ip('10.46.10.10')], severity: 6, local: [], forwarded: 0 } }
+  }, links: [] };
+  const cli = makeCLI(net, 'r1');
+  cli.run('enable'); cli.run('configure terminal');
+  eq(cli.run('no logging host 10.46.10.99').code, 0, 'remove retired collector');
+  eq(net.devices.r1.syslog.hosts.includes(ip('10.46.10.99')), false, 'retired collector removed');
+  eq(net.devices.r1.syslog.hosts.includes(ip('10.46.10.10')), true, 'approved collector retained');
+  has(cli.run('show running-config').out, 'logging host 10.46.10.10', 'approved collector remains in running config');
+  eq(cli.run('no logging host 10.46.10.10').code, 0, 'remove approved collector when explicitly requested');
+  eq(net.devices.r1.syslog.hosts.length, 0, 'all destinations removed only after explicit removal');
+});
+
+
 let failed = 0;
 for (const [n, f] of tests) { try { f(); passed++; console.log('  ✓ ' + n); } catch (e) { failed++; console.error('  ✗ ' + n + '\n      ' + e.message); } }
 console.log(`\n${passed} passed, ${failed} failed, ${tests.length} total.`);
