@@ -269,5 +269,9 @@ assert((syslogSeverityLab.net.devices.collector.syslogEvents || []).some(e => e.
 console.log('  ✓ CCNA-047 corrects an overly restrictive Syslog severity threshold');
 
 
+const missingStory = ccnaChapters.filter(m => !m.story).map(m => m.ticket ? m.ticket.id : m.id);
+assert(!missingStory.length, 'Every CCNA mission needs a story for the brief: ' + missingStory.join(', '));
+console.log('  ✓ every CCNA mission brief has a story');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
