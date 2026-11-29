@@ -44,9 +44,11 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
         const shell = document.querySelector('#shell');
         const main = document.querySelector('#mainArea');
         const rect = el => { const r = el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}; };
-        const t = rect(target), r = rect(rail), s = rect(shell), m = rect(main);
-        const hit = document.elementFromPoint(t.x + t.width / 2, t.y + t.height / 2);
-        return {viewport:{width:innerWidth,height:innerHeight},target:t,rail:r,shell:s,main:m,hit:hit?.outerHTML?.slice(0,300),shellDisplay:getComputedStyle(shell).display,columns:getComputedStyle(shell).gridTemplateColumns};
+        const nav = document.querySelector('#navKnowledge');
+        const t = rect(target), r = rect(rail), s = rect(shell), m = rect(main), n = rect(nav);
+        const cx = t.x + t.width / 2, cy = t.y + t.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY},target:t,rail:r,shell:s,main:m,navKnowledge:n,hit:hit?.outerHTML?.slice(0,300),hitAtTargetTopLeft:document.elementFromPoint(t.x+5,t.y+5)?.outerHTML?.slice(0,300),shellDisplay:getComputedStyle(shell).display,columns:getComputedStyle(shell).gridTemplateColumns,zoom:getComputedStyle(document.documentElement).zoom};
       });
       console.log('HSRP click geometry:', JSON.stringify(geometry));
     }
