@@ -36,6 +36,17 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
   if (!(await page.locator('#protocolLabResult').innerText()).includes('Return path')) throw new Error('Packet journey did not switch to the observed reply path');
   await page.locator('[data-journey-scenario="http"]').click();
   if (!(await page.locator('#protocolLabResult').innerText()).includes('TCP / 80')) throw new Error('HTTP packet journey scenario did not load');
+  await page.locator('[data-journey-scenario="no-route"]').click();
+  output = await page.locator('#protocolLabResult').innerText();
+  if (!output.includes('Path stopped') || !output.includes('no route to 10.0.2.53')) throw new Error('No-route lesson did not show the real forwarding failure');
+  if (!output.includes('stopped') || !output.includes('no reply')) throw new Error('No-route lesson did not explain where forwarding stopped');
+  await page.locator('[data-journey-direction="reply"]').click();
+  output = await page.locator('#protocolLabResult').innerText();
+  if (!output.includes('Return path') || !output.includes('Not attempted')) throw new Error('Failed request must not fabricate a reply path');
+  await page.locator('[data-journey-scenario="dns"]').click();
+  output = await page.locator('#protocolLabResult').innerText();
+  if (!output.includes('Delivered')) throw new Error('Switching back to the successful DNS scenario did not restore the working path');
+
   for (const [lab, expected] of [['ospf','FULL · r2'],['bgp','Established'],['hsrp','r2 Active']]) {
     await page.locator('[data-protocol-lab="' + lab + '"]').click();
     output = await page.locator('#protocolLabResult').innerText();
