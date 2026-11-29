@@ -203,5 +203,17 @@ run(dhcpDnsLab, 'h1', ['dhclient eth0', 'dig portal.corp.local']);
 assert(dhcpDnsLab.results().every(x => x.ok), 'Correcting the DHCP DNS option and renewing the lease should restore name resolution and application reachability: ' + dhcpDnsLab.status());
 console.log('  ✓ CCNA-042 corrects the DHCP DNS-server option and restores internal name resolution');
 
+
+const ntpRecovery = ccnaChapters.find(m => m.id === 'ccna-ntp-server-recovery');
+assert(ntpRecovery && ntpRecovery.ticket.id === 'CCNA-043' && ntpRecovery.domain === '4.0 IP Services', 'CCNA-043 metadata missing');
+const ntpRecoveryLab = startMission(ntpRecovery);
+assert(!ntpRecoveryLab.done(), 'NTP server recovery should begin unresolved');
+run(ntpRecoveryLab, 'r1', ['enable', 'show ntp associations', 'show ntp status']);
+assert(ntpRecoveryLab.results().some(x => !x.ok), 'The obsolete NTP peer must not synchronize the router');
+run(ntpRecoveryLab, 'r1', ['configure terminal', 'ntp server 10.30.10.53', 'end']);
+run(ntpRecoveryLab, 'r1', ['show ntp associations', 'show ntp status']);
+assert(ntpRecoveryLab.results().every(x => x.ok), 'Adding the reachable approved NTP source should synchronize r1: ' + ntpRecoveryLab.status());
+console.log('  ✓ CCNA-043 replaces an unreachable NTP peer with the approved time source');
+
 console.log('CCNA troubleshooting batch tests passed.');
 

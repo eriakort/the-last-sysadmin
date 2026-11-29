@@ -6449,6 +6449,33 @@ const ccnaChapters = [
       ['h1', 'dhclient eth0'], ['h1', 'dig portal.corp.local']
     ]
   }
+  ,{
+    id: 'ccna-ntp-server-recovery',
+    chapter: C4, track: T, domain: D4,
+    title: 'Correct an unreachable NTP server',
+    story: 'Branch routers are reporting unsynchronized clocks. The router has an NTP association configured, but it points to an obsolete address that does not host the time service. The approved NTP source is reachable on the management LAN.',
+    objective: 'Inspect the NTP associations, configure the approved time source at 10.30.10.53, and verify that r1 synchronizes successfully.',
+    ticket: { id: 'CCNA-043', from: 'Network operations · Time synchronization incident', priority: 'P2', symptom: 'The branch router clock is unsynchronized and its configured NTP peer is unreachable.' },
+    diagnose: { q: 'The router has an NTP server configured, but its association is unreachable. What is the correct recovery action?', options: ['Configure the reachable approved NTP server and verify synchronization', 'Change the router hostname', 'Clear the routing table'], answer: 0, because: 'NTP synchronization requires a reachable peer that is actually providing the NTP service. The approved source is 10.30.10.53.' },
+    console: 'r1',
+    hints: ['Run show ntp associations and show ntp status on r1.', 'The configured peer 10.30.10.54 is not the time server; the approved source is 10.30.10.53.', 'In global configuration mode add ntp server 10.30.10.53, then verify show ntp status and show ntp associations.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.30.10.1', 24) });
+      r1.ntp = { servers: [ip('10.30.10.54')] };
+      const ntp = SRV('ntp', '10.30.10.53', 24, null, { 123: 'ntp' });
+      ntp.ntp = { master: true, stratum: 2 };
+      return {
+        devices: { r1, ntp, sw1: SW2('sw1') },
+        links: [L('r1', 'eth0', 'sw1', 'p1'), L('ntp', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'ntp_sync', dev: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ntp associations'], ['r1', 'show ntp status'],
+      ['r1', 'configure terminal'], ['r1', 'ntp server 10.30.10.53'], ['r1', 'end'],
+      ['r1', 'show ntp associations'], ['r1', 'show ntp status']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
