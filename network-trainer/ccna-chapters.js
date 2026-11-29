@@ -1156,8 +1156,8 @@ const ccnaChapters = [
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
     solution: [
-      ['r1', 'enable'], ['r1', 'show ip route'], ['r1', 'configure terminal'],
-      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'], ['r1', 'end'],
+      ['r1', 'enable'], ['r1', 'show ip route'],
+      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'],
       ['r1', 'show ip route'], ['h1', 'ping srv']
     ]
   }
