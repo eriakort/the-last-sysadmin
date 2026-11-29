@@ -55,7 +55,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
           ancestors.push({tag:el.tagName,id:el.id,className:typeof el.className === 'string' ? el.className : '',rect:b,transform:cs.transform,position:cs.position,zoom:cs.zoom,pointerEvents:cs.pointerEvents});
         }
         const vv = window.visualViewport;
-        return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visualViewport:vv?{width:vv.width,height:vv.height,offsetLeft:vv.offsetLeft,offsetTop:vv.offsetTop,scale:vv.scale}:null},target:t,targetClientRects:[...target.getClientRects()].map(x=>({x:x.x,y:x.y,width:x.width,height:x.height})),rail:r,shell:s,main:m,navKnowledge:n,hitAtDomCenter:document.elementFromPoint(cx,cy)?.outerHTML?.slice(0,300),hitAtPlaywrightCenter:document.elementFromPoint(playwrightBoxX,playwrightBoxY)?.outerHTML?.slice(0,300),shellDisplay:getComputedStyle(shell).display,columns:getComputedStyle(shell).gridTemplateColumns,ancestors};
+        return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visualViewport:vv?{width:vv.width,height:vv.height,offsetLeft:vv.offsetLeft,offsetTop:vv.offsetTop,scale:vv.scale}:null},target:t,targetClientRects:[...target.getClientRects()].map(x=>({x:x.x,y:x.y,width:x.width,height:x.height})),rail:r,shell:s,main:m,navKnowledge:n,hitAtDomCenter:document.elementFromPoint(cx,cy)?.outerHTML?.slice(0,300),shellDisplay:getComputedStyle(shell).display,columns:getComputedStyle(shell).gridTemplateColumns,ancestors};
       });
       const playwrightBoxX = playwrightBox ? playwrightBox.x + playwrightBox.width / 2 : -1;
       const playwrightBoxY = playwrightBox ? playwrightBox.y + playwrightBox.height / 2 : -1;
