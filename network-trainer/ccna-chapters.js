@@ -1556,4 +1556,6 @@ const ccnaChapters = [
     ]
   }
 
-];\n\nmodule.exports = { ccnaChapters };\n
+];
+
+module.exports = { ccnaChapters };
