@@ -72,5 +72,17 @@ run(accessModeLab, 'sw1', ['switchport access vlan 10', 'end']);
 assert(accessModeLab.results().every(x => x.ok), 'Restoring access mode and VLAN 10 should restore application reachability: ' + accessModeLab.status());
 console.log('  ✓ CCNA-032 restores a workstation port mistakenly configured as a trunk');
 
+
+const etherChannel = ccnaChapters.find(m => m.id === 'ccna-etherchannel-member-recovery');
+assert(etherChannel && etherChannel.ticket.id === 'CCNA-033' && etherChannel.domain === '2.0 Network Access', 'CCNA-033 metadata missing');
+const etherChannelLab = startMission(etherChannel);
+assert(!etherChannelLab.done(), 'EtherChannel member recovery should begin unresolved');
+run(etherChannelLab, 'sw1', ['enable', 'show etherchannel summary']);
+run(etherChannelLab, 'sw2', ['enable', 'show etherchannel summary']);
+assert(etherChannelLab.results().some(x => !x.ok), 'The bundle must remain down while the remote member is not configured');
+run(etherChannelLab, 'sw2', ['configure terminal', 'interface p1', 'channel-group 1 mode active', 'end']);
+assert(etherChannelLab.results().every(x => x.ok), 'Adding the remote interface to LACP group 1 should restore the bundle and reachability: ' + etherChannelLab.status());
+console.log('  ✓ CCNA-033 restores an EtherChannel with missing remote-side membership');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
