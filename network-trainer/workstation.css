@@ -840,3 +840,5 @@ body.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#36
    region inside the fixed-height desktop shell. Missing a view in this list used
    to inherit #mainArea's overflow:hidden and clip long curricula below the fold. */
 #mainArea>section{flex:1 1 0;min-width:0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto}
+/* Inactive workspace sections must not create invisible hit-test layers. */
+#mainArea>section[hidden]{display:none!important}
