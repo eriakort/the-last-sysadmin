@@ -246,5 +246,16 @@ run(dhcpExcludedLab, 'h2', ['dhclient eth0']);
 assert(dhcpExcludedLab.results().every(x => x.ok), 'Removing the incorrect exclusion and renewing both clients should restore DHCP service: ' + dhcpExcludedLab.status());
 console.log('  ✓ CCNA-045 removes an incorrect DHCP exclusion range and restores client leases');
 
+
+const syslogRecovery = ccnaChapters.find(m => m.id === 'ccna-syslog-collector-recovery');
+assert(syslogRecovery && syslogRecovery.ticket.id === 'CCNA-046' && syslogRecovery.domain === '4.0 IP Services', 'CCNA-046 metadata missing');
+const syslogRecoveryLab = startMission(syslogRecovery);
+assert(!syslogRecoveryLab.done(), 'Syslog collector recovery should begin unresolved');
+run(syslogRecoveryLab, 'r1', ['enable', 'show logging']);
+run(syslogRecoveryLab, 'r1', ['configure terminal', 'no logging host 10.46.10.99', 'logging host 10.46.10.10', 'logging trap informational', 'end', 'show logging']);
+assert(syslogRecoveryLab.results().every(x => x.ok), 'Replacing the retired Syslog destination should restore central event delivery: ' + syslogRecoveryLab.status());
+console.log('  ✓ CCNA-046 replaces a retired Syslog collector and restores event forwarding');
+
+
 console.log('CCNA troubleshooting batch tests passed.');
 
