@@ -827,6 +827,64 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-ospf-passive-interface-recovery',
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Recover an OSPF adjacency blocked by passive-interface',
+    story: 'Transit OSPF was made passive; the neighbor and remote route disappeared.',
+    objective: 'Restore transit adjacency, keep the user LAN passive, and verify route and reachability.',
+    ticket: { id: 'CCNA-026', from: 'NOC · Routing incident', priority: 'P1', symptom: 'OSPF neighbor is down; the remote LAN route vanished.' },
+    diagnose: { q: 'Both routers include the transit subnet, but r1 has no OSPF neighbor. Why?', options: ['The transit interface was configured passive, suppressing OSPF hellos', 'The remote LAN must use the same VLAN ID', 'OSPF requires a default route before forming neighbors'], answer: 0, because: 'Passive interfaces send no hellos. Activate transit only; keep the LAN passive.' },
+    console: 'r1',
+    hints: ['Check show ip ospf neighbor and show ip protocols.', 'Under router ospf 10, unpassive eth1 only.', 'Verify FULL, the route, and hq-to-app ping.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
+      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
+      r1.ospf = { processId: 10, routerId: ip('1.1.1.1'), networks: [
+        { address: ip('10.0.1.0'), wildcard: ip('0.0.0.255'), area: '0' },
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: ['eth0', 'eth1'] };
+      r2.ospf = { processId: 10, routerId: ip('2.2.2.2'), networks: [
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' },
+        { address: ip('10.0.50.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: ['eth1'] };
+      // The simulator derives OSPF participation from per-interface area tags.
+      // Mirror the configured network statements before the learner changes anything.
+      r1.ifaces.eth0.ospf = '0'; r1.ifaces.eth1.ospf = '0';
+      r2.ifaces.eth0.ospf = '0'; r2.ifaces.eth1.ospf = '0';
+      return { devices: {
+        hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
+        app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+        r1, r2, sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+      }, links: [L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')] };
+    },
+    success: [{ type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }, { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' }, { type: 'reachable', a: 'hq', b: 'app' }],
+    solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 10'], ['r1', 'no passive-interface eth1'], ['r1', 'end'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']]
+  },
+
+  {
+    id: 'ccna-dhcp-relay-target-recovery',
+    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    title: 'Correct a DHCP relay destination',
+    story: 'Relay requests target a retired server IP; the branch pool is healthy.',
+    objective: 'Fix the helper, lease a branch address, and verify reachability without changing the pool.',
+    ticket: { id: 'CCNA-027', from: 'Branch service desk · DHCP', priority: 'P2', symptom: 'New clients receive no address; the DHCP scope and server are healthy.' },
+    diagnose: { q: 'The pool has free addresses and the server is reachable. What broke relay?', options: ['The helper address points to a retired DHCP server IP', 'The client needs a static default route before DHCP', 'The server must be placed in the client VLAN'], answer: 0, because: 'Relay must target the live server. Fix the helper; preserve the scope.' },
+    console: 'r1',
+    hints: ['Check show running-config for the helper on eth0.', 'Set the helper to 10.10.20.10.', 'Run dhclient eth0; check bindings and ping the server.'],
+    build: () => {
+      const srv = SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' });
+      srv.dhcp = { name: 'BRANCH-CLIENTS', network: { net: ip('10.10.10.0'), prefix: 24 }, prefix: 24, defaultRouter: ip('10.10.10.1'), dnsServer: ip('10.10.20.10'), excluded: [], bindings: {}, leaseDays: 7 };
+      const r1 = R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) });
+      r1.ifaces.eth0.helperAddress = ip('10.10.20.11');
+      return { devices: { h1: H('h1'), srv, r1, sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }]) },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')] };
+    },
+    success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'no ip helper-address 10.10.20.11'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'], ['h1', 'dhclient eth0'], ['srv', 'show ip dhcp binding'], ['h1', 'ping srv']]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
