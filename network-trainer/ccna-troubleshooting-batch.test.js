@@ -171,5 +171,20 @@ run(routePrefixLab, 'r1', ['ip route replace 10.0.50.0/24 via 10.1.1.2']);
 assert(routePrefixLab.results().every(x => x.ok), 'Replacing the undersized /25 with the correct /24 should restore application reachability: ' + routePrefixLab.status());
 console.log('  ✓ CCNA-040 corrects an undersized static-route prefix and restores reachability');
 
+
+
+const dhcpGateway = ccnaChapters.find(m => m.id === 'ccna-dhcp-default-gateway-recovery');
+assert(dhcpGateway && dhcpGateway.ticket.id === 'CCNA-041' && dhcpGateway.domain === '4.0 IP Services', 'CCNA-041 metadata missing');
+const dhcpGatewayLab = startMission(dhcpGateway);
+assert(!dhcpGatewayLab.done(), 'DHCP default-gateway recovery should begin unresolved');
+run(dhcpGatewayLab, 'r1', ['enable', 'show ip dhcp pool']);
+run(dhcpGatewayLab, 'h1', ['dhclient eth0']);
+assert(dhcpGatewayLab.results().some(x => x.spec.type === 'dhcp_lease' && x.ok), 'The client should receive an address despite the incorrect gateway');
+assert(dhcpGatewayLab.results().some(x => x.spec.type === 'reachable' && !x.ok), 'The incorrect DHCP gateway must prevent remote application reachability');
+run(dhcpGatewayLab, 'r1', ['enable', 'configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'default-router 10.10.10.1', 'end']);
+run(dhcpGatewayLab, 'h1', ['dhclient eth0', 'ping 10.10.50.10']);
+assert(dhcpGatewayLab.results().every(x => x.ok), 'Correcting the DHCP default-router option and renewing the lease should restore remote reachability: ' + dhcpGatewayLab.status());
+console.log('  ✓ CCNA-041 corrects a DHCP scope default gateway and restores remote reachability');
+
 console.log('CCNA troubleshooting batch tests passed.');
 

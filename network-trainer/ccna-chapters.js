@@ -1366,6 +1366,62 @@ const ccnaChapters = [
     ]
   }
 
+
+  ,{
+    id: 'ccna-dhcp-default-gateway-recovery',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Correct the DHCP default gateway',
+    story: 'A branch workstation receives an IPv4 lease, but it cannot reach applications outside its local subnet. The DHCP scope is active and address assignment succeeds; the scope is handing clients an obsolete gateway address.',
+    objective: 'Inspect the DHCP pool, correct its default-router option to 10.10.10.1, renew h1’s lease, and verify reachability to the remote application server.',
+    ticket: { id: 'CCNA-041', from: 'Branch service desk · DHCP incident', priority: 'P1', symptom: 'Newly leased workstations can reach local resources but cannot reach remote applications.' },
+    diagnose: { q: 'A client has a valid address and mask, but its DHCP lease contains a gateway address that is not assigned to any router interface. What should you correct?', options: ['The DHCP pool default-router option', 'The client DNS suffix', 'The switch trunk native VLAN'], answer: 0, because: 'DHCP clients install the supplied default gateway as their next hop. A wrong gateway breaks off-subnet traffic even when the address lease itself succeeds.' },
+    console: 'r1',
+    hints: ['On r1 run show ip dhcp pool and inspect the Default router field.', 'The correct branch gateway is r1 at 10.10.10.1; the pool currently advertises 10.10.10.254.', 'Enter ip dhcp pool BRANCH-CLIENTS, set default-router 10.10.10.1, then renew h1 with dhclient eth0 and test the remote application.'],
+    build: () => {
+      const r1 = R('r1', 'router', {
+        eth0: iface('10.10.10.1', 24),
+        eth1: iface('10.10.50.1', 24)
+      });
+      r1.dhcp = {
+        name: 'BRANCH-CLIENTS',
+        network: { net: ip('10.10.10.0'), prefix: 24 },
+        prefix: 24,
+        defaultRouter: ip('10.10.10.254'),
+        dnsServer: ip('10.10.50.53'),
+        excluded: [{ start: ip('10.10.10.1'), end: ip('10.10.10.20') }],
+        bindings: {},
+        leaseDays: 7
+      };
+      return {
+        devices: {
+          h1: H('h1'),
+          app: SRV('app', '10.10.50.10', 24, '10.10.50.1', { 443: 'https' }),
+          r1,
+          sw1: SW2('sw1'),
+          sw2: SW2('sw2')
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+          L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')
+        ]
+      };
+    },
+    success: [
+      { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' },
+      { type: 'reachable', a: 'h1', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip dhcp pool'],
+      ['r1', 'configure terminal'], ['r1', 'ip dhcp pool BRANCH-CLIENTS'],
+      ['r1', 'default-router 10.10.10.1'], ['r1', 'end'],
+      ['h1', 'dhclient eth0'], ['h1', 'ping 10.10.50.10'],
+      ['r1', 'show ip dhcp binding']
+    ]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
