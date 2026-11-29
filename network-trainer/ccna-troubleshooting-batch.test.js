@@ -7,7 +7,7 @@ const ospf = ccnaChapters.find(m => m.id === 'ccna-ospf-passive-interface-recove
 assert(ospf && ospf.ticket.id === 'CCNA-022' && ospf.domain === '3.0 IP Connectivity', 'CCNA-022 metadata missing');
 const ospfLab = startMission(ospf);
 assert(!ospfLab.done(), 'OSPF recovery should begin unresolved');
-run(ospfLab, 'r1', ['router ospf 10', 'no passive-interface eth1', 'end']);
+run(ospfLab, 'r1', ['enable', 'configure terminal', 'router ospf 10', 'no passive-interface eth1', 'end']);
 assert(ospfLab.results().every(x => x.ok), 'Removing passive state from transit should restore adjacency, route, and reachability: ' + ospfLab.status());
 console.log('  ✓ CCNA-022 restores OSPF adjacency without activating the LAN');
 
