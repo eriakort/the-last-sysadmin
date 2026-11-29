@@ -37,6 +37,19 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
   await page.locator('[data-journey-scenario="http"]').click();
   if (!(await page.locator('#protocolLabResult').innerText()).includes('TCP / 80')) throw new Error('HTTP packet journey scenario did not load');
   for (const [lab, expected] of [['ospf','FULL · r2'],['bgp','Established'],['hsrp','r2 Active']]) {
+    if (lab === 'hsrp') {
+      const geometry = await page.evaluate(() => {
+        const target = document.querySelector('[data-protocol-lab="hsrp"]');
+        const rail = document.querySelector('#navRail');
+        const shell = document.querySelector('#shell');
+        const main = document.querySelector('#mainArea');
+        const rect = el => { const r = el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}; };
+        const t = rect(target), r = rect(rail), s = rect(shell), m = rect(main);
+        const hit = document.elementFromPoint(t.x + t.width / 2, t.y + t.height / 2);
+        return {viewport:{width:innerWidth,height:innerHeight},target:t,rail:r,shell:s,main:m,hit:hit?.outerHTML?.slice(0,300),shellDisplay:getComputedStyle(shell).display,columns:getComputedStyle(shell).gridTemplateColumns};
+      });
+      console.log('HSRP click geometry:', JSON.stringify(geometry));
+    }
     await page.locator('[data-protocol-lab="' + lab + '"]').click();
     output = await page.locator('#protocolLabResult').innerText();
     if (!output.includes(expected) || !output.includes('CANONICAL MODEL EVIDENCE')) throw new Error(lab.toUpperCase() + ' lab did not show model-derived protocol evidence');
