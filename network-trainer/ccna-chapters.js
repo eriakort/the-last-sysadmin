@@ -1201,6 +1201,55 @@ const ccnaChapters = [
   }
 
 
+  ,{
+    id: 'ccna-ospf-network-advertisement-recovery',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Restore a missing OSPF network advertisement',
+    story: 'The branch OSPF adjacency is FULL and the transit link is healthy, but HQ has no route to the application LAN. A recent routing change left the branch LAN outside the OSPF network statements.',
+    objective: 'Find and remove the incorrect OSPF network statement on r2, advertise 10.0.50.0/24 in area 0, and restore HQ-to-application reachability without disrupting the existing adjacency.',
+    ticket: { id: 'CCNA-037', from: 'Network operations · OSPF route advertisement incident', priority: 'P1', symptom: 'OSPF neighbor state is FULL, but the branch application subnet is missing from the HQ routing table.' },
+    diagnose: { q: 'The OSPF neighbor is FULL, but 10.0.50.0/24 is not learned by r1. What should you investigate on r2?', options: ['The OSPF network statements that select the branch LAN interface', 'The switch trunk native VLAN on the branch LAN', 'The default gateway configured on the HQ workstation'], answer: 0, because: 'A FULL adjacency proves the transit link is participating in OSPF. The branch LAN must also be selected by an OSPF network statement so that its connected prefix is advertised.' },
+    console: 'r2',
+    hints: ['On r1 run show ip ospf neighbor and show ip route; confirm the adjacency is healthy but the branch route is absent.', 'On r2 inspect show ip protocols and the OSPF network statements. The incorrect statement references 10.0.51.0/24.', 'Under router ospf 10 remove network 10.0.51.0 0.0.0.255 area 0, then add network 10.0.50.0 0.0.0.255 area 0. Verify the route on r1 and ping app from hq.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
+      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
+      r1.ifaces.eth1.ospf = 0;
+      r2.ifaces.eth0.ospf = 0;
+      r2.ospf = { processId: 10, networks: [
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' },
+        { address: ip('10.0.51.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: [] };
+      return {
+        devices: {
+          hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
+          app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
+          r1, r2, sw1: SW2('sw1'), sw2: SW2('sw2')
+        },
+        links: [
+          L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+          L('r1', 'eth1', 'r2', 'eth0'),
+          L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+        ]
+      };
+    },
+    success: [
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+      { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' },
+      { type: 'reachable', a: 'hq', b: 'app' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'],
+      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 10'],
+      ['r2', 'no network 10.0.51.0 0.0.0.255 area 0'],
+      ['r2', 'network 10.0.50.0 0.0.0.255 area 0'], ['r2', 'end'],
+      ['r1', 'show ip route'], ['hq', 'ping app']
+    ]
+  }
+
+
 ];
 
 module.exports = { ccnaChapters };
