@@ -992,7 +992,7 @@ function cycleDeviceSession(direction) {
 }
 function clearActiveSessionOutput() {
   if (!SEL || !$('#tout')) return;
-  $('#tout').textContent=`— Output cleared for ${SEL}. Command history is retained. —\n`;
+  $('#tout').innerHTML=TC.line(`— Output cleared for ${SEL}. Command history is retained. —`);
   persistTerminalSession();
 }
 
@@ -1192,7 +1192,7 @@ function wireConfigArchiveTools() {
 }
 function persistTerminalSession() {
   if (!SEL || !$('#tout')) return;
-  TERM_SESSIONS[SEL] = { history: HIST.slice(), index: HISTI, output: $('#tout').textContent };
+  TERM_SESSIONS[SEL] = { history: HIST.slice(), index: HISTI, output: $('#tout').textContent, html: $('#tout').innerHTML };
 }
 function selectDevice(id) {
   if (!RUN || !RUN.net.devices[id]) return;
@@ -1201,7 +1201,7 @@ function selectDevice(id) {
   SEL = id; INSPECTOR_TAB = 'overview';
   const session = TERM_SESSIONS[id] || { history: [], index: -1, output: '' };
   HIST = session.history.slice(); HISTI = session.index;
-  const out = $('#tout'); if (out) out.textContent = session.output || `— Console session for ${id}. Run help or show commands to begin. —\n`;
+  const out = $('#tout'); if (out) out.innerHTML = session.html || (session.output ? TC.line(session.output.replace(/\n$/, '')) : TC.line(`— Console session for ${id}. Run help or show commands to begin. —`));
   document.querySelectorAll('#brief [data-explorer-dev]').forEach(b => b.classList.toggle('active', b.dataset.explorerDev === id));
   refresh();
 }
@@ -1220,6 +1220,7 @@ function refresh() {
   const tabs = $('#sessionTabs'); if (tabs) tabs.innerHTML = renderSessionTabs();
   wireTopo(); wireConfig(); wireSessionTabs();
   const target = $('#termTarget'); if (target) target.textContent = SEL || 'NO DEVICE';
+  const pr = $('#termPrompt'); if (pr) { const p = termPrompt(SEL); pr.textContent = p.text; pr.classList.toggle('t-sep', !!p.sep); }
   syncTerminalToggleButtons();
   refreshOverview(); refreshInfrastructureView();
   if (MODE === 'build') persistBuilderDraft();
@@ -1235,7 +1236,14 @@ function runMission(m, solvedKey, options = {}) {
 function reloadMission(i, options = {}) { MODE = 'play'; PLAYING_DBID = null; showWorkspaceView('workbench', options); runMission(chapters[i], chapters[i].id, options); }
 function startTimer() { if (TICK) clearInterval(TICK); TSTART = Date.now(); const t = $('#time'); if (t) t.textContent = '0:00'; TICK = setInterval(() => { const el = $('#time'); if (el && !SOLVED_NOW) el.textContent = fmtTime(Date.now() - TSTART); }, 1000); }
 function stopTimer() { if (TICK) { clearInterval(TICK); TICK = null; } }
-function termEcho(s) { const o = $('#tout'); o.textContent += s + '\n'; o.scrollTop = o.scrollHeight; persistTerminalSession(); }
+const TC = window.NetTerminal;
+function termPrompt(id) {
+  const d = RUN && id && RUN.net.devices[id]; if (!d) return { text: '', sep: '' };
+  const c = RUN.cli, b = BRANDS[d.brand];
+  return TC.prompt({ host: d.hostname || id, kind: d.kind, family: b ? b.family : 'linux', active: c.cur === id, iosMode: c.iosMode, asaMode: c.asaMode, cfgMode: c.cfgMode });
+}
+function termAppend(html) { const o = $('#tout'); o.insertAdjacentHTML('beforeend', html); o.scrollTop = o.scrollHeight; persistTerminalSession(); }
+function termEcho(s, kind) { termAppend(TC.line(s, kind)); }
 function termClear() { const o = $('#tout'); if (o) o.textContent = ''; persistTerminalSession(); }
 function nextUnsolved() { const cur = chapters.findIndex(c => c.id === RUN.mission.id); for (let k = 1; k <= chapters.length; k++) { const i = (cur + k) % chapters.length; if (!PROG.done[chapters[i].id]) return i; } return -1; }
 function missionOutcomeFeedback(done) {
@@ -2666,7 +2674,7 @@ function clearNetworkMistake() {
   if (panel) panel.hidden = true;
 }
 function wireTerm() {
-  const inp = $('#tin');
+  const inp = $('#tin'); TC.attachInput(inp);
   const mistakePanel = document.createElement('section');
   mistakePanel.id = 'networkMistakeCoach';
   mistakePanel.className = 'network-mistake-coach';
@@ -2693,13 +2701,13 @@ function wireTerm() {
     }
     if ((e.altKey || e.ctrlKey) && e.key === 'ArrowLeft') { e.preventDefault(); cycleDeviceSession(-1); return; }
     if ((e.altKey || e.ctrlKey) && e.key === 'ArrowRight') { e.preventDefault(); cycleDeviceSession(1); return; }
-    if (e.key === 'Enter') { const line = inp.value; inp.value = ''; if (!line.trim()) return; HIST.push(line); HISTI = HIST.length; const cli = RUN.cli.on(SEL); const dev = RUN.net.devices[SEL]; const suffix = dev.firewallOS === 'asa' ? (cli.asaMode === 'interface' ? '(config-if)#' : cli.asaMode === 'object' ? '(config-network-object)#' : cli.asaMode === 'config' ? '(config)#' : cli.asaMode === 'privileged' ? '#' : '>') : (cli.iosMode === 'interface' ? '(config-if)#' : cli.iosMode === 'vlan' ? '(config-vlan)#' : cli.iosMode === 'acl' ? '(config-ext-nacl)#' : cli.iosMode === 'config' ? '(config)#' : cli.iosMode === 'privileged' ? '#' : '>'); termEcho(`${dev.hostname || SEL}${suffix} ${line}`); const r = cli.run(line); LAST_COMMAND = { line, accepted: r.code === 0 };
+    if (e.key === 'Enter') { const line = inp.value; inp.value = ''; if (!line.trim()) return; HIST.push(line); HISTI = HIST.length; const cli = RUN.cli.on(SEL); const pr = termPrompt(SEL); termAppend(TC.command(pr, line)); const r = cli.run(line); LAST_COMMAND = { line, accepted: r.code === 0 };
     if (RUN && RUN.requiresDiagnosis && !DIAGNOSED && r.code === 0 && isDiagnosticEvidenceCommand(line)) {
       if (!DIAG_EVIDENCE.includes(line.trim())) DIAG_EVIDENCE.push(line.trim());
       const evidence = $('#diagEvidence');
       if (evidence) evidence.textContent = 'Evidence captured: ' + DIAG_EVIDENCE.join(' · ') + '. You can now submit your diagnosis.';
     }
-    if (r.out) termEcho(r.out); if (r.code !== 0) explainNetworkMistake(line, r.out); else clearNetworkMistake(); addJournalEntry({ type: 'command', device: SEL || '', command: line, result: r.code === 0 ? 'success' : 'error', output: r.out || (r.code === 0 ? 'Command completed without output.' : 'Command failed.') }); refresh(); return; }
+    if (r.out) termEcho(r.out, r.code !== 0 ? 'err' : 'out'); if (r.code !== 0) explainNetworkMistake(line, r.out); else clearNetworkMistake(); addJournalEntry({ type: 'command', device: SEL || '', command: line, result: r.code === 0 ? 'success' : 'error', output: r.out || (r.code === 0 ? 'Command completed without output.' : 'Command failed.') }); refresh(); return; }
     if (e.key === 'ArrowUp' && HIST.length) { HISTI = Math.max(0, HISTI - 1); inp.value = HIST[HISTI] || ''; e.preventDefault(); persistTerminalSession(); }
     if (e.key === 'ArrowDown' && HIST.length) { HISTI = Math.min(HIST.length, HISTI + 1); inp.value = HIST[HISTI] || ''; e.preventDefault(); persistTerminalSession(); }
   });
@@ -3208,7 +3216,7 @@ function boot() {
     <section id="ccnaLabsView" aria-label="CCNA practice labs" hidden></section>
     <div id="cols" hidden>
       <aside id="brief"></aside>
-      <main class="workbench"><div class="deskbar"><div><span class="eyebrow">Operations floor</span><strong>Live network topology</strong><span class="desk-hint">Double-click a device or click Console to run CLI commands</span></div><div class="desk-tools" aria-label="Topology controls"><button class="btn sm primary console-launch" id="workbenchTerminalBtn" type="button" aria-pressed="false" title="Toggle the floating device console">&gt;_ Console</button><button class="btn sm" id="topoZoomOut" type="button" title="Zoom out" aria-label="Zoom out topology">−</button><button class="btn sm" id="topoZoomIn" type="button" title="Zoom in" aria-label="Zoom in topology">＋</button><button class="btn sm" id="topoFit" title="Fit topology">Fit</button><button class="btn sm" id="topoFocus" title="Center selected device">Focus</button><button class="btn sm" id="topoPorts" title="Toggle interface labels on links">Ports</button><button class="btn sm" id="topoArrange" title="Auto-arrange devices">Arrange</button></div><span class="live-indicator"><i></i> SIMULATION LIVE</span></div><div id="topoWrap"></div><div id="flows"></div><section id="term"><div id="sessionBar" class="session-bar"><div class="session-meta"><span class="session-label">DEVICE SESSIONS</span><span class="session-shortcuts">Alt + ← / → to switch</span></div><div id="sessionTabs"></div><div class="session-actions"><button class="btn sm" id="sessionPrev" type="button" title="Previous device session" aria-label="Previous device session">‹</button><button class="btn sm" id="sessionNext" type="button" title="Next device session" aria-label="Next device session">›</button><button class="btn sm" id="sessionClear" title="Clear output; keep command history">Clear output</button></div></div><div class="term-head"><b>DEVICE CONSOLE</b><span>Per-device history and output</span><button class="btn sm" id="termCopyOutput">Copy output</button><label class="term-evidence-ticket">Incident <select id="termEvidenceTicket" aria-label="Link evidence to incident"><option value="">Unlinked evidence</option></select></label><button class="btn sm" id="termSaveEvidence">Save evidence</button><button class="btn sm" id="termDownload">Download</button><button class="btn sm" id="termConfigSave">Save checkpoint</button><button class="btn sm" id="termConfigReview">Review drift</button><button class="btn sm" id="termConfigHistory">History</button><button class="btn sm" id="termConfigExport">Export archive</button><button class="btn sm" id="termHelp">Command help</button><span id="termEvidenceStatus" role="status" aria-live="polite"></span></div><pre id="tout"></pre><div class="tline"><span id="termTarget">—</span><input id="tin" autocomplete="off" placeholder="Enter a command for the selected device…"/></div></section></main>
+      <main class="workbench"><div class="deskbar"><div><span class="eyebrow">Operations floor</span><strong>Live network topology</strong><span class="desk-hint">Double-click a device or click Console to run CLI commands</span></div><div class="desk-tools" aria-label="Topology controls"><button class="btn sm primary console-launch" id="workbenchTerminalBtn" type="button" aria-pressed="false" title="Toggle the floating device console">&gt;_ Console</button><button class="btn sm" id="topoZoomOut" type="button" title="Zoom out" aria-label="Zoom out topology">−</button><button class="btn sm" id="topoZoomIn" type="button" title="Zoom in" aria-label="Zoom in topology">＋</button><button class="btn sm" id="topoFit" title="Fit topology">Fit</button><button class="btn sm" id="topoFocus" title="Center selected device">Focus</button><button class="btn sm" id="topoPorts" title="Toggle interface labels on links">Ports</button><button class="btn sm" id="topoArrange" title="Auto-arrange devices">Arrange</button></div><span class="live-indicator"><i></i> SIMULATION LIVE</span></div><div id="topoWrap"></div><div id="flows"></div><section id="term"><div id="sessionBar" class="session-bar"><div class="session-meta"><span class="session-label">DEVICE SESSIONS</span><span class="session-shortcuts">Alt + ← / → to switch</span></div><div id="sessionTabs"></div><div class="session-actions"><button class="btn sm" id="sessionPrev" type="button" title="Previous device session" aria-label="Previous device session">‹</button><button class="btn sm" id="sessionNext" type="button" title="Next device session" aria-label="Next device session">›</button><button class="btn sm" id="sessionClear" title="Clear output; keep command history">Clear output</button></div></div><div class="term-head"><b class="term-title"><i class="term-led" aria-hidden="true"></i><span id="termTarget">—</span> · console</b><span>Per-device history and output</span><button class="btn sm" id="termCopyOutput">Copy output</button><label class="term-evidence-ticket">Incident <select id="termEvidenceTicket" aria-label="Link evidence to incident"><option value="">Unlinked evidence</option></select></label><button class="btn sm" id="termSaveEvidence">Save evidence</button><button class="btn sm" id="termDownload">Download</button><button class="btn sm" id="termConfigSave">Save checkpoint</button><button class="btn sm" id="termConfigReview">Review drift</button><button class="btn sm" id="termConfigHistory">History</button><button class="btn sm" id="termConfigExport">Export archive</button><button class="btn sm" id="termHelp">Command help</button><span id="termEvidenceStatus" role="status" aria-live="polite"></span></div><pre id="tout"></pre><div class="tline"><span id="termPrompt" class="t-prompt"></span><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command for the selected device" placeholder="type a command — help lists them"/></div></section></main>
       <aside id="config"></aside>
     </div>
       </div>
