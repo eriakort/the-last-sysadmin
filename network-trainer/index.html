@@ -6244,12 +6244,11 @@ const ccnaChapters = [
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
       const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.1.0'), mask: 24, via: ip('10.0.12.1') }]);
+      r1.ospf = { processId: 10, networks: [], passiveInterfaces: [] };
+      r2.ospf = { processId: 10, networks: [], passiveInterfaces: [] };
       r1.ifaces.eth1.ospf = 0;
-      r2.ifaces.eth0.ospf = 1;
-      r2.ospf = { processId: 10, networks: [
-        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '1' },
-        { address: ip('10.0.50.0'), wildcard: ip('0.0.0.255'), area: '0' }
-      ], passiveInterfaces: [] };
+      r2.ifaces.eth0.ospf = 1; // Fault: transit area mismatch
+      r2.ifaces.eth1.ospf = 0; // Branch LAN is correctly advertised in area 0
       return {
         devices: {
           hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
