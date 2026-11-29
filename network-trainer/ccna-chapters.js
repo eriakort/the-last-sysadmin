@@ -1610,12 +1610,12 @@ const ccnaChapters = [
     chapter: C4,
     track: T,
     domain: D4,
-    title: 'Fix Syslog host',
-    objective: 'Use 10.46.10.10.',
-    ticket: { id: 'CCNA-046', from: 'NOC', priority: 'P2', symptom: 'No branch events arrive.' },
-    diagnose: { q: 'Cause?', options: ['Wrong Syslog host', 'Gateway', 'Service'], answer: 0, because: 'Severity is correct.' },
+    title: 'Syslog host',
+    objective: 'Set 10.46.10.10.',
+    ticket: { id: 'CCNA-046', from: 'NOC', priority: 'P2', symptom: 'No events arrive.' },
+    diagnose: { q: 'Cause?', options: ['Wrong host', 'Gateway', 'Service'], answer: 0, because: 'Severity is correct.' },
     console: 'r1',
-    hints: ['show logging', 'Remove 10.46.10.99.', 'Add 10.46.10.10; verify.'],
+    hints: ['show logging', 'Replace 10.46.10.99 with 10.46.10.10.', 'Verify.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.46.10.1', 24) });
       r1.syslog = { enabled: true, hosts: [ip('10.46.10.99')], severity: 6, local: [], forwarded: 0 };
