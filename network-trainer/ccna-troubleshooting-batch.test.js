@@ -215,5 +215,24 @@ run(ntpRecoveryLab, 'r1', ['show ntp associations', 'show ntp status']);
 assert(ntpRecoveryLab.results().every(x => x.ok), 'Adding the reachable approved NTP source should synchronize r1: ' + ntpRecoveryLab.status());
 console.log('  ✓ CCNA-043 replaces an unreachable NTP peer with the approved time source');
 
+
+ 
+const dhcpCapacity = ccnaChapters.find(m => m.id === 'ccna-dhcp-pool-capacity-recovery');
+assert(dhcpCapacity && dhcpCapacity.ticket.id === 'CCNA-044' && dhcpCapacity.domain === '4.0 IP Services', 'CCNA-044 metadata missing');
+const dhcpCapacityLab = startMission(dhcpCapacity);
+assert(!dhcpCapacityLab.done(), 'DHCP pool-capacity recovery should begin unresolved');
+run(dhcpCapacityLab, 'r1', ['enable', 'show ip dhcp pool', 'show ip dhcp binding']);
+run(dhcpCapacityLab, 'h1', ['dhclient eth0']);
+assert(dhcpCapacityLab.results().some(x => x.spec.type === 'dhcp_lease' && x.spec.dev === 'h1' && !x.ok), 'The first client should not yet satisfy the /28 lease objective');
+dhcpCapacityLab.on('h2');
+const secondLease = dhcpCapacityLab.run('dhclient eth0');
+assert(secondLease.code !== 0 && /pool exhausted/.test(secondLease.out), 'The undersized /30 pool should be exhausted when the second client requests a lease');
+run(dhcpCapacityLab, 'r1', ['enable', 'configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'network 10.44.10.0 255.255.255.240', 'end']);
+run(dhcpCapacityLab, 'h1', ['dhclient eth0']);
+run(dhcpCapacityLab, 'h2', ['dhclient eth0']);
+assert(dhcpCapacityLab.results().every(x => x.ok), 'Expanding the pool to /28 and renewing both clients should provide valid leases: ' + dhcpCapacityLab.status());
+console.log('  ✓ CCNA-044 expands an undersized DHCP pool and leases addresses to both clients');
+
+
 console.log('CCNA troubleshooting batch tests passed.');
 
