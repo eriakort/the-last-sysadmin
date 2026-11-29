@@ -1134,6 +1134,12 @@ function runCisco(cli, line) {
   }
   if (cli.iosMode === 'config') {
     if (words[0] === 'hostname' && words[1]) { dev.hostname = raw.split(/\s+/).slice(1).join(' '); return ok(''); }
+    if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'dhcp' && words[3] === 'excluded-address' && (words.length === 5 || words.length === 6)) {
+      const first = parseIPv4(words[4]), last = words[5] ? parseIPv4(words[5]) : first;
+      if (first == null || last == null || first > last) return err('% Invalid DHCP excluded-address range');
+      if (dev.dhcp) dev.dhcp.excluded = (dev.dhcp.excluded || []).filter(x => x.start !== first || x.end !== last);
+      return ok('');
+    }
     if (words[0] === 'ip' && words[1] === 'dhcp' && words[2] === 'excluded-address' && (words.length === 4 || words.length === 5)) {
       const first = parseIPv4(words[3]), last = words[4] ? parseIPv4(words[4]) : first;
       if (first == null || last == null || first > last) return err('% Invalid DHCP excluded-address range');
