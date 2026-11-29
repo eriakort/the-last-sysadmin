@@ -5974,6 +5974,39 @@ const ccnaChapters = [
       ['sw1', 'vlan 30'], ['sw1', 'end'], ['sw1', 'show vlan brief'], ['h1', 'ping app']
     ]
   }
+  ,{
+    id: 'ccna-trunk-allowed-vlan-recovery',
+    chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+    title: 'Restore a VLAN missing from the trunk allow-list',
+    story: 'A new engineering VLAN has been provisioned on both access switches. Local hosts are correctly addressed and their access ports are up, but the inter-switch trunk still permits only the legacy user VLAN.',
+    objective: 'Identify that VLAN 20 is excluded from the sw1-sw2 trunk, permit it at both ends, and verify h1 can reach the engineering server.',
+    ticket: { id: 'CCNA-031', from: 'Campus NOC · Trunk provisioning incident', priority: 'P2', symptom: 'Engineering users on separate switches cannot reach their application server after a VLAN rollout.' },
+    diagnose: { q: 'Both switches have VLAN 20 and their host ports are assigned correctly. The trunk is up but allows only VLAN 10. What is the correct repair?', options: ['Add VLAN 20 to the trunk allowed list at both ends', 'Change the hosts to a different IP subnet', 'Set VLAN 20 as the native VLAN'], answer: 0, because: 'A trunk forwards only VLANs in its allowed list. VLAN 20 must be permitted on both ends of the inter-switch link for the Layer-2 domain to span both switches.' },
+    console: 'sw1',
+    hints: ['Run show interfaces trunk on both switches and inspect the allowed VLANs.', 'VLAN 20 exists on both switches; do not recreate it or change access-port membership.', 'On sw1/p2 and sw2/p1 use switchport trunk allowed vlan 10,20, then verify reachability from h1.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 20 }, { n: 'p2' }]);
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 20 }]);
+      sw1.vlans = [1, 10, 20]; sw2.vlans = [1, 10, 20];
+      sw1.ifaces.p2.mode = 'trunk'; sw1.ifaces.p2.allowedVlans = [10];
+      sw2.ifaces.p1.mode = 'trunk'; sw2.ifaces.p1.allowedVlans = [10];
+      return {
+        devices: {
+          h1: H('h1', '10.90.20.10', 24), app: SRV('app', '10.90.20.20', 24, null, { 443: 'https' }),
+          sw1, sw2
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('app', 'eth0', 'sw2', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'app' }],
+    solution: [
+      ['sw1', 'show interfaces trunk'], ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p2'], ['sw1', 'switchport trunk allowed vlan 10,20'], ['sw1', 'end'],
+      ['sw2', 'enable'], ['sw2', 'configure terminal'], ['sw2', 'interface p1'],
+      ['sw2', 'switchport trunk allowed vlan 10,20'], ['sw2', 'end'],
+      ['sw2', 'show interfaces trunk'], ['h1', 'ping app']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
