@@ -11,13 +11,16 @@ const SW = (id, ports) => ({ id, kind: 'switch', ifaces: Object.fromEntries(port
 const R = (id, kind, ifaces, routes, acls) => ({ id, kind, ifaces, routes: routes || [], acls: acls || [] });
 const iface = (a, p) => ({ ip: ip(a), mask: p, up: true });
 const L = (a, ai, b, bi) => ({ a: [a, ai], b: [b, bi], up: true });
+const T = 'ccna', C1 = 'CCNA · Network Fundamentals', C2 = 'CCNA · Network Access', C3 = 'CCNA · IP Connectivity', C4 = 'CCNA · IP Services', C5 = 'CCNA · Security Fundamentals', C6 = 'CCNA · Automation & Programmability';
+const D1 = '1.0 Network Fundamentals', D2 = '2.0 Network Access', D3 = '3.0 IP Connectivity', D4 = '4.0 IP Services', D5 = '5.0 Security Fundamentals', D6 = '6.0 Automation and Programmability';
+const SW2 = id => SW(id, [{ n: 'p1' }, { n: 'p2' }]);
 
 const ccnaChapters = [
 
   { id: 'ccna-subnet-basics',
-    chapter: 'CCNA · Network Fundamentals',
-    track: 'ccna',
-    domain: '1.0 Network Fundamentals',
+    chapter: C1,
+    track: T,
+    domain: D1,
     title: 'Basic IPv4 subnetting',
     story: 'You are given a host that needs to be placed in the correct subnet so it can reach a server on the same Layer-2 segment.',
     objective: 'Configure h1 with an address in 192.168.10.0/24 so it can reach the server at 192.168.10.10.',
@@ -26,7 +29,7 @@ const ccnaChapters = [
     console: 'h1',
     hints: ['Use `ip addr add 192.168.10.20/24 dev eth0`', 'Then verify with `ping 192.168.10.10`'],
     build: () => ({
-      devices: { h1: H('h1'), srv: SRV('srv', '192.168.10.10', 24, null, { 80: 'http' }), sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]) },
+      devices: { h1: H('h1'), srv: SRV('srv', '192.168.10.10', 24, null, { 80: 'http' }), sw1: SW2('sw1') },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
     }),
     success: [{ type: 'subnet_correct', dev: 'h1', iface: 'eth0', cidr: '192.168.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
@@ -34,9 +37,9 @@ const ccnaChapters = [
   },
 
   { id: 'ccna-vlan-access',
-    chapter: 'CCNA · Network Access',
-    track: 'ccna',
-    domain: '2.0 Network Access',
+    chapter: C2,
+    track: T,
+    domain: D2,
     title: 'VLAN access port',
     story: 'Two hosts must be isolated on VLAN 20 while sharing the same physical switch.',
     objective: 'Put both access ports into VLAN 20 and confirm the hosts can communicate.',
@@ -62,9 +65,9 @@ const ccnaChapters = [
   },
 
   { id: 'ccna-static-route',
-    chapter: 'CCNA · IP Connectivity',
-    track: 'ccna',
-    domain: '3.0 IP Connectivity',
+    chapter: C3,
+    track: T,
+    domain: D3,
     title: 'Static route to remote subnet',
     story: 'A remote network is reachable only via a next-hop router. The local router is missing the route.',
     objective: 'Add a static route on r1 for 10.0.50.0/24 via the point-to-point neighbor so the host can reach the remote server.',
@@ -78,8 +81,8 @@ const ccnaChapters = [
         srv: SRV('srv', '10.0.50.10', 24, '10.0.50.1', { 80: 'http' }),
         r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.1.1.1', 30) }),
         r2: R('r2', 'router', { eth0: iface('10.1.1.2', 30), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.10.0'), mask: 24, via: ip('10.1.1.1') }]),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
       },
       links: [
         L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
@@ -97,9 +100,9 @@ const ccnaChapters = [
 
 ,
   { id: 'ccna-trunk-allowed-vlan',
-    chapter: 'CCNA · Network Access',
-    track: 'ccna',
-    domain: '2.0 Network Access',
+    chapter: C2,
+    track: T,
+    domain: D2,
     title: 'Carry the right VLANs across a trunk',
     story: 'Two access switches serve the same user VLAN. The inter-switch uplink is operational, but its allowed-VLAN list excludes VLAN 10. The hosts share an IPv4 subnet, yet Layer-2 traffic cannot cross the uplink.',
     objective: 'Configure both ends of the uplink as trunks, allow VLANs 10 and 20, and restore connectivity between h1 and srv.',
@@ -125,9 +128,9 @@ const ccnaChapters = [
   },
 
   { id: 'ccna-stp-root-election',
-    chapter: 'CCNA · Network Access',
-    track: 'ccna',
-    domain: '2.0 Network Access',
+    chapter: C2,
+    track: T,
+    domain: D2,
     title: 'Elect the intended STP root bridge',
     story: 'Three campus switches form a redundant triangle. The access layer has become the root bridge after an unintended priority change. Restore the distribution switch as the root and verify the redundant path is safely blocked.',
     objective: 'Make sw3 the root bridge for VLAN 10, confirm sw2/p1 is blocking, and verify h1 can still reach srv.',
@@ -137,7 +140,7 @@ const ccnaChapters = [
     hints: ['Run show spanning-tree vlan 10 on the switches and identify the current root.', 'A lower bridge priority wins the election.', 'Set sw3 to priority 4096 with spanning-tree vlan 10 priority 4096, then verify the root and blocked port.'],
     build: () => {
       const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }, { n: 'p3' }]);
-      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2' }]);
+      const sw2 = SW2('sw2');
       const sw3 = SW('sw3', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3', v: 10 }]);
       for (const sw of [sw1, sw2, sw3]) sw.vlans = [1, 10];
       for (const [sw, ports] of [[sw1,['p2','p3']],[sw2,['p1','p2']],[sw3,['p1','p2']]]) {
@@ -164,9 +167,9 @@ const ccnaChapters = [
   },
 
   { id: 'ccna-etherchannel-lacp',
-    chapter: 'CCNA · Network Access',
-    track: 'ccna',
-    domain: '2.0 Network Access',
+    chapter: C2,
+    track: T,
+    domain: D2,
     title: 'Bundle redundant links with LACP',
     story: 'Two distribution switches have parallel physical uplinks. Spanning tree blocks one independent link to prevent a loop. The design calls for an LACP EtherChannel so the two links operate as one logical connection.',
     objective: 'Configure both physical links on both switches in LACP channel-group 1 and verify the bundle is up while h1 can reach srv.',
@@ -196,9 +199,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-ospf-single-area',
-    chapter: 'CCNA · IP Connectivity',
-    track: 'ccna',
-    domain: '3.0 IP Connectivity',
+    chapter: C3,
+    track: T,
+    domain: D3,
     title: 'Establish a single-area OSPF neighbor',
     story: 'A new branch router is cabled and addressed. HQ can reach its directly connected neighbor, but the branch LAN is missing from the routing table because OSPF has not been enabled on the required interfaces.',
     objective: 'Enable OSPF area 0 on the transit and LAN-facing interfaces, form the r1-r2 adjacency, learn 10.0.50.0/24 on r1, and restore HQ-to-branch reachability.',
@@ -212,8 +215,8 @@ const ccnaChapters = [
         app: SRV('app', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
         r1: R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) }),
         r2: R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
       },
       links: [
         L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
@@ -237,9 +240,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-hsrp-failover',
-    chapter: 'CCNA · IP Connectivity',
-    track: 'ccna',
-    domain: '3.0 IP Connectivity',
+    chapter: C3,
+    track: T,
+    domain: D3,
     title: 'Restore gateway redundancy with HSRP',
     story: 'The campus gateway is configured with HSRP, but its active router has lost the upstream path. The standby router is healthy and can reach the application network. Configure interface tracking so the virtual gateway moves to the healthy router automatically.',
     objective: 'Configure HSRP group 10 on both LAN interfaces, make r1 preferred while healthy, track its upstream interface, trigger failover, and verify h1 can still reach the application server through r2.',
@@ -258,7 +261,7 @@ const ccnaChapters = [
           eth0: iface('10.0.10.3', 24), eth1: iface('10.0.12.2', 30), eth2: iface('10.0.50.1', 24)
         }, [{ dest: ip('10.0.10.0'), mask: 24, via: ip('10.0.12.1') }]),
         sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw2: SW2('sw2')
       },
       links: [
         L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'),
@@ -285,9 +288,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-ipv6-addressing',
-    chapter: 'CCNA · Network Fundamentals',
-    track: 'ccna',
-    domain: '1.0 Network Fundamentals',
+    chapter: C1,
+    track: T,
+    domain: D1,
     title: 'Restore IPv6 host addressing',
     story: 'A new workstation has been connected to the engineering LAN. IPv4 is not used on this isolated segment; the server is configured for IPv6, but the workstation has no IPv6 address and cannot reach it.',
     objective: 'Assign h1 a valid address in 2001:db8:10::/64 and verify two-way IPv6 connectivity to the engineering server.',
@@ -299,7 +302,7 @@ const ccnaChapters = [
       devices: {
         h1: H('h1'),
         srv: { ...H('srv'), services: { 443: 'https' }, ifaces: { eth0: { ip6: '2001:db8:10::10', mask6: 64, up: true } } },
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1')
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
     }),
@@ -313,9 +316,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-extended-acl',
-    chapter: 'CCNA · Security Fundamentals',
-    track: 'ccna',
-    domain: '5.0 Security Fundamentals',
+    chapter: C5,
+    track: T,
+    domain: D5,
     title: 'Filter application access with an extended ACL',
     story: 'A campus application must remain available to the IT admin workstation, while the guest workstation must be denied HTTPS access. Both networks currently reach the server because the edge router has no traffic filter.',
     objective: 'Create an extended ACL that permits HTTPS from the admin host, denies HTTPS from the guest host, permits other IP traffic, and apply it outbound on the server-facing interface.',
@@ -331,9 +334,9 @@ const ccnaChapters = [
         r1: R('r1', 'router', {
           eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24), eth2: iface('10.0.50.1', 24)
         }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }]),
-        sw3: SW('sw3', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2'),
+        sw3: SW2('sw3')
       },
       links: [
         L('admin', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
@@ -359,7 +362,7 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-dhcp-relay',
-    chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+    chapter: C4, track: T, domain: D4,
     title: 'Relay DHCP across subnets',
     story: 'Branch DHCP clients have no leases.',
     objective: 'Configure the server pool and relay; renew the h1 lease.',
@@ -372,7 +375,7 @@ const ccnaChapters = [
         h1: H('h1'),
         srv: Object.assign(SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' }), { dhcp: { name: '', network: null, defaultRouter: null, dnsServer: null, excluded: [], lease: 7 } }),
         r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'), sw2: SW2('sw2')
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
     }),
@@ -389,9 +392,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-ebgp-peering',
-    chapter: 'CCNA · IP Connectivity',
-    track: 'ccna',
-    domain: '3.0 IP Connectivity',
+    chapter: C3,
+    track: T,
+    domain: D3,
     title: 'Restore an eBGP peering and branch route',
     story: 'A new provider handoff is physically connected, but the edge routers have no BGP peering. The branch prefix is not being exchanged, leaving the two sites isolated.',
     objective: 'Configure matching eBGP neighbors between AS 65010 and AS 65020, advertise each connected LAN, and restore reachability between hq and the branch application.',
@@ -405,8 +408,8 @@ const ccnaChapters = [
         app: SRV('app', '10.20.20.10', 24, '10.20.20.1', { 443: 'https' }),
         r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.255.0.1', 30) }),
         r2: R('r2', 'router', { eth0: iface('10.255.0.2', 30), eth1: iface('10.20.20.1', 24) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
       },
       links: [
         L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
@@ -428,9 +431,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-static-pat-publishing',
-    chapter: 'CCNA · Security Fundamentals',
-    track: 'ccna',
-    domain: '5.0 Security Fundamentals',
+    chapter: C5,
+    track: T,
+    domain: D5,
     title: 'Publish an internal HTTPS service with static PAT',
     story: 'A public-facing application has moved behind the edge firewall. The inside server is healthy, but external users cannot reach it through the firewall\'s outside address.',
     objective: 'Create a static TCP port-address translation from the firewall outside interface on port 443 to the internal web server, then verify the external client reaches the correct host.',
@@ -466,9 +469,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-ntp-time-synchronization',
-    chapter: 'CCNA · Network Fundamentals',
-    track: 'ccna',
-    domain: '1.0 Network Fundamentals',
+    chapter: C4,
+    track: T,
+    domain: D4,
     title: 'Synchronize network devices to an NTP source',
     story: 'The branch router has an incorrect clock. Time-stamped troubleshooting evidence is inconsistent across the site, even though the approved time server is reachable.',
     objective: 'Configure r1 to use the approved NTP server at 10.30.0.10 and verify that the router reports synchronization.',
@@ -480,7 +483,7 @@ const ccnaChapters = [
       devices: {
         r1: R('r1', 'router', { eth0: iface('10.30.0.1', 24) }),
         time: { ...SRV('time', '10.30.0.10', 24, null, { 123: 'ntp' }), ntp: { master: true, stratum: 3 } },
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1')
       },
       links: [L('r1', 'eth0', 'sw1', 'p1'), L('time', 'eth0', 'sw1', 'p2')]
     }),
@@ -493,9 +496,9 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-centralized-syslog',
-    chapter: 'CCNA · Security Fundamentals',
-    track: 'ccna',
-    domain: '5.0 Security Fundamentals',
+    chapter: C4,
+    track: T,
+    domain: D4,
     title: 'Forward device events to a central Syslog collector',
     story: 'The operations team can only inspect events locally on the branch router. The central log collector is online, but the router is not forwarding its event stream.',
     objective: 'Set the router logging severity to informational, configure the central collector at 10.40.0.10, and verify that the collector receives events from r1.',
@@ -507,7 +510,7 @@ const ccnaChapters = [
       devices: {
         r1: R('r1', 'router', { eth0: iface('10.40.0.1', 24) }),
         collector: { ...SRV('collector', '10.40.0.10', 24, null, { 514: 'syslog' }), syslogCollector: true },
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1')
       },
       links: [L('r1', 'eth0', 'sw1', 'p1'), L('collector', 'eth0', 'sw1', 'p2')]
     }),
@@ -521,7 +524,7 @@ const ccnaChapters = [
 
 
   // Advanced routing and security practice imported into the dedicated CCNA track.
-  { id: 'ccna-vrrp-failover', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+  { id: 'ccna-vrrp-failover', chapter: C3, track: T, domain: D3,
     title: 'One gateway, two routers (VRRP)',
     story: 'The branch uses 10.30.0.1 as its gateway, but only r1 owns it. Configure vendor-neutral VRRP so r2 takes over if r1 or its uplink fails.',
     objective: 'Configure VRRP group 1 on both routers; prefer r1 (110), keep r2 at 100, track r1 eth1, then verify failover and host reachability.',
@@ -557,7 +560,7 @@ const ccnaChapters = [
       s.on('h1').run('ping srv');
     }
   },
-  { id: 'ccna-vpn-pki-trust', chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
+  { id: 'ccna-vpn-pki-trust', chapter: C5, track: T, domain: D5,
     title: 'The VPN that won’t authenticate',
     story: 'The HQ–branch VPN now uses certificates from CorpRoot-CA. Both certificates are valid, but the tunnel remains down because r1 lacks a required trust anchor.',
     objective: 'Add the missing CA trust on r1, establish the VPN, and restore h1-to-srv connectivity.',
@@ -571,14 +574,14 @@ const ccnaChapters = [
         r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
         r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
         isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'), sw2: SW2('sw2')
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')]
     }),
     success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'tun0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [['r1', 'ip tunnel trust CorpRoot-CA']]
   },
-  { id: 'ccna-bgp-prefix-filtering', chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
+  { id: 'ccna-bgp-prefix-filtering', chapter: C3, track: T, domain: D3,
     title: 'Stop leaking the office network to the ISP',
     story: "The ISP is learning the office's private prefix as well as the public DMZ route. Tighten BGP policy without breaking the DMZ or internet access.",
     objective: 'Filter BGP advertisements so only the public DMZ is exported; verify the private route is withdrawn and internet reachability remains.',
@@ -621,7 +624,7 @@ const ccnaChapters = [
       ['edge','enable'],['edge','write memory'],['isp','enable'],['isp','write memory']
     ]
   },
-  { id: 'ccna-port-security-recovery', chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+  { id: 'ccna-port-security-recovery', chapter: C2, track: T, domain: D2,
     title: 'The switch shut the port',
     story: 'A rogue MAC triggered port-security shutdown on Finance port p1. The device is gone and the approved workstation is reconnected, but service is still down.',
     objective: 'Inspect the violation, safely recover p1 without weakening port security, and restore file-server access.',
@@ -632,7 +635,7 @@ const ccnaChapters = [
     build: () => {
       const h1 = H('h1', '10.0.1.10', 24);
       h1.mac = '02:00:00:00:00:10';
-      const sw1 = SW('sw1', [{ n: 'p1' }, { n: 'p2' }]);
+      const sw1 = SW2('sw1');
       sw1.ifaces.p1.portSecurity = { enabled: true, maximum: 1, sticky: true, violation: 'shutdown', secureMacs: [h1.mac], stickyMacs: [h1.mac], violations: 1 };
       sw1.ifaces.p1.errDisabled = true;
       return {
@@ -653,7 +656,7 @@ const ccnaChapters = [
 
   {
     id: 'ccna-dns-resolution',
-    chapter: 'CCNA · IP Services', track: 'ccna', domain: '4.0 IP Services',
+    chapter: C4, track: T, domain: D4,
     title: 'Restore internal DNS resolution',
     story: 'The branch router can reach the application subnet, but users report that the portal hostname no longer works. Direct IP connectivity is healthy. The router is pointing at an obsolete DNS address.',
     objective: 'Identify the stale resolver, configure the reachable internal DNS server, and verify that portal.corp.local resolves to the application server.',
@@ -670,8 +673,8 @@ const ccnaChapters = [
         devices: {
           r1, dns,
           app: SRV('app', '10.0.20.10', 24, '10.0.20.1', { 443: 'https' }),
-          sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-          sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+          sw1: SW2('sw1'),
+          sw2: SW2('sw2')
         },
         links: [L('dns', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
       };
@@ -689,7 +692,7 @@ const ccnaChapters = [
 
   ,{
     id: 'ccna-edge-acl-service-policy',
-    chapter: 'CCNA · Security Fundamentals', track: 'ccna', domain: '5.0 Security Fundamentals',
+    chapter: C5, track: T, domain: D5,
     title: 'Enforce a least-privilege server ACL',
     story: 'A branch server must remain available over HTTPS, and ICMP diagnostics must continue to work. An old policy was removed during a change window, exposing the server to legacy Telnet access.',
     objective: 'Apply an inbound extended ACL on the user-facing router interface that permits HTTPS and ICMP to the server while explicitly denying Telnet. Generate verification traffic and confirm both outcomes.',
@@ -702,8 +705,8 @@ const ccnaChapters = [
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
         app: SRV('app', '10.0.20.10', 24, '10.0.20.1', { 23: 'telnet', 443: 'https' }),
         r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.0.20.1', 24) }),
-        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
     }),
@@ -721,6 +724,106 @@ const ccnaChapters = [
       ['r1', 'ip access-group SERVER-EDGE in'], ['r1', 'end'],
       ['h1', 'ping 10.0.20.10'], ['h1', 'nmap 10.0.20.10'],
       ['h1', 'nmap 10.0.20.10'], ['r1', 'show access-lists']
+    ]
+  },
+
+  {
+    id: 'ccna-ipv6-static-route', chapter: C3, track: T, domain: D3,
+    title: 'Configure an IPv6 static route',
+    story: 'r2 knows the return path, but r1 lacks a route to 2001:db8:20::/64.',
+    objective: 'Add an IPv6 static route on r1 via 2001:db8:12::2 so h1 reaches srv.',
+    ticket: { id: 'CCNA-022', from: 'IPv6 lab', priority: 'P2', symptom: 'ping6 from h1 to 2001:db8:20::10 fails with no route.' },
+    diagnose: { q: 'r2 has the return route to 2001:db8:10::/64. What is missing on r1?', options: ['A static route for 2001:db8:20::/64 via 2001:db8:12::2', 'An IPv4 default gateway on h1', 'A trunk between sw1 and sw2'], answer: 0, because: 'Each router needs a forward route to remote IPv6 prefixes.' },
+    console: 'r1',
+    hints: ['Check `ip addr` on r1 to verify the transit link.', 'Run `ip route add 2001:db8:20::/64 via 2001:db8:12::2`, then `ping6 2001:db8:20::10` from h1.'],
+    build: () => {
+      const i6 = (a) => ({ ip6: a, mask6: 64, up: true });
+      return {
+        devices: {
+          h1: { id: 'h1', kind: 'host', ifaces: { eth0: i6('2001:db8:10::10') }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:10::1' }] },
+          srv: { id: 'srv', kind: 'server', services: { 443: 'https' }, ifaces: { eth0: i6('2001:db8:20::10') }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:20::1' }] },
+          r1: { id: 'r1', kind: 'router', ifaces: { eth0: i6('2001:db8:10::1'), eth1: i6('2001:db8:12::1') }, routes6: [] },
+          r2: { id: 'r2', kind: 'router', ifaces: { eth0: i6('2001:db8:12::2'), eth1: i6('2001:db8:20::1') }, routes6: [{ dest: '2001:db8:10::', prefix: 64, via: '2001:db8:12::1' }] },
+          sw1: SW2('sw1'), sw2: SW2('sw2')
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable6', a: 'h1', b: 'srv' }],
+    solution: [['r1', 'ip route add 2001:db8:20::/64 via 2001:db8:12::2'], ['h1', 'ping6 2001:db8:20::10']]
+  },
+
+  {
+    id: 'ccna-nat-overload-egress', chapter: C4, track: T, domain: D4,
+    title: 'Translate private LAN traffic with PAT',
+    story: 'Internal hosts use 10.10.0.0/24 behind r1, but external host ext cannot return packets to RFC 1918 space.',
+    objective: 'Configure outbound source PAT on r1 eth1 for 10.10.0.0/24 and verify h1 reaches ext.',
+    ticket: { id: 'CCNA-023', from: 'Edge lab', priority: 'P1', symptom: 'Internal hosts fail to receive replies from ext.' },
+    diagnose: { q: 'Why do replies from ext never reach h1?', options: ['Private 10.10.0.0/24 sources need outbound source NAT/PAT at r1', 'Switches drop ICMP replies', 'h1 needs a second VLAN'], answer: 0, because: 'PAT rewrites private source IPs to r1\'s public eth1 IP so return traffic routes back.' },
+    console: 'r1',
+    hints: ['Translate 10.10.0.0/24 leaving eth1.', 'Run `iptables -t nat -A POSTROUTING -o eth1 -s 10.10.0.0/24 -j MASQUERADE`, then `ping ext` from h1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.10.0.10', 24, '10.10.0.1'), ext: SRV('ext', '203.0.113.50', 24, null, { 443: 'https' }),
+        r1: R('r1', 'router', { eth0: iface('10.10.0.1', 24), eth1: iface('203.0.113.1', 24) }),
+        sw1: SW2('sw1'), sw2: SW2('sw2')
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('ext', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+    }),
+    success: [{ type: 'reachable', a: 'h1', b: 'ext' }],
+    solution: [['r1', 'iptables -t nat -A POSTROUTING -o eth1 -s 10.10.0.0/24 -j MASQUERADE'], ['h1', 'ping ext']]
+  },
+
+  {
+    id: 'ccna-subnet-vlsm-gateway', chapter: C1, track: T, domain: D1,
+    title: 'Fix a /25 subnet boundary mismatch',
+    story: 'h1 has 172.16.10.130/25, placing it in the upper /25 block instead of gateway subnet 172.16.10.0/25.',
+    objective: 'Re-address h1 into 172.16.10.0/25 so it reaches gateway 172.16.10.1 and srv.',
+    ticket: { id: 'CCNA-024', from: 'Addressing lab', priority: 'P2', symptom: 'h1 cannot reach gateway 172.16.10.1 or srv.' },
+    diagnose: { q: 'Which /25 subnet owns 172.16.10.130/25?', options: ['172.16.10.128/25, separate from gateway 172.16.10.1/25', '172.16.10.0/25, matching the gateway', '172.16.0.0/16'], answer: 0, because: '/25 splits a /24 at .128, so .1–.126 and .129–.254 do not share a subnet.' },
+    console: 'h1',
+    hints: ['Delete 172.16.10.130/25 from eth0 first.', 'Add 172.16.10.20/25 on eth0 and run `ping srv`.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '172.16.10.130', 25, '172.16.10.1'), srv: SRV('srv', '172.16.20.10', 24, '172.16.20.1', { 80: 'http' }),
+        r1: R('r1', 'router', { eth0: iface('172.16.10.1', 25), eth1: iface('172.16.20.1', 24) }),
+        sw1: SW2('sw1'), sw2: SW2('sw2')
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+    }),
+    success: [{ type: 'subnet_correct', dev: 'h1', iface: 'eth0', cidr: '172.16.10.0/25' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [['h1', 'ip addr del 172.16.10.130/25 dev eth0'], ['h1', 'ip addr add 172.16.10.20/25 dev eth0'], ['h1', 'ping srv']]
+  },
+
+  {
+    id: 'ccna-automation-baseline', chapter: C6, track: T, domain: D6,
+    title: 'Deploy an OSPF, NTP & Syslog baseline',
+    story: 'Golden templates standardise OSPF area 0, passive LAN ports, NTP, and Syslog across branch routers.',
+    objective: 'Apply OSPF 10 with passive eth0 on r1 and r2, sync r1 to NTP/Syslog 10.2.0.10, and save configs.',
+    ticket: { id: 'CCNA-025', from: 'NetDevOps lab', priority: 'P2', symptom: 'Branch routers lack standard OSPF, NTP, and Syslog policy.' },
+    diagnose: { q: 'Why mark LAN ports passive in OSPF templates?', options: ['Advertise the LAN without forming host adjacencies', 'Disable IP forwarding on eth0', 'Replace Syslog and NTP'], answer: 0, because: 'Passive interfaces suppress hellos toward endpoints while still advertising the LAN.' },
+    console: 'r1',
+    hints: ['Set router ospf 10, unique router-id, transit 10.12.0.0/30 + LAN networks, and passive-interface eth0 on r1 and r2.', 'After OSPF learns 10.2.0.0/24, set ntp server 10.2.0.10, logging host 10.2.0.10, and write memory on r1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+        ops: { ...SRV('ops', '10.2.0.10', 24, '10.2.0.1', { 123: 'ntp', 514: 'syslog' }), ntp: { master: true, stratum: 3 }, syslogCollector: true },
+        r1: R('r1', 'router', { eth0: iface('10.1.0.1', 24), eth1: iface('10.12.0.1', 30) }),
+        r2: R('r2', 'router', { eth0: iface('10.2.0.1', 24), eth1: iface('10.12.0.2', 30) }),
+        sw1: SW2('sw1'), sw2: SW2('sw2')
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth1'), L('ops', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')]
+    }),
+    success: [
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }, { type: 'ospf_route', dev: 'r1', cidr: '10.2.0.0/24' },
+      { type: 'ntp_sync', dev: 'r1' }, { type: 'syslog_received', collector: 'ops', source: 'r1' }, { type: 'reachable', a: 'h1', b: 'ops' }
+    ],
+    solution: [
+      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 10'], ['r2', 'router-id 2.2.2.2'],
+      ['r2', 'network 10.12.0.0 0.0.0.3 area 0'], ['r2', 'network 10.2.0.0 0.0.0.255 area 0'], ['r2', 'passive-interface eth0'], ['r2', 'end'], ['r2', 'write memory'],
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 10'], ['r1', 'router-id 1.1.1.1'],
+      ['r1', 'network 10.12.0.0 0.0.0.3 area 0'], ['r1', 'network 10.1.0.0 0.0.0.255 area 0'], ['r1', 'passive-interface eth0'], ['r1', 'exit'],
+      ['r1', 'ntp server 10.2.0.10'], ['r1', 'logging host 10.2.0.10'], ['r1', 'end'], ['r1', 'write memory']
     ]
   }
 

@@ -352,7 +352,7 @@ function markCrossTrackProgress(track) { const value = crossTrackProgress(); val
 
 let CCNA_INTERFACE = null;
 function getCCNAInterface() {
-  if (!CCNA_INTERFACE) CCNA_INTERFACE = window.createCCNAInterface(chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $);
+  if (!CCNA_INTERFACE) CCNA_INTERFACE = window.createCCNAInterface(chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $, saveProg);
   return CCNA_INTERFACE;
 }
 function renderCCNADashboard() { return getCCNAInterface().renderCCNADashboard(); }

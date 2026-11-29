@@ -41,8 +41,8 @@ function loadProg() {
         tickets: { ...tickets, ...(p.tickets || {}) }
       };
     }
-    return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0 };
-  } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {} }; }
+    return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0, ccnaVersion: p.ccnaVersion === 'v2.0' ? 'v2.0' : 'v1.1', ccnaDrills: p.ccnaDrills && typeof p.ccnaDrills === 'object' ? p.ccnaDrills : {} };
+  } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {}, ccnaVersion: 'v1.1', ccnaDrills: {} }; }
 }
 function saveProg(progress) {
   try {

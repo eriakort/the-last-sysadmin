@@ -888,7 +888,7 @@ body.practicing{padding-top:40px}
   </div>
 </div>
 
-<script src="src/feedback.js"></script>
+<script src="src/feedback.js?v=101"></script>
 <script>
 (function (root) {
 'use strict';
@@ -3900,7 +3900,7 @@ try { const _th = localStorage.getItem('lsa-theme'); if (_th) document.documentE
 /* ============================================================
    Constants and helpers
    ============================================================ */
-const APP_VERSION = '0.27.0', APP_BUILD = '100';
+const APP_VERSION = '0.27.0', APP_BUILD = '101';
 const USER = 'rookie', HOST = 'halcyon-web01', HOME = '/home/rookie';
 const KEY = 'last-sysadmin-v1';
 const AVATARS = ['👤','🧑‍💻','👩‍💻','🦊','🐧','🐢','🚀','⚡','🔧','🛡️','🎯','🌟'];
@@ -5573,7 +5573,9 @@ CMDS.check = (a, ctx) => {
   if (m.check) {
     const objectiveMet = !!m.check();
     const masteryMet = !m.learning || learningMasteryPassed;
-    const outcome = LSAFeedback.classifyOutcome({ objectiveMet: objectiveMet && masteryMet });
+    const outcome = (window.LSAFeedback && typeof window.LSAFeedback.classifyOutcome === 'function')
+      ? LSAFeedback.classifyOutcome({ objectiveMet: objectiveMet && masteryMet })
+      : { category: (objectiveMet && masteryMet) ? 'success' : 'objective-unmet', title: (objectiveMet && masteryMet) ? 'Objective verified' : 'Objective not yet met', reason: (objectiveMet && masteryMet) ? 'The observed state satisfies the requested outcome.' : 'The current state does not satisfy the learning objective.', next: (objectiveMet && masteryMet) ? 'Capture the evidence and continue to the next task.' : 'Inspect the relevant state before making another change.' };
     if (outcome.category === 'success') {
       emitSys(head + `<br><br>&check; <b>${esc(outcome.title)}</b> — ${esc(outcome.reason)}<br>${esc(outcome.next)}`, 'ok');
       pendingComplete = true; return 0;
@@ -6909,7 +6911,7 @@ function clearMistakeCoach() {
 function showMistakeCoach(raw) {
   const panel = document.getElementById('mistakeCoach');
   if (!panel) return;
-  const feedback = window.LSAFeedback
+  const feedback = (window.LSAFeedback && typeof window.LSAFeedback.classifyCommandFailure === 'function')
     ? window.LSAFeedback.classifyCommandFailure({ discipline: 'linux', output: raw })
     : { title: 'Command or operation failed', reason: 'The command did not complete. Inspect the exact error and current state.', next: 'Check the command manual and repeat the original check after one targeted correction.' };
   const category = feedback.title, reason = feedback.reason, next = feedback.next;
@@ -6981,7 +6983,7 @@ function afterCommand() {
   }
   if (m.check && m.check() && (!m.learning || learningMasteryPassed)) completeMission();
 }
-const rewardFor = m => window.LSAFeedback ? window.LSAFeedback.calculateMissionReward(S.hints[m.id] || 0) : Math.max(25, 100 - 25 * Math.max(0, (S.hints[m.id] || 0) - 1));
+const rewardFor = m => (window.LSAFeedback && typeof window.LSAFeedback.calculateMissionReward === 'function') ? window.LSAFeedback.calculateMissionReward(S.hints[m.id] || 0) : Math.max(25, 100 - 25 * Math.max(0, (S.hints[m.id] || 0) - 1));
 function fmtDur(ms) {
   const t = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
@@ -8050,7 +8052,7 @@ function render() {
   const hb = $('#btnHint');
   hb.disabled = used >= m.hints.length;
   const rewardBeforeHint = rewardFor(m);
-  const rewardAfterHint = window.LSAFeedback
+  const rewardAfterHint = (window.LSAFeedback && typeof window.LSAFeedback.calculateMissionReward === 'function')
     ? window.LSAFeedback.calculateMissionReward(used + 1)
     : Math.max(25, 100 - 25 * Math.max(0, used));
   const hintPenalty = Math.max(0, rewardBeforeHint - rewardAfterHint);
