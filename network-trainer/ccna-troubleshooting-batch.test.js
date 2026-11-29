@@ -103,7 +103,7 @@ const wrongNextHopLab = startMission(wrongNextHop);
 assert(!wrongNextHopLab.done(), 'Static-route next-hop recovery should begin unresolved');
 assert(wrongNextHopLab.results().some(x => !x.ok), 'A route pointing at the transit-only router must not reach the application server');
 run(wrongNextHopLab, 'r1', ['enable', 'show ip route']);
-run(wrongNextHopLab, 'r1', ['configure terminal', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2', 'end']);
+run(wrongNextHopLab, 'r1', ['configure terminal', 'ip route replace 10.0.50.0/24 via 10.1.1.2', 'end']);
 assert(wrongNextHopLab.results().every(x => x.ok), 'Replacing the incorrect next hop with r2 should restore application reachability: ' + wrongNextHopLab.status());
 console.log('  ✓ CCNA-035 corrects a static route that points to the wrong next hop');
 
