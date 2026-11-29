@@ -1263,8 +1263,9 @@ const ccnaChapters = [
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
       const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.1.0'), mask: 24, via: ip('10.0.12.1') }]);
-      r1.ifaces.eth1.ospf = 0;
-      r2.ifaces.eth0.ospf = 1;
+      r1.ospf = { processId: 10, networks: [
+        { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }
+      ], passiveInterfaces: [] };
       r2.ospf = { processId: 10, networks: [
         { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '1' },
         { address: ip('10.0.50.0'), wildcard: ip('0.0.0.255'), area: '0' }
@@ -1287,7 +1288,12 @@ const ccnaChapters = [
       { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' },
       { type: 'reachable', a: 'hq', b: 'app' }
     ],
-    solution: [['r2', 'ospf eth0 area 0']]
+    solution: [
+      ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 10'],
+      ['r2', 'no network 10.0.12.0 0.0.0.255 area 1'],
+      ['r2', 'network 10.0.12.0 0.0.0.255 area 0'], ['r2', 'end'],
+      ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']
+    ]
   }
 
 ];
