@@ -60,5 +60,17 @@ assert(trunkAllowedLab.results().every(x => x.ok), 'Permitting VLAN 20 at both e
 console.log('  ✓ CCNA-031 restores VLAN 20 across a trunk allow-list');
 
 
+
+const accessMode = ccnaChapters.find(m => m.id === 'ccna-access-port-mode-recovery');
+assert(accessMode && accessMode.ticket.id === 'CCNA-032' && accessMode.domain === '2.0 Network Access', 'CCNA-032 metadata missing');
+const accessModeLab = startMission(accessMode);
+assert(!accessModeLab.done(), 'Access-port mode recovery should begin unresolved');
+assert(accessModeLab.results().some(x => !x.ok), 'A trunk-mode workstation port with native VLAN 20 must not reach the VLAN 10 server');
+run(accessModeLab, 'sw1', ['enable', 'configure terminal', 'interface p1', 'switchport mode access']);
+assert(!accessModeLab.done(), 'The workstation port must also be assigned to VLAN 10');
+run(accessModeLab, 'sw1', ['switchport access vlan 10', 'end']);
+assert(accessModeLab.results().every(x => x.ok), 'Restoring access mode and VLAN 10 should restore application reachability: ' + accessModeLab.status());
+console.log('  ✓ CCNA-032 restores a workstation port mistakenly configured as a trunk');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
