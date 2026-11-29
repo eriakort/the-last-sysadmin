@@ -1506,6 +1506,54 @@ const ccnaChapters = [
     ]
   }
 
-];
 
-module.exports = { ccnaChapters };
+  ,{
+    id: 'ccna-dhcp-pool-capacity-recovery',
+    chapter: C4, track: T, domain: D4,
+    title: 'Expand an undersized DHCP address pool',
+    story: 'A branch has added a second workstation, but only the first client can obtain a DHCP lease. The DHCP service is running and the gateway is reachable; the configured pool subnet is too small for the branch LAN.',
+    objective: 'Inspect the DHCP pool, expand its network from 10.44.10.0/30 to 10.44.10.0/28, renew both workstation leases, and verify both clients receive valid addresses.',
+    ticket: { id: 'CCNA-044', from: 'Branch service desk · DHCP capacity incident', priority: 'P2', symptom: 'The first workstation receives a lease, but additional clients report that the DHCP pool is exhausted.' },
+    diagnose: { q: 'A DHCP server has one free address in its configured subnet and additional clients cannot lease an address. The physical LAN and gateway are correctly configured. What should you inspect?', options: ['The DHCP pool network and subnet mask', 'The switch spanning-tree root priority', 'The DNS server hostname'], answer: 0, because: 'The DHCP network statement determines the usable address range. An undersized subnet can exhaust its available host addresses even when the LAN has room for more clients.' },
+    console: 'r1',
+    hints: ['Run show ip dhcp pool on r1 and inspect the Network field and current bindings.', 'The branch LAN is 10.44.10.0/28, but the DHCP pool is limited to 10.44.10.0/30.', 'Enter ip dhcp pool BRANCH-CLIENTS, set network 10.44.10.0 255.255.255.240, then renew h1 and h2 with dhclient eth0.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.44.10.1', 28) });
+      r1.dhcp = {
+        name: 'BRANCH-CLIENTS',
+        network: { net: ip('10.44.10.0'), prefix: 30 },
+        prefix: 30,
+        defaultRouter: ip('10.44.10.1'),
+        dnsServer: ip('10.44.10.53'),
+        excluded: [],
+        bindings: {},
+        leaseDays: 7
+      };
+      return {
+        devices: {
+          h1: H('h1'),
+          h2: H('h2'),
+          r1,
+          sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'),
+          L('h2', 'eth0', 'sw1', 'p2'),
+          L('r1', 'eth0', 'sw1', 'p3')
+        ]
+      };
+    },
+    success: [
+      { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.44.10.0/28' },
+      { type: 'dhcp_lease', dev: 'h2', iface: 'eth0', cidr: '10.44.10.0/28' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show ip dhcp pool'], ['r1', 'show ip dhcp binding'],
+      ['r1', 'configure terminal'], ['r1', 'ip dhcp pool BRANCH-CLIENTS'],
+      ['r1', 'network 10.44.10.0 255.255.255.240'], ['r1', 'end'],
+      ['h1', 'dhclient eth0'], ['h2', 'dhclient eth0'],
+      ['r1', 'show ip dhcp pool'], ['r1', 'show ip dhcp binding']
+    ]
+  }
+
+];\n\nmodule.exports = { ccnaChapters };\n
