@@ -5866,7 +5866,6 @@ const ccnaChapters = [
     success: [{ type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }, { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' }, { type: 'reachable', a: 'hq', b: 'app' }],
     solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 10'], ['r1', 'no passive-interface eth1'], ['r1', 'end'], ['r1', 'show ip ospf neighbor'], ['r1', 'show ip route'], ['hq', 'ping app']]
   },
-
   {
     id: 'ccna-dhcp-relay-target-recovery',
     chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
@@ -5888,7 +5887,6 @@ const ccnaChapters = [
     success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'no ip helper-address 10.10.20.11'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'], ['h1', 'dhclient eth0'], ['srv', 'show ip dhcp binding'], ['h1', 'ping srv']]
   }
-
 ];
 module.exports = { ccnaChapters };
 
