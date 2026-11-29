@@ -5855,8 +5855,6 @@ const ccnaChapters = [
         { address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' },
         { address: ip('10.0.50.0'), wildcard: ip('0.0.0.255'), area: '0' }
       ], passiveInterfaces: ['eth1'] };
-      // The simulator derives OSPF participation from per-interface area tags.
-      // Mirror the configured network statements before the learner changes anything.
       r1.ifaces.eth0.ospf = '0'; r1.ifaces.eth1.ospf = '0';
       r2.ifaces.eth0.ospf = '0'; r2.ifaces.eth1.ospf = '0';
       return { devices: {
@@ -5890,7 +5888,6 @@ const ccnaChapters = [
     success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'no ip helper-address 10.10.20.11'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'], ['h1', 'dhclient eth0'], ['srv', 'show ip dhcp binding'], ['h1', 'ping srv']]
   }
-
 
 ];
 module.exports = { ccnaChapters };
