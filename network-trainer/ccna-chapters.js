@@ -729,12 +729,12 @@ const ccnaChapters = [
     id: 'ccna-ospf-passive-interface-recovery',
     chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'Recover an OSPF adjacency blocked by passive-interface',
-    story: 'A hardening change made the transit interface passive, dropping the OSPF neighbor and remote route.',
-    objective: 'Restore the transit adjacency while keeping the user LAN passive; verify the remote route and reachability.',
-    ticket: { id: 'CCNA-022', from: 'NOC · Routing incident', priority: 'P1', symptom: 'OSPF neighbor state is down after a hardening change; the remote LAN route vanished.' },
-    diagnose: { q: 'Both routers include the transit subnet in OSPF, but r1 has no neighbor. Why?', options: ['The transit interface was configured passive, suppressing OSPF hellos', 'The remote LAN must use the same VLAN ID', 'OSPF requires a default route before forming neighbors'], answer: 0, because: 'Passive OSPF interfaces advertise routes but send no hellos. Activate transit only; keep the LAN passive.' },
+    story: 'Transit OSPF was made passive; the neighbor and remote route disappeared.',
+    objective: 'Restore transit adjacency, keep the user LAN passive, and verify route and reachability.',
+    ticket: { id: 'CCNA-022', from: 'NOC · Routing incident', priority: 'P1', symptom: 'OSPF neighbor is down; the remote LAN route vanished.' },
+    diagnose: { q: 'Both routers include the transit subnet, but r1 has no OSPF neighbor. Why?', options: ['The transit interface was configured passive, suppressing OSPF hellos', 'The remote LAN must use the same VLAN ID', 'OSPF requires a default route before forming neighbors'], answer: 0, because: 'Passive interfaces send no hellos. Activate transit only; keep the LAN passive.' },
     console: 'r1',
-    hints: ['Check show ip ospf neighbor and show ip protocols for the passive interface.', 'Under router ospf 10, unpassive transit eth1 only.', 'Verify FULL, route 10.0.50.0/24, and hq-to-app ping.'],
+    hints: ['Check show ip ospf neighbor and show ip protocols.', 'Under router ospf 10, unpassive eth1 only.', 'Verify FULL, the route, and hq-to-app ping.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
       const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
@@ -764,12 +764,12 @@ const ccnaChapters = [
     id: 'ccna-dhcp-relay-target-recovery',
     chapter: 'CCNA · IP Connectivity', track: 'ccna', domain: '3.0 IP Connectivity',
     title: 'Correct a DHCP relay destination',
-    story: 'Clients time out although the branch pool is healthy; relay requests target a retired server IP.',
-    objective: 'Fix the client-facing helper, lease a branch address, and verify server reachability without changing the pool.',
-    ticket: { id: 'CCNA-023', from: 'Branch service desk · DHCP', priority: 'P2', symptom: 'New clients receive no address even though the DHCP scope and server are operational.' },
-    diagnose: { q: 'The pool has free addresses and the router reaches the server. What broke relay?', options: ['The helper address points to a retired DHCP server IP', 'The client needs a static default route before DHCP', 'The server must be placed in the client VLAN'], answer: 0, because: 'Relay must target the live DHCP server. Fix the client-facing helper; preserve the scope.' },
+    story: 'Relay requests target a retired server IP; the branch pool is healthy.',
+    objective: 'Fix the helper, lease a branch address, and verify reachability without changing the pool.',
+    ticket: { id: 'CCNA-023', from: 'Branch service desk · DHCP', priority: 'P2', symptom: 'New clients receive no address; the DHCP scope and server are healthy.' },
+    diagnose: { q: 'The pool has free addresses and the server is reachable. What broke relay?', options: ['The helper address points to a retired DHCP server IP', 'The client needs a static default route before DHCP', 'The server must be placed in the client VLAN'], answer: 0, because: 'Relay must target the live server. Fix the helper; preserve the scope.' },
     console: 'r1',
-    hints: ['Check show running-config; find the helper under eth0.', 'Replace the stale helper with 10.10.20.10.', 'Run dhclient eth0, check bindings, then ping the server.'],
+    hints: ['Check show running-config for the helper on eth0.', 'Set the helper to 10.10.20.10.', 'Run dhclient eth0; check bindings and ping the server.'],
     build: () => {
       const srv = SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' });
       srv.dhcp = { name: 'BRANCH-CLIENTS', network: { net: ip('10.10.10.0'), prefix: 24 }, prefix: 24, defaultRouter: ip('10.10.10.1'), dnsServer: ip('10.10.20.10'), excluded: [], bindings: {}, leaseDays: 7 };
