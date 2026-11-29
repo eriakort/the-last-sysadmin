@@ -6615,10 +6615,10 @@ const ccnaChapters = [
     domain: D4,
     title: 'Syslog severity threshold',
     objective: 'Forward informational events to the central collector.',
-    ticket: { id: 'CCNA-047', from: 'NOC · monitoring escalation', priority: 'P2', symptom: 'The collector receives critical alerts but misses routine interface and configuration events.' },
-    diagnose: { q: 'The collector is reachable and the destination is correct, but informational events are missing. What should you inspect?', options: ['The remote logging severity threshold', 'The router default gateway', 'The collector subnet mask'], answer: 0, because: 'A restrictive trap level forwards only more severe messages. Informational events require a threshold that includes severity 6.' },
+    ticket: { id: 'CCNA-047', from: 'NOC · monitoring escalation', priority: 'P2', symptom: 'Critical alerts arrive, but routine interface and configuration events are missing.' },
+    diagnose: { q: 'The collector is reachable, but informational events are missing. What should you inspect?', options: ['The remote logging severity threshold', 'The router default gateway', 'The collector subnet mask'], answer: 0, because: 'Severity 3 filters informational (level 6) events; the trap threshold must include level 6.' },
     console: 'r1',
-    hints: ['Run show logging and inspect the configured trap level.', 'Severity 3 forwards errors and more severe events, but filters out informational events.', 'In global configuration mode, use logging trap informational, then verify event delivery.'],
+    hints: ['Inspect the trap level with show logging.', 'Level 3 filters level 6 informational events.', 'Set logging trap informational in global config, then verify delivery.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.47.10.1', 24) });
       r1.syslog = { enabled: true, hosts: [ip('10.47.10.10')], severity: 3, local: [], forwarded: 0 };
