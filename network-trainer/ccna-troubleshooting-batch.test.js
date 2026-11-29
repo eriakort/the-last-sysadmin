@@ -157,5 +157,17 @@ run(bgpRemoteAsLab, 'r1', ['bgp neighbor 10.0.12.2 remote-as 65020']);
 assert(bgpRemoteAsLab.results().every(x => x.ok), 'Correcting r1 remote-AS to 65020 should establish eBGP, exchange both LAN routes, and restore reachability: ' + bgpRemoteAsLab.status());
 console.log('  ✓ CCNA-039 repairs an eBGP neighbor remote-AS mismatch');
 
+
+const routePrefix = ccnaChapters.find(m => m.id === 'ccna-static-route-prefix-recovery');
+assert(routePrefix && routePrefix.ticket.id === 'CCNA-040' && routePrefix.domain === '3.0 IP Connectivity', 'CCNA-040 metadata missing');
+const routePrefixLab = startMission(routePrefix);
+assert(!routePrefixLab.done(), 'Static-route prefix recovery should begin unresolved');
+assert(routePrefixLab.results().some(x => !x.ok), 'The /25 route must not cover the production server at 10.0.50.200');
+run(routePrefixLab, 'r1', ['enable', 'show ip route']);
+run(routePrefixLab, 'h1', ['ping 10.0.50.200']);
+run(routePrefixLab, 'r1', ['ip route replace 10.0.50.0/24 via 10.1.1.2']);
+assert(routePrefixLab.results().every(x => x.ok), 'Replacing the undersized /25 with the correct /24 should restore application reachability: ' + routePrefixLab.status());
+console.log('  ✓ CCNA-040 corrects an undersized static-route prefix and restores reachability');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
