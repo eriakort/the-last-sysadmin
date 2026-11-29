@@ -141,7 +141,7 @@ assert(!ospfAreaLab.done(), 'OSPF area-mismatch recovery should begin unresolved
 assert(ospfAreaLab.results().some(x => !x.ok), 'Different transit areas must prevent the neighbor and remote route from forming');
 run(ospfAreaLab, 'r1', ['enable', 'show ip ospf neighbor']);
 run(ospfAreaLab, 'r2', ['enable', 'show ip protocols']);
-run(ospfAreaLab, 'r2', ['enable', 'ospf eth0 area 0']);
+run(ospfAreaLab, 'r2', ['enable', 'configure terminal', 'router ospf 10', 'no network 10.0.12.0 0.0.0.255 area 1', 'network 10.0.12.0 0.0.0.255 area 0', 'end']);
 assert(ospfAreaLab.results().every(x => x.ok), 'Correcting the transit area to 0 should restore adjacency, route, and reachability: ' + ospfAreaLab.status());
 console.log('  ✓ CCNA-038 repairs an OSPF transit-area mismatch');
 
