@@ -1215,7 +1215,7 @@ const ccnaChapters = [
     hints: ['On r1 run show ip ospf neighbor and show ip route; confirm the adjacency is healthy but the branch route is absent.', 'On r2 inspect show ip protocols and the OSPF network statements. The incorrect statement references 10.0.51.0/24.', 'Under router ospf 10 remove network 10.0.51.0 0.0.0.255 area 0, then add network 10.0.50.0 0.0.0.255 area 0. Verify the route on r1 and ping app from hq.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
-      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) });
+      const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.1.0'), mask: 24, via: ip('10.0.12.1') }]);
       r1.ifaces.eth1.ospf = 0;
       r2.ifaces.eth0.ospf = 0;
       r2.ospf = { processId: 10, networks: [
