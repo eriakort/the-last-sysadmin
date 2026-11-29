@@ -48,5 +48,17 @@ run(missingVlanLab, 'sw1', ['enable', 'configure terminal', 'vlan 30', 'end']);
 assert(missingVlanLab.results().every(x => x.ok), 'Creating VLAN 30 should restore department reachability: ' + missingVlanLab.status());
 console.log('  ✓ CCNA-030 creates a missing VLAN and restores department connectivity');
 
+
+const trunkAllowed = ccnaChapters.find(m => m.id === 'ccna-trunk-allowed-vlan-recovery');
+assert(trunkAllowed && trunkAllowed.ticket.id === 'CCNA-031' && trunkAllowed.domain === '2.0 Network Access', 'CCNA-031 metadata missing');
+const trunkAllowedLab = startMission(trunkAllowed);
+assert(!trunkAllowedLab.done(), 'Trunk allowed-VLAN recovery should begin unresolved');
+run(trunkAllowedLab, 'sw1', ['enable', 'configure terminal', 'interface p2', 'switchport trunk allowed vlan 10,20', 'end']);
+assert(!trunkAllowedLab.done(), 'Both ends of the trunk must permit VLAN 20');
+run(trunkAllowedLab, 'sw2', ['enable', 'configure terminal', 'interface p1', 'switchport trunk allowed vlan 10,20', 'end']);
+assert(trunkAllowedLab.results().every(x => x.ok), 'Permitting VLAN 20 at both ends should restore reachability: ' + trunkAllowedLab.status());
+console.log('  ✓ CCNA-031 restores VLAN 20 across a trunk allow-list');
+
+
 console.log('CCNA troubleshooting batch tests passed.');
 
