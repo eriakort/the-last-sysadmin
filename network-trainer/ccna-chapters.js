@@ -1060,14 +1060,18 @@ const ccnaChapters = [
     diagnose: { q: 'The local switch shows its interface in port-channel 1, but the remote switch has no EtherChannel membership on the connected port. What is the correct repair?', options: ['Add the remote interface to LACP channel-group 1', 'Increase the STP bridge priority', 'Change the host default gateway'], answer: 0, because: 'Both ends of a member link must be assigned to a compatible channel group. With only one side configured, the simulator cannot form the logical bundle.' },
     console: 'sw2',
     hints: ['Run show etherchannel summary on both switches and compare their member interfaces.', 'sw1/p2 is already configured for LACP channel-group 1; the missing configuration is on sw2/p1.', 'On sw2 enter interface p1 and apply channel-group 1 mode active. Verify both port-channels are up and ping app from h1.'],
-    build: () => ({
-      devices: {
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]);
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }]);
+      sw1.ifaces.p2.channelGroup = 1;
+      sw1.ifaces.p2.channelMode = 'active';
+      return { devices: {
         h1: H('h1', '10.110.10.10', 24), app: SRV('app', '10.110.10.20', 24, null, { 443: 'https' }),
-        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]),
-        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }])
+        sw1, sw2
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('app', 'eth0', 'sw2', 'p2')]
-    }),
+      };
+    },
     success: [
       { type: 'etherchannel_up', dev: 'sw1', group: 1 },
       { type: 'etherchannel_up', dev: 'sw2', group: 1 },
