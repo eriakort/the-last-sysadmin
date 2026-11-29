@@ -5887,6 +5887,37 @@ const ccnaChapters = [
     success: [{ type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.10.10.0/24' }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'], ['r1', 'no ip helper-address 10.10.20.11'], ['r1', 'ip helper-address 10.10.20.10'], ['r1', 'end'], ['h1', 'dhclient eth0'], ['srv', 'show ip dhcp binding'], ['h1', 'ping srv']]
   }
+  ,{
+    id: 'ccna-trunk-native-vlan-recovery',
+    chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+    title: 'Restore a trunk with a native VLAN mismatch',
+    story: 'A campus switch pair was reconfigured during a maintenance window. Both uplinks are trunks and permit VLAN 10, but their native VLANs no longer match. Users on VLAN 10 cannot reach the server across the inter-switch link.',
+    objective: 'Identify the native VLAN mismatch, align both trunk ends to VLAN 10, and verify end-to-end connectivity.',
+    ticket: { id: 'CCNA-028', from: 'Campus NOC · Switching incident', priority: 'P2', symptom: 'VLAN 10 users on opposite access switches cannot reach the file server after a trunk change.' },
+    diagnose: { q: 'Both trunk ports allow VLAN 10, but one side uses native VLAN 10 and the other native VLAN 20. What explains the outage?', options: ['Untagged traffic is classified into different VLANs at each end', 'The trunk must be converted to an access port', 'STP disables all tagged traffic when native VLANs differ'], answer: 0, because: 'An untagged frame is assigned to the local native VLAN. A mismatch places the same untagged frame into different VLANs across the link.' },
+    console: 'sw1',
+    hints: ['Run show interfaces trunk on both switches and compare native VLAN values.', 'The allow-lists already include VLAN 10; do not change them.', 'Set the native VLAN to 10 on sw1/p2 and sw2/p1, then ping srv from h1.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]);
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }]);
+      sw1.vlans = [1, 10, 20]; sw2.vlans = [1, 10, 20];
+      sw1.ifaces.p2.mode = 'trunk'; sw1.ifaces.p2.nativeVlan = 10; sw1.ifaces.p2.allowedVlans = [10, 20];
+      sw2.ifaces.p1.mode = 'trunk'; sw2.ifaces.p1.nativeVlan = 20; sw2.ifaces.p1.allowedVlans = [10, 20];
+      return {
+        devices: {
+          h1: H('h1', '10.60.0.10', 24), srv: SRV('srv', '10.60.0.20', 24, null, { 445: 'smb' }),
+          sw1, sw2
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('srv', 'eth0', 'sw2', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'interface p2'], ['sw1', 'switchport trunk native vlan 10'], ['sw1', 'end'],
+      ['sw2', 'enable'], ['sw2', 'configure terminal'], ['sw2', 'interface p1'], ['sw2', 'switchport trunk native vlan 10'], ['sw2', 'end'],
+      ['sw1', 'show interfaces trunk'], ['h1', 'ping srv']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
