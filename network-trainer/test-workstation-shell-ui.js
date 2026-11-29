@@ -106,6 +106,33 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
       await ccnaPage.locator('#ccnaLabsView [data-ccna-mission]').count() > 0)
     ok('CCNA practice-lab catalogue opens and exposes hands-on exercises');
   else fail('CCNA practice-lab catalogue is empty or unavailable');
+  // Regression for viewport clipping: every first-class page must be a scroll
+  // container, not rely on the overflow-hidden #mainArea to scroll its content.
+  const viewIds = ['overview','incidentsView','infrastructureView','protocolsView','designView','automationView','knowledgeView','journalView','changeView','ccnaDomainsView','ccnaLabsView'];
+  const scrollStyles = await ccnaPage.evaluate(ids => ids.map(id => {
+    const el = document.getElementById(id);
+    const style = el && getComputedStyle(el);
+    return { id, exists: !!el, overflowY: style?.overflowY, minHeight: style?.minHeight };
+  }), viewIds);
+  const missingScroll = scrollStyles.filter(x => !x.exists || !['auto','scroll'].includes(x.overflowY));
+  if (missingScroll.length) fail('workspace views must own vertical scrolling: ' + JSON.stringify(missingScroll));
+  else ok('all 11 workspace views have their own vertical scroll behavior');
+
+  await ccnaPage.setViewportSize({ width: 1280, height: 700 });
+  for (const [viewId, navId] of [['ccnaDomainsView','navCcnaDomains'],['ccnaLabsView','navCcnaLabs']]) {
+    await ccnaPage.locator('#' + navId).click();
+    await ccnaPage.waitForTimeout(150);
+    const scroll = await ccnaPage.locator('#' + viewId).evaluate(el => {
+      const before = el.scrollTop;
+      const canScroll = el.scrollHeight > el.clientHeight + 2;
+      el.scrollTop = el.scrollHeight;
+      return { canScroll, moved: el.scrollTop > before, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
+    });
+    if (!scroll.canScroll || !scroll.moved)
+      fail(viewId + ' content cannot scroll at 700px viewport height: ' + JSON.stringify(scroll));
+    else ok(viewId + ' reaches its bottom content at a short desktop viewport');
+  }
+
   await ccnaPage.close();
 
   await browser.close();
