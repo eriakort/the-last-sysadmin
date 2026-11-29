@@ -19,4 +19,16 @@ run(dhcpLab, 'r1', ['enable', 'configure terminal', 'interface eth0', 'no ip hel
 run(dhcpLab, 'h1', ['dhclient eth0']);
 assert(dhcpLab.results().every(x => x.ok), 'Correct relay destination should lease a branch address and restore reachability: ' + dhcpLab.status());
 console.log('  ✓ CCNA-027 corrects the DHCP relay target and renews a lease');
+
+const nativeVlan = ccnaChapters.find(m => m.id === 'ccna-trunk-native-vlan-recovery');
+assert(nativeVlan && nativeVlan.ticket.id === 'CCNA-028' && nativeVlan.domain === '2.0 Network Access', 'CCNA-028 metadata missing');
+const nativeLab = startMission(nativeVlan);
+assert(!nativeLab.done(), 'Native VLAN recovery should begin unresolved');
+assert(nativeLab.results().some(x => !x.ok), 'Mismatched native VLANs must prevent VLAN 10 reachability');
+run(nativeLab, 'sw1', ['enable', 'configure terminal', 'interface p2', 'switchport trunk native vlan 10', 'end']);
+assert(!nativeLab.done(), 'Both ends must be corrected before reachability is restored');
+run(nativeLab, 'sw2', ['enable', 'configure terminal', 'interface p1', 'switchport trunk native vlan 10', 'end']);
+assert(nativeLab.results().every(x => x.ok), 'Aligning native VLANs should restore VLAN 10 reachability: ' + nativeLab.status());
+console.log('  ✓ CCNA-028 diagnoses and repairs a native VLAN mismatch');
 console.log('CCNA troubleshooting batch tests passed.');
+
