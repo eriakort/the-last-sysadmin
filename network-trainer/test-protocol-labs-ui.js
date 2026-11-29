@@ -39,7 +39,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
   await page.locator('[data-journey-scenario="no-route"]').click();
   output = await page.locator('#protocolLabResult').innerText();
   if (!output.includes('Path stopped') || !output.includes('no route to 10.0.2.53')) throw new Error('No-route lesson did not show the real forwarding failure');
-  if (!output.includes('stopped') || !output.includes('no reply')) throw new Error('No-route lesson did not explain where forwarding stopped');
+  if (!output.includes('stopped') || !output.includes('Not attempted')) throw new Error('No-route lesson did not explain where forwarding stopped and why no reply was attempted');
   await page.locator('[data-journey-direction="reply"]').click();
   output = await page.locator('#protocolLabResult').innerText();
   if (!output.includes('Return path') || !output.includes('Not attempted')) throw new Error('Failed request must not fabricate a reply path');
