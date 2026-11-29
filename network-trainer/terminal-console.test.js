@@ -50,10 +50,15 @@ t('highlight keeps spacing, escapes markup and colours only values', () => {
 });
 
 t('rendered lines keep plain-text newlines for copy and download', () => {
-  const html = T.command({ text: 'R1(config)#', sep: '' }, 'logging trap warnings') + T.line('% Invalid input', 'err') + T.line('— Session —');
-  const text = html.replace(/<[^>]+>/g, '');
-  assert.strictEqual(text, 'R1(config)#logging trap warnings\n% Invalid input\n— Session —\n');
-  assert.ok(html.includes('tl-err') && html.includes('tl-sys') && html.includes('class="t-prompt"'));
+  // Every line closes with a newline inside its own span, so concatenated text
+  // content is exactly the session transcript.
+  assert.strictEqual(T.command({ text: 'R1(config)#', sep: '' }, 'logging trap warnings'),
+    '<span class="tl tl-cmd"><span class="t-prompt">R1(config)#</span><span class="t-cmd">logging trap warnings</span>\n</span>');
+  assert.strictEqual(T.command({ text: 'admin@h1:~$', sep: ' ' }, 'ping 10.0.0.1'),
+    '<span class="tl tl-cmd"><span class="t-prompt">admin@h1:~$</span> <span class="t-cmd">ping <span class="t-addr">10.0.0.1</span></span>\n</span>');
+  assert.strictEqual(T.line('% Invalid input', 'err'), '<span class="tl tl-err">% Invalid input\n</span>');
+  assert.strictEqual(T.line('— Session —'), '<span class="tl tl-sys">— Session —\n</span>');
+  assert.strictEqual(T.line('<b>'), '<span class="tl tl-out">&lt;b&gt;\n</span>');
 });
 
 console.log(`TERMINAL CONSOLE OK (${passed} tests).`);
