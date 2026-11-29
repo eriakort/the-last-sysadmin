@@ -6583,12 +6583,12 @@ const ccnaChapters = [
     track: T,
     domain: D4,
     title: 'Restore forwarding to the approved Syslog collector',
-    story: 'The branch router is still forwarding events to a retired collector address. The approved operations collector is online, but it is receiving no events from this site.',
-    objective: 'Remove the retired Syslog destination, configure the approved collector at 10.46.10.10, and verify that it receives events from r1.',
-    ticket: { id: 'CCNA-046', from: 'Network operations · Branch observability', priority: 'P2', symptom: 'Branch router events are missing from the central operations log after the collector migration.' },
-    diagnose: { q: 'The router has a stale Syslog destination and the approved collector is reachable. What is the correct remediation?', options: ['Remove the retired host and configure the approved collector', 'Change the router default gateway', 'Disable Syslog forwarding'], answer: 0, because: 'A stale destination does not deliver events to the new operations platform. Replace it with the approved collector while retaining the configured severity.' },
+    story: 'The router sends events to a retired collector; the approved collector receives none.',
+    objective: 'Replace 10.46.10.99 with 10.46.10.10 and verify event delivery.',
+    ticket: { id: 'CCNA-046', from: 'Network operations · Branch observability', priority: 'P2', symptom: 'No branch router events appear after the collector migration.' },
+    diagnose: { q: 'Which change restores delivery to the approved Syslog collector?', options: ['Replace the retired host', 'Change the default gateway', 'Disable Syslog'], answer: 0, because: 'Replace the stale destination; severity 6 is already configured.' },
     console: 'r1',
-    hints: ['Run show logging and inspect the configured destinations.', 'Remove 10.46.10.99 with no logging host 10.46.10.99.', 'Configure logging host 10.46.10.10, generate an informational event, and verify the collector with show logging.'],
+    hints: ['Use show logging to inspect destinations.', 'Remove 10.46.10.99 with no logging host 10.46.10.99.', 'Add logging host 10.46.10.10, generate an event, then verify with show logging.'],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.46.10.1', 24) });
       r1.syslog = { enabled: true, hosts: [ip('10.46.10.99')], severity: 6, local: [], forwarded: 0 };
@@ -6605,7 +6605,7 @@ const ccnaChapters = [
     solution: [
       ['r1', 'enable'], ['r1', 'show logging'],
       ['r1', 'configure terminal'], ['r1', 'no logging host 10.46.10.99'],
-      ['r1', 'logging host 10.46.10.10'], ['r1', 'logging trap informational'],
+      ['r1', 'logging host 10.46.10.10'],
       ['r1', 'end'], ['r1', 'show logging']
     ]
   }
