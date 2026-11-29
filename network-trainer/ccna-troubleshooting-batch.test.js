@@ -30,5 +30,14 @@ assert(!nativeLab.done(), 'Both ends must be corrected before reachability is re
 run(nativeLab, 'sw2', ['enable', 'configure terminal', 'interface p1', 'switchport trunk native vlan 10', 'end']);
 assert(nativeLab.results().every(x => x.ok), 'Aligning native VLANs should restore VLAN 10 reachability: ' + nativeLab.status());
 console.log('  ✓ CCNA-028 diagnoses and repairs a native VLAN mismatch');
+
+const accessVlan = ccnaChapters.find(m => m.id === 'ccna-access-vlan-misassignment-recovery');
+assert(accessVlan && accessVlan.ticket.id === 'CCNA-029' && accessVlan.domain === '2.0 Network Access', 'CCNA-029 metadata missing');
+const accessLab = startMission(accessVlan);
+assert(!accessLab.done(), 'Access VLAN recovery should begin unresolved');
+run(accessLab, 'sw1', ['enable', 'configure terminal', 'interface p1', 'switchport mode access', 'switchport access vlan 10', 'end']);
+assert(accessLab.results().every(x => x.ok), 'Moving the workstation port into VLAN 10 should restore reachability: ' + accessLab.status());
+console.log('  ✓ CCNA-029 restores a workstation assigned to the wrong access VLAN');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
