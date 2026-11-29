@@ -133,5 +133,17 @@ run(ospfAdvertisementLab, 'r2', ['configure terminal', 'router ospf 10', 'networ
 assert(ospfAdvertisementLab.results().every(x => x.ok), 'Advertising the branch LAN in area 0 should restore the route and reachability: ' + ospfAdvertisementLab.status());
 console.log('  ✓ CCNA-037 restores a missing OSPF branch-network advertisement');
 
+
+const ospfAreaMismatch = ccnaChapters.find(m => m.id === 'ccna-ospf-area-mismatch-recovery');
+assert(ospfAreaMismatch && ospfAreaMismatch.ticket.id === 'CCNA-038' && ospfAreaMismatch.domain === '3.0 IP Connectivity', 'CCNA-038 metadata missing');
+const ospfAreaLab = startMission(ospfAreaMismatch);
+assert(!ospfAreaLab.done(), 'OSPF area-mismatch recovery should begin unresolved');
+assert(ospfAreaLab.results().some(x => !x.ok), 'Different transit areas must prevent the neighbor and remote route from forming');
+run(ospfAreaLab, 'r1', ['enable', 'show ip ospf neighbor']);
+run(ospfAreaLab, 'r2', ['enable', 'show ip protocols']);
+run(ospfAreaLab, 'r2', ['enable', 'ospf eth0 area 0']);
+assert(ospfAreaLab.results().every(x => x.ok), 'Correcting the transit area to 0 should restore adjacency, route, and reachability: ' + ospfAreaLab.status());
+console.log('  ✓ CCNA-038 repairs an OSPF transit-area mismatch');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
