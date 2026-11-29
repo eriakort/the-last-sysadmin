@@ -108,5 +108,16 @@ assert(wrongNextHopLab.results().every(x => x.ok), 'Replacing the incorrect next
 console.log('  ✓ CCNA-035 corrects a static route that points to the wrong next hop');
 
 
+
+const defaultRoute = ccnaChapters.find(m => m.id === 'ccna-default-route-recovery');
+assert(defaultRoute && defaultRoute.ticket.id === 'CCNA-036' && defaultRoute.domain === '3.0 IP Connectivity', 'CCNA-036 metadata missing');
+const defaultRouteLab = startMission(defaultRoute);
+assert(!defaultRouteLab.done(), 'Default-route recovery should begin unresolved');
+assert(defaultRouteLab.results().some(x => !x.ok), 'Without a default route, the branch must not reach the remote server');
+run(defaultRouteLab, 'r1', ['enable', 'show ip route']);
+run(defaultRouteLab, 'r1', ['ip route add default via 10.1.1.2']);
+assert(defaultRouteLab.results().every(x => x.ok), 'Adding a default route through r2 should restore remote reachability: ' + defaultRouteLab.status());
+console.log('  ✓ CCNA-036 restores a missing default route through the upstream router');
+
 console.log('CCNA troubleshooting batch tests passed.');
 
