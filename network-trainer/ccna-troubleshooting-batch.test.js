@@ -227,7 +227,7 @@ assert(dhcpCapacityLab.results().some(x => x.spec.type === 'dhcp_lease' && x.spe
 dhcpCapacityLab.on('h2');
 const secondLease = dhcpCapacityLab.run('dhclient eth0');
 assert(secondLease.code !== 0 && /pool exhausted/.test(secondLease.out), 'The undersized /30 pool should be exhausted when the second client requests a lease');
-run(dhcpCapacityLab, 'r1', ['configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'network 10.44.10.0 255.255.255.240', 'end']);
+run(dhcpCapacityLab, 'r1', ['enable', 'configure terminal', 'ip dhcp pool BRANCH-CLIENTS', 'network 10.44.10.0 255.255.255.240', 'end']);
 run(dhcpCapacityLab, 'h1', ['dhclient eth0']);
 run(dhcpCapacityLab, 'h2', ['dhclient eth0']);
 assert(dhcpCapacityLab.results().every(x => x.ok), 'Expanding the pool to /28 and renewing both clients should provide valid leases: ' + dhcpCapacityLab.status());
