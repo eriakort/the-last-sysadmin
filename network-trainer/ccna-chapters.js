@@ -1398,15 +1398,13 @@ const ccnaChapters = [
         devices: {
           h1: H('h1'),
           app: SRV('app', '10.10.50.10', 24, '10.10.50.1', { 443: 'https' }),
-          dns: SRV('dns', '10.10.50.53', 24, '10.10.50.1', { 53: 'dns' }),
           r1,
           sw1: SW2('sw1'),
           sw2: SW2('sw2')
         },
         links: [
           L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
-          L('app', 'eth0', 'sw2', 'p1'), L('dns', 'eth0', 'sw2', 'p2'),
-          L('r1', 'eth1', 'sw2', 'p3')
+          L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')
         ]
       };
     },
