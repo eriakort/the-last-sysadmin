@@ -5947,6 +5947,33 @@ const ccnaChapters = [
       ['sw1', 'end'], ['sw1', 'show vlan brief'], ['h1', 'ping srv']
     ]
   }
+  ,{
+    id: 'ccna-missing-vlan-database-recovery',
+    chapter: 'CCNA · Network Access', track: 'ccna', domain: '2.0 Network Access',
+    title: 'Restore a missing VLAN in the VLAN database',
+    story: 'A new department was assigned VLAN 30, and the access ports were configured for it. The VLAN was never created in the switch VLAN database, so the department cannot communicate with its local application server.',
+    objective: 'Identify that VLAN 30 is absent, create it on sw1, and verify h1 can reach the application server.',
+    ticket: { id: 'CCNA-030', from: 'Campus NOC · VLAN provisioning incident', priority: 'P2', symptom: 'A newly provisioned department has no Layer-2 connectivity even though its access ports are assigned to VLAN 30.' },
+    diagnose: { q: 'The access ports show VLAN 30, but show vlan brief does not list VLAN 30. What is the correct repair?', options: ['Create VLAN 30 in the switch VLAN database', 'Change the host subnet mask', 'Convert both access ports to trunks'], answer: 0, because: 'An access-port assignment does not replace VLAN creation. The VLAN must exist in the switch VLAN database before the switch can forward traffic for that broadcast domain.' },
+    console: 'sw1',
+    hints: ['Run show vlan brief and confirm VLAN 30 is missing.', 'Do not change the host addressing or access-port assignments.', 'Create VLAN 30 with vlan 30, then verify the VLAN and ping app from h1.'],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 30 }, { n: 'p2', v: 30 }]);
+      sw1.vlans = [1, 10, 20];
+      return {
+        devices: {
+          h1: H('h1', '10.80.30.10', 24), app: SRV('app', '10.80.30.20', 24, null, { 443: 'https' }),
+          sw1
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('app', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'reachable', a: 'h1', b: 'app' }],
+    solution: [
+      ['sw1', 'show vlan brief'], ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'vlan 30'], ['sw1', 'end'], ['sw1', 'show vlan brief'], ['h1', 'ping app']
+    ]
+  }
 ];
 module.exports = { ccnaChapters };
 
