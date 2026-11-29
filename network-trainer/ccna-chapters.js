@@ -1047,7 +1047,40 @@ const ccnaChapters = [
       ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'end'],
       ['sw1', 'show vlan brief'], ['h1', 'ping app']
     ]
+  },
+  {
+    id: 'ccna-etherchannel-member-recovery',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Restore a missing EtherChannel member',
+    story: 'A new switch uplink was intended to use LACP, but only one side of the physical link was added to the port-channel. The interface is physically up while the logical bundle remains down, interrupting connectivity to the remote access switch.',
+    objective: 'Add the remote switch interface to LACP port-channel 1 and verify the EtherChannel comes up and h1 can reach the application server.',
+    ticket: { id: 'CCNA-033', from: 'Campus NOC · Link aggregation incident', priority: 'P1', symptom: 'The inter-switch uplink is physically connected, but the port-channel is down and users cannot reach the remote application.' },
+    diagnose: { q: 'The local switch shows its interface in port-channel 1, but the remote switch has no EtherChannel membership on the connected port. What is the correct repair?', options: ['Add the remote interface to LACP channel-group 1', 'Increase the STP bridge priority', 'Change the host default gateway'], answer: 0, because: 'Both ends of a member link must be assigned to a compatible channel group. With only one side configured, the simulator cannot form the logical bundle.' },
+    console: 'sw2',
+    hints: ['Run show etherchannel summary on both switches and compare their member interfaces.', 'sw1/p2 is already configured for LACP channel-group 1; the missing configuration is on sw2/p1.', 'On sw2 enter interface p1 and apply channel-group 1 mode active. Verify both port-channels are up and ping app from h1.'],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.110.10.10', 24), app: SRV('app', '10.110.10.20', 24, null, { 443: 'https' }),
+        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }]),
+        sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2', v: 10 }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('app', 'eth0', 'sw2', 'p2')]
+    }),
+    success: [
+      { type: 'etherchannel_up', dev: 'sw1', group: 1 },
+      { type: 'etherchannel_up', dev: 'sw2', group: 1 },
+      { type: 'reachable', a: 'h1', b: 'app' }
+    ],
+    solution: [
+      ['sw1', 'show etherchannel summary'], ['sw2', 'show etherchannel summary'],
+      ['sw2', 'enable'], ['sw2', 'configure terminal'], ['sw2', 'interface p1'],
+      ['sw2', 'channel-group 1 mode active'], ['sw2', 'end'],
+      ['sw1', 'show etherchannel summary'], ['sw2', 'show etherchannel summary'], ['h1', 'ping app']
+    ]
   }
+
 
 ];
 
