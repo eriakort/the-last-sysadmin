@@ -1604,6 +1604,39 @@ const ccnaChapters = [
       ['r1', 'show ip dhcp server statistics'], ['r1', 'show ip dhcp binding']
     ]
   }
+
+  ,{
+    id: 'ccna-syslog-collector-recovery',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Syslog host',
+    objective: 'Set 10.46.10.10.',
+    ticket: { id: 'CCNA-046', from: 'NOC', priority: 'P2', symptom: 'No events arrive.' },
+    diagnose: { q: 'Cause?', options: ['Wrong host', 'Gateway', 'Service'], answer: 0, because: 'Severity is correct.' },
+    console: 'r1',
+    hints: ['show logging', 'Replace 10.46.10.99 with 10.46.10.10.', 'Verify.'],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.46.10.1', 24) });
+      r1.syslog = { enabled: true, hosts: [ip('10.46.10.99')], severity: 6, local: [], forwarded: 0 };
+      return {
+        devices: {
+          r1,
+          collector: { ...SRV('collector', '10.46.10.10', 24, null, { 514: 'syslog' }), syslogCollector: true },
+          sw1: SW2('sw1')
+        },
+        links: [L('r1', 'eth0', 'sw1', 'p1'), L('collector', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [{ type: 'syslog_received', collector: 'collector', source: 'r1' }],
+    solution: [
+      ['r1', 'enable'], ['r1', 'show logging'],
+      ['r1', 'configure terminal'], ['r1', 'no logging host 10.46.10.99'],
+      ['r1', 'logging host 10.46.10.10'],
+      ['r1', 'end'], ['r1', 'show logging']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
