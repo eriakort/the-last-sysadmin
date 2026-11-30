@@ -979,6 +979,32 @@ test('IOS removes a retired Syslog destination without disturbing the approved c
 });
 
 
+test('ASA answers ? and help in every mode without leaving it, and show ? lists show commands', () => {
+  const net={devices:{
+      asa:{id:'asa',kind:'firewall',firewallOS:'asa',ifaces:{outside:{ip:ip('203.0.113.1'),mask:24,up:true,nameif:'outside',securityLevel:0}},acls:[],nat:[],routes:[]}},
+    links:[]};
+  const asa=makeCLI(net,'asa');
+  const helpEverywhere=(mode)=>{
+    for (const cmd of ['?','help']) {
+      const r=asa.run(cmd);
+      eq(r.code,0,cmd+' in '+mode); eq(r.out.startsWith('ASA FIREWALL COMMANDS'),true,cmd+' should print ASA help in '+mode);
+      eq(asa.asaMode,mode,cmd+' must not change the mode');
+    }
+    const s=asa.run('show ?');
+    eq(s.code,0,'show ? in '+mode); eq(/interface ip brief/.test(s.out)&&/running-config/.test(s.out),true,'show ? lists show commands in '+mode);
+    eq(asa.asaMode,mode,'show ? must not change the mode');
+  };
+  helpEverywhere('user'); asa.run('enable'); helpEverywhere('privileged');
+  asa.run('configure terminal'); helpEverywhere('config');
+  asa.run('interface outside'); helpEverywhere('interface'); asa.run('exit');
+  asa.run('object network WEB'); helpEverywhere('object'); asa.run('exit');
+  asa.run('object-group network G1'); helpEverywhere('object-group');
+  // Every command advertised by show ? must work.
+  asa.run('end');
+  for (const q of ['access-group','access-list','interface ip brief','nat','object-group','route','running-config','version'])
+    eq(asa.run('show '+q).code,0,'show '+q+' advertised by show ? must be accepted');
+});
+
 let failed = 0;
 for (const [n, f] of tests) { try { f(); passed++; console.log('  ✓ ' + n); } catch (e) { failed++; console.error('  ✗ ' + n + '\n      ' + e.message); } }
 console.log(`\n${passed} passed, ${failed} failed, ${tests.length} total.`);
