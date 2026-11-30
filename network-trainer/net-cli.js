@@ -527,9 +527,60 @@ function asaShow(cli, words) {
   return err('% Invalid show command — supported: show version, show running-config, show interface ip brief, show access-list, show access-group, show nat, show route');
 }
 function matchesText(hits) { return hits === 1 ? ' match' : ' matches'; }
+// ASA help is mode-independent: real ASA answers ? in user, privileged,
+// configuration and sub-configuration modes alike.
+function asaHelp() {
+  return [
+    'ASA FIREWALL COMMANDS',
+    '',
+    'DEVICE SETUP',
+    '  enable                         Enter privileged mode',
+    '  configure terminal             Enter global configuration mode',
+    '  interface <physical-if>        Select a physical firewall interface',
+    '  nameif <name>                   Give an interface a logical name',
+    '  security-level <0-100>          Set the interface trust level',
+    '',
+    'NETWORK OBJECTS',
+    '  object-group network <name>     Create a reusable network group',
+    '  network-object host <ip>        Add one host to a network group',
+    '  network-object <network> <mask> Add a subnet to a network group',
+    '  object-group service <name>     Create a reusable service group',
+    '  service-object tcp|udp ...      Add a protocol and destination port',
+    '',
+    'ACCESS CONTROL AND NAT',
+    '  access-list <name> ...          Permit or deny matching traffic',
+    '  access-group <name> in ...      Apply an access list to an interface',
+    '  no access-group ...             Remove an access-list binding',
+    '  show access-list                Review firewall access rules',
+    '  show access-group               Check where access lists are applied',
+    '  show object-group               Inspect network and service groups',
+    '  show nat                        Review address-translation rules',
+    '',
+    'TROUBLESHOOTING AND SAVING',
+    '  packet-tracer input ...         Simulate a packet through firewall policy',
+    '  show route                      Inspect the firewall routing table',
+    '  clear access-list [name]        Clear access-list counters',
+    '  write memory                    Save the running configuration',
+    '',
+    'Traffic not matched by an access rule is denied by the implicit deny rule.',
+    'This is an educational ASA-style command subset, not Cisco ASA software.'
+  ].join('\n');
+}
+const ASA_SHOW_HELP = [
+  '  access-group         Show access-list bindings on interfaces',
+  '  access-list [name]   Show access rules and hit counters',
+  '  interface ip brief   Show interface addresses, nameif and status',
+  '  nat                  Show address-translation rules',
+  '  object-group [name]  Show network and service object groups',
+  '  route                Show the routing table',
+  '  running-config       Show the current configuration',
+  '  version              Show software and hardware details'
+].join('\n');
 function runASA(cli, line) {
   const raw = line.trim(), words = raw.toLowerCase().split(/\s+/), dev = cli.net.devices[cli.cur];
   if (!raw) return ok('');
+  if (words[0] === 'help' || words[0] === '?') return ok(asaHelp());
+  if (words[0] === 'show' && words[1] === '?') return ok(ASA_SHOW_HELP);
   if (words[0] === 'enable') { cli.asaMode = 'privileged'; return ok(''); }
   if (words[0] === 'disable') { cli.asaMode = 'user'; return ok(''); }
   if (words[0] === 'configure' && words[1] === 'terminal') {
@@ -694,41 +745,6 @@ function runASA(cli, line) {
     }
     return err('% Invalid network object command — use host, subnet, or nat (inside,outside) static interface service tcp <port> <port>');
   }
-  if (words[0] === 'help' || words[0] === '?') return ok([
-    'ASA FIREWALL COMMANDS',
-    '',
-    'DEVICE SETUP',
-    '  enable                         Enter privileged mode',
-    '  configure terminal             Enter global configuration mode',
-    '  interface <physical-if>        Select a physical firewall interface',
-    '  nameif <name>                   Give an interface a logical name',
-    '  security-level <0-100>          Set the interface trust level',
-    '',
-    'NETWORK OBJECTS',
-    '  object-group network <name>     Create a reusable network group',
-    '  network-object host <ip>        Add one host to a network group',
-    '  network-object <network> <mask> Add a subnet to a network group',
-    '  object-group service <name>     Create a reusable service group',
-    '  service-object tcp|udp ...      Add a protocol and destination port',
-    '',
-    'ACCESS CONTROL AND NAT',
-    '  access-list <name> ...          Permit or deny matching traffic',
-    '  access-group <name> in ...      Apply an access list to an interface',
-    '  no access-group ...             Remove an access-list binding',
-    '  show access-list                Review firewall access rules',
-    '  show access-group               Check where access lists are applied',
-    '  show object-group               Inspect network and service groups',
-    '  show nat                        Review address-translation rules',
-    '',
-    'TROUBLESHOOTING AND SAVING',
-    '  packet-tracer input ...         Simulate a packet through firewall policy',
-    '  show route                      Inspect the firewall routing table',
-    '  clear access-list [name]        Clear access-list counters',
-    '  write memory                    Save the running configuration',
-    '',
-    'Traffic not matched by an access rule is denied by the implicit deny rule.',
-    'This is an educational ASA-style command subset, not Cisco ASA software.'
-  ].join('\n'));
   if (words[0] === 'ping' || words[0] === 'traceroute' || words[0] === 'nmap' || words[0] === 'help' || words[0] === 'man')
     return dispatch(cli, raw);
   return err('% Invalid ASA command — use show, packet-tracer, configure terminal, or help');
