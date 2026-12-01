@@ -3,7 +3,7 @@
   global.createTrackProgressStore = function (trackId, getChapters) {
     const ACTIVE_TRACK_ID = trackId;
     const chapters = getChapters();
-    const TRACK_KEYS = { ccna: 'nettrainer-ccna', 'ccnp-ent': 'nettrainer-ccnp-ent', 'ccnp-sec': 'nettrainer-ccnp-sec' };
+    const TRACK_KEYS = { ccna: 'nettrainer-ccna', 'ccna-sec': 'nettrainer-ccna-sec', 'ccnp-ent': 'nettrainer-ccnp-ent', 'ccnp-sec': 'nettrainer-ccnp-sec' };
     const trackKey = TRACK_KEYS[ACTIVE_TRACK_ID] || 'nettrainer-network';
 function loadProg() {
   const key = trackKey;

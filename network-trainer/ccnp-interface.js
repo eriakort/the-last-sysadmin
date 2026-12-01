@@ -415,6 +415,241 @@
           because: 'DAI enforces IP-MAC integrity at Layer 2 by checking ARP requests/replies against trusted DHCP Snooping bindings (or static ARP ACLs).'
         }
       ]
+    },
+
+    'ccna-sec': {
+      kickerPrefix: 'Cisco Certified Network Associate · Security',
+      heading: 'CCNA Security Learning Centre',
+      subtitle: 'Master security concepts, 802.1X/AAA secure access, IPsec/PKI VPNs, Layer 2 & routing defense, ASA/ZBFW firewalls, Snort 3 IPS, and DNS/SWG content & endpoint security.',
+      badge: 'IINS',
+      defaultVersion: 'iins-210-260',
+      versions: {
+        'iins-210-260': {
+          id: 'iins-210-260',
+          label: '210-260 IINS Blueprint',
+          shortSub: '7 Official Domains · 24 Labs',
+          window: 'Implementing Cisco Network Security · Real-World Labs',
+          domains: [
+            { id: '1.0 Security Concepts', weight: 12, focus: 'CIA triad, attack surface minimization, least-privilege ACL ordering, NTP time-sync & SIEM syslog forensics' },
+            { id: '2.0 Secure Access', weight: 14, focus: '802.1X/ISE quarantine VLANs, TACACS+/RADIUS AAA & SSH management-plane control, BYOD guest segmentation' },
+            { id: '3.0 VPN', weight: 17, focus: 'Site-to-site IPsec/GRE overlays, recursive underlay routing, mutual PKI CA trustpoints & remote-access split-DNS' },
+            { id: '4.0 Secure Routing and Switching', weight: 18, focus: 'Sticky Port-Security, STP Root Guard defense, VLAN hopping/native VLAN hardening, OSPF passive-interface & eBGP bogon filtering' },
+            { id: '5.0 Cisco Firewall Technologies', weight: 18, focus: 'ASA security-levels & object-groups, DMZ static PAT, outbound NAT overload, VIP pre-DNAT filtering & ZBFW flow isolation' },
+            { id: '6.0 Intrusion Prevention (IPS)', weight: 9, focus: 'Inline IPS vs passive IDS activation, Snort 3 signature tuning, false-positive SID remediation & lateral SMB/445 blocking' },
+            { id: '7.0 Content and Endpoint Security', weight: 12, focus: 'DNS resolver hijacking containment, Secure Web Gateway (SWG) HTTPS steering, cleartext HTTP/RDP egress blocking & audit' }
+          ]
+        },
+        'iins-practical': {
+          id: 'iins-practical',
+          label: 'SecOps Practical Track',
+          shortSub: '4 Operational Roles · 24 Labs',
+          window: 'Incident Response & Defense-in-Depth Operational View',
+          domains: [
+            { id: '1.0 Perimeter & Firewall Defense', weight: 28, focus: 'Edge ACL minimization, shadowed ACL remediation, ASA security-levels, DMZ PAT, outbound NAT & ZBFW isolation' },
+            { id: '2.0 Switching & Access Hardening', weight: 28, focus: 'ISE quarantine VLANs, AAA admin plane, BYOD containment, sticky Port-Security, STP root & native VLAN 999 hardening' },
+            { id: '3.0 VPN & Routing Protection', weight: 24, focus: 'Site-to-site IPsec, underlay recursive fixes, PKI CA rotation, remote-access VPN, OSPF passive-interface & eBGP RFC 1918 hygiene' },
+            { id: '4.0 IPS, Content & Incident Visibility', weight: 20, focus: 'Forensic NTP & SIEM syslog, Snort 3 inline IPS, false-positive tuning, DNS resolver security & SWG DLP/HTTPS enforcement' }
+          ]
+        }
+      },
+      drills: [
+        {
+          id: 'ccna-sec-drill-shadowed-acl',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '1.0 Security Concepts',
+          q: 'During an incident, you append `deny ip host 198.51.100.77 any` at sequence 30 below `10 permit tcp any any eq 22`. Why does SSH brute-forcing continue?',
+          options: [
+            'ACLs evaluate top-down first-match; sequence 10 matches and permits the attacker before sequence 30 is ever reached',
+            'Extended ACLs only block UDP traffic below sequence 50',
+            'The implicit permit ip any any overrides explicit deny entries'
+          ],
+          answer: 0,
+          because: 'Specific deny entries (containment rules) must always sit at lower sequence numbers above broader permit statements.'
+        },
+        {
+          id: 'ccna-sec-drill-ntp-syslog',
+          primary: '1.0 Security Concepts',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '1.0 Security Concepts',
+          q: 'Why must firewall/router clocks synchronize via authenticated NTP before shipping Syslog records to a SIEM during breach triage?',
+          options: [
+            'Skewed device clocks break cross-device timeline correlation and undermine forensic evidence admissibility',
+            'Syslog packets are dropped by Ethernet switches unless NTP stratum equals 16',
+            'NTP encrypts all SSH management payloads automatically'
+          ],
+          answer: 0,
+          because: 'Accurate synchronized timestamps let SecOps correlate firewall denies, IPS signatures, and endpoint alerts across distributed logs.'
+        },
+        {
+          id: 'ccna-sec-drill-8021x-radius',
+          primary: '2.0 Secure Access',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '2.0 Secure Access',
+          q: 'How do TACACS+ and RADIUS split responsibilities in classic Cisco Secure Access designs?',
+          options: [
+            'TACACS+ excels at device administration (per-command authorization, encrypted TCP/49); RADIUS handles network access control/802.1X & ISE posture (UDP 1812/1813)',
+            'RADIUS provides per-command CLI accounting while TACACS+ handles EAPoL supplicants',
+            'Both protocols require disabling SSH on management VTY lines'
+          ],
+          answer: 0,
+          because: 'TACACS+ encrypts the entire payload and separates AAA cleanly for network device CLI admin; RADIUS is the standard for 802.1X/NAC endpoint onboarding.'
+        },
+        {
+          id: 'ccna-sec-drill-byod-quarantine',
+          primary: '2.0 Secure Access',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '2.0 Secure Access',
+          q: 'An endpoint fails ISE posture verification and is dynamically placed into Quarantine VLAN 99. Which enforcement keeps remediation viable without exposing corporate assets?',
+          options: [
+            'Permit only DHCP, DNS, and HTTPS toward remediation/ISE servers while denying all access to internal production and database subnets',
+            'Place the endpoint on trunk native VLAN 1 with `permit ip any any`',
+            'Disable DHCP snooping so the host can assign itself a server IP'
+          ],
+          answer: 0,
+          because: 'Quarantine dACLs isolate non-compliant endpoints from production LANs while still permitting DHCP/DNS/remediation portal access.'
+        },
+        {
+          id: 'ccna-sec-drill-ipsec-ikev2',
+          primary: '3.0 VPN',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '3.0 VPN · Site-to-Site',
+          q: 'Site-to-site IPsec Phase 1 establishes between HQ and Branch, yet private subnets cannot reach each other across `tun0`. Which two conditions are most critical to inspect?',
+          options: [
+            'Protected traffic selector routes pointing into `tun0` and mutual underlay reachability to the tunnel destination IP',
+            'Disabling static routes on the underlay router and enabling Telnet',
+            'Converting the tunnel to Layer 2 802.1Q trunking'
+          ],
+          answer: 0,
+          because: 'Even when PSK/IKEv2 parameters match, missing routes pointing interesting traffic through `tun0` or broken underlay next-hop resolution stops tunnel forwarding.'
+        },
+        {
+          id: 'ccna-sec-drill-pki-ca-trust',
+          primary: '3.0 VPN',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '3.0 VPN · PKI',
+          q: 'After migrating Branch VPN gateways to a new Root CA (`SecOps-RootCA-v2`), tunnels fail until HQ completes a matching change. What must happen on HQ?',
+          options: [
+            'Install the new CA trust anchor (`SecOps-RootCA-v2`) in HQ’s trusted-CA store so peer certificate validation succeeds',
+            'Delete HQ’s own identity certificate completely',
+            'Lower HQ’s ASA security-level to 0'
+          ],
+          answer: 0,
+          because: 'Mutual PKI authentication requires each peer to trust the Root/Intermediate CA that issued the remote gateway’s certificate.'
+        },
+        {
+          id: 'ccna-sec-drill-port-security',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '4.0 Secure R&S · L2',
+          q: 'Why pair `switchport port-security maximum 1` + `mac-address sticky` with `violation shutdown` on wall jacks in public lobbies?',
+          options: [
+            'Locks the port to the authorized workstation MAC and immediately err-disables the port if an unauthorized device or hub plugs in',
+            'Allows unlimited MAC flooding from rogue hubs without alerting',
+            'Forces access ports to negotiate 802.1Q DTP trunks'
+          ],
+          answer: 0,
+          because: 'Strict max-1 sticky Port-Security with shutdown stops MAC CAM-table flooding and blocks unauthorized physical hardware swaps.'
+        },
+        {
+          id: 'ccna-sec-drill-vlan-hopping',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '4.0 Secure R&S · Trunking',
+          q: 'Which switch hardening pair mitigates double-tagging and DTP switch-spoofing VLAN hopping attacks?',
+          options: [
+            'Force user ports to `switchport mode access` (with `nonegotiate`/no trunk) and set trunk native VLAN to an unused dedicated ID like 999',
+            'Keep all user ports in `dynamic desirable` and leave native VLAN as VLAN 1',
+            'Allow VLAN 1 on every external DMZ access port'
+          ],
+          answer: 0,
+          because: 'Disabling trunk negotiation on user ports prevents switch spoofing, and moving the trunk native VLAN off VLAN 1 prevents double-tag hopping.'
+        },
+        {
+          id: 'ccna-sec-drill-ospf-passive',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '4.0 Secure R&S · Routing',
+          q: 'A pentester injects false default routes by connecting a rogue OSPF router to an office workstation jack. What OSPF hardening feature blocks this?',
+          options: [
+            'Configuring `passive-interface` on user-facing access LAN interfaces so OSPF advertises the subnet without forming adjacencies there',
+            'Enabling OSPF Area 0 on all untrusted guest Wi-Fi ports',
+            'Removing loopback interfaces from OSPF'
+          ],
+          answer: 0,
+          because: '`passive-interface` stops OSPF Hello transmission and ignores incoming Hellos on LAN access segments while still advertising the connected prefix.'
+        },
+        {
+          id: 'ccna-sec-drill-asa-zones',
+          primary: '5.0 Cisco Firewall Technologies',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '5.0 Firewall · ASA',
+          q: 'An ASA firewall has `inside` (`security-level 100`), `dmz` (`security-level 50`), and `outside` (`security-level 0`). Without explicit ACLs, which flows are blocked by default?',
+          options: [
+            'Any connection initiated from a lower security-level toward a higher one (`outside -> dmz`, `outside -> inside`, and `dmz -> inside`)',
+            'Connections from `inside` (100) to `outside` (0)',
+            'All stateful return packets for permitted outbound sessions'
+          ],
+          answer: 0,
+          because: 'ASA permits higher-to-lower security-level initiations by default and blocks lower-to-higher unless explicitly allowed by an ACL.'
+        },
+        {
+          id: 'ccna-sec-drill-pre-dnat-acl',
+          primary: '5.0 Cisco Firewall Technologies',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '5.0 Firewall · NAT & ACL',
+          q: 'On modern IOS XE / ASA firewalls, why should inbound edge ACLs target the translated server port or public VIP carefully when combined with Static PAT?',
+          options: [
+            'Static PAT only maps approved public ports (e.g., 443 -> 443) while an explicit inbound ACL blocks unauthorized scanners (SSH/22, Telnet/23) at the edge',
+            'NAT overload exposes every internal server port to the Internet automatically',
+            'Pre-NAT ACLs inspect only Layer 2 MAC addresses'
+          ],
+          answer: 0,
+          because: 'Combining minimal static PAT translation with explicit perimeter ACL denies keeps administrative ports unreachable externally.'
+        },
+        {
+          id: 'ccna-sec-drill-ips-vs-ids',
+          primary: '6.0 Intrusion Prevention (IPS)',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '6.0 IPS · Snort 3',
+          q: 'Following a critical Snort 3 signature false positive (`SID 1000443`) dropping valid TLS traffic, why tune/suppress that single SID rather than disabling inline IPS mode globally?',
+          options: [
+            'Removing or tuning only the faulty SID restores legitimate HTTPS immediately while preserving inline protection against active exploits like SMB/445 worms',
+            'Switching IPS to passive IDS continues blocking active exploit packets',
+            'Deleting all firewall ACLs replaces the need for IPS'
+          ],
+          answer: 0,
+          because: 'Surgical signature remediation maintains defense-in-depth coverage while eliminating availability disruption.'
+        },
+        {
+          id: 'ccna-sec-drill-dns-security',
+          primary: '7.0 Content and Endpoint Security',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '7.0 Content & Endpoint',
+          q: 'Workstations are using a rogue external DNS server (`10.77.99.53`) bypassing corporate filtering. Which network control stops DNS-layer C2 callbacks reliably?',
+          options: [
+            'Deny UDP/TCP 53 to unapproved resolvers on the gateway ACL and permit UDP/53 only toward the approved secure DNS resolver',
+            'Allow UDP/53 to any destination so malware domains resolve faster',
+            'Block TCP/443 while keeping rogue UDP/53 open'
+          ],
+          answer: 0,
+          because: 'Forcing all DNS lookups through the controlled security resolver blocks phishing/C2 domains before payload connections establish.'
+        },
+        {
+          id: 'ccna-sec-drill-swg-egress',
+          primary: '7.0 Content and Endpoint Security',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '7.0 Content & Endpoint',
+          q: 'Why block outbound plaintext HTTP (`80`) and direct external RDP (`3389`) when steering endpoint web traffic through a Secure Web Gateway (SWG) on HTTPS (`443`)?',
+          options: [
+            'Direct cleartext HTTP and unmanaged RDP bypass proxy DLP/malware inspection and provide covert data-exfiltration channels',
+            'SWG requires external RDP/3389 to transport TLS certificates',
+            'Plaintext HTTP automatically blocks ransomware payloads'
+          ],
+          answer: 0,
+          because: 'Enforcing proxy-steered HTTPS while denying uninspected protocols closes shadow egress and lateral-exfiltration paths.'
+        }
+      ]
     }
   };
 
@@ -427,6 +662,10 @@
       if (versionId === 'enarsi-v1.0') return mission.enarsiDomain || '1.0 Layer 3 Technologies';
       return mission.domain || '1.0 Architecture';
     }
+    if (trackId === 'ccna-sec') {
+      if (versionId === 'iins-practical') return mission.opsDomain || '1.0 Perimeter & Firewall Defense';
+      return mission.domain || '1.0 Security Concepts';
+    }
     if (versionId === 'scor-v1.1') return mission.v1Domain || mission.domain || '1.0 Security Concepts';
     return mission.domain || '1.0 Security Concepts';
   }
@@ -434,6 +673,9 @@
   function drillDomainFor(trackId, drill, versionId) {
     if (trackId === 'ccnp-ent') {
       return versionId === 'enarsi-v1.0' ? drill.secondary : drill.primary;
+    }
+    if (trackId === 'ccna-sec') {
+      return versionId === 'iins-practical' ? drill.secondary : drill.primary;
     }
     return versionId === 'scor-v1.1' ? drill.secondary : drill.primary;
   }
@@ -503,7 +745,7 @@
 
     function versionToggleHtml(currentView) {
       const versionKeys = Object.keys(spec.versions);
-      return `<div class="ccna-ver-switch" role="group" aria-label="CCNP exam blueprint version">
+      return `<div class="ccna-ver-switch" role="group" aria-label="Exam blueprint version">
         ${versionKeys.map(v => {
           const verSpec = spec.versions[v];
           const active = selectedVersion === v;
@@ -639,7 +881,7 @@
           <div class="ccna-split-grid">
             <section class="ccna-section">
               <div class="ccna-section-head"><div><span class="ccna-kicker">Recommended next lab</span><h2>${next >= 0 ? 'Pick up where you left off' : 'All simulator labs completed'}</h2></div></div>
-              ${next >= 0 ? missionCardHtml({ mission: chapters[next], index: next }) : '<article class="ccna-mission-card"><h3>Every CCNP lab completed</h3><p>Revisit any domain scenario or drill to reinforce troubleshooting mastery.</p></article>'}
+              ${next >= 0 ? missionCardHtml({ mission: chapters[next], index: next }) : '<article class="ccna-mission-card"><h3>Every simulator lab completed</h3><p>Revisit any domain scenario or drill to reinforce troubleshooting mastery.</p></article>'}
             </section>
             <section class="ccna-section">
               <div class="ccna-section-head"><div><span class="ccna-kicker">Quick exam practice</span><h2>Professional scenario drill</h2></div></div>
@@ -679,7 +921,7 @@
           <div>
             <span class="ccna-kicker">${esc(summary.version.label)} blueprint · ${esc(summary.version.window)}</span>
             <h1>Exam domains &amp; professional drills</h1>
-            <p>Each domain pairs multi-device simulator troubleshooting labs with CCNP architecture, protocol, and policy drills.</p>
+            <p>Each domain pairs multi-device simulator troubleshooting labs with architecture, protocol, and security policy drills.</p>
           </div>
           ${versionToggleHtml('domains')}
         </header>

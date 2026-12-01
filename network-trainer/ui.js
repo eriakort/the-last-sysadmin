@@ -11,6 +11,7 @@ let { chapters, TIERS, missionsInTier } = require('./net-chapters');
 const NETWORK_TRACKS = Object.freeze([
   { id: 'network', label: 'Network Sysadmin', description: 'General network operations and incident practice' },
   { id: 'ccna', label: 'CCNA 200-301', description: 'Cisco-oriented CCNA exam preparation' },
+  { id: 'ccna-sec', label: 'CCNA Security', description: '210-260 IINS firewall, VPN, AAA, L2 & IPS defense' },
   { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', description: '350-401 ENCOR & 300-410 ENARSI routing and switching' },
   { id: 'ccnp-sec', label: 'CCNP Security', description: '350-701 SCOR, SNCF & SVPN security engineering' }
 ]);
@@ -29,6 +30,13 @@ if (ACTIVE_TRACK_ID === 'ccna') {
     const { ccnaChapters } = require('./ccna-chapters');
     chapters = ccnaChapters;
   } catch (e) { console.warn('CCNA chapters not available', e); }
+} else if (ACTIVE_TRACK_ID === 'ccna-sec') {
+  try {
+    const ccnaSec = typeof window !== 'undefined' && typeof window.createCCNASecurityCurriculum === 'function'
+      ? window.createCCNASecurityCurriculum(M)
+      : require('./ccna-sec-chapters');
+    chapters = ccnaSec.ccnaSecurityChapters;
+  } catch (e) { console.warn('CCNA Security chapters not available', e); }
 } else if (ACTIVE_TRACK_ID === 'ccnp-ent' || ACTIVE_TRACK_ID === 'ccnp-sec') {
   try {
     const ccnp = typeof window !== 'undefined' && typeof window.createCCNPCurriculum === 'function'
@@ -429,7 +437,7 @@ function renderOverview() {
         ${recMission ? `<div class="curriculum-next"><span class="eyebrow">Recommended next · Tier ${activeTierState.tier.order}</span><strong>${esc(recMission.chapter)} — ${esc(recMission.title)}</strong><button class="btn sm primary" id="curriculumResume">Resume training →</button></div>` : `<div class="curriculum-next curriculum-done"><strong>🎓 All ${chapters.length} missions cleared</strong><span>Final rank ${esc(rankFor(PROG.xp))} · ${PROG.xp} XP</span></div>`}
       </div>
       <div class="curriculum-tiers">${tierCards}</div>
-      <div class="overview-actions" style="margin:12px 0 0"><span class="eyebrow" style="align-self:center;margin-right:6px">Certification tracks</span><a class="btn sm" href="?track=ccna">CCNA 200-301</a><a class="btn sm" href="?track=ccnp-ent">CCNP Enterprise (R&amp;S)</a><a class="btn sm" href="?track=ccnp-sec">CCNP Security</a></div>
+      <div class="overview-actions" style="margin:12px 0 0"><span class="eyebrow" style="align-self:center;margin-right:6px">Certification tracks</span><a class="btn sm" href="?track=ccna">CCNA 200-301</a><a class="btn sm" href="?track=ccna-sec">CCNA Security</a><a class="btn sm" href="?track=ccnp-ent">CCNP Enterprise (R&amp;S)</a><a class="btn sm" href="?track=ccnp-sec">CCNP Security</a></div>
     </section>
     <div class="overview-grid">
       <section class="overview-panel"><div class="overview-panel-head"><div><span class="eyebrow">Integrated operations · P1 case</span><h2>The unavailable Halcyon portal</h2></div><span class="ticket-state ${crossTrack.linux && crossTrack.network ? 'state-resolved' : 'state-investigating'}">${crossTrack.linux && crossTrack.network ? 'case complete' : 'two-track case'}</span></div><p>Coordinate Linux service recovery with network name-resolution and reachability checks. Each discipline is verified in its own simulator.</p><div class="cross-track-status"><span>${crossTrack.linux ? '✓' : '○'} Linux service recovery</span><span>${crossTrack.network ? '✓' : '○'} Network access recovery</span></div><div class="oi-foot"><button class="btn sm primary" id="crossTrackStart">Start network task</button><button class="btn sm" id="crossTrackLinux">Open Linux case</button></div></section>
@@ -3177,6 +3185,7 @@ function wireGlobalPalette() {
 /* ---------- boot ---------- */
 const EXAM_META = {
   ccna: ['C', 'CCNA ACADEMY', 'CCNA 200-301 Exam Preparation', 'CCNA 200-301 · PRACTICE LABS'],
+  'ccna-sec': ['S', 'CCNA SECURITY', 'CCNA Security (210-260 IINS)', 'CCNA SECURITY · REAL-WORLD LABS'],
   'ccnp-ent': ['E', 'CCNP ENTERPRISE', 'CCNP Enterprise (350-401 ENCOR / 300-410 ENARSI)', 'CCNP ENTERPRISE · R&S LABS'],
   'ccnp-sec': ['S', 'CCNP SECURITY', 'CCNP Security (350-701 SCOR / SNCF / SVPN)', 'CCNP SECURITY · DEFENSE LABS']
 };
@@ -3210,6 +3219,7 @@ function boot() {
         <select id="networkTrackSelect" aria-label="Select learning track">
           <option value="network">Network Sysadmin</option>
           <option value="ccna">CCNA 200-301</option>
+          <option value="ccna-sec">CCNA Security</option>
           <option value="ccnp-ent">CCNP Enterprise (R&amp;S)</option>
           <option value="ccnp-sec">CCNP Security</option>
         </select>
