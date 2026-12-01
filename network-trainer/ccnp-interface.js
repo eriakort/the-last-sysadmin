@@ -15,12 +15,54 @@
           shortSub: 'Core Exam · 120 min',
           window: 'Core exam · Enterprise infrastructure, security & AI/NetOps',
           domains: [
-            { id: '1.0 Architecture', weight: 15, focus: 'Two/three-tier enterprise LAN, HSRP/VRRP HA, SD-Access & SD-WAN planes, QoS classification & queuing, on-prem vs cloud' },
-            { id: '2.0 Virtualization', weight: 10, focus: 'Device/VRF-Lite segmentation, GRE & IPsec tunnel overlays, LISP (RLOC/EID) and VXLAN EVPN fabrics' },
-            { id: '3.0 Infrastructure', weight: 30, focus: 'Rapid PVST+/MST STP, LACP EtherChannel, OSPFv2 multi-hop/passive, eBGP neighbor policy, IPv6 dual-stack & FHRP' },
-            { id: '4.0 Network Assurance', weight: 10, focus: 'Syslog severity & collectors, NTP sync, Flexible NetFlow, SNMP, packet/flow auditing & AI-assisted assurance' },
-            { id: '5.0 Security', weight: 20, focus: 'Infrastructure ACLs, CoPP, TACACS+/RADIUS AAA, Layer 2 port-security & threat defense' },
-            { id: '6.0 Automation and Artificial Intelligence', weight: 15, focus: 'RESTCONF/NETCONF/YANG data models, Python/Ansible idempotency, EEM & AI/ML NetOps workflows' }
+            {
+              id: '1.0 Architecture',
+              weight: 15,
+              focus: 'Two/three-tier enterprise LAN, HSRP/VRRP HA, SD-Access & SD-WAN planes, QoS classification & queuing, on-prem vs cloud',
+              summary: 'Focuses on end-to-end enterprise campus and WAN design tradeoffs. Covers resilient collapsed-core vs three-tier topologies, HSRP/VRRP gateway tracking and preemption, Cisco SD-Access LISP/VXLAN fabric separation, Catalyst SD-WAN planes (vManage, vBond, vSmart), DiffServ QoS trust boundaries, and on-prem vs cloud connectivity models.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/enterprise/design-zone-networking/index.html',
+              studyLabel: 'Cisco Design Zone · Enterprise & SD-WAN'
+            },
+            {
+              id: '2.0 Virtualization',
+              weight: 10,
+              focus: 'Device/VRF-Lite segmentation, GRE & IPsec tunnel overlays, LISP (RLOC/EID) and VXLAN EVPN fabrics',
+              summary: 'Explains how modern fabrics decouple virtual tenant topologies from physical underlay routers. Master VRF-Lite route-table isolation, GRE and IPsec point-to-point tunnel encapsulation, LISP mapping between Endpoint IDs (EID) and Routing Locators (RLOC), and VXLAN 24-bit VNI Layer 2 extension over routed spines.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9000/software/cisco_ios_xe/vxlan/configuration/guide/b_vxlan_cg.html',
+              studyLabel: 'Cisco Docs · VRF, GRE, LISP & VXLAN'
+            },
+            {
+              id: '3.0 Infrastructure',
+              weight: 30,
+              focus: 'Rapid PVST+/MST STP, LACP EtherChannel, OSPFv2 multi-hop/passive, eBGP neighbor policy, IPv6 dual-stack & FHRP',
+              summary: 'The core switching and routing engine of CCNP Enterprise (30% weight). Covers scaling STP with Rapid PVST+ and MSTP instances, diagnosing LACP 802.3ad EtherChannels, configuring multi-area OSPFv2/v3 with LSA optimization and passive interfaces, steering eBGP path selection (Weight, Local_Pref, AS-Path), and dual-stack IPv6/FHRP transit.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html',
+              studyLabel: 'Cisco Docs · BGP Best-Path & OSPF Routing'
+            },
+            {
+              id: '4.0 Network Assurance',
+              weight: 10,
+              focus: 'Syslog severity & collectors, NTP sync, Flexible NetFlow, SNMP, packet/flow auditing & AI-assisted assurance',
+              summary: 'Covers full-stack observability for rapid fault isolation and capacity planning. Learn to correlate synchronized NTP timestamps with Syslog severities, export Flexible NetFlow/IPFIX 5-tuple accounting records, secure SNMPv3/streaming telemetry, inspect path behavior via IP SLA, and leverage ML baselines to cut false-positive alert fatigue.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/fnetflow/configuration/xe-16/fnf-xe-16-book.html',
+              studyLabel: 'Cisco Docs · Flexible NetFlow & Assurance'
+            },
+            {
+              id: '5.0 Security',
+              weight: 20,
+              focus: 'Infrastructure ACLs, CoPP, TACACS+/RADIUS AAA, Layer 2 port-security & threat defense',
+              summary: 'Hardens routing, switching, and management planes against control-plane and perimeter abuse. Covers Control Plane Policing (CoPP) to shield router CPUs, strict/loose uRPF anti-spoofing, TACACS+/RADIUS AAA device access control, infrastructure ACLs, Layer 2 Port-Security/DHCP Snooping/DAI, and campus threat containment.',
+              studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/copp-best-practices.html',
+              studyLabel: 'Cisco Docs · CoPP & Infrastructure Security'
+            },
+            {
+              id: '6.0 Automation and Artificial Intelligence',
+              weight: 15,
+              focus: 'RESTCONF/NETCONF/YANG data models, Python/Ansible idempotency, EEM & AI/ML NetOps workflows',
+              summary: 'Shifts operational workflows from ad-hoc CLI to API-driven automation. Covers structured YANG schemas (OpenConfig, IETF, Cisco native), NETCONF over SSH/XML transactional rollbacks vs RESTCONF HTTPS/JSON, idempotent Ansible/Python golden-config pipelines, Embedded Event Manager (EEM) applets, and AI-assisted NetOps verification.',
+              studyUrl: 'https://developer.cisco.com/docs/ios-xe/',
+              studyLabel: 'Cisco DevNet · NETCONF, RESTCONF & YANG'
+            }
           ]
         },
         'enarsi-v1.0': {
@@ -29,10 +71,38 @@
           shortSub: 'Concentration · 90 min',
           window: 'Implementing Cisco Enterprise Advanced Routing & Services',
           domains: [
-            { id: '1.0 Layer 3 Technologies', weight: 35, focus: 'Troubleshoot OSPFv2/OSPFv3 areas & passive interfaces, eBGP route filtering/prefix-lists, IPv6 static/dynamic transit & FHRP' },
-            { id: '2.0 VPN Technologies', weight: 20, focus: 'Troubleshoot MPLS L3VPN concepts, DMVPN, GRE tunnels & site-to-site overlay steering' },
-            { id: '3.0 Infrastructure Security', weight: 20, focus: 'AAA, uRPF, edge infrastructure ACLs, port-security recovery & DHCP relay hardening' },
-            { id: '4.0 Infrastructure Services', weight: 25, focus: 'EtherChannel, NAT/PAT overload, DHCP, NTP synchronization, Syslog & NetFlow/flow troubleshooting' }
+            {
+              id: '1.0 Layer 3 Technologies',
+              weight: 35,
+              focus: 'Troubleshoot OSPFv2/OSPFv3 areas & passive interfaces, eBGP route filtering/prefix-lists, IPv6 static/dynamic transit & FHRP',
+              summary: 'Deep diagnostic dive into enterprise routing outages (35% weight). Covers isolating OSPF area partitions, router-ID conflicts, and unintended passive interfaces; repairing eBGP neighbor policies, AS-path filtering, and route-maps; validating IPv6 transit reachability; and troubleshooting VRRP/HSRP gateway blackholes.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/26634-bgp-toc.html',
+              studyLabel: 'Cisco Docs · Advanced BGP & OSPF Troubleshooting'
+            },
+            {
+              id: '2.0 VPN Technologies',
+              weight: 20,
+              focus: 'Troubleshoot MPLS L3VPN concepts, DMVPN, GRE tunnels & site-to-site overlay steering',
+              summary: 'Focuses on diagnosing WAN overlay breaks across encrypted and provider-backed tunnels. Covers MPLS L3VPN VRF/MP-BGP concepts, DMVPN Phase 1–3/NHRP signaling, and resolving GRE recursive-routing loops and broken underlay next-hop resolution.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · GRE, DMVPN & IPsec Overlays'
+            },
+            {
+              id: '3.0 Infrastructure Security',
+              weight: 20,
+              focus: 'AAA, uRPF, edge infrastructure ACLs, port-security recovery & DHCP relay hardening',
+              summary: 'Targets troubleshooting control-plane and edge-access defenses without breaking legitimate traffic. Covers AAA authentication fallback locks, asymmetric-routing pitfalls with uRPF, edge ACL sequence troubleshooting, recovering err-disabled Port-Security links, and securing DHCP relays.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
+              studyLabel: 'Cisco Docs · Infrastructure ACLs & Access Hardening'
+            },
+            {
+              id: '4.0 Infrastructure Services',
+              weight: 25,
+              focus: 'EtherChannel, NAT/PAT overload, DHCP, NTP synchronization, Syslog & NetFlow/flow troubleshooting',
+              summary: 'Covers repairing the core operational services every branch and campus relies on. Diagnoses asymmetric LACP port-channels, NAT/PAT exhaustion and inside/outside interface flips, DHCP relay/pool starvation, drifted NTP peers, missing Syslog traps, and NetFlow collector gaps.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/dynamic-host-configuration-protocol-dhcp/27470-100.html',
+              studyLabel: 'Cisco Docs · DHCP, NAT, NTP & Services Triage'
+            }
           ]
         }
       },
@@ -222,12 +292,54 @@
           shortSub: 'Effective Aug 27, 2026',
           window: 'Current Core Exam · SecOps, NGFW/SNCF, SVPN, Cloud & SSE',
           domains: [
-            { id: '1.0 Security Concepts', weight: 20, focus: 'Zero Trust & least-privilege containment, AI-driven threats & defense, post-quantum cryptography (PQC) readiness, attack frameworks' },
-            { id: '2.0 Network Security', weight: 25, focus: 'ASA/FTD firewall object-groups, Snort 3 inline IPS/IDS signatures, site-to-site IPsec/GRE & IKEv2 PKI VPNs (SNCF & SVPN)' },
-            { id: '3.0 Cloud Security', weight: 15, focus: 'Cloud DMZ NAT/PAT exposure control, hybrid BGP route-leak hygiene, shared responsibility & workload micro-segmentation' },
-            { id: '4.0 Secure Service Edge (SSE)', weight: 10, focus: 'Cisco Secure Access SSE (SWG, CASB, ZTNA), DNS-layer security & HTTPS-only outbound web policy' },
-            { id: '5.0 Endpoint Protection and Detection', weight: 15, focus: 'EDR/XDR telemetry, lateral SMB/exploit prevention via IPS, L2 port-security posture & SIEM syslog forwarding' },
-            { id: '6.0 Network Access, Visibility, and Enforcement', weight: 15, focus: '802.1X/ISE/TrustSec VLAN segmentation, per-flow telemetry auditing & SOC visibility' }
+            {
+              id: '1.0 Security Concepts',
+              weight: 20,
+              focus: 'Zero Trust & least-privilege containment, AI-driven threats & defense, post-quantum cryptography (PQC) readiness, attack frameworks',
+              summary: 'Establishes modern Zero Trust architecture and threat modeling for SCOR v2.0. Covers least-privilege blast-radius containment, MITRE ATT&CK kill-chain mapping, hybrid post-quantum cryptography (PQC / ML-KEM) against harvest-now-decrypt-later risk, AI-augmented threat detection, and rapid SecOps incident response.',
+              studyUrl: 'https://learningnetwork.cisco.com/s/scor-exam-topics',
+              studyLabel: 'Cisco Learning Network · 350-701 SCOR Blueprint'
+            },
+            {
+              id: '2.0 Network Security',
+              weight: 25,
+              focus: 'ASA/FTD firewall object-groups, Snort 3 inline IPS/IDS signatures, site-to-site IPsec/GRE & IKEv2 PKI VPNs (SNCF & SVPN)',
+              summary: 'Combines perimeter firewalling, intrusion prevention, and encrypted WAN connectivity (SNCF + SVPN). Covers Cisco ASA/FTD security-levels and object-groups, deploying and tuning Snort 3 inline IPS rules without false-positive outages, IKEv2 PSK/PKI VPN tunnels, and CA rollover trustpoints.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/snort_3_in_firepower_threat_defense.html',
+              studyLabel: 'Cisco Docs · Secure Firewall & Snort 3 IPS'
+            },
+            {
+              id: '3.0 Cloud Security',
+              weight: 15,
+              focus: 'Cloud DMZ NAT/PAT exposure control, hybrid BGP route-leak hygiene, shared responsibility & workload micro-segmentation',
+              summary: 'Secures public cloud and hybrid multi-cloud connectivity under the Shared Responsibility Model. Covers locking down published microservices via service-scoped static PAT and pre-DNAT ingress ACLs, stopping RFC 1918 route leaks on hybrid eBGP interconnects, and micro-segmenting workloads.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/hybrid-cloud/what-is-cloud-security.html',
+              studyLabel: 'Cisco Security · Cloud & Hybrid Workload Defense'
+            },
+            {
+              id: '4.0 Secure Service Edge (SSE)',
+              weight: 10,
+              focus: 'Cisco Secure Access SSE (SWG, CASB, ZTNA), DNS-layer security & HTTPS-only outbound web policy',
+              summary: 'Shifts perimeter security to cloud-delivered Secure Service Edge (SSE) for hybrid users. Covers Zero Trust Network Access (ZTNA) per-application brokering, Secure Web Gateway (SWG) HTTPS inspection, DNS-layer C2/phishing blocking, CASB SaaS governance, and closing split-tunnel bypasses.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/what-is-security-service-edge-sse.html',
+              studyLabel: 'Cisco Security · Secure Service Edge (SSE)'
+            },
+            {
+              id: '5.0 Endpoint Protection and Detection',
+              weight: 15,
+              focus: 'EDR/XDR telemetry, lateral SMB/exploit prevention via IPS, L2 port-security posture & SIEM syslog forwarding',
+              summary: 'Links host-level detection with network-enforced containment. Covers correlating EDR/XDR process behavior with inline IPS SMB/445 lateral-movement blocks, stopping endpoint MAC spoofing with sticky Port-Security, and shipping tamper-evident Syslog telemetry to SIEM platforms.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/xdr/index.html',
+              studyLabel: 'Cisco Security · XDR & Endpoint Detection'
+            },
+            {
+              id: '6.0 Network Access, Visibility, and Enforcement',
+              weight: 15,
+              focus: '802.1X/ISE/TrustSec VLAN segmentation, per-flow telemetry auditing & SOC visibility',
+              summary: 'Provides identity-aware access control and full east-west flow visibility. Master Cisco ISE 802.1X EAPoL/RADIUS onboarding, dynamic quarantine VLANs and downloadable ACLs (dACLs), TrustSec SGT macro/micro-segmentation, and verifying enforcement via flow telemetry.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/ise/3-2/admin_guide/b_ise_admin_3_2.html',
+              studyLabel: 'Cisco Docs · Cisco ISE 802.1X & Visibility'
+            }
           ]
         },
         'scor-v1.1': {
@@ -236,12 +348,54 @@
           shortSub: 'Legacy Reference',
           window: 'Prior SCOR v1.1 Blueprint + SNCF (300-710) & SVPN (300-730)',
           domains: [
-            { id: '1.0 Security Concepts', weight: 25, focus: 'Common threat vectors, cryptography/PKI, Cisco security architectures & SOC incident containment' },
-            { id: '2.0 Network Security', weight: 20, focus: 'Cisco FTD/ASA perimeter defense, Snort IPS, site-to-site & remote-access VPN (SNCF / SVPN)' },
-            { id: '3.0 Securing the Cloud', weight: 15, focus: 'Cloud workload segmentation, API/DMZ NAT publishing & hybrid BGP policy enforcement' },
-            { id: '4.0 Content Security', weight: 15, focus: 'Web & email content security (WSA/ESA/Umbrella), DNS filtering & TLS policy control' },
-            { id: '5.0 Endpoint Protection and Detection', weight: 10, focus: 'Endpoint posture, malware/lateral movement blocking & centralized SIEM logging' },
-            { id: '6.0 Secure Network Access, Visibility, and Enforcement', weight: 15, focus: 'AAA/ISE 802.1X segmentation, NetFlow/flow logs, DHCP snooping & DAI' }
+            {
+              id: '1.0 Security Concepts',
+              weight: 25,
+              focus: 'Common threat vectors, cryptography/PKI, Cisco security architectures & SOC incident containment',
+              summary: 'Foundational security architecture, threat taxonomy, symmetric/asymmetric PKI cryptography, and incident containment patterns across perimeter and internal boundaries.',
+              studyUrl: 'https://learningnetwork.cisco.com/s/scor-exam-topics',
+              studyLabel: 'Cisco Learning Network · SCOR Reference'
+            },
+            {
+              id: '2.0 Network Security',
+              weight: 20,
+              focus: 'Cisco FTD/ASA perimeter defense, Snort IPS, site-to-site & remote-access VPN (SNCF / SVPN)',
+              summary: 'Perimeter defense with Cisco ASA/FTD firewalls, Snort inline intrusion prevention policies, and IPsec/IKEv2 site-to-site and remote-access VPN architectures.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · ASA/FTD & VPN Engineering'
+            },
+            {
+              id: '3.0 Securing the Cloud',
+              weight: 15,
+              focus: 'Cloud workload segmentation, API/DMZ NAT publishing & hybrid BGP policy enforcement',
+              summary: 'Covers cloud deployment security models, workload micro-segmentation, strict DMZ NAT/PAT exposure control, and preventing private prefix leaks across hybrid cloud interconnects.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/hybrid-cloud/what-is-cloud-security.html',
+              studyLabel: 'Cisco Security · Securing the Cloud'
+            },
+            {
+              id: '4.0 Content Security',
+              weight: 15,
+              focus: 'Web & email content security (WSA/ESA/Umbrella), DNS filtering & TLS policy control',
+              summary: 'Covers enforcing acceptable use and stopping malware/phishing delivery via Web Security Appliance (WSA), Email Security (ESA), Umbrella DNS security, and TLS decryption/filtering.',
+              studyUrl: 'https://docs.umbrella.com/umbrella-user-guide/docs/getting-started-with-umbrella',
+              studyLabel: 'Cisco Umbrella · DNS & Web Content Security'
+            },
+            {
+              id: '5.0 Endpoint Protection and Detection',
+              weight: 10,
+              focus: 'Endpoint posture, malware/lateral movement blocking & centralized SIEM logging',
+              summary: 'Focuses on endpoint malware defense, posture checking, blocking east-west lateral movement (SMB/Telnet), and shipping structured Syslog evidence to SOC collectors.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/xdr/index.html',
+              studyLabel: 'Cisco Security · Endpoint & XDR Telemetry'
+            },
+            {
+              id: '6.0 Secure Network Access, Visibility, and Enforcement',
+              weight: 15,
+              focus: 'AAA/ISE 802.1X segmentation, NetFlow/flow logs, DHCP snooping & DAI',
+              summary: 'Applies Cisco ISE 802.1X/RADIUS dynamic VLAN and dACL policies alongside switch-level DHCP Snooping/DAI and NetFlow/flow-log telemetry auditing.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/ise/3-2/admin_guide/b_ise_admin_3_2.html',
+              studyLabel: 'Cisco Docs · ISE Access Control & Visibility'
+            }
           ]
         }
       },
@@ -430,13 +584,62 @@
           shortSub: '7 Official Domains · 24 Labs',
           window: 'Implementing Cisco Network Security · Real-World Labs',
           domains: [
-            { id: '1.0 Security Concepts', weight: 12, focus: 'CIA triad, attack surface minimization, least-privilege ACL ordering, NTP time-sync & SIEM syslog forensics' },
-            { id: '2.0 Secure Access', weight: 14, focus: '802.1X/ISE quarantine VLANs, TACACS+/RADIUS AAA & SSH management-plane control, BYOD guest segmentation' },
-            { id: '3.0 VPN', weight: 17, focus: 'Site-to-site IPsec/GRE overlays, recursive underlay routing, mutual PKI CA trustpoints & remote-access split-DNS' },
-            { id: '4.0 Secure Routing and Switching', weight: 18, focus: 'Sticky Port-Security, STP Root Guard defense, VLAN hopping/native VLAN hardening, OSPF passive-interface & eBGP bogon filtering' },
-            { id: '5.0 Cisco Firewall Technologies', weight: 18, focus: 'ASA security-levels & object-groups, DMZ static PAT, outbound NAT overload, VIP pre-DNAT filtering & ZBFW flow isolation' },
-            { id: '6.0 Intrusion Prevention (IPS)', weight: 9, focus: 'Inline IPS vs passive IDS activation, Snort 3 signature tuning, false-positive SID remediation & lateral SMB/445 blocking' },
-            { id: '7.0 Content and Endpoint Security', weight: 12, focus: 'DNS resolver hijacking containment, Secure Web Gateway (SWG) HTTPS steering, cleartext HTTP/RDP egress blocking & audit' }
+            {
+              id: '1.0 Security Concepts',
+              weight: 12,
+              focus: 'CIA triad, attack surface minimization, least-privilege ACL ordering, NTP time-sync & SIEM syslog forensics',
+              summary: 'Builds the core security mindset: protecting Confidentiality, Integrity, and Availability by shrinking attack surfaces (removing Telnet/HTTP), preventing shadowed emergency ACL mistakes, and preserving forensic chain-of-custody across devices via synchronized NTP and centralized Syslog.',
+              studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/guide-ddos-defense.html',
+              studyLabel: 'Cisco Security · Core Security & Hardening Concepts'
+            },
+            {
+              id: '2.0 Secure Access',
+              weight: 14,
+              focus: '802.1X/ISE quarantine VLANs, TACACS+/RADIUS AAA & SSH management-plane control, BYOD guest segmentation',
+              summary: 'Controls who and what can access both infrastructure consoles and enterprise LANs. Contrasts TACACS+ (per-command CLI authorization) with RADIUS (802.1X/EAPoL NAC), Cisco ISE quarantine VLANs and dACLs, dedicated SSH management planes, and strict BYOD guest isolation.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/xe-16/sec-usr-aaa-xe-16-book.html',
+              studyLabel: 'Cisco Docs · AAA, TACACS+, RADIUS & 802.1X'
+            },
+            {
+              id: '3.0 VPN',
+              weight: 17,
+              focus: 'Site-to-site IPsec/GRE overlays, recursive underlay routing, mutual PKI CA trustpoints & remote-access split-DNS',
+              summary: 'Secures site-to-site and remote-access traffic over untrusted WANs. Covers IKE Phase 1/Phase 2 negotiation, matching crypto selectors and tunnel routes, avoiding recursive underlay routing loops, managing X.509 PKI Root CA rollovers, and configuring remote-access split-DNS tunnels.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · IPsec & IKEv2 VPN Fundamentals'
+            },
+            {
+              id: '4.0 Secure Routing and Switching',
+              weight: 18,
+              focus: 'Sticky Port-Security, STP Root Guard defense, VLAN hopping/native VLAN hardening, OSPF passive-interface & eBGP bogon filtering',
+              summary: 'Protects the Layer 2 switching fabric and dynamic routing control plane from insider and neighbor attacks. Covers sticky Port-Security against rogue jacks, STP root-hijack protection, stopping VLAN hopping by fixing native VLAN 999 and access modes, OSPF passive-interface, and eBGP bogon prefix-lists.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg.html',
+              studyLabel: 'Cisco Docs · Catalyst L2 & Routing Security'
+            },
+            {
+              id: '5.0 Cisco Firewall Technologies',
+              weight: 18,
+              focus: 'ASA security-levels & object-groups, DMZ static PAT, outbound NAT overload, VIP pre-DNAT filtering & ZBFW flow isolation',
+              summary: 'Masters stateful perimeter enforcement on Cisco ASA and Zone-Based Firewalls (18% exam weight). Covers `inside`/`dmz`/`outside` security-level directionality, reusable object-groups, DMZ static PAT, outbound SNAT masquerading, NAT/ACL ordering around public VIPs, and ZBFW flow auditing.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · Cisco ASA Firewall & NAT Guide'
+            },
+            {
+              id: '6.0 Intrusion Prevention (IPS)',
+              weight: 9,
+              focus: 'Inline IPS vs passive IDS activation, Snort 3 signature tuning, false-positive SID remediation & lateral SMB/445 blocking',
+              summary: 'Explains signature-based threat detection and active prevention. Learn the operational difference between passive alerting (IDS) and inline blocking (IPS), stopping lateral SMB/445 and Telnet/23 exploits, and surgically tuning false-positive Snort SIDs without dropping global protection.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/intrusion_policies_snort_3.html',
+              studyLabel: 'Cisco Docs · Snort 3 Intrusion Prevention'
+            },
+            {
+              id: '7.0 Content and Endpoint Security',
+              weight: 12,
+              focus: 'DNS resolver hijacking containment, Secure Web Gateway (SWG) HTTPS steering, cleartext HTTP/RDP egress blocking & audit',
+              summary: 'Stops client-side malware, DNS C2 callbacks, and shadow data exfiltration. Covers locking down DNS egress to approved secure resolvers, steering endpoint web sessions through a Secure Web Gateway (SWG) on HTTPS/443, blocking direct HTTP/80 and RDP/3389, and verifying SIEM audit trails.',
+              studyUrl: 'https://docs.umbrella.com/umbrella-user-guide/docs/getting-started-with-umbrella',
+              studyLabel: 'Cisco Umbrella · DNS & Web Content Security'
+            }
           ]
         },
         'iins-practical': {
@@ -445,10 +648,38 @@
           shortSub: '4 Operational Roles · 24 Labs',
           window: 'Incident Response & Defense-in-Depth Operational View',
           domains: [
-            { id: '1.0 Perimeter & Firewall Defense', weight: 28, focus: 'Edge ACL minimization, shadowed ACL remediation, ASA security-levels, DMZ PAT, outbound NAT & ZBFW isolation' },
-            { id: '2.0 Switching & Access Hardening', weight: 28, focus: 'ISE quarantine VLANs, AAA admin plane, BYOD containment, sticky Port-Security, STP root & native VLAN 999 hardening' },
-            { id: '3.0 VPN & Routing Protection', weight: 24, focus: 'Site-to-site IPsec, underlay recursive fixes, PKI CA rotation, remote-access VPN, OSPF passive-interface & eBGP RFC 1918 hygiene' },
-            { id: '4.0 IPS, Content & Incident Visibility', weight: 20, focus: 'Forensic NTP & SIEM syslog, Snort 3 inline IPS, false-positive tuning, DNS resolver security & SWG DLP/HTTPS enforcement' }
+            {
+              id: '1.0 Perimeter & Firewall Defense',
+              weight: 28,
+              focus: 'Edge ACL minimization, shadowed ACL remediation, ASA security-levels, DMZ PAT, outbound NAT & ZBFW isolation',
+              summary: 'Focuses on edge perimeter operations: reducing exposed services, fixing shadowed ACL drops during live incidents, and configuring stateful ASA zones, object-groups, DMZ static PAT, and outbound NAT safely.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · ASA Perimeter & NAT Operations'
+            },
+            {
+              id: '2.0 Switching & Access Hardening',
+              weight: 28,
+              focus: 'ISE quarantine VLANs, AAA admin plane, BYOD containment, sticky Port-Security, STP root & native VLAN 999 hardening',
+              summary: 'Hardens the campus access layer where endpoints connect: enforcing 802.1X/ISE quarantine policies, TACACS+/SSH management isolation, sticky Port-Security, STP Root Guard, and VLAN hopping defenses.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg.html',
+              studyLabel: 'Cisco Docs · Campus Access & L2 Hardening'
+            },
+            {
+              id: '3.0 VPN & Routing Protection',
+              weight: 24,
+              focus: 'Site-to-site IPsec, underlay recursive fixes, PKI CA rotation, remote-access VPN, OSPF passive-interface & eBGP RFC 1918 hygiene',
+              summary: 'Keeps encrypted WAN overlays and routing protocols resilient: repairing IPsec selectors and underlay routes, managing PKI Root CA rollovers, configuring split-DNS client tunnels, and filtering rogue OSPF/BGP updates.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · IPsec VPN & Routing Security'
+            },
+            {
+              id: '4.0 IPS, Content & Incident Visibility',
+              weight: 20,
+              focus: 'Forensic NTP & SIEM syslog, Snort 3 inline IPS, false-positive tuning, DNS resolver security & SWG DLP/HTTPS enforcement',
+              summary: 'Equips SecOps responders to detect, correlate, and stop active exploits: maintaining NTP/Syslog forensic accuracy, operating Snort 3 inline IPS, resolving false-positive SIDs, and enforcing DNS/SWG content policies.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/intrusion_policies_snort_3.html',
+              studyLabel: 'Cisco Docs · Snort 3 IPS & Threat Visibility'
+            }
           ]
         }
       },
@@ -702,6 +933,9 @@
         name: meta.id,
         weight: meta.weight,
         focus: meta.focus,
+        summary: meta.summary || meta.focus,
+        studyUrl: meta.studyUrl || '',
+        studyLabel: meta.studyLabel || '',
         missions,
         drills: domDrills,
         labsDone,
@@ -873,7 +1107,10 @@
                   <h3>${esc(group.name)}</h3>
                   <div class="ccna-progress"><i style="width:${group.pct}%"></i></div>
                   <p>${esc(group.focus)}</p>
-                  <span class="ccna-domain-link">Open domain →</span>
+                  <div class="ccna-domain-card-foot">
+                    <span class="ccna-domain-link">Notes &amp; labs →</span>
+                    ${group.studyUrl ? `<a class="ccna-study-link ccna-study-link-sm" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer" aria-label="In-depth study for ${esc(group.name)}: ${esc(group.studyLabel || 'Guide')}">Study guide ↗</a>` : ''}
+                  </div>
                 </article>`).join('')}
             </div>
           </section>
@@ -898,8 +1135,8 @@
       root.querySelector('#ccnaLabs')?.addEventListener('click', () => showWorkspaceView('ccna-labs'));
       root.querySelectorAll('[data-open-domain]').forEach(card => {
         const openDomain = () => { selectedDomainFilter = card.dataset.openDomain; showWorkspaceView('ccna-domains'); };
-        card.addEventListener('click', openDomain);
-        card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDomain(); } });
+        card.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('a')) return; openDomain(); });
+        card.addEventListener('keydown', e => { if (e.target && e.target.closest && e.target.closest('a')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDomain(); } });
       });
       root.querySelector('[data-drill-next]')?.addEventListener('click', () => {
         const i = spec.drills.findIndex(d => d.id === activeDashboardDrillId);
@@ -940,6 +1177,13 @@
                 <p>${esc(group.focus)}</p>
               </div>
               <button type="button" class="btn sm" data-filter-labs-domain="${esc(group.id)}">Filter labs →</button>
+            </div>
+            <div class="ccna-domain-notes">
+              <div class="ccna-domain-notes-head">
+                <span class="ccna-kicker">Domain study notes</span>
+                ${group.studyUrl ? `<a class="ccna-study-link" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer">In-depth study: ${esc(group.studyLabel || 'Reference guide')} ↗</a>` : ''}
+              </div>
+              <p>${esc(group.summary || group.focus)}</p>
             </div>
             <div class="ccna-mission-grid">${group.missions.length ? group.missions.map(missionCardHtml).join('') : '<p class="dim">No simulator labs mapped to this domain yet.</p>'}</div>
             ${group.drills.length ? `<div class="ccna-subhead"><span class="ccna-kicker">Exam knowledge &amp; design checks</span><h3>Domain drills (${group.drillsCorrect}/${group.drillsTotal} mastered)</h3></div><div class="ccna-drill-grid">${group.drills.map(d => drillCardHtml(d, false)).join('')}</div>` : ''}

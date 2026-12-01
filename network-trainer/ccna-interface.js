@@ -7,12 +7,54 @@
       label: '200-301 v1.1',
       window: 'Current exam · valid through Feb 2, 2027',
       domains: [
-        { id: '1.0 Network Fundamentals', weight: 20, focus: 'Topologies, cabling, TCP/UDP, IPv4/IPv6 addressing & VLSM subnetting, switching & wireless concepts' },
-        { id: '2.0 Network Access', weight: 20, focus: 'VLANs & 802.1Q trunks, EtherChannel (LACP), Rapid PVST+ STP, CDP/LLDP, port security' },
-        { id: '3.0 IP Connectivity', weight: 25, focus: 'Routing tables & longest-prefix match, IPv4/IPv6 static routes, single-area OSPFv2, FHRP (HSRP/VRRP)' },
-        { id: '4.0 IP Services', weight: 10, focus: 'NAT/PAT, NTP, DHCP & DHCP relay, DNS, SNMP, Syslog, QoS PHB, SSH, TFTP/FTP' },
-        { id: '5.0 Security Fundamentals', weight: 15, focus: 'Threats & hardening, extended ACLs, Layer 2 port security/DAI/DHCP snooping, AAA, VPNs' },
-        { id: '6.0 Automation and Programmability', weight: 10, focus: 'SDN/controller architecture, REST APIs, JSON, Ansible/Terraform, generative & predictive AI in NetOps' }
+        {
+          id: '1.0 Network Fundamentals',
+          weight: 20,
+          focus: 'Topologies, cabling, TCP/UDP, IPv4/IPv6 addressing & VLSM subnetting, switching & wireless concepts',
+          summary: 'Establishes the OSI/TCP-IP mental model for how frames and packets move across campus networks. Covers collapsed-core, spine-leaf, SOHO, and cloud architectures; copper vs single/multimode fiber media; TCP reliable windowing vs UDP datagrams; binary IPv4 VLSM subnetting; IPv6 global/link-local addressing; MAC learning; and RF wireless channels/SSIDs.',
+          studyUrl: 'https://learningnetwork.cisco.com/s/ccna-exam-topics',
+          studyLabel: 'Cisco Learning Network · CCNA Exam Topics'
+        },
+        {
+          id: '2.0 Network Access',
+          weight: 20,
+          focus: 'VLANs & 802.1Q trunks, EtherChannel (LACP), Rapid PVST+ STP, CDP/LLDP, port security',
+          summary: 'Focuses on Layer 2 switching reliability and wireless LAN access. Master configuring access ports and 802.1Q trunks without native-VLAN mismatches, preventing loops via Rapid PVST+ root selection and PortFast/BPDU Guard, bundling redundant links cleanly with LACP EtherChannel, discovering neighbors via CDP/LLDP, and onboarding WLC/AP wireless segments.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/lan-switching/8021q/17056-741-4.html',
+          studyLabel: 'Cisco Docs · VLANs, 802.1Q Trunks & Switching'
+        },
+        {
+          id: '3.0 IP Connectivity',
+          weight: 25,
+          focus: 'Routing tables & longest-prefix match, IPv4/IPv6 static routes, single-area OSPFv2, FHRP (HSRP/VRRP)',
+          summary: 'The highest-weighted routing core of the CCNA exam. Explains how routers select paths using longest-prefix match first, then Administrative Distance and metric; configuring IPv4/IPv6 static and default routes; building single-area OSPFv2 neighbor adjacencies with DR/BDR, router-IDs, and passive interfaces; and ensuring default-gateway high availability via HSRP/VRRP.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/7039-1.html',
+          studyLabel: 'Cisco Docs · IP Routing & OSPFv2 Design Guide'
+        },
+        {
+          id: '4.0 IP Services',
+          weight: 10,
+          focus: 'NAT/PAT, NTP, DHCP & DHCP relay, DNS, SNMP, Syslog, QoS PHB, SSH, TFTP/FTP',
+          summary: 'Covers essential infrastructure services that keep networks usable and observable. Learn inside/outside NAT and PAT overload translation, DHCP address leasing and ip helper-address relays across VLANs, DNS name resolution, NTP clock alignment, Syslog severity levels (0–7) & SNMP monitoring, SSH device access, and QoS queuing/DSCP marking.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/network-address-translation-nat/26704-nat-faq-00.html',
+          studyLabel: 'Cisco Docs · NAT, DHCP, NTP & IP Services'
+        },
+        {
+          id: '5.0 Security Fundamentals',
+          weight: 15,
+          focus: 'Threats & hardening, extended ACLs, Layer 2 port security/DAI/DHCP snooping, AAA, VPNs',
+          summary: 'Introduces defense-in-depth from Layer 2 jacks to WAN perimeters. Covers CIA triad concepts, password/device hardening, top-down standard and extended IPv4 ACLs, Layer 2 defenses (Port-Security, DHCP Snooping, Dynamic ARP Inspection), RADIUS/TACACS+ AAA, WPA2/WPA3 wireless encryption, and site-to-site/remote-access IPsec VPNs.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
+          studyLabel: 'Cisco Docs · ACLs & Infrastructure Security'
+        },
+        {
+          id: '6.0 Automation and Programmability',
+          weight: 10,
+          focus: 'SDN/controller architecture, REST APIs, JSON, Ansible/Terraform, generative & predictive AI in NetOps',
+          summary: 'Explains how modern controller-led automation replaces fragile manual CLI repetition. Understand northbound/southbound SDN APIs (Cisco Catalyst Center), REST HTTP CRUD methods with JSON encoding, configuration-management tools (Ansible playbooks, Terraform) for idempotency, and how predictive/generative AI supports anomaly detection and NetOps workflows.',
+          studyUrl: 'https://developer.cisco.com/learning/tracks/devnet-beginner/',
+          studyLabel: 'Cisco DevNet · Programmability & Automation'
+        }
       ]
     },
     'v2.0': {
@@ -20,11 +62,46 @@
       label: '200-301 v2.0',
       window: 'Next revision · effective Feb 3, 2027 (troubleshoot-focused)',
       domains: [
-        { id: '1.0 Network Infrastructure and Connectivity', weight: 25, focus: 'Infrastructure topologies, IPv4/IPv6 subnetting, address translation & end-to-end connectivity diagnostics' },
-        { id: '2.0 Switching and Network Access', weight: 25, focus: 'Diagnose VLANs, trunk pruning, STP root election, LACP EtherChannel & Layer 2 port recovery' },
-        { id: '3.0 IP Routing', weight: 20, focus: 'Troubleshoot routing tables, IPv4/IPv6 static routes, single-area OSPF, FHRP failover & BGP peering' },
-        { id: '4.0 Network Services and Security', weight: 20, focus: 'Configure and diagnose DHCP, DNS, NTP, Syslog, ACLs, static PAT & certificate VPNs' },
-        { id: '5.0 AI and Network Operations and Management', weight: 10, focus: 'Intent-based automation, REST/JSON APIs, idempotent baselines & AI-assisted network operations' }
+        {
+          id: '1.0 Network Infrastructure and Connectivity',
+          weight: 25,
+          focus: 'Infrastructure topologies, IPv4/IPv6 subnetting, address translation & end-to-end connectivity diagnostics',
+          summary: 'Unifies physical/virtual network fundamentals with practical address translation and reachability troubleshooting. Focuses on validating host IPv4/IPv6 masks and gateways, diagnosing NAT/PAT overload mappings, interpreting packet paths across campus/cloud topologies, and isolating link- or transport-layer breaks.',
+          studyUrl: 'https://learningnetwork.cisco.com/s/ccna-exam-topics',
+          studyLabel: 'Cisco Learning Network · CCNA v2.0 Topics'
+        },
+        {
+          id: '2.0 Switching and Network Access',
+          weight: 25,
+          focus: 'Diagnose VLANs, trunk pruning, STP root election, LACP EtherChannel & Layer 2 port recovery',
+          summary: 'Prioritizes hands-on Layer 2 fault diagnosis across enterprise access and distribution switches. Focuses on repairing mismatched access VLANs, trunk allowed-VLAN lists and native VLANs, verifying Rapid PVST+ root bridges and blocked ports, fixing asymmetric LACP bundles, and recovering err-disabled ports.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/5234-5.html',
+          studyLabel: 'Cisco Docs · Switching, Trunks & STP Troubleshooting'
+        },
+        {
+          id: '3.0 IP Routing',
+          weight: 20,
+          focus: 'Troubleshoot routing tables, IPv4/IPv6 static routes, single-area OSPF, FHRP failover & BGP peering',
+          summary: 'Targets diagnostic mastery of Layer 3 forwarding and dynamic adjacencies. Covers identifying wrong or undersized static routes, resolving single-area OSPF area/network/passive-interface faults, validating HSRP/VRRP active gateway election, and verifying eBGP neighbor AS numbers and advertised prefixes.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/7039-1.html',
+          studyLabel: 'Cisco Docs · IP Routing, OSPF & BGP Diagnostics'
+        },
+        {
+          id: '4.0 Network Services and Security',
+          weight: 20,
+          focus: 'Configure and diagnose DHCP, DNS, NTP, Syslog, ACLs, static PAT & certificate VPNs',
+          summary: 'Combines critical IP services with perimeter enforcement and troubleshooting. Focuses on fixing DHCP pools/exclusions/relays, DNS resolvers, NTP peer reachability, Syslog severity traps, extended ACLs, DMZ static PAT publishing, and X.509 certificate trust for site-to-site VPNs.',
+          studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
+          studyLabel: 'Cisco Docs · Services, ACLs & VPN Reference'
+        },
+        {
+          id: '5.0 AI and Network Operations and Management',
+          weight: 10,
+          focus: 'Intent-based automation, REST/JSON APIs, idempotent baselines & AI-assisted network operations',
+          summary: 'Focuses on repeatable, telemetry-backed network operations at scale. Covers deploying standardized golden configuration baselines, working with REST APIs and JSON models, applying Ansible/Terraform idempotency, and using AI/ML anomaly baselining safely with human-in-the-loop verification.',
+          studyUrl: 'https://developer.cisco.com/learning/tracks/devnet-beginner/',
+          studyLabel: 'Cisco DevNet · AI NetOps & Automation'
+        }
       ]
     }
   };
@@ -270,6 +347,9 @@
         name: meta.id,
         weight: meta.weight,
         focus: meta.focus,
+        summary: meta.summary || meta.focus,
+        studyUrl: meta.studyUrl || '',
+        studyLabel: meta.studyLabel || '',
         missions,
         drills,
         labsDone,
@@ -438,7 +518,10 @@
                   <h3>${esc(group.name)}</h3>
                   <div class="ccna-progress"><i style="width:${group.pct}%"></i></div>
                   <p>${esc(group.focus)}</p>
-                  <span class="ccna-domain-link">Open domain →</span>
+                  <div class="ccna-domain-card-foot">
+                    <span class="ccna-domain-link">Notes &amp; labs →</span>
+                    ${group.studyUrl ? `<a class="ccna-study-link ccna-study-link-sm" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer" aria-label="In-depth study for ${esc(group.name)}: ${esc(group.studyLabel || 'Guide')}">Study guide ↗</a>` : ''}
+                  </div>
                 </article>`).join('')}
             </div>
           </section>
@@ -463,8 +546,8 @@
       root.querySelector('#ccnaLabs')?.addEventListener('click', () => showWorkspaceView('ccna-labs'));
       root.querySelectorAll('[data-open-domain]').forEach(card => {
         const openDomain = () => { selectedDomainFilter = card.dataset.openDomain; showWorkspaceView('ccna-domains'); };
-        card.addEventListener('click', openDomain);
-        card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDomain(); } });
+        card.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('a')) return; openDomain(); });
+        card.addEventListener('keydown', e => { if (e.target && e.target.closest && e.target.closest('a')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDomain(); } });
       });
       root.querySelector('[data-drill-next]')?.addEventListener('click', () => {
         const i = CCNA_DRILLS.findIndex(d => d.id === activeDashboardDrillId);
@@ -505,6 +588,13 @@
                 <p>${esc(group.focus)}</p>
               </div>
               <button type="button" class="btn sm" data-filter-labs-domain="${esc(group.id)}">Filter labs →</button>
+            </div>
+            <div class="ccna-domain-notes">
+              <div class="ccna-domain-notes-head">
+                <span class="ccna-kicker">Domain study notes</span>
+                ${group.studyUrl ? `<a class="ccna-study-link" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer">In-depth study: ${esc(group.studyLabel || 'Reference guide')} ↗</a>` : ''}
+              </div>
+              <p>${esc(group.summary || group.focus)}</p>
             </div>
             <div class="ccna-mission-grid">${group.missions.length ? group.missions.map(ccnaMissionCard).join('') : '<p class="dim">No simulator labs mapped to this domain yet.</p>'}</div>
             ${group.drills.length ? `<div class="ccna-subhead"><span class="ccna-kicker">Exam knowledge &amp; show-output checks</span><h3>Domain drills (${group.drillsCorrect}/${group.drillsTotal} mastered)</h3></div><div class="ccna-drill-grid">${group.drills.map(d => drillCardHtml(d, false)).join('')}</div>` : ''}
@@ -575,9 +665,38 @@
     return { renderCCNADashboard, renderCCNADomains, renderCCNALabs };
   }
 
+  const NETWORK_TIER_NOTES = {
+    t1: {
+      summary: 'Covers IPv4/IPv6 interface addressing, subnet masks, broadcast domains, Ethernet switching (MAC learning, VLANs, 802.1Q trunks, STP loop prevention), access port hardening, and reading syslogs/metrics to establish Layer 1–2 reachability.',
+      studyUrl: 'https://www.cisco.com/c/en/us/solutions/small-business/resource-center/networking/networking-basics.html',
+      studyLabel: 'Cisco Networking Basics & Layer 2 Switching'
+    },
+    t2: {
+      summary: 'Explains how packets cross subnets using default gateways, longest-prefix static routes, dynamic OSPFv2 adjacencies and cost metrics, and HSRP/VRRP gateway redundancy when links or primary routers fail.',
+      studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/7039-1.html',
+      studyLabel: 'Cisco Docs · IP Routing & OSPF Reference'
+    },
+    t3: {
+      summary: 'Connects essential network services (DHCP leasing & relay, DNS resolution, NAT/PAT) with perimeter firewalls, ASA zones, extended ACLs, and encrypted site-to-site/PKI VPNs so user traffic stays reliable and protected.',
+      studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
+      studyLabel: 'Cisco Docs · Services, ACLs & Firewall Hardening'
+    },
+    t4: {
+      summary: 'Builds large-scale engineering fluency: eBGP AS-path and prefix filtering, WAN redundancy, architecture design reviews, multi-fault outage triage, and building compliant topologies from written specifications.',
+      studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html',
+      studyLabel: 'Cisco Docs · BGP Best-Path & Enterprise Design'
+    },
+    t5: {
+      summary: 'Combines network diagnostics with Linux host operations under P1 incident command: weighing availability vs security tradeoffs, coordinating stakeholder status updates, and fixing cross-layer DNS/SSH/web outages.',
+      studyUrl: 'https://sre.google/sre-book/managing-incidents/',
+      studyLabel: 'Google SRE · Managing Incidents'
+    }
+  };
+
   global.createCCNAInterface = createCCNAInterface;
+  global.NETWORK_TIER_NOTES = NETWORK_TIER_NOTES;
   global.CCNA_BLUEPRINT = { CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, domainKeyFor, drillDomainFor, computeReadiness };
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { createCCNAInterface, CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, domainKeyFor, drillDomainFor, computeReadiness };
+    module.exports = { createCCNAInterface, CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, NETWORK_TIER_NOTES, domainKeyFor, drillDomainFor, computeReadiness };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

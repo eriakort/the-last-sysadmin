@@ -805,7 +805,17 @@ body.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#36
 .ccna-domain-weight{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(56,169,232,.14);border:1px solid rgba(56,169,232,.4);color:#8bd5ff;font:700 11px var(--f-mono,monospace)}
 .ccna-domain-clickable{cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s,transform .15s}
 .ccna-domain-clickable:hover,.ccna-domain-clickable:focus-visible{border-color:#5bb8ec;transform:translateY(-1px);outline:none}
-.ccna-domain-link{margin-top:auto;color:#78c7f5;font-size:12px;font-weight:600}
+.ccna-domain-link{color:#78c7f5;font-size:12px;font-weight:600}
+.ccna-domain-card-foot{margin-top:auto;padding-top:6px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ccna-domain-notes{background:rgba(14,31,37,.75);border:1px solid var(--line);border-left:3px solid #38a9e8;border-radius:10px;padding:12px 15px;display:grid;gap:7px}
+.ccna-domain-notes-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ccna-domain-notes p{margin:0;color:var(--ink);font-size:13px;line-height:1.55;max-width:92ch}
+.ccna-study-link{display:inline-flex;align-items:center;gap:4px;color:#8bd5ff;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(56,169,232,.35);background:rgba(56,169,232,.1);padding:4px 10px;border-radius:7px;transition:border-color .15s,background .15s}
+.ccna-study-link:hover,.ccna-study-link:focus-visible{border-color:#78c7f5;background:rgba(56,169,232,.2);text-decoration:underline;outline:none}
+.ccna-study-link-sm{padding:2px 8px;font-size:11px}
+.ct-notes{margin:6px 0 8px;font-size:12px;color:var(--muted)}
+.ct-notes summary{cursor:pointer;color:#78c7f5;font-weight:600;user-select:none}
+.ct-notes p{margin:6px 0 8px;line-height:1.5;color:var(--ink)}
 .ccna-hero-controls{margin-top:14px}.ccna-head-flex{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
 .ccna-ver-switch{display:inline-flex;gap:6px;flex-wrap:wrap;padding:4px;border-radius:10px;background:rgba(8,19,24,.55);border:1px solid #2b4a67}
 .ccna-ver-btn{text-align:left;background:transparent;border:1px solid transparent;color:var(--ink);border-radius:7px;padding:6px 11px;cursor:pointer;font:inherit;line-height:1.25}

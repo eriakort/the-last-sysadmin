@@ -69,6 +69,11 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(vSpec, `Missing blueprint version ${ver} for ${trackId}`);
     const weightSum = vSpec.domains.reduce((sum, d) => sum + d.weight, 0);
     assert(weightSum === 100, `${trackId}/${ver} domain weights must sum to 100, got ${weightSum}`);
+    for (const d of vSpec.domains) {
+      assert(typeof d.summary === 'string' && d.summary.length > 60, `${trackId}/${ver} domain ${d.id} missing summary notes`);
+      assert(typeof d.studyUrl === 'string' && d.studyUrl.startsWith('https://'), `${trackId}/${ver} domain ${d.id} missing https studyUrl`);
+      assert(typeof d.studyLabel === 'string' && d.studyLabel.length > 5, `${trackId}/${ver} domain ${d.id} missing studyLabel`);
+    }
 
     const validIds = new Set(vSpec.domains.map(d => d.id));
     for (const m of list) {
@@ -163,10 +168,12 @@ function testUI(trackId, list, expectedHeading, defaultDomainText, altVer, altDo
 
   ui.renderCCNADomains();
   assert(dom['#ccnaDomainsView']._html.includes(defaultDomainText), `${trackId} default domains view missing ${defaultDomainText}`);
+  assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('In-depth study:'), `${trackId} domains view missing study notes or link`);
   const altBtn = dom['#ccnaDomainsView'].querySelectorAll('[data-ccna-ver]').find(b => b.dataset.ccnaVer === altVer);
   altBtn.listeners.click[0]();
   assert(prog.examVersion === altVer, `${trackId} failed to switch version to ${altVer}`);
   assert(dom['#ccnaDomainsView']._html.includes(altDomainText), `${trackId} ${altVer} domains view missing ${altDomainText}`);
+  assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('https://'), `${trackId} ${altVer} domains view missing study notes or link`);
 
   ui.renderCCNALabs();
   const missionCardCount = (dom['#ccnaLabsView']._html.match(/data-ccna-mission="/g) || []).length;

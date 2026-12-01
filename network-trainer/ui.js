@@ -413,10 +413,12 @@ function renderOverview() {
     const capIdx = cap ? chapters.findIndex(c => c.id === cap.id) : -1;
     const status = s.complete ? 'complete' : (isActive ? 'active' : (s.done > 0 ? 'started' : 'upcoming'));
     const actionLabel = s.complete ? `Review Tier ${s.tier.order} →` : (s.done > 0 ? `Continue Tier ${s.tier.order} →` : `Start Tier ${s.tier.order} →`);
+    const tierNotes = (typeof window !== 'undefined' && window.NETWORK_TIER_NOTES && window.NETWORK_TIER_NOTES[s.tier.id]) || null;
     return `<article class="curriculum-tier tier-${status}">
       <div class="ct-head"><span class="ct-badge">Tier ${s.tier.order}</span><b>${esc(s.tier.name)}</b><span class="ct-count">${s.done}/${s.total}</span></div>
       <div class="ct-track"><i style="width:${pct}%"></i></div>
       <p class="ct-blurb">${esc(s.tier.blurb)}</p>
+      ${tierNotes ? `<details class="ct-notes"><summary>Domain summary &amp; study link</summary><p>${esc(tierNotes.summary)}</p><a class="ccna-study-link ccna-study-link-sm" href="${esc(tierNotes.studyUrl)}" target="_blank" rel="noopener noreferrer">In-depth study: ${esc(tierNotes.studyLabel)} ↗</a></details>` : ''}
       <button type="button" class="ct-capstone ${s.capstoneDone ? 'cap-done' : ''}" data-tier-mission="${capIdx}" title="Open capstone mission">${s.capstoneDone ? '✓' : '◍'} Capstone: ${esc(cap ? cap.title : s.tier.capstone)}</button>
       ${targetIdx >= 0 ? `<div class="ct-actions"><button type="button" class="btn sm ${isActive ? 'primary' : ''}" data-tier-mission="${targetIdx}">${actionLabel}</button></div>` : ''}
     </article>`;

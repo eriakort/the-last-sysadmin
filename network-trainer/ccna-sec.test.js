@@ -58,6 +58,11 @@ for (const ver of versions) {
   assert(vSpec, `Missing blueprint version ${ver} for ccna-sec`);
   const weightSum = vSpec.domains.reduce((sum, d) => sum + d.weight, 0);
   assert(weightSum === 100, `ccna-sec/${ver} domain weights must sum to 100, got ${weightSum}`);
+  for (const d of vSpec.domains) {
+    assert(typeof d.summary === 'string' && d.summary.length > 60, `ccna-sec/${ver} domain ${d.id} missing summary notes`);
+    assert(typeof d.studyUrl === 'string' && d.studyUrl.startsWith('https://'), `ccna-sec/${ver} domain ${d.id} missing https studyUrl`);
+    assert(typeof d.studyLabel === 'string' && d.studyLabel.length > 5, `ccna-sec/${ver} domain ${d.id} missing studyLabel`);
+  }
 
   const validIds = new Set(vSpec.domains.map(d => d.id));
   for (const m of ccnaSecurityChapters) {
@@ -149,10 +154,12 @@ assert(prog.xp === 25 && saveCalls === prevSaves + 1, 'ccna-sec repeat drill mus
 
 ui.renderCCNADomains();
 assert(dom['#ccnaDomainsView']._html.includes('5.0 Cisco Firewall Technologies'), 'Default domains view missing 5.0 Cisco Firewall Technologies');
+assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('In-depth study:'), 'ccna-sec domains view missing study notes or link');
 const altBtn = dom['#ccnaDomainsView'].querySelectorAll('[data-ccna-ver]').find(b => b.dataset.ccnaVer === 'iins-practical');
 altBtn.listeners.click[0]();
 assert(prog.examVersion === 'iins-practical', 'Failed to switch version to iins-practical');
 assert(dom['#ccnaDomainsView']._html.includes('1.0 Perimeter &amp; Firewall Defense'), 'Practical view missing 1.0 Perimeter & Firewall Defense');
+assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('https://'), 'Practical domains view missing study notes or link');
 
 ui.renderCCNALabs();
 const missionCardCount = (dom['#ccnaLabsView']._html.match(/data-ccna-mission="/g) || []).length;
