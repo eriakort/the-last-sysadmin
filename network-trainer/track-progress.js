@@ -3,8 +3,10 @@
   global.createTrackProgressStore = function (trackId, getChapters) {
     const ACTIVE_TRACK_ID = trackId;
     const chapters = getChapters();
+    const TRACK_KEYS = { ccna: 'nettrainer-ccna', 'ccnp-ent': 'nettrainer-ccnp-ent', 'ccnp-sec': 'nettrainer-ccnp-sec' };
+    const trackKey = TRACK_KEYS[ACTIVE_TRACK_ID] || 'nettrainer-network';
 function loadProg() {
-  const key = ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network';
+  const key = trackKey;
   try {
     const legacy = JSON.parse(localStorage.getItem('nettrainer') || '{}');
     // Preserve pre-split CCNA completions before the Network Sysadmin compatibility
@@ -22,6 +24,8 @@ function loadProg() {
       const done = Object.fromEntries(Object.entries(legacy.done || {}).filter(([id, value]) => ids.has(id) && value));
       const ticketIds = new Set(chapters.map((m, i) => (m.ticket && m.ticket.id) || ('NET-' + String(i + 1).padStart(4, '0'))));
       p = { done, xp: Object.keys(done).length * 100, theme: legacy.theme || '', journal: [], configArchives: [], tickets: Object.fromEntries(Object.entries(legacy.tickets || {}).filter(([id]) => ticketIds.has(id))), changes: [], designAcademy: {}, automationWorkshop: {}, changeSequence: 0 };
+    } else if (TRACK_KEYS[ACTIVE_TRACK_ID]) {
+      p = { done: {}, xp: 0, theme: legacy.theme || '', journal: [], configArchives: [], tickets: {}, changes: [], designAcademy: {}, automationWorkshop: {}, changeSequence: 0 };
     } else p = legacy;
 
     if (ACTIVE_TRACK_ID === 'network') {
@@ -41,13 +45,13 @@ function loadProg() {
         tickets: { ...tickets, ...(p.tickets || {}) }
       };
     }
-    return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0, ccnaVersion: p.ccnaVersion === 'v2.0' ? 'v2.0' : 'v1.1', ccnaDrills: p.ccnaDrills && typeof p.ccnaDrills === 'object' ? p.ccnaDrills : {} };
-  } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {}, ccnaVersion: 'v1.1', ccnaDrills: {} }; }
+    return { done: p.done || {}, xp: p.xp || 0, theme: p.theme || '', journal: Array.isArray(p.journal) ? p.journal : [], configArchives: Array.isArray(p.configArchives) ? p.configArchives : [], tickets: p.tickets && typeof p.tickets === 'object' ? p.tickets : {}, changes: Array.isArray(p.changes) ? p.changes : [], designAcademy: p.designAcademy && typeof p.designAcademy === 'object' ? p.designAcademy : {}, automationWorkshop: p.automationWorkshop && typeof p.automationWorkshop === 'object' ? p.automationWorkshop : {}, changeSequence: Number(p.changeSequence) || 0, ccnaVersion: p.ccnaVersion === 'v2.0' ? 'v2.0' : 'v1.1', ccnaDrills: p.ccnaDrills && typeof p.ccnaDrills === 'object' ? p.ccnaDrills : {}, examVersion: typeof p.examVersion === 'string' ? p.examVersion : '', examDrills: p.examDrills && typeof p.examDrills === 'object' ? p.examDrills : {} };
+  } catch (e) { return { done: {}, xp: 0, theme: '', journal: [], tickets: {}, ccnaVersion: 'v1.1', ccnaDrills: {}, examVersion: '', examDrills: {} }; }
 }
 function saveProg(progress) {
   try {
     const serialized = JSON.stringify(progress);
-    localStorage.setItem(ACTIVE_TRACK_ID === 'ccna' ? 'nettrainer-ccna' : 'nettrainer-network', serialized);
+    localStorage.setItem(trackKey, serialized);
     if (ACTIVE_TRACK_ID === 'network') localStorage.setItem('nettrainer', serialized);
   } catch (e) {}
 }
