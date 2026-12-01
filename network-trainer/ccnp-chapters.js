@@ -18,7 +18,8 @@
         up: true,
         ...(x.v != null ? { vlan: x.v, accessVlan: x.v } : {}),
         ...(x.mode ? { mode: x.mode } : {}),
-        ...(x.allowedVlans ? { allowedVlans: x.allowedVlans } : {})
+        ...(x.allowedVlans ? { allowedVlans: x.allowedVlans } : {}),
+        ...(x.channelGroup != null ? { channelGroup: x.channelGroup, channelMode: x.channelMode || 'active' } : {})
       }])),
       ...extra
     });
@@ -825,6 +826,570 @@
           ['r1', 'ntp server 10.80.2.10'], ['r1', 'logging host 10.80.2.10'],
           ['r1', 'logging trap informational'], ['r1', 'ip name-server 10.80.2.10'], ['r1', 'end'], ['r1', 'write memory']
         ]
+      },
+
+      {
+        id: 'ccnp-ent-vrrp-uplink-blackhole',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 1.0 Architecture',
+        domain: '1.0 Architecture',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Resolve VRRP gateway blackhole after upstream link loss',
+        story: 'Incident postmortem pattern (DC First-Hop Blackhole): r1 serves virtual gateway 10.21.0.1 for VLAN 20 at priority 110, while r2 sits at priority 100. When r1 eth1 failed upstream, r1 kept advertising priority 110 and remained VRRP Master because interface tracking and backup preemption were omitted—blackholing all branch traffic despite a healthy r2 path.',
+        objective: 'Configure VRRP group 20 tracking on r1 eth0 (`vrrp 20 track eth1 decrement 30`) and enable preempt on r2 eth0 (`vrrp 20 preempt`), failing r2 cleanly into Master and restoring h1 -> app reachability.',
+        ticket: {
+          id: 'CCNP-ENT-013',
+          from: 'Enterprise Core TAC · FHRP Blackhole',
+          priority: 'P1',
+          symptom: 'Branch hosts lose application reachability after r1 WAN failure because VRRP never hands Master ownership to r2.'
+        },
+        diagnose: {
+          q: 'Why did r1 remain VRRP Master even after its upstream interface eth1 went physically down?',
+          options: [
+            'Without interface tracking on r1 eth0, r1 kept priority 110 above r2 (100), preventing failover to the healthy standby gateway',
+            'VRRP requires RIPv2 advertisements before lowering Master priority',
+            'Backup routers ignore VRRP virtual IP 10.21.0.1 unless HSRP is enabled on the same interface'
+          ],
+          answer: 0,
+          because: 'VRRP tracks only the LAN interface state unless explicit object/interface tracking (`vrrp <grp> track <if> decrement <n>`) lowers Master priority below the Backup.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show vrrp brief` and `show ip interface brief` on r1 and r2 (note r1 eth1 is DOWN).',
+          'On r1 `interface eth0`: run `vrrp 20 track eth1 decrement 30`.',
+          'On r2 `interface eth0`: confirm `vrrp 20 preempt` is active, then verify `show vrrp` and ping `app` from `h1`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.21.0.10', 24, '10.21.0.1'),
+            app: SRV('app', '10.51.0.10', 24, '10.51.0.1', { 443: 'https' }),
+            r1: R('r1', 'router', {
+              eth0: iface('10.21.0.2', 24, { vrrp: { group: 20, virtualIp: ip('10.21.0.1'), priority: 110, preempt: true, track: [] } }),
+              eth1: { ip: ip('10.21.12.1'), mask: 30, up: false }
+            }, [{ dest: ip('10.51.0.0'), mask: 24, via: ip('10.21.12.2') }]),
+            r2: R('r2', 'router', {
+              eth0: iface('10.21.0.3', 24, { vrrp: { group: 20, virtualIp: ip('10.21.0.1'), priority: 100, preempt: false, track: [] } }),
+              eth1: iface('10.21.12.2', 30),
+              eth2: iface('10.51.0.1', 24)
+            }, [{ dest: ip('10.21.0.0'), mask: 24, via: ip('10.21.12.1') }]),
+            sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r2', 'eth0', 'sw1', 'p3'),
+            L('r1', 'eth1', 'r2', 'eth1'), L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth2', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'vrrp_state', dev: 'r1', iface: 'eth0', state: 'Backup' },
+          { type: 'vrrp_state', dev: 'r2', iface: 'eth0', state: 'Master' },
+          { type: 'reachable', a: 'h1', b: 'app' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'],
+          ['r1', 'vrrp 20 track eth1 decrement 30'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'],
+          ['r2', 'vrrp 20 preempt'], ['r2', 'end'],
+          ['h1', 'ping 10.51.0.10']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-gre-recursive-underlay',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
+        enarsiDomain: '2.0 VPN Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Recover GRE overlay after underlay route & key drift',
+        story: 'Hybrid cloud outage report (TAC Tunnel Postmortem): a change window pushed a stale underlay next-hop on r1 (203.0.113.0/30 pointing toward unreachable 198.51.100.6), omitted the overlay route into tun0, and rotated the GRE key on r2 without updating r1.',
+        objective: 'Repair r1 underlay routing (`203.0.113.0/30 via 198.51.100.2`), steer 10.70.2.0/24 across `tun0`, align `ip tunnel key tun0 gre-core` on r2, and confirm tunnel UP + h1 -> app reachability.',
+        ticket: {
+          id: 'CCNP-ENT-014',
+          from: 'Hybrid Cloud Engineering · Overlay TAC',
+          priority: 'P1',
+          symptom: 'GRE overlay tun0 reports DOWN and site-to-site private traffic drops across ISP transit.'
+        },
+        diagnose: {
+          q: 'Why does tun0 stay DOWN even after fixing the tunnel authentication key on one end?',
+          options: [
+            'The GRE underlay route on r1 points to an unreachable next-hop, preventing endpoint packets from reaching 203.0.113.1',
+            'GRE overlays require Layer 2 trunking between r1 and r2',
+            'Hosts on 10.70.1.0/24 must run BGP directly'
+          ],
+          answer: 0,
+          because: 'Every overlay tunnel depends on a valid underlay path between tunnel source/destination IPs, matching authentication keys, and routes steering private subnets into `tun0`.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `ip route` and `ip tunnel` on r1 and r2.',
+          'On r1: `ip route replace 203.0.113.0/30 via 198.51.100.2` and `ip route add 10.70.2.0/24 dev tun0`.',
+          'On r2: `ip tunnel key tun0 gre-core` to match r1.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.70.1.10', 24, '10.70.1.1'),
+            app: SRV('app', '10.70.2.10', 24, '10.70.2.1', { 443: 'https' }),
+            r1: R('r1', 'router', {
+              eth0: iface('10.70.1.1', 24),
+              eth1: iface('198.51.100.1', 30),
+              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'gre-core' }
+            }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.6') }]),
+            r2: R('r2', 'router', {
+              eth0: iface('10.70.2.1', 24),
+              eth1: iface('203.0.113.1', 30),
+              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'STALE-KEY', remote: { net: ip('10.70.1.0'), prefix: 24 } }
+            }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
+            isp: R('isp', 'router', { eth0: iface('198.51.100.2', 30), eth1: iface('203.0.113.2', 30) }),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1'),
+            L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'vpn_up', dev: 'r1', iface: 'tun0' },
+          { type: 'reachable', a: 'h1', b: 'app' }
+        ],
+        solution: [
+          ['r1', 'ip route replace 203.0.113.0/30 via 198.51.100.2'],
+          ['r1', 'ip route add 10.70.2.0/24 dev tun0'],
+          ['r2', 'ip tunnel key tun0 gre-core'],
+          ['h1', 'ping app']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-stp-root-hijack',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Remediate STP root bridge hijack on campus access switch',
+        story: 'Real-world Campus L2 Postmortem: during switch staging, access switch sw3 retained priority 4096 on VLAN 30. sw3 hijacked Root Bridge ownership from core1, forcing VLAN 30 core traffic to hairpin through an edge switch and blocking the direct core1<->core2 trunk.',
+        objective: 'Elect core1 as VLAN 30 root bridge (`spanning-tree vlan 30 priority 0`), normalize sw3 priority (`32768`), verify `stp_root` on core1, `stp_blocked` on sw3/p2, and reachability between h1 and srv.',
+        ticket: {
+          id: 'CCNP-ENT-015',
+          from: 'Campus Switching · STP Incident',
+          priority: 'P1',
+          symptom: 'Direct core switch trunk blocks while edge switch sw3 becomes the spanning-tree root for VLAN 30.'
+        },
+        diagnose: {
+          q: 'Why does an edge switch with bridge priority 4096 force traffic away from the core distribution link?',
+          options: [
+            'Lower bridge priority wins STP root election, causing the direct non-root core-to-core link to block to remain loop-free',
+            'STP selects the switch with the highest priority number as root',
+            'Trunk links shut down automatically when multiple switches share VLAN 30'
+          ],
+          answer: 0,
+          because: 'STP always elects the lowest bridge ID (priority + MAC). Setting core1 priority lower than 4096 (e.g., 0) anchors root forwarding in the core and moves the alternate-port block cleanly to edge port sw3/p2.'
+        },
+        console: 'core1',
+        hints: [
+          'Run `show spanning-tree vlan 30` on core1 and sw3 to see who won the root election.',
+          'Configure `spanning-tree vlan 30 priority 0` on core1 and `spanning-tree vlan 30 priority 32768` on sw3.',
+          'Confirm sw3/p2 enters blocking state while h1 reaches srv.'
+        ],
+        build: () => {
+          const trunk = { n: '', mode: 'trunk', allowedVlans: [1, 30] };
+          return {
+            devices: {
+              h1: H('h1', '10.30.0.10', 24),
+              srv: SRV('srv', '10.30.0.20', 24, null, { 443: 'https' }),
+              core1: SW('core1', [{ n: 'p1', v: 30, mode: 'access' }, { ...trunk, n: 'p2' }, { ...trunk, n: 'p3' }], { vlans: [1, 30], stpPriorities: { 30: 8192 } }),
+              core2: SW('core2', [{ n: 'p1', v: 30, mode: 'access' }, { ...trunk, n: 'p2' }, { ...trunk, n: 'p3' }], { vlans: [1, 30], stpPriorities: { 30: 16384 } }),
+              sw3: SW('sw3', [{ ...trunk, n: 'p1' }, { ...trunk, n: 'p2' }], { vlans: [1, 30], stpPriorities: { 30: 4096 } })
+            },
+            links: [
+              L('h1', 'eth0', 'core1', 'p1'),
+              L('srv', 'eth0', 'core2', 'p1'),
+              L('core1', 'p2', 'core2', 'p2'),
+              L('core1', 'p3', 'sw3', 'p1'),
+              L('core2', 'p3', 'sw3', 'p2')
+            ]
+          };
+        },
+        success: [
+          { type: 'stp_root', dev: 'core1', vlan: 30, root: 'core1' },
+          { type: 'stp_blocked', dev: 'sw3', port: 'p2', vlan: 30 },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['core1', 'spanning-tree vlan 30 priority 0'],
+          ['sw3', 'spanning-tree vlan 30 priority 32768'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-lacp-asymmetric-bundle',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Repair half-configured LACP EtherChannel & trunk allow-list',
+        story: 'Cisco TAC EtherChannel Outage Pattern: after hardware replacement on dist2, port-channel 5 was built only on dist1 while dist2 member links remained unbundled with VLAN 40 stripped from the trunk allow-list—degrading redundancy and isolating VLAN 40 hosts.',
+        objective: 'Bundle dist2 p2 and p3 into `channel-group 5 mode active`, allow VLANs `1,40` on dist2 trunk members p2 and p3, and verify Port-Channel 5 UP plus h1 -> srv reachability.',
+        ticket: {
+          id: 'CCNP-ENT-016',
+          from: 'Distribution Switching · LACP Incident',
+          priority: 'P1',
+          symptom: 'show etherchannel summary shows Po5 suspended/down on dist2 and VLAN 40 endpoints fail across the uplink.'
+        },
+        diagnose: {
+          q: 'Why does dist1 Port-Channel 5 fail to form cleanly with dist2?',
+          options: [
+            'LACP bundling requires matching channel-group membership and identical trunk allowed VLANs on both ends of the links',
+            'EtherChannel forbids more than one link between two switches',
+            'VLAN 40 cannot traverse active LACP trunks'
+          ],
+          answer: 0,
+          because: 'Both sides must configure `channel-group 5 mode active` and consistent trunk VLAN allow-lists before LACP aggregates the links and forwards VLAN 40.'
+        },
+        console: 'dist2',
+        hints: [
+          'Check `show etherchannel summary` and `show interfaces trunk` on dist1 and dist2.',
+          'On dist2 enter `interface p2` and `interface p3`, configuring `switchport trunk allowed vlan 1,40` and `channel-group 5 mode active`.',
+          'Re-check `show etherchannel summary` and ping `srv` from `h1`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.40.1.10', 24),
+            srv: SRV('srv', '10.40.1.20', 24, null, { 443: 'https' }),
+            dist1: SW('dist1', [
+              { n: 'p1', v: 40, mode: 'access' },
+              { n: 'p2', mode: 'trunk', allowedVlans: [1, 40], channelGroup: 5, channelMode: 'active' },
+              { n: 'p3', mode: 'trunk', allowedVlans: [1, 40], channelGroup: 5, channelMode: 'active' }
+            ], { vlans: [1, 40] }),
+            dist2: SW('dist2', [
+              { n: 'p1', v: 40, mode: 'access' },
+              { n: 'p2', mode: 'trunk', allowedVlans: [1] },
+              { n: 'p3', mode: 'trunk', allowedVlans: [1] }
+            ], { vlans: [1, 40] })
+          },
+          links: [
+            L('h1', 'eth0', 'dist1', 'p1'),
+            L('srv', 'eth0', 'dist2', 'p1'),
+            L('dist1', 'p2', 'dist2', 'p2'),
+            L('dist1', 'p3', 'dist2', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'etherchannel_up', dev: 'dist1', group: 5 },
+          { type: 'etherchannel_up', dev: 'dist2', group: 5 },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['dist2', 'enable'], ['dist2', 'configure terminal'],
+          ['dist2', 'interface p2'], ['dist2', 'switchport trunk allowed vlan 1,40'], ['dist2', 'channel-group 5 mode active'], ['dist2', 'exit'],
+          ['dist2', 'interface p3'], ['dist2', 'switchport trunk allowed vlan 1,40'], ['dist2', 'channel-group 5 mode active'], ['dist2', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ospf-area-partition',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Heal OSPF Area 0 partition & passive transit link fault',
+        story: 'Core OSPF Outage Postmortem: an emergency script intended to silence LAN hellos accidentally ran `passive-interface eth0` on transit interface r2/eth0 and placed transit prefix 10.12.0.0/30 into Area 1 instead of Area 0—isolating all remote branch networks.',
+        objective: 'On r2, remove `passive-interface eth0`, move 10.12.0.0/30 from Area 1 into Area 0, enable `passive-interface eth1` (user LAN), and confirm OSPF FULL adjacency plus h1 -> srv reachability.',
+        ticket: {
+          id: 'CCNP-ENT-017',
+          from: 'Core Routing · OSPF Partition',
+          priority: 'P1',
+          symptom: 'show ip ospf neighbor on r1 shows no peer and branch subnet 10.22.0.0/24 disappeared from core routing tables.'
+        },
+        diagnose: {
+          q: 'Which two OSPF misconfigurations on r2 are simultaneously preventing neighbor formation with r1?',
+          options: [
+            'r2 eth0 is configured as passive-interface AND assigned to Area 1 while r1 uses Area 0',
+            'r1 and r2 share the same OSPF process ID',
+            'OSPF cannot route /30 transit links'
+          ],
+          answer: 0,
+          because: 'OSPF adjacencies require matching area IDs and active (non-passive) Hello transmission on the shared transit interface.'
+        },
+        console: 'r2',
+        hints: [
+          'Inspect `show running-config` and `show ip ospf interface brief` on r2.',
+          'In `router ospf 10` on r2: `no passive-interface eth0`, `no network 10.12.0.0 0.0.0.3 area 1`, `network 10.12.0.0 0.0.0.3 area 0`.',
+          'Also mark user LAN `passive-interface eth1` cleanly.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.11.0.10', 24, '10.11.0.1'),
+            srv: SRV('srv', '10.22.0.10', 24, '10.22.0.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.11.0.1', 24, { ospf: '0' }), eth1: iface('10.12.0.1', 30, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.11.0.0'), wildcard: ip('0.0.0.255'), area: '0' },
+                  { address: ip('10.12.0.0'), wildcard: ip('0.0.0.3'), area: '0' }
+                ]
+              }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.12.0.2', 30, { ospf: '1' }), eth1: iface('10.22.0.1', 24, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.12.0.0'), wildcard: ip('0.0.0.3'), area: '1' },
+                  { address: ip('10.22.0.0'), wildcard: ip('0.0.0.255'), area: '0' }
+                ]
+              }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth0'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'ospf_route', dev: 'r1', cidr: '10.22.0.0/24' },
+          { type: 'ospf_route', dev: 'r2', cidr: '10.11.0.0/24' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 10'],
+          ['r2', 'no passive-interface eth0'], ['r2', 'passive-interface eth1'],
+          ['r2', 'no network 10.12.0.0 0.0.0.3 area 1'],
+          ['r2', 'network 10.12.0.0 0.0.0.3 area 0'], ['r2', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-bgp-hijack-filter',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Filter leaked bogon/partner prefix via inbound eBGP policy',
+        story: 'BGP Route Leak Incident Report: upstream transit peer isp (AS 65200) mistakenly leaked internal test range 172.31.99.0/24 alongside legitimate SaaS block 192.0.2.0/24 into enterprise router edge (AS 65100), violating RPKI/prefix hygiene.',
+        objective: 'Create inbound prefix-list `ISP-IN` on edge permitting `192.0.2.0/24` and denying `172.31.99.0/24`, attach it inbound to peer `203.0.113.1`, and confirm `172.31.99.0/24` is filtered while SaaS reachability holds.',
+        ticket: {
+          id: 'CCNP-ENT-018',
+          from: 'WAN Security · BGP Route Hygiene',
+          priority: 'P1',
+          symptom: 'edge BGP table shows leaked RFC 1918 prefix 172.31.99.0/24 received from external peer 203.0.113.1.'
+        },
+        diagnose: {
+          q: 'How should edge protect its internal routing table from peer prefix leaks while keeping legitimate SaaS routes?',
+          options: [
+            'Attach an inbound BGP prefix-list on neighbor 203.0.113.1 that denies 172.31.99.0/24 and permits 192.0.2.0/24',
+            'Shut down eth0 facing internal users',
+            'Advertise 0.0.0.0/0 outward without filtering inbound updates'
+          ],
+          answer: 0,
+          because: 'Strict inbound per-neighbor prefix-lists drop leaked bogons/internal prefixes before they pollute the enterprise BGP RIB and forwarding table.'
+        },
+        console: 'edge',
+        hints: [
+          'Inspect `show ip bgp` on edge to observe both 172.31.99.0/24 and 192.0.2.0/24.',
+          'Run `bgp prefix-list ISP-IN seq 10 deny 172.31.99.0/24` and `bgp prefix-list ISP-IN seq 20 permit 192.0.2.0/24`.',
+          'Attach with `bgp neighbor 203.0.113.1 prefix-list ISP-IN in` and re-check `show ip bgp`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.90.1.10', 24, '10.90.1.1'),
+            saas: SRV('saas', '192.0.2.10', 24, '192.0.2.1', { 443: 'https' }),
+            edge: Object.assign(R('edge', 'router', { eth0: iface('10.90.1.1', 24), eth1: iface('203.0.113.2', 30) }), {
+              bgp: { asn: 65100, neighbors: [{ ip: ip('203.0.113.1'), remoteAs: 65200 }], networks: ['10.90.1.0/24'], prefixLists: {} }
+            }),
+            isp: Object.assign(R('isp', 'router', { eth0: iface('203.0.113.1', 30), eth1: iface('192.0.2.1', 24) }, [{ dest: ip('172.31.99.0'), mask: 24, via: ip('192.0.2.10') }]), {
+              bgp: { asn: 65200, neighbors: [{ ip: ip('203.0.113.2'), remoteAs: 65100 }], networks: ['192.0.2.0/24', '172.31.99.0/24'], prefixLists: {} }
+            })
+          },
+          links: [
+            L('h1', 'eth0', 'edge', 'eth0'),
+            L('edge', 'eth1', 'isp', 'eth0'),
+            L('isp', 'eth1', 'saas', 'eth0')
+          ]
+        }),
+        success: [
+          { type: 'bgp_session', dev: 'edge', peer: 'isp' },
+          { type: 'bgp_route', dev: 'edge', cidr: '192.0.2.0/24' },
+          { type: 'bgp_route_absent', dev: 'edge', cidr: '172.31.99.0/24' },
+          { type: 'reachable', a: 'h1', b: 'saas' }
+        ],
+        solution: [
+          ['edge', 'enable'],
+          ['edge', 'bgp prefix-list ISP-IN seq 10 deny 172.31.99.0/24'],
+          ['edge', 'bgp prefix-list ISP-IN seq 20 permit 192.0.2.0/24'],
+          ['edge', 'bgp neighbor 203.0.113.1 prefix-list ISP-IN in'],
+          ['h1', 'ping saas']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-dhcp-exhaustion-relay',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Recover branch from DHCP pool starvation & stale relay IP',
+        story: 'Branch DHCP Starvation Postmortem: clients in 10.82.1.0/24 dropped to APIPA after two compounding mistakes—r1 eth0 holds an obsolete `ip helper-address 10.82.2.99` and core DHCP server r2 mistakenly excluded the entire `10.82.1.1 10.82.1.254` block.',
+        objective: 'Point r1 eth0 `ip helper-address` to `10.82.2.1`, remove the full-subnet exclusion on r2 (leaving `.1 - .9` reserved), renew `h1` with `dhclient eth0`, and verify lease, DNS lookup, and app reachability.',
+        ticket: {
+          id: 'CCNP-ENT-019',
+          from: 'Infrastructure Services · DHCP Outage',
+          priority: 'P1',
+          symptom: 'Workstations receive no DHCP offers and central DHCP bindings stay empty.'
+        },
+        diagnose: {
+          q: 'Why does renewing h1 fail even before the subnet reaches 250 hosts?',
+          options: [
+            'r1 relays requests to non-existent 10.82.2.99 AND r2 excluded 10.82.1.1–10.82.1.254, exhausting every assignable lease',
+            'DHCP relays require BGP peering with workstations',
+            'Excluded ranges only affect IPv6 hosts'
+          ],
+          answer: 0,
+          because: 'Both the relay target IP on r1 and available un-excluded lease capacity in the r2 DHCP pool must be accurate for DORA exchanges to succeed.'
+        },
+        console: 'r1',
+        hints: [
+          'Run `show running-config` and `show ip dhcp pool` on r1 and r2.',
+          'On r1 `interface eth0`: `ip helper-address 10.82.2.1`. On r2: `no ip dhcp excluded-address 10.82.1.1 10.82.1.254`, then `ip dhcp excluded-address 10.82.1.1 10.82.1.9`.',
+          'Run `dhclient eth0` on `h1` and verify `ping app`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', null, 24),
+            app: Object.assign(SRV('app', '10.82.2.10', 24, '10.82.2.1', { 443: 'https', 53: 'dns' }), { dns: { 'portal.branch.local': ip('10.82.2.10') } }),
+            r1: R('r1', 'router', { eth0: iface('10.82.1.1', 24, { helperAddress: ip('10.82.2.99') }), eth1: iface('10.82.12.1', 30) }, [{ dest: ip('10.82.2.0'), mask: 24, via: ip('10.82.12.2') }]),
+            r2: Object.assign(R('r2', 'router', { eth0: iface('10.82.12.2', 30), eth1: iface('10.82.2.1', 24) }, [{ dest: ip('10.82.1.0'), mask: 24, via: ip('10.82.12.1') }]), {
+              services: { 67: 'dhcp' },
+              dhcp: {
+                name: 'BRANCH',
+                network: { net: ip('10.82.1.0'), prefix: 24 },
+                defaultRouter: ip('10.82.1.1'),
+                dnsServer: ip('10.82.2.10'),
+                excluded: [{ start: ip('10.82.1.1'), end: ip('10.82.1.254') }],
+                bindings: {}
+              }
+            }),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth0'),
+            L('app', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'dhcp_lease', dev: 'h1', iface: 'eth0', cidr: '10.82.1.0/24' },
+          { type: 'resolves', dev: 'h1', name: 'portal.branch.local', ip: '10.82.2.10' },
+          { type: 'reachable', a: 'h1', b: 'app' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth0'],
+          ['r1', 'ip helper-address 10.82.2.1'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'no ip dhcp excluded-address 10.82.1.1 10.82.1.254'],
+          ['r2', 'ip dhcp excluded-address 10.82.1.1 10.82.1.9'], ['r2', 'end'],
+          ['h1', 'dhclient eth0'], ['h1', 'ping app']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-automation-cicd-rollback',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
+        domain: '6.0 Automation and Artificial Intelligence',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Remediate failed CI/CD NetOps pipeline drift on core router',
+        story: 'Real-world NetOps Pipeline Postmortem: an automated template push partially ran against r1 before timing out—leaving eth1 shutdown, OSPF transit missing, and assurance telemetry pointed at stale host 10.85.2.99. Roll forward the idempotent golden intent manually to restore operations.',
+        objective: 'Bring up r1 eth1 (`no shutdown`), align OSPF area 0 transit (`10.85.12.0/30`), point NTP and Syslog (`trap informational`) on r1 to assurance server `10.85.2.10`, save config (`write memory`), and verify end-to-end reachability.',
+        ticket: {
+          id: 'CCNP-ENT-020',
+          from: 'NetOps Automation · Drift Alert',
+          priority: 'P1',
+          symptom: 'CI/CD deployment left r1 partially configured with downed WAN uplink and missing OSPF/NTP/Syslog baseline.'
+        },
+        diagnose: {
+          q: 'Why did partial playbook execution break both forwarding and telemetry on r1?',
+          options: [
+            'Non-atomic push disabled eth1 and replaced NTP/Syslog targets while omitting the OSPF transit network statement',
+            'Writing startup-config clears OSPF neighbor tables',
+            'NTP requires port-security on eth1'
+          ],
+          answer: 0,
+          because: 'Non-transactional config pushes cause drift when interrupted mid-template; restoring the complete idempotent state requires interface recovery, routing alignment, and telemetry convergence.'
+        },
+        console: 'r1',
+        hints: [
+          'Bring r1 eth1 up (`no shutdown`) and check `show running-config` on r1.',
+          'Under `router ospf 30`: add `network 10.85.12.0 0.0.0.3 area 0`.',
+          'Update `no ntp server 10.85.2.99` -> `ntp server 10.85.2.10` and `no logging host 10.85.2.99` -> `logging host 10.85.2.10`, `logging trap informational`, then `write memory`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.85.1.10', 24, '10.85.1.1'),
+            ops_srv: Object.assign(SRV('ops_srv', '10.85.2.10', 24, '10.85.2.1', { 123: 'ntp', 514: 'syslog', 443: 'https' }), {
+              ntp: { master: true, stratum: 2 },
+              syslogCollector: true
+            }),
+            r1: Object.assign(R('r1', 'router', { eth0: iface('10.85.1.1', 24, { ospf: '0' }), eth1: { ip: ip('10.85.12.1'), mask: 30, up: false } }), {
+              ospf: {
+                processId: 30, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+                networks: [{ address: ip('10.85.1.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+              },
+              ntp: { servers: [ip('10.85.2.99')] },
+              syslog: { hosts: [ip('10.85.2.99')], severity: 3, enabled: true, local: [], forwarded: 0 }
+            }),
+            r2: Object.assign(R('r2', 'router', { eth0: iface('10.85.2.1', 24, { ospf: '0' }), eth1: iface('10.85.12.2', 30, { ospf: '0' }) }), {
+              ospf: {
+                processId: 30, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.85.12.0'), wildcard: ip('0.0.0.3'), area: '0' },
+                  { address: ip('10.85.2.0'), wildcard: ip('0.0.0.255'), area: '0' }
+                ]
+              }
+            }),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth1'),
+            L('ops_srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'ospf_route', dev: 'r1', cidr: '10.85.2.0/24' },
+          { type: 'ntp_sync', dev: 'r1' },
+          { type: 'syslog_received', collector: 'ops_srv', source: 'r1' },
+          { type: 'reachable', a: 'h1', b: 'ops_srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth1'], ['r1', 'no shutdown'], ['r1', 'exit'],
+          ['r1', 'router ospf 30'], ['r1', 'network 10.85.12.0 0.0.0.3 area 0'], ['r1', 'exit'],
+          ['r1', 'no ntp server 10.85.2.99'], ['r1', 'ntp server 10.85.2.10'],
+          ['r1', 'no logging host 10.85.2.99'], ['r1', 'logging host 10.85.2.10'],
+          ['r1', 'logging trap informational'], ['r1', 'end'], ['r1', 'write memory'],
+          ['h1', 'ping ops_srv']
+        ]
       }
     ];
 
@@ -1628,6 +2193,550 @@
           ['h1', 'ping srv -p tcp --dport 443'],
           ['h1', 'ping srv -p tcp --dport 23'],
           ['r1', 'show flows']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-shadowed-acl-outage',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 1.0 Security Concepts',
+        domain: '1.0 Security Concepts',
+        v1Domain: '1.0 Security Concepts',
+        concentration: '350-701 SCOR',
+        title: 'Resolve emergency ACL rule-ordering outage shadowing HTTPS',
+        story: 'Production Firewall Postmortem Pattern: while patching a legacy vulnerability, an engineer inserted `10 deny tcp 10.15.1.0 0.0.0.255 any` at the top of `PERIMETER-IN`, shadowing `20 permit tcp ... eq 443` and taking down internal customer web portals.',
+        objective: 'Reorder `PERIMETER-IN` on r1 eth0 inbound so `10.15.1.0/24` permits TCP/443 to web01 (`10.15.2.10`) before denying Telnet (`23`) and other unapproved ports.',
+        ticket: {
+          id: 'CCNP-SEC-013',
+          from: 'SecOps Change Postmortem · ACL Order',
+          priority: 'P1',
+          symptom: 'Production HTTPS fails across the core firewall immediately after emergency deny insertion.'
+        },
+        diagnose: {
+          q: 'Why did inserting sequence 10 `deny tcp 10.15.1.0 0.0.0.255 any` break HTTPS even though sequence 20 explicitly permits eq 443?',
+          options: [
+            'Sequential top-down ACL matching stops at sequence 10 and shadows every permit rule below it',
+            'HTTPS uses ICMP instead of TCP',
+            'Sequence 20 only matches outbound interfaces'
+          ],
+          answer: 0,
+          because: 'ACLs evaluate lowest sequence first on first-match-wins; broad denies must always be placed below specific permit entries.'
+        },
+        console: 'r1',
+        hints: [
+          'Run `show access-lists PERIMETER-IN` on r1.',
+          'Delete seq 10 and re-sequence: permit `10.15.1.0/24 -> host 10.15.2.10 eq 443` at seq 10, `20 deny tcp 10.15.1.0 0.0.0.255 host 10.15.2.10 eq 23`, `30 deny ip any any`.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', { eth0: iface('10.15.1.1', 24, { accessGroups: { in: 'PERIMETER-IN' } }), eth1: iface('10.15.2.1', 24) });
+          r1.acls = [
+            { aclName: 'PERIMETER-IN', seq: 10, action: 'deny', proto: 'tcp', src: ip('10.15.1.0'), srcWildcard: ip('0.0.0.255'), dst: null, dstWildcard: null },
+            { aclName: 'PERIMETER-IN', seq: 20, action: 'allow', proto: 'tcp', src: ip('10.15.1.0'), srcWildcard: ip('0.0.0.255'), dst: ip('10.15.2.10'), dstWildcard: 0, dport: 443 }
+          ];
+          return {
+            devices: {
+              h1: H('h1', '10.15.1.10', 24, '10.15.1.1'),
+              web01: SRV('web01', '10.15.2.10', 24, '10.15.2.1', { 443: 'https', 23: 'telnet' }),
+              r1,
+              sw1: SW2('sw1'),
+              sw2: SW2('sw2')
+            },
+            links: [
+              L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+              L('web01', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')
+            ]
+          };
+        },
+        success: [
+          { type: 'reachable', a: 'h1', b: 'web01', proto: 'tcp', dport: 443 },
+          { type: 'acl_blocks', src: 'h1', dst: '10.15.2.10', proto: 'tcp', dport: 23 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip access-list extended PERIMETER-IN'],
+          ['r1', 'no 10'], ['r1', 'no 20'],
+          ['r1', '10 permit tcp 10.15.1.0 0.0.0.255 host 10.15.2.10 eq 443'],
+          ['r1', '20 deny ip any any'], ['r1', 'end'],
+          ['h1', 'ping web01 -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-snort3-false-positive',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 2.0 Network Security',
+        domain: '2.0 Network Security',
+        v1Domain: '2.0 Network Security',
+        concentration: '300-710 SNCF',
+        title: 'Clear Snort 3 IPS false-positive outage & block lateral SMB',
+        story: 'Cisco TAC IPS Outage Postmortem: an overnight auto-pushed Snort signature update added overbroad rule SID 1000443 (`tcp 443 drop`), breaking legitimate ERP HTTPS synchronization while leaving SMB/445 lateral movement unguarded.',
+        objective: 'Delete false-positive rule SID `1000443` on snort1, install SID `1000445` dropping `tcp 445`, keep `snort mode ips` active, and verify HTTPS reaches srv while SMB/445 drops.',
+        ticket: {
+          id: 'CCNP-SEC-014',
+          from: 'NGIPS Operations · 300-710 SNCF',
+          priority: 'P1',
+          symptom: 'Production ERP HTTPS stalls on inline Snort sensor with mounting Snort-inline-drop counters.'
+        },
+        diagnose: {
+          q: 'Why is removing SID 1000443 safer than disabling the entire Snort IPS engine during a false-positive outage?',
+          options: [
+            'Targeted rule removal/tuning restores legitimate HTTPS immediately while keeping inline protection active for real exploit signatures like SMB/445',
+            'Disabling Snort converts the sensor into a DHCP relay',
+            'IDS mode blocks both HTTPS and SMB automatically'
+          ],
+          answer: 0,
+          because: 'SOC best practice tunes or disables the offending false-positive SID rather than blinding the inline IPS globally.'
+        },
+        console: 'snort1',
+        hints: [
+          'Run `show snort rules` and `show snort stats` on snort1.',
+          'Delete the false positive (`snort rule delete 1000443`), then add `snort rule add 1000445 tcp 445 drop SMB Lateral Exploit`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.35.1.10', 24, '10.35.1.1'),
+            srv: SRV('srv', '10.35.2.10', 24, '10.35.2.1', { 443: 'https', 445: 'smb' }),
+            snort1: {
+              id: 'snort1', kind: 'router', brand: 'snort3', displayType: 'Snort 3 IDS/IPS',
+              ifaces: { eth0: iface('10.35.1.1', 24), eth1: iface('10.35.2.1', 24) },
+              routes: [], acls: [],
+              snort3: {
+                enabled: true, mode: 'ips',
+                rules: [{ sid: 1000443, proto: 'tcp', dport: 443, action: 'drop', msg: 'Overbroad HTTPS signature', enabled: true, hits: 12 }],
+                alerts: [], stats: { inspected: 12, matched: 12, blocked: 12 }
+              }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('snort1', 'eth0', 'sw1', 'p2'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('snort1', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 },
+          { type: 'not_reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 445 }
+        ],
+        solution: [
+          ['snort1', 'snort rule delete 1000443'],
+          ['snort1', 'snort rule add 1000445 tcp 445 drop SMB Lateral Exploit'],
+          ['snort1', 'snort mode ips'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-svpn-ca-rotation',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 2.0 Network Security',
+        domain: '2.0 Network Security',
+        v1Domain: '2.0 Network Security',
+        concentration: '300-730 SVPN',
+        title: 'Restore mutual IKEv2 VPN trust after Root CA rotation',
+        story: 'PKI Rollover Postmortem Pattern (CA Migration Outage): HQ and Branch migrated to rotated certificates (`HQ-RootCA-v2` and `Branch-RootCA-v2`), but neither gateway imported the partner’s rotated CA anchor and Branch omitted the `tun0` return route.',
+        objective: 'Configure `ip tunnel trust Branch-RootCA-v2` on r1, `ip tunnel trust HQ-RootCA-v2` and `ip route add 10.66.1.0/24 dev tun0` on r2, confirming mutual PKI trust, VPN UP state, and h1 -> srv traffic.',
+        ticket: {
+          id: 'CCNP-SEC-015',
+          from: 'VPN Engineering · PKI Rollover',
+          priority: 'P1',
+          symptom: 'Site-to-site PKI VPN collapsed simultaneously on both peers immediately after CA rotation window.'
+        },
+        diagnose: {
+          q: 'Why does mutual certificate authentication fail on both gateways after CA rollover even though both local certs are valid?',
+          options: [
+            'Neither gateway trusts the remote peer’s new issuing Root CA anchor, and r2 also lacks a private subnet route into tun0',
+            'PKI requires matching static pre-shared keys in addition to X.509 anchors',
+            'Root CA anchors are synced automatically over UDP/514 syslog'
+          ],
+          answer: 0,
+          because: 'After CA rotation, both gateways must install the remote issuing CA in their trust stores and ensure return subnet routes point across `tun0`.'
+        },
+        console: 'r1',
+        hints: [
+          'Run `ip tunnel` and `ip route` on r1 and r2.',
+          'Trust `Branch-RootCA-v2` on r1; trust `HQ-RootCA-v2` on r2 and run `ip route add 10.66.1.0/24 dev tun0`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.66.1.10', 24, '10.66.1.1'),
+            srv: SRV('srv', '10.66.2.10', 24, '10.66.2.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', {
+                eth0: iface('10.66.1.1', 24), eth1: iface('203.0.113.1', 30),
+                tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.66.2.0'), prefix: 24 } }
+              }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
+              cert: { subject: 'r1.corp.local', issuer: 'HQ-RootCA-v2', valid: true },
+              trustedCAs: ['Legacy-RootCA-v1']
+            },
+            r2: {
+              ...R('r2', 'router', {
+                eth0: iface('10.66.2.1', 24), eth1: iface('198.51.100.1', 30),
+                tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1') }
+              }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
+              cert: { subject: 'r2.corp.local', issuer: 'Branch-RootCA-v2', valid: true },
+              trustedCAs: ['Legacy-RootCA-v1']
+            },
+            isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'),
+            L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')
+          ]
+        }),
+        success: [
+          { type: 'cert_valid', dev: 'r1', peer: 'r2' },
+          { type: 'cert_valid', dev: 'r2', peer: 'r1' },
+          { type: 'vpn_up', dev: 'r1', iface: 'tun0' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'ip tunnel trust Branch-RootCA-v2'],
+          ['r2', 'ip tunnel trust HQ-RootCA-v2'],
+          ['r2', 'ip route add 10.66.1.0/24 dev tun0'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-cloud-dnat-hardening',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 3.0 Cloud Security',
+        domain: '3.0 Cloud Security',
+        v1Domain: '3.0 Securing the Cloud',
+        concentration: '300-710 SNCF',
+        title: 'Repair cloud edge DNAT ingress & lock down exposed WAN SSH',
+        story: 'Cloud Edge Security Postmortem: a cloud ingress template omitted the HTTPS (`443`) DNAT forward to DMZ server `dmzWeb`, while leaving TCP/22 (`SSH`) exposed from public internet clients directly toward the DMZ.',
+        objective: 'Configure `gw1` NAT (`PREROUTING -i eth1 -p tcp --dport 443 -j DNAT --to-destination 10.110.1.10`), harden `CLOUD-EDGE` inbound on `gw1 eth1` to permit external VIP `198.51.100.10` port `443` while denying WAN SSH (`22`), and validate port forwarding.',
+        ticket: {
+          id: 'CCNP-SEC-016',
+          from: 'Cloud Edge SecOps · Ingress Audit',
+          priority: 'P1',
+          symptom: 'External users cannot load HTTPS on 198.51.100.10:443 while internet scanners probe SSH tcp/22 on the DMZ.'
+        },
+        diagnose: {
+          q: 'Why did public ingress on 198.51.100.10:443 fail while external probes reached DMZ SSH?',
+          options: [
+            'The cloud gateway lacks a DNAT PREROUTING rule for tcp/443 and lacks an explicit WAN deny rule for tcp/22',
+            'PREROUTING DNAT blocks inbound HTTPS by default',
+            'MASQUERADE NAT eliminates the need for inbound firewall ACLs'
+          ],
+          answer: 0,
+          because: 'Public-to-DMZ publishing requires explicit DNAT port-forwarding for allowed services (443) combined with edge ACL rules blocking management ports (22) from untrusted WAN sources.'
+        },
+        console: 'gw1',
+        hints: [
+          'Check `iptables -t nat -L` and `show access-lists CLOUD-EDGE` on gw1.',
+          'Run `iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 443 -j DNAT --to-destination 10.110.1.10`.',
+          'Update `CLOUD-EDGE` (`10 permit tcp any host 198.51.100.10 eq 443`, `20 deny tcp any any eq 22`, `30 deny ip any any`) applied `in` on `eth1`.'
+        ],
+        build: () => {
+          const gw1 = R('gw1', 'firewall', { eth0: iface('10.110.1.1', 24), eth1: iface('198.51.100.10', 24, { accessGroups: { in: 'CLOUD-EDGE' } }) });
+          gw1.acls = [{ aclName: 'CLOUD-EDGE', seq: 10, action: 'allow', proto: 'ip', src: null, srcWildcard: null, dst: null, dstWildcard: null }];
+          gw1.nat = [{ kind: 'snat', oif: 'eth1', srcNet: M.cidr('10.110.1.0/24') }];
+          return {
+            devices: {
+              wanClient: H('wanClient', '198.51.100.50', 24, '198.51.100.10'),
+              dmzWeb: SRV('dmzWeb', '10.110.1.10', 24, '10.110.1.1', { 443: 'https', 22: 'ssh' }),
+              gw1,
+              sw1: SW2('sw1'),
+              sw2: SW2('sw2')
+            },
+            links: [
+              L('wanClient', 'eth0', 'sw2', 'p1'), L('gw1', 'eth1', 'sw2', 'p2'),
+              L('dmzWeb', 'eth0', 'sw1', 'p1'), L('gw1', 'eth0', 'sw1', 'p2')
+            ]
+          };
+        },
+        success: [
+          { type: 'port_forward', from: 'wanClient', public: '198.51.100.10', dport: 443, server: 'dmzWeb', proto: 'tcp' },
+          { type: 'acl_blocks', src: 'wanClient', dst: '10.110.1.10', proto: 'tcp', dport: 22 }
+        ],
+        solution: [
+          ['gw1', 'iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 443 -j DNAT --to-destination 10.110.1.10'],
+          ['gw1', 'enable'], ['gw1', 'configure terminal'], ['gw1', 'ip access-list extended CLOUD-EDGE'],
+          ['gw1', 'no 10'],
+          ['gw1', '10 permit tcp any host 198.51.100.10 eq 443'],
+          ['gw1', '20 deny tcp any any eq 22'],
+          ['gw1', '30 deny ip any any'], ['gw1', 'end']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-dns-hijack-recovery',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 4.0 Secure Service Edge (SSE)',
+        domain: '4.0 Secure Service Edge (SSE)',
+        v1Domain: '4.0 Content Security',
+        concentration: '350-701 SCOR',
+        title: 'Contain unauthorized DNS resolver hijack & restore SSE lookup',
+        story: 'DNS Hijacking Incident Pattern ("Sea Turtle" / Resolver Tampering): endpoint h1 was silently pointed at an unapproved external/decoy DNS resolver (`10.45.99.53`), while edge router r1 lacked egress controls blocking rogue UDP/53 destinations.',
+        objective: 'Re-point h1 DNS to trusted security resolver `10.45.2.53` (`resolvectl dns eth0 10.45.2.53`), configure `DNS-EGRESS` inbound on r1 eth0 denying UDP/53 to `10.45.99.53` while allowing `10.45.2.53` (DNS) and `10.45.2.10` (HTTPS), and confirm lookup + portal access.',
+        ticket: {
+          id: 'CCNP-SEC-017',
+          from: 'Threat Intel · DNS Security (SSE)',
+          priority: 'P1',
+          symptom: 'Workstation queries bypass authorized DNS security resolver 10.45.2.53 and attempt UDP/53 connections to decoy 10.45.99.53.'
+        },
+        diagnose: {
+          q: 'Why must SecOps enforce an egress firewall rule in addition to fixing the endpoint DNS setting?',
+          options: [
+            'Blocking unapproved resolvers at the boundary prevents malware or hijacked DHCP/config changes from bypassing DNS security filtering',
+            'Firewall ACLs rewrite A records inside authoritative zones automatically',
+            'DNS runs exclusively over TCP/443 when ACLs are absent'
+          ],
+          answer: 0,
+          because: 'SSE DNS security pairs trusted endpoint resolver configuration with network egress controls that block rogue DNS servers on UDP/TCP 53.'
+        },
+        console: 'h1',
+        hints: [
+          'Inspect `resolvectl status` on h1 and `show access-lists` on r1.',
+          'Run `resolvectl dns eth0 10.45.2.53` on h1.',
+          'On r1 add `DNS-EGRESS` in on eth0 denying `udp any host 10.45.99.53 eq 53` and permitting `10.45.2.53:53` + `10.45.2.10:443`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: Object.assign(H('h1', '10.45.1.10', 24, '10.45.1.1'), { resolver: ip('10.45.99.53') }),
+            dnsSec: Object.assign(SRV('dnsSec', '10.45.2.53', 24, '10.45.2.1', { 53: 'dns' }), { dns: { 'app.corp.internal': ip('10.45.2.10') } }),
+            portal: SRV('portal', '10.45.2.10', 24, '10.45.2.1', { 443: 'https' }),
+            rogueDns: SRV('rogueDns', '10.45.99.53', 24, '10.45.2.1', { 53: 'dns' }),
+            r1: R('r1', 'router', { eth0: iface('10.45.1.1', 24), eth1: iface('10.45.2.1', 24) }),
+            sw1: SW2('sw1'),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }, { n: 'p4' }])
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('dnsSec', 'eth0', 'sw2', 'p1'), L('portal', 'eth0', 'sw2', 'p2'),
+            L('rogueDns', 'eth0', 'sw2', 'p3'), L('r1', 'eth1', 'sw2', 'p4')
+          ]
+        }),
+        success: [
+          { type: 'resolves', dev: 'h1', name: 'app.corp.internal', ip: '10.45.2.10' },
+          { type: 'reachable', a: 'h1', b: 'portal', proto: 'tcp', dport: 443 },
+          { type: 'acl_blocks', src: 'h1', dst: '10.45.99.53', proto: 'udp', dport: 53 }
+        ],
+        solution: [
+          ['h1', 'resolvectl dns eth0 10.45.2.53'],
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended DNS-EGRESS'],
+          ['r1', '10 deny udp any host 10.45.99.53 eq 53'],
+          ['r1', '20 permit udp 10.45.1.0 0.0.0.255 host 10.45.2.53 eq 53'],
+          ['r1', '30 permit tcp 10.45.1.0 0.0.0.255 host 10.45.2.10 eq 443'],
+          ['r1', '40 deny ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth0'], ['r1', 'ip access-group DNS-EGRESS in'], ['r1', 'end'],
+          ['h1', 'ping portal -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-sse-split-tunnel-leak',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 4.0 Secure Service Edge (SSE)',
+        domain: '4.0 Secure Service Edge (SSE)',
+        v1Domain: '4.0 Content Security',
+        concentration: '350-701 SCOR',
+        title: 'Block split-tunnel direct RDP bypass & verify SSE HTTPS steering',
+        story: 'Remote Access Split-Tunnel Incident Pattern (CVE-2024-3661 / Split-Tunnel Blind Spot): branch clients bypassed SSE proxy enforcement and initiated direct uninspected RDP (`3389`) toward external host `extHost` (`198.51.100.88`) instead of routing web workloads cleanly through SSE proxy `sse01` (`10.55.2.10:443`).',
+        objective: 'Configure `SSE-STRICT` inbound on r1 eth0 allowing `10.55.1.0/24` to `10.55.2.10` TCP/443 and denying direct external RDP (`3389`), then capture both FORWARD (`443`) and DENY (`3389`) flow proof.',
+        ticket: {
+          id: 'CCNP-SEC-018',
+          from: 'Zero Trust SSE · Split-Tunnel Audit',
+          priority: 'P1',
+          symptom: 'Branch hosts bypass SSE gateway on direct RDP/3389 sessions without perimeter inspection.'
+        },
+        diagnose: {
+          q: 'What security risk arises when branch traffic bypasses SSE via unrestricted split tunneling?',
+          options: [
+            'High-risk ports like direct RDP (3389) escape SWG/ZTNA policy enforcement and threat inspection',
+            'HTTPS connections automatically downgrade to plaintext HTTP inside the LAN',
+            'Switch MAC tables overflow after 10 packets'
+          ],
+          answer: 0,
+          because: 'Uncontrolled split tunneling creates visibility blind spots and lateral paths; zero-trust posture denies direct high-risk bypasses while permitting brokered HTTPS via SSE.'
+        },
+        console: 'r1',
+        hints: [
+          'On r1 configure `SSE-STRICT` in on eth0: `10 permit tcp 10.55.1.0 0.0.0.255 host 10.55.2.10 eq 443`, `20 deny tcp any any eq 3389`, `30 deny ip any any`.',
+          'From h1 run `ping sse01 -p tcp --dport 443` and `ping extHost -p tcp --dport 3389`, then verify `show flows` on r1.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.55.1.10', 24, '10.55.1.1'),
+            sse01: SRV('sse01', '10.55.2.10', 24, '10.55.2.1', { 443: 'https' }),
+            extHost: SRV('extHost', '198.51.100.88', 24, '10.55.2.1', { 3389: 'rdp' }),
+            r1: R('r1', 'router', { eth0: iface('10.55.1.1', 24), eth1: iface('10.55.2.1', 24) }),
+            sw1: SW2('sw1'),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('sse01', 'eth0', 'sw2', 'p1'), L('extHost', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'sw2', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'reachable', a: 'h1', b: 'sse01', proto: 'tcp', dport: 443 },
+          { type: 'acl_blocks', src: 'h1', dst: '198.51.100.88', proto: 'tcp', dport: 3389 },
+          { type: 'flow_log', dev: 'r1', action: 'FORWARD', proto: 'tcp', dport: 443 },
+          { type: 'flow_log', dev: 'r1', action: 'DENY', proto: 'tcp', dport: 3389 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended SSE-STRICT'],
+          ['r1', '10 permit tcp 10.55.1.0 0.0.0.255 host 10.55.2.10 eq 443'],
+          ['r1', '20 deny tcp any any eq 3389'],
+          ['r1', '30 deny ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth0'], ['r1', 'ip access-group SSE-STRICT in'], ['r1', 'end'],
+          ['h1', 'ping sse01 -p tcp --dport 443'],
+          ['h1', 'ping extHost -p tcp --dport 3389'],
+          ['r1', 'show flows']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-endpoint-mac-spoof',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 5.0 Endpoint Protection and Detection',
+        domain: '5.0 Endpoint Protection and Detection',
+        v1Domain: '5.0 Endpoint Protection and Detection',
+        concentration: '300-710 SNCF',
+        title: 'Enforce sticky Port-Security & contain rogue endpoint switchport',
+        story: 'Campus Switch Spoofing Incident: after an emergency switch swap, sw1 access ports were left wide open—allowing unapproved endpoint `rogue` on `sw1/p2` to reach internal server `app` while workstation `h1` on `sw1/p1` has no sticky MAC protection.',
+        objective: 'Harden `sw1/p1` with `switchport port-security` (`maximum 1`, `mac-address sticky`, `violation shutdown`), administratively `shutdown` unauthorized `sw1/p2`, and verify `h1` MAC learning + `app` reachability while isolating `rogue`.',
+        ticket: {
+          id: 'CCNP-SEC-019',
+          from: 'Endpoint & L2 Defense · Campus Access',
+          priority: 'P1',
+          symptom: 'Unapproved hardware plugged into sw1/p2 communicates with internal app server and p1 lacks sticky port-security.'
+        },
+        diagnose: {
+          q: 'Why combine sticky Port-Security on approved access ports with shutting down unused/rogue ports?',
+          options: [
+            'Sticky Port-Security locks approved workstation MACs in hardware and auto-disables spoofed attachments, while unused ports shut down prevent physical tap-in',
+            'Port-Security encrypts TCP/443 payloads end-to-end',
+            'Shutting down p2 deletes static routes on r1'
+          ],
+          answer: 0,
+          because: 'Hardening unused ports administratively and binding authorized workstations via sticky port-security (`maximum 1`, `violation shutdown`) mitigates rogue device and MAC flooding threats.'
+        },
+        console: 'sw1',
+        hints: [
+          'Inspect `show port-security` and `show interfaces status` on sw1.',
+          'On `sw1`: `interface p1` -> `switchport port-security`, `switchport port-security maximum 1`, `switchport port-security mac-address sticky`, `switchport port-security violation shutdown`.',
+          'Shut down unauthorized `interface p2` (`shutdown`) and verify from `h1`: `ping app`.'
+        ],
+        build: () => {
+          const h1 = H('h1', '10.61.1.10', 24, '10.61.1.1');
+          h1.mac = '02:00:00:00:61:10';
+          const rogue = H('rogue', '10.61.1.99', 24, '10.61.1.1');
+          rogue.mac = '02:00:00:00:61:99';
+          return {
+            devices: {
+              h1, rogue,
+              app: SRV('app', '10.61.2.10', 24, '10.61.2.1', { 443: 'https' }),
+              sw1: SW('sw1', [{ n: 'p1', v: 1, mode: 'access' }, { n: 'p2', v: 1, mode: 'access' }, { n: 'p3', v: 1, mode: 'access' }]),
+              r1: R('r1', 'router', { eth0: iface('10.61.1.1', 24), eth1: iface('10.61.2.1', 24) }),
+              sw2: SW2('sw2')
+            },
+            links: [
+              L('h1', 'eth0', 'sw1', 'p1'), L('rogue', 'eth0', 'sw1', 'p2'), L('r1', 'eth0', 'sw1', 'p3'),
+              L('app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')
+            ]
+          };
+        },
+        success: [
+          { type: 'mac_entry', dev: 'sw1', device: 'h1', vlan: 1, port: 'p1' },
+          { type: 'reachable', a: 'h1', b: 'app', proto: 'tcp', dport: 443 },
+          { type: 'not_reachable', a: 'rogue', b: 'app', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'interface p1'], ['sw1', 'switchport port-security'],
+          ['sw1', 'switchport port-security maximum 1'],
+          ['sw1', 'switchport port-security mac-address sticky'],
+          ['sw1', 'switchport port-security violation shutdown'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'shutdown'], ['sw1', 'end'],
+          ['h1', 'ping app -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-ise-quarantine-dacl',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 6.0 Network Access, Visibility, and Enforcement',
+        domain: '6.0 Network Access, Visibility, and Enforcement',
+        v1Domain: '6.0 Secure Network Access, Visibility, and Enforcement',
+        concentration: '350-701 SCOR',
+        title: 'Enforce ISE quarantine VLAN segmentation & remediation-only dACL',
+        story: 'NAC 802.1X Policy Postmortem: non-compliant workstation `qhost` (`10.99.0.10/24`) was placed on `sw1/p2` in VLAN 10 instead of Quarantine VLAN 99, while `r1 eth1` (VLAN 99 gateway) lacked a dACL blocking quarantined traffic from core database `db01:5432`.',
+        objective: 'Create VLAN `99` on sw1 (`name QUARANTINE`), assign `sw1/p2` to `access vlan 99`, attach `QUARANTINE-DACL` inbound on `r1 eth1` allowing only TCP/443 to `remedy` (`10.200.0.20`) and denying `db01:5432`, and verify segmentation.',
+        ticket: {
+          id: 'CCNP-SEC-020',
+          from: 'Cisco ISE NAC · Posture Enforcement',
+          priority: 'P1',
+          symptom: 'Non-compliant endpoint lacks Quarantine VLAN isolation and enforcement router lacks dACL protection for core DB.'
+        },
+        diagnose: {
+          q: 'Why must quarantine enforcement apply both VLAN segmentation on the switch and an explicit dACL on the quarantine gateway?',
+          options: [
+            'VLAN 99 isolates non-compliant hosts at L2 while the dACL restricts L3 traffic exclusively to the remediation server (tcp/443)',
+            'VLAN 99 disables all switchports on sw1 automatically',
+            'dACLs operate only when hosts have no IP address'
+          ],
+          answer: 0,
+          because: 'Defense-in-depth NAC pairs dynamic/access Quarantine VLAN placement at L2 with strict L3 dACL policies blocking sensitive databases while allowing posture remediation.'
+        },
+        console: 'sw1',
+        hints: [
+          'Check `show vlan brief` on sw1 and `show access-lists` on r1.',
+          'On sw1: `vlan 99`, `name QUARANTINE`, then `interface p2` -> `switchport access vlan 99`.',
+          'On r1: `QUARANTINE-DACL` (`10 permit tcp 10.99.0.0 0.0.0.255 host 10.200.0.20 eq 443`, `20 deny ip any any`) applied `in` on `eth1`.'
+        ],
+        build: () => ({
+          devices: {
+            corp1: H('corp1', '10.10.0.10', 24, '10.10.0.1'),
+            qhost: H('qhost', '10.99.0.10', 24, '10.99.0.1'),
+            db01: SRV('db01', '10.200.0.10', 24, '10.200.0.1', { 5432: 'postgres' }),
+            remedy: SRV('remedy', '10.200.0.20', 24, '10.200.0.1', { 443: 'https' }),
+            sw1: SW('sw1', [
+              { n: 'p1', v: 10, mode: 'access' },
+              { n: 'p2', v: 10, mode: 'access' },
+              { n: 'p3', v: 10, mode: 'access' },
+              { n: 'p4', v: 99, mode: 'access' }
+            ], { vlans: [1, 10], vlanNames: { 10: 'CORP' } }),
+            r1: R('r1', 'router', {
+              eth0: iface('10.10.0.1', 24),
+              eth1: iface('10.99.0.1', 24),
+              eth2: iface('10.200.0.1', 24)
+            }),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+          },
+          links: [
+            L('corp1', 'eth0', 'sw1', 'p1'),
+            L('qhost', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth0', 'sw1', 'p3'),
+            L('r1', 'eth1', 'sw1', 'p4'),
+            L('db01', 'eth0', 'sw2', 'p1'),
+            L('remedy', 'eth0', 'sw2', 'p2'),
+            L('r1', 'eth2', 'sw2', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'mac_entry', dev: 'sw1', device: 'qhost', vlan: 99, port: 'p2' },
+          { type: 'reachable', a: 'qhost', b: 'remedy', proto: 'tcp', dport: 443 },
+          { type: 'not_reachable', a: 'qhost', b: 'db01', proto: 'tcp', dport: 5432 },
+          { type: 'reachable', a: 'corp1', b: 'db01', proto: 'tcp', dport: 5432 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'vlan 99'], ['sw1', 'name QUARANTINE'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 99'], ['sw1', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip access-list extended QUARANTINE-DACL'],
+          ['r1', '10 permit tcp 10.99.0.0 0.0.0.255 host 10.200.0.20 eq 443'],
+          ['r1', '20 deny ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'ip access-group QUARANTINE-DACL in'], ['r1', 'end'],
+          ['qhost', 'ping remedy -p tcp --dport 443'],
+          ['corp1', 'ping db01 -p tcp --dport 5432']
         ]
       }
     ];

@@ -49,10 +49,10 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 12, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 20, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
-verifyTrackMissions('CCNP Security', 12, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
+verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
 
 // Validate blueprint domain weights, lab mappings, drills, and readiness scoring
 const trackDatasets = [
