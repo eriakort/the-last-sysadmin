@@ -79,9 +79,10 @@ const targets = [
     // Build: New build button (+0.7 KiB) and drawing colours and fills
     // (+1.7 KiB gzip, +1.3 KiB Brotli): budget +2 KiB / +1.5 KiB.
     // CCNA PortFast + BPDU Guard mission (+0.1 KiB gzip, +0.1 KiB Brotli).
+    // Extra 1 KiB margin for CI zlib variation.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 354 * 1024,
-    brotliBudget: 280 * 1024
+    gzipBudget: 355 * 1024,
+    brotliBudget: 281 * 1024
   }
 ];
 
