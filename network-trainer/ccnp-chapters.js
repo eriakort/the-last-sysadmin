@@ -2587,6 +2587,110 @@
           ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'ipv6 router eigrp 10'], ['r3', 'no shutdown'], ['r3', 'end'],
           ['h1', 'ping6 2001:db8:3::10']
         ]
+      },
+      {
+        id: 'ccnp-ent-ssh-hardening',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Replace Telnet management with SSH from the management subnet only',
+        story: 'Audit finding: core router R1 is managed over Telnet with a shared line password, and anyone on the user LAN can reach its vty lines. Management must move to SSHv2 with personal accounts, from the management subnet 10.99.0.0/24 only.',
+        objective: 'On R1: set domain lab.local, generate a 2048-bit RSA key, enable SSH version 2, create user netadmin (privilege 15) with a secret, and make the vty lines use local logins, SSH only, and access-class 10 permitting 10.99.0.0/24.',
+        ticket: {
+          id: 'CCNP-ENT-041',
+          from: 'Security Audit',
+          priority: 'P2',
+          symptom: 'telnet 10.1.0.1 from the user LAN reaches the R1 password prompt.'
+        },
+        diagnose: {
+          q: 'Why does ssh to R1 fail with "Connection refused" before any key is generated?',
+          options: [
+            'IOS only listens on port 22 once RSA keys exist, and generating them needs a hostname and a domain name',
+            'SSH requires an enable secret',
+            'SSH only works on loopback interfaces'
+          ],
+          answer: 0,
+          because: 'The key name is hostname.domain; without a key the SSH server is disabled and TCP 22 is refused.'
+        },
+        console: 'r1',
+        hints: [
+          '`ip domain-name lab.local`, `crypto key generate rsa modulus 2048`, `ip ssh version 2`.',
+          '`username netadmin privilege 15 secret <password>` and `access-list 10 permit 10.99.0.0 0.0.0.255`.',
+          '`line vty 0 4`, then `login local`, `transport input ssh`, `access-class 10 in`. Test from nms with `ssh netadmin@10.99.0.1`.'
+        ],
+        build: () => ({
+          devices: {
+            nms: H('nms', '10.99.0.50', 24, '10.99.0.1'), user1: H('user1', '10.1.0.10', 24, '10.1.0.1'),
+            r1: { ...R('r1', 'router', { eth0: iface('10.99.0.1', 24), eth1: iface('10.1.0.1', 24) }), hostname: 'R1', vty: { range: [0, 4], login: 'line', password: 'cisco' } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('nms', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('user1', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'login', from: 'nms', ip: '10.99.0.1', proto: 'ssh', user: 'netadmin' },
+          { type: 'login', from: 'nms', ip: '10.99.0.1', proto: 'telnet', expect: false },
+          { type: 'login', from: 'user1', ip: '10.1.0.1', proto: 'ssh', user: 'netadmin', expect: false }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip domain-name lab.local'], ['r1', 'crypto key generate rsa modulus 2048'], ['r1', 'ip ssh version 2'],
+          ['r1', 'username netadmin privilege 15 secret N3tAdm1n!'], ['r1', 'access-list 10 permit 10.99.0.0 0.0.0.255'],
+          ['r1', 'line vty 0 4'], ['r1', 'login local'], ['r1', 'transport input ssh'], ['r1', 'access-class 10 in'], ['r1', 'end'],
+          ['nms', 'ssh netadmin@10.99.0.1']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-snmp-monitoring',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Let the NMS poll the router, and nobody else',
+        story: 'Monitoring gap: the NMS at 10.99.0.50 shows R1 as unreachable over SNMP, while a scan from the user LAN found that R1 answers the community "public".',
+        objective: 'On R1, remove the community public, create a read-only community N0c-R0 restricted by access-list 30 to the NMS host 10.99.0.50, and set location DC1 rack 4. The NMS must poll R1; the user LAN must not.',
+        ticket: {
+          id: 'CCNP-ENT-042',
+          from: 'Monitoring Team',
+          priority: 'P3',
+          symptom: 'snmpget from nms with community N0c-R0 times out; snmpget from user1 with community public answers.'
+        },
+        diagnose: {
+          q: 'Why does an SNMP poll with a wrong community time out instead of returning an error?',
+          options: [
+            'The agent silently drops requests with an unknown community (or one its ACL denies), so the manager only sees a timeout',
+            'SNMP uses TCP and the handshake fails',
+            'The router returns an authorization error that the NMS hides'
+          ],
+          answer: 0,
+          because: 'SNMPv1/v2c communities act as a password; agents discard requests that do not match, and that looks like an unreachable device.'
+        },
+        console: 'r1',
+        hints: [
+          '`show snmp community` on R1; test with `snmpget -v 2c -c N0c-R0 10.99.0.1 sysName.0` from nms.',
+          '`no snmp-server community public`, `access-list 30 permit host 10.99.0.50`, `snmp-server community N0c-R0 RO 30`.',
+          '`snmp-server location DC1 rack 4`.'
+        ],
+        build: () => ({
+          devices: {
+            nms: H('nms', '10.99.0.50', 24, '10.99.0.1'), user1: H('user1', '10.1.0.10', 24, '10.1.0.1'),
+            r1: { ...R('r1', 'router', { eth0: iface('10.99.0.1', 24), eth1: iface('10.1.0.1', 24) }), hostname: 'R1', snmp: { communities: { public: { mode: 'ro', acl: null } } } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('nms', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('user1', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'snmp_poll', from: 'nms', ip: '10.99.0.1', community: 'N0c-R0' },
+          { type: 'snmp_poll', from: 'user1', ip: '10.1.0.1', community: 'N0c-R0', expect: false },
+          { type: 'snmp_poll', from: 'user1', ip: '10.1.0.1', community: 'public', expect: false }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'no snmp-server community public'], ['r1', 'access-list 30 permit host 10.99.0.50'],
+          ['r1', 'snmp-server community N0c-R0 RO 30'], ['r1', 'snmp-server location DC1 rack 4'], ['r1', 'end'],
+          ['nms', 'snmpget -v 2c -c N0c-R0 10.99.0.1 sysName.0']
+        ]
       }
     ];
 

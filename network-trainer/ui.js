@@ -2556,6 +2556,8 @@ function openDeviceHelp() {
   if (!ref || !ref.sections.length) return openHelp();
   const wrap = modalShell(ref.title.replace(/^NETWORK TERMINAL HELP — /, 'Command help — '));
   wrap.querySelector('.sheet').classList.add('sheet-wide', 'help-sheet');
+  // Long command lists scroll inside the dialog so the footer never covers them.
+  Object.assign(wrap.querySelector('.cx-body').style, { maxHeight: 'min(64vh, 620px)', overflowY: 'auto' });
   wrap.querySelector('.cx-body').innerHTML = '<p class="dim">Only the commands this device accepts. Pick one to place it in the terminal; replace values in &lt;angle brackets&gt;.</p>' +
     ref.sections.map(sec => '<div class="rlabel">' + esc(sec.h) + '</div><div class="help-groups">' + sec.items.map(([c, d]) =>
       '<button type="button" class="help-command" data-help-cmd="' + esc(c) + '"><span><b>' + esc(c) + '</b></span><span>' + esc(d) + '</span></button>').join('') + '</div>').join('');

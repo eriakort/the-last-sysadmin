@@ -7,7 +7,7 @@
   const IOS_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#', vlan: '(config-vlan)#',
     acl: '(config-ext-nacl)#', 'dhcp-pool': '(dhcp-config)#', 'router-ospf': '(config-router)#',
-    'router-bgp': '(config-router)#', pki: '(ca-trustpoint)#', 'route-map': '(config-route-map)#', 'router-eigrp': '(config-router)#', keychain: '(config-keychain)#', 'keychain-key': '(config-keychain-key)#', 'ip-sla': '(config-ip-sla)#', 'ip-sla-echo': '(config-ip-sla-echo)#', track: '(config-track)#', vrf: '(config-vrf)#', 'vrf-af': '(config-vrf-af)#', 'router-ospf6': '(config-rtr)#', 'router-eigrp6': '(config-rtr)#'
+    'router-bgp': '(config-router)#', pki: '(ca-trustpoint)#', 'route-map': '(config-route-map)#', 'router-eigrp': '(config-router)#', keychain: '(config-keychain)#', 'keychain-key': '(config-keychain-key)#', 'ip-sla': '(config-ip-sla)#', 'ip-sla-echo': '(config-ip-sla-echo)#', track: '(config-track)#', vrf: '(config-vrf)#', 'vrf-af': '(config-vrf-af)#', 'router-ospf6': '(config-rtr)#', 'router-eigrp6': '(config-rtr)#', line: '(config-line)#'
   };
   const ASA_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#',

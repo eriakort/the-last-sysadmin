@@ -81,7 +81,7 @@ function ensureBgp(dev) {
 /* ---------- global configuration ---------- */
 function globalConfig(c) {
   const { cli, dev, words: w, raw } = c;
-  { const r = switchGlobal(c); if (r) return r; }
+  { const r = switchGlobal(c) || accessGlobal(c); if (r) return r; }
 
   if (c.lower === 'ip routing') return routingCapable(dev) ? ok('') : undefined;
 
@@ -589,7 +589,7 @@ function pkiTrustpoint(c) {
 /* ---------- show commands ---------- */
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
-  { const r = showSwitching(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
+  { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
@@ -956,6 +956,175 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- device access: SSH, AAA, lines, SNMP, debug ---------- */
+const accessGear = dev => !dev.brand && (dev.kind === 'router' || dev.kind === 'switch' || (dev.kind === 'firewall' && dev.firewallOS === 'ios'));
+function accessGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  if (!accessGear(dev)) return undefined;
+  if (a[0] === 'ip' && (a[1] === 'domain-name' || (a[1] === 'domain' && a[2] === 'name'))) {
+    const v = raw[a[1] === 'domain' ? 3 : 2];
+    if (neg) { delete dev.domainName; return ok(''); }
+    if (!v) return err('% Use ip domain-name <name>'); dev.domainName = v; return ok('');
+  }
+  if (a[0] === 'crypto' && a[1] === 'key' && a[2] === 'generate' && a[3] === 'rsa') {
+    const m = /modulus (\d+)/.exec(a.join(' ')), bits = m ? Number(m[1]) : null;
+    if (!dev.hostname || /^(router|switch)$/i.test(dev.hostname)) return err('% Please define a hostname other than ' + (dev.kind === 'switch' ? 'Switch' : 'Router') + '.');
+    if (!dev.domainName) return err('% Please define a domain-name first.');
+    if (bits == null || bits < 360 || bits > 4096) return err('% Use crypto key generate rsa [general-keys] modulus <360-4096>');
+    dev.ssh = Object.assign(dev.ssh || {}, { keyBits: bits });
+    return ok('The name for the keys will be: ' + dev.hostname + '.' + dev.domainName + '\n\n% The key modulus size is ' + bits + ' bits\n% Generating ' + bits + ' bit RSA keys, keys will be non-exportable...\n[OK]\n%SSH-5-ENABLED: SSH ' + (bits >= 768 ? '1.99' : '1.5') + ' has been enabled');
+  }
+  if (a[0] === 'crypto' && a[1] === 'key' && a[2] === 'zeroize' && a[3] === 'rsa') { if (dev.ssh) delete dev.ssh.keyBits; return ok('% All keys will be removed.\n%SSH-5-DISABLED: SSH 1.99 has been disabled'); }
+  if (a[0] === 'ip' && a[1] === 'ssh') {
+    dev.ssh = dev.ssh || {};
+    if (a[2] === 'version') {
+      if (neg) { delete dev.ssh.version; return ok(''); }
+      if (!['1', '2'].includes(a[3])) return err('% Use ip ssh version 1 | 2');
+      if (a[3] === '2' && (dev.ssh.keyBits || 0) < 768) return err('Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2).');
+      dev.ssh.version = Number(a[3]); return ok('');
+    }
+    if (a[2] === 'time-out' || a[2] === 'authentication-retries') { const n = num(a[3], 0, a[2] === 'time-out' ? 120 : 5); if (neg) { delete dev.ssh[a[2]]; return ok(''); } if (n == null) return err('% Invalid value'); dev.ssh[a[2]] = n; return ok(''); }
+    return err('% Use ip ssh version | time-out | authentication-retries');
+  }
+  if (a[0] === 'username' && raw[1]) {
+    const name = raw[1]; dev.users = dev.users || {};
+    if (neg) { delete dev.users[name]; return ok(''); }
+    let i = 2, privilege = 1;
+    if (a[i] === 'privilege') { privilege = num(a[i + 1], 0, 15); if (privilege == null) return err('% Privilege must be 0-15'); i += 2; }
+    if (!['secret', 'password'].includes(a[i]) || !raw[i + 1]) return err('% Use username <name> [privilege <0-15>] secret <password>');
+    const value = raw.slice(/^[0579]$/.test(raw[i + 1]) && raw[i + 2] ? i + 2 : i + 1).join(' ');
+    dev.users[name] = { privilege, [a[i]]: value }; return ok('');
+  }
+  if (a[0] === 'enable' && ['secret', 'password'].includes(a[1])) {
+    if (neg) { delete dev['enable' + (a[1] === 'secret' ? 'Secret' : 'Password')]; return ok(''); }
+    if (!raw[2]) return err('% Use enable secret <password>');
+    dev['enable' + (a[1] === 'secret' ? 'Secret' : 'Password')] = raw.slice(/^[0579]$/.test(raw[2]) && raw[3] ? 3 : 2).join(' '); return ok('');
+  }
+  if (a[0] === 'service' && a[1] === 'password-encryption' && a.length === 2) { if (neg) delete dev.passwordEncryption; else dev.passwordEncryption = true; return ok(''); }
+  if (a[0] === 'aaa' && a[1] === 'new-model' && a.length === 2) { dev.aaa = dev.aaa || {}; if (neg) dev.aaa.newModel = false; else dev.aaa.newModel = true; return ok(''); }
+  if (a[0] === 'aaa' && a[1] === 'authentication' && a[2] === 'login' && raw[3]) {
+    if (!(dev.aaa && dev.aaa.newModel)) return err('% AAA must be enabled first: aaa new-model');
+    const list = raw[3]; dev.aaa.lists = dev.aaa.lists || {};
+    if (neg) { delete dev.aaa.lists[list]; return ok(''); }
+    const methods = a.slice(4);
+    if (methods[0] === 'group') return err('% RADIUS and TACACS+ servers are not simulated; use local');
+    if (!methods.length || methods.some(x => !['local', 'none', 'local-case'].includes(x))) return err('% Use aaa authentication login default | <list> local [none]');
+    dev.aaa.lists[list] = methods[0] === 'local-case' ? 'local' : methods[0]; return ok('');
+  }
+  if (a[0] === 'line' && (a[1] === 'vty' || a[1] === 'console' || a[1] === 'con')) {
+    const kind = a[1] === 'vty' ? 'vty' : 'console';
+    if (kind === 'vty' && (num(a[2], 0, 15) == null || (a[3] != null && num(a[3], 0, 15) == null))) return err('% Use line vty <0-15> [<0-15>]');
+    dev[kind] = dev[kind] || {}; if (kind === 'vty') dev.vty.range = [Number(a[2]), Number(a[3] != null ? a[3] : a[2])];
+    cli.iosLine = kind; cli.iosMode = 'line'; return ok('');
+  }
+  if (a[0] === 'snmp-server') {
+    dev.snmp = dev.snmp || {};
+    if (a[1] === 'community' && raw[2]) {
+      dev.snmp.communities = dev.snmp.communities || {};
+      if (neg) { delete dev.snmp.communities[raw[2]]; return ok(''); }
+      const mode = a[3] || 'ro'; if (!['ro', 'rw'].includes(mode) || a.length > 5) return err('% Use snmp-server community <string> ro | rw [<acl>]');
+      dev.snmp.communities[raw[2]] = { mode, acl: raw[4] ? (/^\d+$/.test(raw[4]) ? raw[4] : raw[4].toUpperCase()) : null }; return ok('');
+    }
+    if (a[1] === 'location' || a[1] === 'contact') { if (neg) delete dev.snmp[a[1]]; else dev.snmp[a[1]] = raw.slice(2).join(' '); return ok(''); }
+    if (a[1] === 'host') {
+      const h = v4(a[2]); if (h == null) return err('% Use snmp-server host <address> [version 1 | 2c] <community>');
+      dev.snmp.hosts = (dev.snmp.hosts || []).filter(x => x.ip !== h);
+      if (!neg) { const vi = a.indexOf('version'); dev.snmp.hosts.push({ ip: h, version: vi > 0 ? a[vi + 1] : '1', community: raw[raw.length - 1] }); }
+      return ok('');
+    }
+    if (a[1] === 'enable' && a[2] === 'traps') { if (neg) delete dev.snmp.traps; else dev.snmp.traps = a.slice(3).length ? a.slice(3) : ['all']; return ok(''); }
+    return err('% Use snmp-server community | location | contact | host | enable traps');
+  }
+  return undefined;
+}
+function lineMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const l = dev[cli.iosLine] = dev[cli.iosLine] || {};
+  if (a[0] === 'login') {
+    if (a[1] === 'authentication') { if (neg) { delete l.loginAuth; return ok(''); } if (!raw[2]) return err('% Use login authentication <list>'); l.loginAuth = raw[2]; return ok(''); }
+    if (neg) { l.login = 'none'; return ok(''); }
+    if (a[1] === 'local') { l.login = 'local'; return ok(''); }
+    if (a.length === 1) { l.login = 'line'; return ok(l.password ? '' : "% Login disabled on line, until 'password' is set"); }
+    return err('% Use login [local] | login authentication <list>');
+  }
+  if (a[0] === 'password') { if (neg) { delete l.password; return ok(''); } if (!raw[1]) return err('% Use password <text>'); l.password = raw.slice(/^[07]$/.test(raw[1]) && raw[2] ? 2 : 1).join(' '); return ok(''); }
+  if (a[0] === 'transport' && a[1] === 'input') {
+    if (neg) { delete l.transport; return ok(''); }
+    const t = a.slice(2); if (!t.length || t.some(x => !['ssh', 'telnet', 'all', 'none'].includes(x))) return err('% Use transport input ssh | telnet | all | none');
+    l.transport = t; return ok('');
+  }
+  if (a[0] === 'access-class') { if (neg) { delete l.accessClass; return ok(''); } if (!raw[1] || a[2] !== 'in') return err('% Use access-class <acl> in'); l.accessClass = /^\d+$/.test(raw[1]) ? raw[1] : raw[1].toUpperCase(); return ok(''); }
+  if (a[0] === 'exec-timeout') { if (neg) { delete l.execTimeout; return ok(''); } const m = num(a[1], 0, 35791), s = a[2] != null ? num(a[2], 0, 2147483) : 0; if (m == null || s == null) return err('% Use exec-timeout <minutes> [<seconds>]'); l.execTimeout = [m, s]; return ok(''); }
+  if (a[0] === 'privilege' && a[1] === 'level') { if (neg) { delete l.privilege; return ok(''); } const n = num(a[2], 0, 15); if (n == null) return err('% Use privilege level <0-15>'); l.privilege = n; return ok(''); }
+  if (a[0] === 'logging' && a[1] === 'synchronous') { if (neg) delete l.loggingSync; else l.loggingSync = true; return ok(''); }
+  return err('% Use login [local], password, transport input, access-class, exec-timeout, privilege level, logging synchronous');
+}
+const DEBUGS = { 'ip ospf adj': 'OSPF adjacency debugging is on', 'ip ospf hello': 'OSPF hello debugging is on', 'eigrp packets': 'EIGRP Packets debugging is on', 'ip routing': 'IP routing debugging is on', 'ip icmp': 'ICMP packet debugging is on' };
+function debugCommand(net, devId, dev, words) {
+  const undebug = words[0] === 'undebug' || (words[0] === 'no' && words[1] === 'debug');
+  const rest = words.slice(words[0] === 'no' ? 2 : 1).join(' ');
+  if (undebug || rest === '') {
+    if (rest === 'all' || words[0] === 'u' || rest === '') { dev.debugs = []; return ok('All possible debugging has been turned off'); }
+    if (!DEBUGS[rest]) return err('% Not simulated: debug ' + rest);
+    dev.debugs = (dev.debugs || []).filter(x => x !== rest); return ok(DEBUGS[rest].replace(' is on', ' is off'));
+  }
+  if (rest === 'all') return err('% debug all is not simulated (it would overwhelm a real router); pick a specific debug');
+  if (!DEBUGS[rest]) return err('% Not simulated: debug ' + rest + '. Available: ' + Object.keys(DEBUGS).map(x => 'debug ' + x).join(', '));
+  dev.debugs = [...new Set([...(dev.debugs || []), rest])];
+  const lines = M.systemLog(net, devId).filter(e => e.facility === 'DEBUG').map(e => e.message);
+  return ok(DEBUGS[rest] + (lines.length ? '\n' + lines.join('\n') : '') + '\n(Debug output reflects current conditions; it also appears in show logging.)');
+}
+function showAccess(net, devId, dev, q) {
+  if (!accessGear(dev)) return null;
+  if (q === 'ip ssh') {
+    const k = dev.ssh && dev.ssh.keyBits;
+    return ok(k ? 'SSH Enabled - version ' + (dev.ssh.version === 2 ? '2.0' : dev.ssh.version === 1 ? '1.5' : '1.99') + '\nAuthentication methods:publickey,keyboard-interactive,password\nAuthentication timeout: ' + (dev.ssh['time-out'] || 120) + ' secs; Authentication retries: ' + (dev.ssh['authentication-retries'] != null ? dev.ssh['authentication-retries'] : 3) + '\nMinimum expected Diffie Hellman key size : 1024 bits'
+      : 'SSH Disabled - version 1.99\n%Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2).');
+  }
+  if (q === 'crypto key mypubkey rsa') {
+    if (!(dev.ssh && dev.ssh.keyBits)) return ok('');
+    return ok('% Key pair was generated at: (not simulated)\nKey name: ' + (dev.hostname || dev.id) + '.' + dev.domainName + '\nKey type: RSA KEYS\n Storage Device: not specified\n Usage: General Purpose Key\n Key is not exportable.\n Key size: ' + dev.ssh.keyBits + ' bits\n Key Data: (not simulated)');
+  }
+  if (q === 'snmp community') return ok(Object.entries((dev.snmp && dev.snmp.communities) || {}).map(([n, x]) => '\nCommunity name: ' + n + '\nCommunity Index: ' + n + '\nCommunity SecurityName: ' + n + '\nstorage-type: nonvolatile        active\naccess: ' + (x.mode === 'rw' ? 'read-write' : 'read-only') + (x.acl ? '   access-list: ' + x.acl : '')).join('\n'));
+  if (q === 'snmp location' || q === 'snmp contact') return ok((dev.snmp && dev.snmp[q.split(' ')[1]]) || '');
+  if (q === 'snmp host') return ok(((dev.snmp && dev.snmp.hosts) || []).map(h => 'Notification host: ' + M.ipStr(h.ip) + '\tudp-port: 162\ttype: trap\nuser: ' + h.community + '\tsecurity model: ' + (h.version === '2c' ? 'v2c' : 'v1')).join('\n\n'));
+  if (q === 'debugging' || q === 'debug') return ok((dev.debugs || []).length ? 'Debugging is on for:\n' + dev.debugs.map(d => '  ' + DEBUGS[d]).join('\n') : '');
+  if (q === 'line vty 0 4' || q === 'line vty' || q === 'users') {
+    const v = dev.vty || {};
+    return ok('vty lines ' + (v.range ? v.range.join('-') : '0-4') + ': transport input ' + (v.transport || ['all']).join(' ') + ', login ' + (dev.aaa && dev.aaa.newModel ? 'AAA (' + (v.loginAuth || 'default') + ')' : v.login || 'line') + (v.accessClass ? ', access-class ' + v.accessClass + ' in' : '') + '\n(No active sessions are simulated.)');
+  }
+  return null;
+}
+function runConfigAccess(dev) {
+  const out = [], enc = v => dev.passwordEncryption ? '7 ' + M.ACCESS.type7(v) : v;
+  if (dev.passwordEncryption) out.push('service password-encryption');
+  if (dev.enableSecret) out.push('enable secret 9 (hashed by IOS; not shown by the simulator)');
+  if (dev.enablePassword) out.push('enable password ' + enc(dev.enablePassword));
+  if (dev.aaa && dev.aaa.newModel) { out.push('aaa new-model'); for (const [l, m] of Object.entries(dev.aaa.lists || {})) out.push('aaa authentication login ' + l + ' ' + m); }
+  if (dev.domainName) out.push('ip domain name ' + dev.domainName);
+  if (dev.ssh && dev.ssh.version) out.push('ip ssh version ' + dev.ssh.version);
+  for (const [n, u] of Object.entries(dev.users || {})) out.push('username ' + n + (u.privilege !== 1 ? ' privilege ' + u.privilege : '') + (u.secret != null ? ' secret 9 (hashed)' : ' password ' + enc(u.password)));
+  const s = dev.snmp || {};
+  for (const [n, x] of Object.entries(s.communities || {})) out.push('snmp-server community ' + n + ' ' + x.mode.toUpperCase() + (x.acl ? ' ' + x.acl : ''));
+  if (s.location) out.push('snmp-server location ' + s.location);
+  if (s.contact) out.push('snmp-server contact ' + s.contact);
+  if (s.traps) out.push('snmp-server enable traps' + (s.traps[0] === 'all' ? '' : ' ' + s.traps.join(' ')));
+  for (const h of s.hosts || []) out.push('snmp-server host ' + M.ipStr(h.ip) + (h.version === '2c' ? ' version 2c' : '') + ' ' + h.community);
+  for (const kind of ['console', 'vty']) {
+    const l = dev[kind]; if (!l) continue;
+    out.push('!', kind === 'vty' ? 'line vty ' + (l.range || [0, 4]).join(' ') : 'line con 0');
+    if (l.execTimeout) out.push(' exec-timeout ' + l.execTimeout.join(' '));
+    if (l.privilege != null) out.push(' privilege level ' + l.privilege);
+    if (l.password) out.push(' password ' + enc(l.password));
+    if (l.loggingSync) out.push(' logging synchronous');
+    if (l.loginAuth) out.push(' login authentication ' + l.loginAuth);
+    if (l.login === 'local') out.push(' login local'); else if (l.login === 'none') out.push(' no login'); else if (l.login === 'line') out.push(' login');
+    if (l.accessClass) out.push(' access-class ' + l.accessClass + ' in');
+    if (l.transport) out.push(' transport input ' + l.transport.join(' '));
+  }
+  return out;
 }
 
 /* ---------- IPv6 routing: OSPFv3 and EIGRP for IPv6 ---------- */
@@ -1936,4 +2105,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
