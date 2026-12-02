@@ -173,5 +173,26 @@ test('Linux servers serve DHCP with dnsmasq, hosts edit /etc/hosts, collectors k
   has(s.run('tail -n 5 /var/log/syslog').out, 'R1 %LINK-3-UPDOWN: eth1 down', 'collector log file');
 });
 
+test('a firewall declared firewallOS ios runs IOS; a generic firewall stays Linux', () => {
+  const net = campus(); net.devices.fw.firewallOS = 'ios';
+  const c = makeCLI(net, 'fw'); c.run('enable'); c.run('configure terminal');
+  eq(c.run('ip access-list extended EDGE').code, 0, 'IOS ACL on an IOS firewall');
+  c.run('exit'); c.run('interface eth0');
+  eq(c.run('ip nat outside').code, 0, 'IOS NAT roles on an IOS firewall');
+  c.run('end'); eq(c.run('iptables -L').code, 1, 'no Linux tools on an IOS firewall');
+  has(c.run('help').out, 'router ospf', 'IOS firewall help is the router command set');
+  delete net.devices.fw.firewallOS; c.on('h1'); c.on('fw');
+  eq(c.run('iptables -L').code, 0, 'generic firewall is Linux again');
+});
+
+test('an ISAKMP key re-keys a tunnel the scenario built with a wrong key', () => {
+  const net = campus();
+  net.devices.r1.ifaces.Tunnel0 = { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('203.0.113.2'), key: 'WRONG' };
+  ios(net, 'r1', ['crypto isakmp key RIGHT address 203.0.113.2']);
+  eq(net.devices.r1.ifaces.Tunnel0.key, 'RIGHT', 'scenario tunnel picks up the configured key');
+  ios(net, 'r1', ['no crypto isakmp key RIGHT address 203.0.113.2']);
+  eq(net.devices.r1.ifaces.Tunnel0.key, undefined, 'removing the key clears what IOS installed');
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);
