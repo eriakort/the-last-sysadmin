@@ -62,13 +62,13 @@ const targets = [
     // (sessions, bindings, LFIB, LSPs), MPLS L3VPN (route targets, VPNv4,
     // VRF address families, OSPF PE-CE redistribution), the MPLS show
     // commands and two missions.
-    // CCNP batch 12 (+14.1 KiB gzip, +11.6 KiB Brotli) adds a traffic and
+    // CCNP batch 12 (+14.1 KiB gzip, +11.6 KiB Brotli; budget +14/+12) adds a traffic and
     // QoS model (MQC classification, marking, policing, LLQ/CBWFQ, fair-queue,
     // shaping, hierarchical policies), iperf3 on hosts, traditional and
     // Flexible NetFlow, and three missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
     gzipBudget: 335 * 1024 + 256,
-    brotliBudget: 264 * 1024
+    brotliBudget: 265 * 1024
   }
 ];
 
