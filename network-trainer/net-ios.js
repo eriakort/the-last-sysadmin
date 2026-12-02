@@ -898,12 +898,17 @@ function showRouting(net, devId, dev, q, ifaceOf) {
   }
   { const r = showBgp(net, devId, dev, q) || showEigrp(net, devId, dev, q); if (r) return r; }
   if (!/^ip ospf\b/.test(q)) return undefined;
-  if (!o || o.processId == null) return ok('');   // IOS prints nothing when no OSPF process runs
-  const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + o.processId + ')\n';
+  const ridOf2 = id => { const vn = M.vrfNet(net); return M.ipStr(O.routerId(vn.devices[id] || net.devices[id])); };
+  if ((!o || o.processId == null) && !(q.startsWith('ip ospf neighbor') && dev.ospfVrf && Object.keys(dev.ospfVrf).length)) return ok('');   // IOS prints nothing when no OSPF process runs
+  const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + (o ? o.processId : '') + ')\n';
   const ridOf = id => M.ipStr(O.routerId(net.devices[id]));
   if (q === 'ip ospf neighbor' || q === 'ip ospf neighbor brief') {
-    const rows = M.ospfNeighbors(net, devId).map(n => ridOf(n.id).padEnd(16) + String(n.pri).padStart(3) + '   ' + n.display.padEnd(16) + hms(n.dead).padEnd(12) + M.ipStr(n.ip).padEnd(16) + n.via);
+    const vrfRows = Object.keys(dev.ospfVrf || {}).flatMap(v => M.ospfNeighbors(M.vrfNet(net), devId + '@' + v).map(n => ridOf2(n.id).padEnd(16) + String(n.pri).padStart(3) + '   ' + n.display.padEnd(16) + hms(n.dead).padEnd(12) + M.ipStr(n.ip).padEnd(16) + n.via + '  (VRF ' + v + ')'));
+    const rows = vrfRows.concat(M.ospfNeighbors(net, devId).map(n => ridOf(n.id).padEnd(16) + String(n.pri).padStart(3) + '   ' + n.display.padEnd(16) + hms(n.dead).padEnd(12) + M.ipStr(n.ip).padEnd(16) + n.via));
     return ok('Neighbor ID     Pri   State           Dead Time   Address         Interface\n' + rows.join('\n'));
+  }
+  if (!o || o.processId == null) return ok('');
+  {
   }
   if (q === 'ip ospf interface brief') {
     const rows = ospfIfaces().map(n => O.interfaceInfo(net, devId, n)).map(i => i.name.padEnd(13) + String(o.processId).padEnd(6) + String(i.area).padEnd(16) +
@@ -1387,21 +1392,60 @@ function servicesGlobal(c) {
     dev.vrfs[name] = dev.vrfs[name] || { style: a[0] === 'vrf' ? 'definition' : 'ip' };
     cli.iosVrf = name; cli.iosMode = 'vrf'; return ok('');
   }
-  // ip route [vrf <name>] <net> <mask> <next-hop> [distance] [track <n>]
+  if (a[0] === 'router' && a[1] === 'ospf' && a[3] === 'vrf' && a.length === 5) {
+    const pid = num(a[2], 1, 65535), name = raw[4];
+    if (pid == null) return err('% OSPF process ID must be 1-65535');
+    if (!(dev.vrfs || {})[name]) return err('% VRF ' + name + ' not configured');
+    dev.ospfVrf = dev.ospfVrf || {};
+    if (neg) { delete dev.ospfVrf[name]; return ok(''); }
+    if (dev.ospf && dev.ospf.processId === pid) return err('% Process ' + pid + ' is the global OSPF process');
+    const clash = Object.entries(dev.ospfVrf).find(([v, o]) => o.processId === pid && v !== name);
+    if (clash) return err('% Process ' + pid + ' is already bound to VRF ' + clash[0]);
+    dev.ospfVrf[name] = dev.ospfVrf[name] || { processId: pid, networks: [], passiveInterfaces: [] };
+    cli.iosOspfVrf = name; cli.iosMode = 'router-ospf-vrf'; return ok('');
+  }
+  // ip route <net> <mask> <interface> [next-hop]  (the interface may be in a VRF: leaks into it)
+  if (a[0] === 'ip' && a[1] === 'route' && a.length >= 5 && a.length <= 6 && v4(a[4]) == null && c.h.iface(dev, a[4]) && !tunnelName(a[4])) {
+    const dest = v4(a[2]), prefix = maskPrefix(a[3]), ifn = c.h.iface(dev, a[4]), via = a[5] != null ? v4(a[5]) : null;
+    if (dest == null || prefix == null || (a[5] != null && via == null)) return err('% Use ip route <network> <mask> <interface> [<next-hop>]');
+    const network = M.networkOf(dest, prefix);
+    dev.routes = (dev.routes || []).filter(r => !(r.dest === network && r.mask === prefix && r.iface === ifn && !r.vrf));
+    if (!neg) { const r = { dest: network, mask: prefix, iface: ifn }; if (via != null) r.via = via; dev.routes.push(r); }
+    return ok('');
+  }
+  // ip route [vrf <name>] <net> <mask> <next-hop> [global] [distance] [track <n>]
   if (a[0] === 'ip' && a[1] === 'route' && (a[2] === 'vrf' || a.includes('track'))) {
     let i = 2, vrf = null;
     if (a[2] === 'vrf') { vrf = raw[3]; i = 4; if (!(dev.vrfs || {})[vrf]) return err('% VRF ' + vrf + ' not configured'); }
     const dest = v4(a[i]), prefix = maskPrefix(a[i + 1]), via = v4(a[i + 2]);
-    let ad = null, track = null, j = i + 3;
+    let ad = null, track = null, j = i + 3, global = false;
+    if (a[j] === 'global') { if (!vrf) return err('% global is only valid on a VRF route'); global = true; j++; }
     if (a[j] != null && /^\d+$/.test(a[j])) { ad = num(a[j], 1, 255); j++; if (ad == null) return err('% Distance must be 1-255'); }
     if (a[j] === 'track') { track = num(a[j + 1], 1, 1000); j += 2; if (track == null) return err('% Track object must be 1-1000'); }
     if (dest == null || prefix == null || via == null || j !== a.length) return err('% Use ip route [vrf <name>] <network> <mask> <next-hop> [distance] [track <n>]');
     const network = M.networkOf(dest, prefix);
     dev.routes = (dev.routes || []).filter(r => !(r.dest === network && r.mask === prefix && r.via === via && (r.vrf || null) === vrf));
-    if (!neg) { const r = { dest: network, mask: prefix, via }; if (vrf) r.vrf = vrf; if (ad != null) r.ad = ad; if (track != null) r.track = String(track); dev.routes.push(r); }
+    if (!neg) { const r = { dest: network, mask: prefix, via }; if (vrf) r.vrf = vrf; if (global) r.global = true; if (ad != null) r.ad = ad; if (track != null) r.track = String(track); dev.routes.push(r); }
     return ok('');
   }
   return undefined;
+}
+function ospfVrfMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  const proc = (dev.ospfVrf || {})[cli.iosOspfVrf];
+  if (!proc) { cli.iosMode = 'config'; return err('% OSPF process removed'); }
+  if (a[0] === 'network' && a.length === 5 && a[3] === 'area') {
+    const address = v4(a[1]), wildcard = v4(a[2]), area = c.h.ospfAreaId(a[4]);
+    if (address == null || wildcard == null || area == null) return err('% Use network <address> <wildcard> area <area-id>');
+    proc.networks = proc.networks.filter(n => !(n.address === address && n.wildcard === wildcard));
+    if (!neg) proc.networks.push({ address, wildcard, area });
+    return ok('');
+  }
+  if (a[0] === 'router-id') { if (neg) { delete proc.routerId; return ok(''); } const id = v4(a[1]); if (id == null || id === 0) return err('% Invalid OSPF router ID'); proc.routerId = id; return ok(''); }
+  // Everything else (passive-interface, area ..., redistribute, ...) works as in the global process.
+  const view = Object.create(dev); view.ospf = proc;
+  const r = routerOspf(Object.assign({}, c, { dev: view }));
+  return r || err('% Use network <address> <wildcard> area <id>, router-id, passive-interface, area, redistribute');
 }
 function servicesMode(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
@@ -1507,15 +1551,23 @@ function showServices(net, devId, dev, q) {
     if (!name) return err('% IP routing table ' + rv[1] + ' does not exist');
     const view = M.vrfView(dev, name), rows = [];
     for (const [n, p] of Object.entries(view.ifaces)) if (p.ip != null && p.up !== false) rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, line: 'C        ' + M.ipStr(M.networkOf(p.ip, p.mask)) + '/' + p.mask + ' is directly connected, ' + n });
-    for (const r of (dev.routes || []).filter(r => r.vrf === name && (r.track == null || M.trackUp(net, devId, r.track))))
-      rows.push({ dest: r.dest, mask: r.mask, line: (r.mask === 0 ? 'S*' : 'S').padEnd(9) + M.ipStr(r.dest) + '/' + r.mask + ' [' + (r.ad || 1) + '/0] via ' + M.ipStr(r.via) });
-    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
+    for (const r of M.vrfRoutes(net, devId, name)) {
+      const code = r.proto === 'ospf' ? r.code : 'S';
+      rows.push({ dest: r.dest, mask: r.mask, line: (r.mask === 0 ? code.replace(/^(\S)\s?/, '$1*') : code).padEnd(9) + M.ipStr(r.dest) + '/' + r.mask + ' [' + M.adminDistance(r) + '/' + (r.metric || 0) + '] via ' + (r.via != null ? M.ipStr(r.via) : r.iface) + (r.global ? ' (global)' : r.iface && r.proto === 'ospf' ? ', ' + r.iface : '') });
+    }
+    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static, O - OSPF, IA - OSPF inter area, E2 - OSPF external type 2\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
   }
   if (q === 'ip policy') return ok('Interface      Route map\n' + Object.entries(dev.ifaces).filter(([, p]) => p.policyRouteMap).map(([n, p]) => n.padEnd(15) + p.policyRouteMap).join('\n'));
   return null;
 }
 function runConfigServices(dev) {
   const out = [];
+  for (const [v, o] of Object.entries(dev.ospfVrf || {})) {
+    out.push('router ospf ' + o.processId + ' vrf ' + v);
+    if (o.routerId != null) out.push(' router-id ' + M.ipStr(o.routerId));
+    for (const n of o.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
+    out.push(...runConfigOspf(dev.ospfVrf ? Object.assign(Object.create(dev), { ospf: o }) : dev), '!');
+  }
   for (const [n, v] of Object.entries(dev.vrfs || {})) {
     if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); }
     else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4) out.push(' !', ' address-family ipv4', ' exit-address-family'); }
@@ -2182,4 +2234,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

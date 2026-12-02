@@ -55,9 +55,12 @@ const targets = [
     // (NHRP registration, multicast maps, phases 1-3, routing over tunnels),
     // OSPF point-to-multipoint, EIGRP split-horizon/next-hop-self control,
     // show dmvpn / show ip nhrp, and two DMVPN missions.
+    // CCNP batch 10 (budget +2 KiB gzip, +1 KiB Brotli; it was 0.7 KiB over)
+    // adds OSPF per VRF, overlapping VRF addresses, route leaking (global
+    // next hops, interface static routes) and one VRF mission.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 311 * 1024 + 256,
-    brotliBudget: 246 * 1024
+    gzipBudget: 313 * 1024 + 256,
+    brotliBudget: 247 * 1024
   }
 ];
 

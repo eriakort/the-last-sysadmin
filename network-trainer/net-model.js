@@ -562,7 +562,8 @@ function routeLookupReachable(net, devId, addr) {
   const cands = allRoutes(net, devId).filter(r => sameNet(addr, r.dest, r.mask));
   cands.sort((a, b) => b.mask - a.mask);
   for (const r of cands) {
-    const gwIface = directIface(dev, r.via);
+    if (r.iface && dev.ifaces[r.iface] && dev.ifaces[r.iface].up !== false && r.via == null) return r;   // ip route <net> <mask> <interface>
+    const gwIface = r.iface && dev.ifaces[r.iface] ? r.iface : directIface(globalView(dev), r.via);
     if (!gwIface) continue;
     const gw = l2Domain(net, devId, gwIface).find(([d, i]) => (net.devices[d].ifaces[i].ip === r.via || ownsVirtualIp(net, d, r.via)) && net.devices[d].ifaces[i].up !== false);
     if (gw) return r;
@@ -626,7 +627,10 @@ function deviceOwning(net, addr) {
 
 
 /* ---------- OSPF: link-state model in net-ospf.js ---------- */
-const OSPF = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface });
+const OSPF_CORE = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface });
+// Every OSPF calculation runs on the per-VRF view of the network, so a VRF
+// process and a global process on neighboring routers see each other.
+const OSPF = Object.fromEntries(Object.entries(OSPF_CORE).map(([k, f]) => [k, typeof f === 'function' ? (net, ...a) => f(net && net.devices ? vrfNet(net) : net, ...a) : f]));
 function ospfNeighbors(net, devId) { return OSPF.neighbors(net, devId); }
 function ospfAdvertised(dev) { return OSPF.advertised(dev); }
 function ospfLearned(net, devId) { return OSPF.routes(net, devId); }
@@ -662,6 +666,34 @@ function trackUp(net, devId, id) {
   if (t.type === 'interface') { const p = dev.ifaces[t.iface]; return !!p && p.up !== false && !p.errDisabled && (t.mode !== 'routing' || p.ip != null) && (!!neighbor(net, devId, t.iface) || p.kind === 'loopback' || p.kind === 'svi'); }
   return false;
 }
+// The network as routing processes see it: each VRF on a router becomes a
+// virtual router (<device>@<vrf>) holding that VRF's interfaces, routes and
+// OSPF process, with links re-attached to it. Cached per network state.
+const VRFNET = new WeakMap();
+function vrfNet(net) {
+  if (!net || !net.devices || !Object.values(net.devices).some(hasVrfs)) return net;
+  const fp = netFingerprint(net), hit = VRFNET.get(net);
+  if (hit && hit.fp === fp) return hit.net;
+  const devices = {}, owner = new Map();
+  for (const [id, d] of Object.entries(net.devices)) {
+    devices[id] = d;
+    if (!hasVrfs(d)) continue;
+    for (const v of new Set(Object.values(d.ifaces).map(p => p.vrf).filter(Boolean))) {
+      const vid = id + '@' + v, proc = (d.ospfVrf || {})[v], ifaces = {};
+      for (const [n, p] of Object.entries(d.ifaces)) {
+        if (p.vrf !== v) continue;
+        const area = proc && p.ip != null ? ((proc.networks || []).find(x => ((p.ip & ~x.wildcard) >>> 0) === ((x.address & ~x.wildcard) >>> 0)) || {}).area : null;
+        ifaces[n] = Object.assign({}, p, { vrf: undefined, ospf: area != null ? area : undefined });
+        owner.set(id + '|' + n, vid);
+      }
+      devices[vid] = Object.assign({}, d, { id: vid, ifaces, ospf: proc, routes: (d.routes || []).filter(r => r.vrf === v).map(r => Object.assign({}, r, { vrf: undefined })), eigrp: undefined, bgp: undefined, ospfVrf: undefined });
+    }
+  }
+  const at = e => [owner.get(e[0] + '|' + e[1]) || e[0], e[1]];
+  const vnet = { devices, links: (net.links || []).map(l => Object.assign({}, l, { a: at(l.a), b: at(l.b) })) };
+  VRFNET.set(net, { fp, net: vnet });
+  return vnet;
+}
 // A device as seen from one VRF: only that VRF's interfaces (null = global table).
 const hasVrfs = dev => Object.values(dev.ifaces || {}).some(p => p.vrf);
 function vrfView(dev, vrf) {
@@ -671,12 +703,24 @@ function vrfView(dev, vrf) {
 }
 const globalView = dev => hasVrfs(dev) ? vrfView(dev, null) : dev;
 // Route lookup inside a VRF: static routes of that VRF (tracked ones only while up).
+// The routing table of one VRF: its static routes (tracked ones only while up)
+// and the routes of an OSPF process bound to the VRF, lowest distance first.
+function vrfRoutes(net, devId, vrf) {
+  const dev = net.devices[devId];
+  const cands = (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
+    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : []);
+  const best = new Map();
+  for (const r of cands) { const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k); if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] }); else if (ad === cur.ad) cur.list.push(r); }
+  return [...best.values()].flatMap(x => x.list);
+}
 function vrfRouteLookup(net, devId, view, vrf, dst) {
   const dev = net.devices[devId];
-  const cands = (vrf ? (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track)))) : allRoutes(net, devId))
+  const cands = (vrf ? vrfRoutes(net, devId, vrf) : allRoutes(net, devId))
     .filter(r => sameNet(dst, r.dest, r.mask)).sort((a, b) => b.mask - a.mask);
   for (const r of cands) {
-    const gi = directIface(view, r.via); if (!gi) continue;
+    if (r.iface && dev.ifaces[r.iface] && r.via == null) return r;
+    const look = r.global ? globalView(dev) : view;
+    const gi = r.iface && dev.ifaces[r.iface] ? r.iface : directIface(look, r.via); if (!gi) continue;
     if (l2Domain(net, devId, gi).some(([d, i]) => net.devices[d].ifaces[i].ip === r.via && net.devices[d].ifaces[i].up !== false)) return r;
   }
   return null;
@@ -716,7 +760,7 @@ function allRoutes(net, devId) {
   const dev = net.devices[devId];
   // A switch without ip routing only uses its ip default-gateway for its own traffic.
   if (dev.kind === 'switch' && !dev.ipRouting) return dev.defaultGateway != null ? [{ dest: 0, mask: 0, via: dev.defaultGateway, proto: 'static' }] : [];
-  const cands = (dev.routes || []).filter(r => !r.vrf && (r.via == null || directIface(globalView(dev), r.via)) && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
+  const cands = (dev.routes || []).filter(r => !r.vrf && (r.via == null || (r.iface && dev.ifaces[r.iface] && dev.ifaces[r.iface].up !== false) || directIface(globalView(dev), r.via)) && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
     .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
   for (const r of cands) {
@@ -877,9 +921,9 @@ function forward(net, srcDev, pktIn, opts = {}) {
     else if (!eg) {
       viaRoute = view === dev ? routeLookupReachable(net, cur, dst) : vrfRouteLookup(net, cur, view, vrf, dst);      // skip a dead next hop
       if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst) + (vrf ? ' in VRF ' + vrf : ''), at: cur };
-      eg = directIface(view, viaRoute.via);
+      eg = viaRoute.iface && dev.ifaces[viaRoute.iface] ? viaRoute.iface : directIface(viaRoute.global ? globalView(dev) : view, viaRoute.via);
       if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet', at: cur };
-      targetIp = nhrpShortcut(net, cur, eg, viaRoute.via, dst) || viaRoute.via;
+      targetIp = viaRoute.via == null ? dst : (nhrpShortcut(net, cur, eg, viaRoute.via, dst) || viaRoute.via);
     }
     if (aclDecision(dev, 'out', eg, pkt) === 'deny') return { ok: false, path, reason: 'blocked by ACL', at: cur };
     if (dev.firewallOS === 'asa' && ingressIface != null) {
@@ -1220,7 +1264,7 @@ function ping(net, srcDev, dst, base = {}) {
   if (!fwd.ok) return { ok: false, dir: 'request', reason: fwd.reason, forward: fwd };
   const arrivedDst = fwd.pkt ? fwd.pkt.dst : dst;  // after any DNAT
   const arrivedSrc = fwd.pkt ? fwd.pkt.src : srcIp; // after any SNAT
-  const dstDev = deviceOwning(net, arrivedDst);
+  const dstDev = (fwd.path && fwd.path[fwd.path.length - 1] && ownsIp(net.devices[fwd.path[fwd.path.length - 1]], arrivedDst)) ? fwd.path[fwd.path.length - 1] : deviceOwning(net, arrivedDst);
   if (!dstDev) return { ok: false, dir: 'request', reason: 'no such host' };
   const rev = forward(net, dstDev, { src: arrivedDst, dst: arrivedSrc, proto, dport }, { ct, reverse: true });
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : ('reply: ' + rev.reason), forward: fwd, reply: rev };
@@ -1350,7 +1394,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
