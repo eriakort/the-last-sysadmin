@@ -152,7 +152,7 @@ function ciscoRunConfig(dev) {
   { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
-  { const sv = IOSCMD.runConfigServices(dev); if (sv.length) lines.splice(1, 0, '!', ...sv); }
+  { const sv = IOSCMD.runConfigServices(dev).concat(dev.kind === 'router' ? IOSCMD.runConfigQos(dev) : []); if (sv.length) lines.splice(1, 0, '!', ...sv); }
   { const ac = IOSCMD.runConfigAccess(dev); if (ac.length) lines.push('!', ...ac); }
   for (const r of dev.routes || []) lines.push('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + (r.iface ? r.iface + (r.via != null ? ' ' + M.ipStr(r.via) : '') : M.ipStr(r.via)) + (r.global ? ' global' : '') + (r.ad != null ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : ''));
   if (dev.ospf && dev.ospf.processId != null) {
@@ -781,7 +781,7 @@ function deviceBrand(dev) { const b = dev && dev.brand; return BRANDS[b] ? b : '
 function brandProfile(dev) { return BRANDS[deviceBrand(dev)]; }
 function brandsForKind(kind) { return Object.keys(BRANDS).filter(id => BRANDS[id].kinds.includes(kind)); }
 function isLinuxDialect(words) {
-  if (['iptables', 'ip6tables', 'dhclient', 'resolvectl', 'ifconfig', 'tcpdump', 'nmap', 'dig', 'ping6', 'arp', 'echo', 'cat', 'sudo', 'bgp', 'ospf'].includes(words[0])) return true;
+  if (['iptables', 'ip6tables', 'dhclient', 'resolvectl', 'ifconfig', 'tcpdump', 'nmap', 'dig', 'ping6', 'arp', 'echo', 'cat', 'sudo', 'bgp', 'ospf', 'iperf3'].includes(words[0])) return true;
   if (words[0] === 'ip' && ['addr', 'a', 'link', 'l', 'tunnel', 'tun', 'neigh', 'n', '-6'].includes(words[1])) return true;   // Linux `ip addr` / `ip link` / `ip tunnel`
   if (words[0] === 'ip' && words[1] === 'route' && (words.length === 2 || ['add', 'del', 'delete', 'replace', 'show', 'list', 'get'].includes(words[2]))) return true;
   return false;
@@ -858,6 +858,46 @@ function linuxSyslogFile(dev, raw) {
   return ok(events.slice(-n).map(x => x.timestamp + ' ' + x.device + ' ' + x.message + (x.sourceIp ? ' (from ' + x.sourceIp + ')' : '')).join('\n'));
 }
 // ssh [-l user] [user@]host | telnet host | snmpget/snmpwalk -v1|2c -c <community> <host> [oid...]
+// iperf3 on a Linux host: measure a flow against the lab's steady traffic
+// (net.traffic) through the QoS model. Rates and loss come from the model;
+// jitter is a modelled value (low when the path never queues).
+function linuxIperf(cli, args) {
+  if ((args[0] || '').toLowerCase() !== 'iperf3') return null;
+  const dev = cli.net.devices[cli.cur];
+  let target = null, udp = false, rate = null, tos = 0, secs = 10, port = 5201, server = false;
+  const sig3 = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  const bits = k => k >= 1000 ? sig3(k / 1000) + ' Mbits/sec' : sig3(k) + ' Kbits/sec';
+  const bytes = b => b >= 1048576 ? sig3(b / 1048576) + ' MBytes' : sig3(b / 1024) + ' KBytes';
+  for (let i = 1; i < args.length; i++) {
+    const x = args[i];
+    if (x === '-s' || x === '--server') server = true;
+    else if (x === '-D' || x === '--daemon') continue;
+    else if (x === '-c' || x === '--client') target = args[++i];
+    else if (x === '-u' || x === '--udp') udp = true;
+    else if (x === '-b' || x === '--bitrate' || x === '--bandwidth') { const m = /^(\d+(?:\.\d+)?)([KMG]?)$/i.exec(args[++i] || ''); if (!m) return err('iperf3: parameter error - invalid bitrate'); rate = Number(m[1]) * ({ '': 0.001, K: 1, M: 1000, G: 1000000 })[m[2].toUpperCase()]; }
+    else if (x === '-S' || x === '--tos') { const v = Number(args[++i]); if (!Number.isInteger(v) || v < 0 || v > 255) return err('iperf3: parameter error - bad TOS value'); tos = v; }
+    else if (x === '-t' || x === '--time') { const v = Number(args[++i]); if (!Number.isInteger(v) || v < 1) return err('iperf3: parameter error - invalid duration'); secs = v; }
+    else if (x === '-p' || x === '--port') { const v = Number(args[++i]); if (!Number.isInteger(v) || v < 1 || v > 65535) return err('iperf3: parameter error - invalid port'); port = v; }
+    else return err('iperf3: parameter error - option ' + x + ' is not simulated (use -s, -c, -u, -b, -S, -t, -p)');
+  }
+  if (server) { dev.services = dev.services || {}; dev.services[port] = 'iperf3'; return ok('-----------------------------------------------------------\nServer listening on ' + port + ' (test #1)\n-----------------------------------------------------------'); }
+  if (!target) return err('iperf3: parameter error - must either be a client (-c) or server (-s)');
+  const rt = resolveTarget(cli, target); if (rt.err) return err('iperf3: error - unable to connect to server: ' + rt.err);
+  const peer = M.deviceOwning(cli.net, rt.ip);
+  const ctl = M.ping(cli.net, cli.cur, rt.ip, { proto: 'tcp', dport: port });
+  if (!ctl.ok || !peer || !((cli.net.devices[peer].services || {})[port] === 'iperf3')) return err('iperf3: error - unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Connection refused');
+  const kbps = udp ? (rate != null ? rate : 1000) : (rate != null ? rate : 1000000);
+  const r = M.QOS.measure(cli.net, { src: cli.cur, dstIp: rt.ip, dst: peer, proto: udp ? 'udp' : 'tcp', dport: port, dscp: tos >> 2, kbps });
+  const tx = kbps * 1000 / 8 * secs, rx = (r.delivered || 0) * 1000 / 8 * secs;
+  const head = 'Connecting to host ' + M.ipStr(rt.ip) + ', port ' + port + '\n[  5] local ' + M.ipStr(r.pkt.src) + ' port 50000 connected to ' + M.ipStr(rt.ip) + ' port ' + port;
+  const iv = ('0.00-' + secs.toFixed(2)).padEnd(11) + ' sec';
+  if (udp) {
+    const total = Math.max(1, Math.round(tx / 1448)), lost = Math.round(total * r.lossPct / 100);
+    const jitter = (r.lowDelay ? 0.05 : 0.05 + 8 * r.highHops).toFixed(3) + ' ms';
+    return ok(head + '\n[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams\n[  5]   ' + iv + '  ' + bytes(tx).padEnd(11) + '  ' + bits(kbps).padEnd(14) + '  0.000 ms  0/' + total + ' (0%)  sender\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  ' + jitter.padEnd(8) + '  ' + lost + '/' + total + ' (' + (r.lossPct < 0.5 && lost === 0 ? '0' : r.lossPct.toFixed(1)) + '%)  receiver\n\n(modelled: rates and loss come from the lab\'s traffic and QoS; jitter is an estimate)\n\niperf Done.');
+  }
+  return ok(head + '\n[ ID] Interval           Transfer     Bitrate\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  sender\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  receiver\n\n(modelled: TCP takes the share the lab\'s traffic and QoS leave it)\n\niperf Done.');
+}
 function linuxAccessClient(cli, args) {
   const cmd = (args[0] || '').toLowerCase();
   if (cmd === 'ssh' || cmd === 'telnet') {
@@ -887,7 +927,7 @@ function runLinux(cli, raw, words, dev) {
   if (sudo) return args.length ? runLinux(cli, args.join(' '), words.slice(1), dev) : err('usage: sudo <command>');
   if (words[0] === 'show' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);   // simulator connection log
   if (words[0] === 'clear' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);
-  { const r = linuxAccessClient(cli, args); if (r) return r; }
+  { const r = linuxAccessClient(cli, args) || linuxIperf(cli, args); if (r) return r; }
   if (!LINUX_TOOLS.includes(words[0])) return err(raw.split(/\s+/)[0] + ': command not found');
   return dispatch(cli, raw);
 }
@@ -1220,7 +1260,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1232,7 +1272,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1271,6 +1311,7 @@ function runCiscoMode(cli, line) {
     cli.iosMode = 'config'; cli.iosIface = null; return ok('Enter configuration commands, one per line. End with CNTL/Z.');
   }
   if (lower === 'end' || lower === 'end\n') { cli.iosMode = 'privileged'; cli.iosIface = null; cli.contextIface = null; return ok(''); }
+  if (lower === 'exit' && /^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
@@ -1463,6 +1504,7 @@ function runCiscoMode(cli, line) {
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'router-bgp-af') return IOSCMD.bgpAfMode(ctx);
+  if (/^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
@@ -1819,6 +1861,14 @@ const HELP_SECTIONS = [
     ['address-family vpnv4 / neighbor <ip> activate', 'Carry VPNv4 routes to another PE (router bgp)', ['router']],
     ['address-family ipv4 vrf <name> / redistribute connected|static|ospf <pid>', 'Export a VRF\'s routes into VPNv4 (router bgp)', ['router']],
     ['no bgp default ipv4-unicast', 'Neighbors exchange IPv4 routes only where activated in address-family ipv4', ['router']],
+    ['class-map [match-any|match-all] <name> / match dscp|precedence|access-group|any', 'Classify traffic for QoS', ['router']],
+    ['policy-map <name> / class <name> / set dscp | police | priority | bandwidth | shape average | fair-queue', 'QoS actions per class (MQC)', ['router']],
+    ['service-policy input|output <policy> (interface)', 'Apply a QoS policy; queuing only in the output direction', ['router']],
+    ['show policy-map interface [<if>] / show policy-map / show class-map', 'QoS policies and per-class offered and drop rates', ['router']],
+    ['flow record | flow exporter | flow monitor <name>', 'Flexible NetFlow: key and collected fields, collector, cache', ['router']],
+    ['ip flow monitor <name> input|output / ip flow ingress|egress (interface)', 'Collect flows on an interface (Flexible or traditional NetFlow)', ['router']],
+    ['ip flow-export destination <ip> <port> / version 5|9 / source <if>', 'Traditional NetFlow export', ['router']],
+    ['show flow monitor <name> cache / show flow exporter / show ip cache flow', 'NetFlow caches and exporters', ['router']],
     ['show mpls ldp neighbor / discovery / bindings', 'LDP sessions, hello sources and label bindings', ['router']],
     ['show mpls forwarding-table [vrf <name>] / show mpls interfaces', 'Label forwarding table (LFIB) and LDP-enabled interfaces', ['router']],
     ['show bgp vpnv4 unicast all [summary] / show ip bgp vpnv4 vrf <name>', 'VPNv4 table by route distinguisher, and VPNv4 neighbors', ['router']],
@@ -1859,6 +1909,7 @@ const HELP_SECTIONS = [
     ['show ntp status', 'Check time synchronisation', ['router']],
     ['show logging', 'Review device log messages', ['router']],
     ['dhclient <if>', 'Request an address with DHCP', ['host', 'server']],
+    ['iperf3 -s / iperf3 -c <host> [-u] [-b <rate>] [-S <tos>] [-t <s>]', 'Measure throughput and loss across the lab\'s traffic (modelled)', ['host', 'server']],
     ['dig <name> / resolvectl status', 'Query DNS or inspect the resolver', ['host', 'server', 'firewall']],
     ['echo "<ip> <name>" | sudo tee -a /etc/hosts', 'Add a static hostname mapping', ['host', 'server', 'firewall']],
     ['cat /etc/hosts', 'List static hostname mappings', ['host', 'server', 'firewall']],

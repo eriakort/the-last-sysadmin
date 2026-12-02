@@ -2862,6 +2862,8 @@ function describeCheck(s) {
     case 'ospf_neighbor': return `${s.dev} OSPF-neighbors ${s.peer}`;
     case 'ospf_route': return `${s.dev} learns ${s.cidr} (OSPF)`;
     case 'ldp_neighbor': return `${s.dev} LDP session with ${s.peer}`;
+    case 'flow_quality': return `traffic ${s.flow} meets its service level`;
+    case 'netflow_export': return `${s.dev} exports NetFlow to ${s.collector}`;
     case 'bgp_session': return `${s.dev} BGP session with ${s.peer}`;
     case 'bgp_route': return `${s.dev} learns ${s.cidr} (BGP)`;
     case 'port_forward': return `${s.from} reaches ${s.server} via ${s.public}:${s.dport}`;

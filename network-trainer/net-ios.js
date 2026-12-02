@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -296,7 +296,7 @@ function interfaceConfig(c) {
     return ospfInterface(c, p, neg, a);
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || qosInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
@@ -607,7 +607,7 @@ function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showDmvpn(net, cli.cur, dev, q); if (r) return r; }
-  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showServices(net, cli.cur, dev, q); if (r) return r; }
+  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showQos(net, cli.cur, dev, q, c.h.iface) || showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -1351,6 +1351,384 @@ function runConfigIpv6Interface(p) {
 }
 
 /* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
+/* ---------- QoS (MQC) and NetFlow ---------- */
+const Q = require('./net-qos');
+const QUEUING = ['priority', 'bandwidth', 'shape', 'fairQueue', 'child'];
+const bpsArg = v => { const n = num(v, 8000, 10000000000); return n; };
+function qosGlobal(c) {
+  const { dev, cli, words: w } = c, raw = rawWords(c, w[0] === 'no'), neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (dev.kind !== 'router') return undefined;
+  if (a[0] === 'class-map') {
+    const type = ['match-any', 'match-all'].includes(a[1]) ? a[1] : null, name = raw[type ? 2 : 1];
+    if (!name || a.length !== (type ? 3 : 2)) return err('% Use class-map [match-any | match-all] <name>');
+    if (name.toLowerCase() === 'class-default') return err('% class-default is predefined');
+    dev.classMaps = dev.classMaps || {};
+    if (neg) { if (!dev.classMaps[name]) return err('% Class-map ' + name + ' not configured'); delete dev.classMaps[name]; return ok(''); }
+    const cm = dev.classMaps[name] = dev.classMaps[name] || { matchAll: type !== 'match-any', matches: [] };   // IOS default is match-all
+    if (type) cm.matchAll = type === 'match-all';
+    cli.iosQos = { kind: 'cmap', name }; cli.iosMode = 'qos-cmap'; return ok('');
+  }
+  if (a[0] === 'policy-map') {
+    const name = raw[1];
+    if (!name || a.length !== 2) return err(a[1] === 'type' ? '% Only policy-map <name> (QoS) is simulated' : '% Use policy-map <name>');
+    dev.policyMaps = dev.policyMaps || {};
+    if (neg) {
+      if (!dev.policyMaps[name]) return err('% Policy-map ' + name + ' not configured');
+      if (Object.values(dev.ifaces).some(p => Object.values(p.servicePolicy || {}).includes(name))) return err('% Policy map ' + name + ' is in use; remove it from the interfaces first');
+      delete dev.policyMaps[name]; return ok('');
+    }
+    dev.policyMaps[name] = dev.policyMaps[name] || { name, classes: [{ name: 'class-default', actions: {} }] };
+    cli.iosQos = { kind: 'pmap', name }; cli.iosMode = 'qos-pmap'; return ok('');
+  }
+  if (a[0] === 'flow' && ['record', 'exporter', 'monitor'].includes(a[1])) {
+    const name = raw[2], key = { record: 'flowRecords', exporter: 'flowExporters', monitor: 'flowMonitors' }[a[1]];
+    if (!name || a.length !== 3) return err('% Use flow ' + a[1] + ' <name>');
+    if (a[1] === 'record' && /^netflow/i.test(name)) return err('% netflow records are predefined; name your own record');
+    dev[key] = dev[key] || {};
+    if (neg) { delete dev[key][name]; return ok(''); }
+    dev[key][name] = dev[key][name] || (a[1] === 'record' ? { match: [], collect: [] } : a[1] === 'exporter' ? { port: 9995, protocol: 'netflow-v9' } : { exporters: [] });
+    cli.iosQos = { kind: a[1], name }; cli.iosMode = 'qos-' + a[1]; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'flow-export') {
+    dev.flowExport = dev.flowExport || { version: 5 };
+    const t = dev.flowExport;
+    if (a[2] === 'destination' && (neg ? true : a.length === 5)) {
+      if (neg) { delete t.destination; delete t.port; return ok(''); }
+      const d = v4(a[3]), port = num(a[4], 1, 65535); if (d == null || port == null) return err('% Use ip flow-export destination <ip> <udp-port>');
+      t.destination = d; t.port = port; return ok('');
+    }
+    if (a[2] === 'version' && ['5', '9'].includes(a[3]) && a.length === 4) { t.version = neg ? 5 : Number(a[3]); return ok(''); }
+    if (a[2] === 'source') { if (neg) { delete t.source; return ok(''); } const n = c.h.iface(dev, a.slice(3).join('')); if (!n) return err('% Invalid interface'); t.source = n; return ok(''); }
+    return err('% Use ip flow-export destination <ip> <port> | version 5|9 | source <interface>');
+  }
+  return undefined;
+}
+const DIRS = { input: 'input', output: 'output' };
+function qosInterface(c, p, neg, a) {
+  const { dev } = c, raw = rawWords(c, neg);
+  if (dev.kind !== 'router') return undefined;
+  if (a[0] === 'service-policy') {
+    const dir = DIRS[a[1]], name = raw[2];
+    if (!dir || !name || a.length !== 3) return err('% Use service-policy input|output <policy-map>');
+    p.servicePolicy = p.servicePolicy || {};
+    if (neg) { if (p.servicePolicy[dir] !== name) return err('% Policy map ' + name + ' is not attached ' + dir); delete p.servicePolicy[dir]; return ok(''); }
+    const pm = (dev.policyMaps || {})[name]; if (!pm) return err('% policy map ' + name + ' not configured');
+    if (p.servicePolicy[dir]) return err('% A service-policy is already attached ' + dir + '; remove it first');
+    const q = pm.classes.find(x => QUEUING.some(k => (x.actions || {})[k]));
+    if (dir === 'input' && q) return err('% Class ' + q.name + ': queuing actions (priority, bandwidth, shape, fair-queue) are supported only in the output direction');
+    const bad = checkReservations(dev, pm, M.QOS.ifBw(p), c.cli.iosIface);
+    if (bad) return err(bad);
+    p.servicePolicy[dir] = name; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'flow' && a[2] === 'monitor') {
+    const name = raw[3], dir = DIRS[a[4]];
+    if (!name || !dir || a.length !== 5) return err('% Use ip flow monitor <name> input|output');
+    p.flowMonitors = p.flowMonitors || {};
+    if (neg) { delete p.flowMonitors[dir]; return ok(''); }
+    const mon = (dev.flowMonitors || {})[name]; if (!mon) return err('% Flow Monitor: Flow Monitor \'' + name + '\' does not exist');
+    if (!mon.record) return err('% Flow Monitor: Flow Monitor \'' + name + '\' has no record configured');
+    p.flowMonitors[dir] = name; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'flow' && ['ingress', 'egress'].includes(a[2]) && a.length === 3) {
+    p.ipFlow = p.ipFlow || {}; if (neg) delete p.ipFlow[a[2]]; else p.ipFlow[a[2]] = true;
+    if (!Object.keys(p.ipFlow).length) delete p.ipFlow;
+    return ok('');
+  }
+  return undefined;
+}
+function checkReservations(dev, pm, base, ifname, depth = 0) {
+  let total = 0;
+  for (const x of pm.classes) {
+    const ac = x.actions || {};
+    for (const k of ['priority', 'bandwidth']) if (ac[k] && ac[k].remaining == null) {
+      const v = ac[k].kbps != null ? ac[k].kbps : base * ac[k].percent / 100; total += v;
+      if (total > base + 1e-9) return '% I/f ' + ifname + ' class ' + x.name + ' requested bandwidth ' + Math.round(v) + ' (kbps), available only ' + Math.max(0, Math.round(base - total + v)) + ' (kbps)';
+    }
+    if (ac.child && depth < 2) { const ch = (dev.policyMaps || {})[ac.child]; const r = ch && checkReservations(dev, ch, ac.shape ? ac.shape.bps / 1000 : base, ifname, depth + 1); if (r) return r; }
+  }
+  return null;
+}
+function qosMode(c) {
+  const { dev, cli, words: w } = c, raw = rawWords(c, w[0] === 'no'), neg = w[0] === 'no', a = neg ? w.slice(1) : w, st = cli.iosQos || {};
+  if (a[0] === 'exit' && !neg) {
+    if (st.kind === 'pclass') { cli.iosQos = { kind: 'pmap', name: st.name }; cli.iosMode = 'qos-pmap'; return ok(''); }
+    cli.iosMode = 'config'; cli.iosQos = null; return ok('');
+  }
+  if (st.kind === 'cmap') {
+    const cm = (dev.classMaps || {})[st.name]; if (!cm) { cli.iosMode = 'config'; return err('% Class-map removed'); }
+    if (a[0] !== 'match') return err('% Use match dscp <values> | match precedence <values> | match access-group name <acl> | match any');
+    let m = null;
+    const rest = a[1] === 'ip' && (a[2] === 'dscp' || a[2] === 'precedence') ? a.slice(2) : a.slice(1);
+    if (rest[0] === 'dscp' && rest.length > 1) { const v = rest.slice(1).map(Q.dscpValue); if (v.some(x => x == null)) return err('% Invalid DSCP value; use 0-63 or ef, af11-af43, cs0-cs7, default'); m = { type: 'dscp', values: v }; }
+    else if (rest[0] === 'precedence' && rest.length > 1) { const v = rest.slice(1).map(x => num(x, 0, 7)); if (v.some(x => x == null)) return err('% Precedence must be 0-7'); m = { type: 'precedence', values: v }; }
+    else if (rest[0] === 'access-group') { const name = rest[1] === 'name' ? raw[raw.length - 1] : raw[raw.length - 1]; if (!name || rest.length !== (rest[1] === 'name' ? 3 : 2)) return err('% Use match access-group name <acl> | match access-group <number>'); m = { type: 'acl', name: /^\d+$/.test(name) ? name : name.toUpperCase() }; }
+    else if (rest[0] === 'any' && rest.length === 1) m = { type: 'any' };
+    else if (rest[0] === 'protocol') return err('% NBAR (match protocol) is not simulated; match an access-list or DSCP instead');
+    else return err('% Use match dscp <values> | match precedence <values> | match access-group name <acl> | match any');
+    const same = x => JSON.stringify(x) === JSON.stringify(m);
+    cm.matches = cm.matches.filter(x => !same(x));
+    if (!neg) cm.matches.push(m);
+    return ok('');
+  }
+  if (st.kind === 'pmap' || st.kind === 'pclass') {
+    const pm = (dev.policyMaps || {})[st.name]; if (!pm) { cli.iosMode = 'config'; return err('% Policy-map removed'); }
+    if (a[0] === 'class') {
+      const name = raw[1]; if (!name || a.length !== 2) return err('% Use class <class-map name> | class class-default');
+      if (neg) { if (name === 'class-default') { pm.classes.find(x => x.name === name).actions = {}; } else pm.classes = pm.classes.filter(x => x.name !== name); cli.iosQos = { kind: 'pmap', name: st.name }; cli.iosMode = 'qos-pmap'; return ok(''); }
+      if (name !== 'class-default' && !(dev.classMaps || {})[name]) return err('% class-map ' + name + ' not configured');
+      if (!pm.classes.some(x => x.name === name)) pm.classes.splice(pm.classes.length - 1, 0, { name, actions: {} });
+      cli.iosQos = { kind: 'pclass', name: st.name, cls: name }; cli.iosMode = 'qos-pclass'; return ok('');
+    }
+    if (st.kind === 'pmap') return err('% Use class <name> | class class-default');
+    const cls = pm.classes.find(x => x.name === st.cls), A = cls.actions;
+    const units = k => { const o = pm.classes.map(x => x.actions[k]).filter(Boolean).find(x => x !== A[k] && x.remaining == null); return o ? (o.kbps != null ? 'kbps' : 'percent') : null; };
+    switch (a[0]) {
+      case 'set': {
+        const v = a[1] === 'ip' ? a.slice(2) : a.slice(1);
+        if (neg) { delete A.set; return ok(''); }
+        if (v[0] !== 'dscp' || v.length !== 2) return err(v[0] === 'precedence' || v[0] === 'cos' ? '% Only set dscp is simulated' : '% Use set dscp <value>');
+        const d = Q.dscpValue(v[1]); if (d == null) return err('% Invalid DSCP value');
+        A.set = { dscp: d }; return ok('');
+      }
+      case 'police': {
+        if (neg) { delete A.police; return ok(''); }
+        let i = a[1] === 'cir' ? 2 : 1; const bps = bpsArg(a[i]); if (bps == null) return err('% Use police [cir] <8000-10000000000 bps> [conform-action transmit] [exceed-action drop]');
+        i++; if (a[i] && /^\d+$/.test(a[i])) i++;                       // burst (accepted, not modelled)
+        const pol = { bps, exceed: 'drop' };
+        for (; i < a.length; i++) {
+          if (a[i] === 'conform-action' && a[i + 1] === 'transmit') i++;
+          else if (a[i] === 'exceed-action' && ['drop', 'transmit'].includes(a[i + 1])) pol.exceed = a[++i];
+          else if (a[i] === 'exceed-action' || a[i] === 'violate-action') return err('% Remarking exceeding traffic is not simulated; use exceed-action drop or transmit');
+          else return err('% Use police [cir] <bps> [conform-action transmit] [exceed-action drop | transmit]');
+        }
+        if (pol.exceed === 'transmit') pol.exceed = null;
+        A.police = pol; return ok('');
+      }
+      case 'priority': {
+        if (neg) { delete A.priority; return ok(''); }
+        if (A.bandwidth) return err('% Cannot configure priority in a class with bandwidth');
+        if (a[1] === 'percent') { const n = num(a[2], 1, 100); if (n == null || a.length !== 3) return err('% Use priority percent <1-100>'); A.priority = { percent: n }; return ok(''); }
+        const k = num(a[1], 8, 10000000); if (k == null || a.length > 3) return err(a.length === 1 ? '% Use priority <kbps> | priority percent <n> (strict priority without a rate is not simulated)' : '% Use priority <8-10000000 kbps> | priority percent <1-100>');
+        A.priority = { kbps: k }; return ok('');
+      }
+      case 'bandwidth': {
+        if (neg) { delete A.bandwidth; return ok(''); }
+        if (A.priority) return err('% Cannot configure bandwidth in a class with priority');
+        let b;
+        if (a[1] === 'percent') { const n = num(a[2], 1, 100); if (n == null || a.length !== 3) return err('% Use bandwidth percent <1-100>'); b = { percent: n }; }
+        else if (a[1] === 'remaining' && a[2] === 'percent') { const n = num(a[3], 1, 100); if (n == null || a.length !== 4) return err('% Use bandwidth remaining percent <1-100>'); b = { remaining: n }; }
+        else { const k = num(a[1], 8, 10000000); if (k == null || a.length !== 2) return err('% Use bandwidth <kbps> | bandwidth percent <n> | bandwidth remaining percent <n>'); b = { kbps: k }; }
+        const u = units('bandwidth');
+        if (b.remaining == null && u && u !== (b.kbps != null ? 'kbps' : 'percent')) return err('% All classes with bandwidth should have consistent units');
+        A.bandwidth = b; return ok('');
+      }
+      case 'shape': {
+        if (neg) { delete A.shape; return ok(''); }
+        if (a[1] !== 'average') return err('% Only shape average is simulated');
+        const bps = bpsArg(a[2]); if (bps == null || a.length > 4) return err('% Use shape average <8000-10000000000 bps>');
+        A.shape = { bps }; return ok('');
+      }
+      case 'fair-queue': if (neg) delete A.fairQueue; else A.fairQueue = true; return ok('');
+      case 'service-policy': {
+        if (neg) { delete A.child; return ok(''); }
+        const name = raw[1]; if (!name || a.length !== 2) return err('% Use service-policy <child policy-map>');
+        if (name === st.name) return err('% A policy-map cannot contain itself');
+        const ch = (dev.policyMaps || {})[name]; if (!ch) return err('% policy map ' + name + ' not configured');
+        if (ch.classes.some(x => (x.actions || {}).child)) return err('% Only two levels of policy-map are simulated');
+        A.child = name; return ok('');
+      }
+      case 'random-detect': return err('% WRED (random-detect) is not simulated');
+      case 'queue-limit': return err('% Queue limits are not simulated');
+    }
+    return err('% Use set dscp, police, priority, bandwidth, shape average, fair-queue, service-policy, or exit');
+  }
+  if (st.kind === 'record') {
+    const r = (dev.flowRecords || {})[st.name]; if (!r) { cli.iosMode = 'config'; return err('% Flow record removed'); }
+    const FIELDS = { match: ['ipv4 source address', 'ipv4 destination address', 'ipv4 protocol', 'ipv4 tos', 'ipv4 dscp', 'transport source-port', 'transport destination-port', 'interface input', 'interface output'],
+      collect: ['counter bytes', 'counter bytes long', 'counter packets', 'counter packets long', 'interface output', 'interface input', 'timestamp sys-uptime first', 'timestamp sys-uptime last'] };
+    if (!FIELDS[a[0]]) return err('% Use match <field> | collect <field>');
+    const f = a.slice(1).join(' ');
+    if (!FIELDS[a[0]].includes(f)) return err('% Simulated ' + a[0] + ' fields: ' + FIELDS[a[0]].join(', '));
+    r[a[0]] = r[a[0]].filter(x => x !== f); if (!neg) r[a[0]].push(f);
+    return ok('');
+  }
+  if (st.kind === 'exporter') {
+    const x = (dev.flowExporters || {})[st.name]; if (!x) { cli.iosMode = 'config'; return err('% Flow exporter removed'); }
+    if (a[0] === 'destination') { if (neg) { delete x.destination; return ok(''); } const d = v4(a[1]); if (d == null || a.length !== 2) return err('% Use destination <ipv4 address>'); x.destination = d; return ok(''); }
+    if (a[0] === 'transport' && a[1] === 'udp') { const n = num(a[2], 1, 65535); if (n == null) return err('% Use transport udp <port>'); x.port = neg ? 9995 : n; return ok(''); }
+    if (a[0] === 'source') { if (neg) { delete x.source; return ok(''); } const n = c.h.iface(dev, a.slice(1).join('')); if (!n) return err('% Invalid interface'); x.source = n; return ok(''); }
+    if (a[0] === 'export-protocol' && ['netflow-v9', 'ipfix', 'netflow-v5'].includes(a[1])) { x.protocol = neg ? 'netflow-v9' : a[1]; return ok(''); }
+    return err('% Use destination <ip>, transport udp <port>, source <interface>, export-protocol netflow-v9 | ipfix');
+  }
+  if (st.kind === 'monitor') {
+    const m = (dev.flowMonitors || {})[st.name]; if (!m) { cli.iosMode = 'config'; return err('% Flow monitor removed'); }
+    if (a[0] === 'record') {
+      const name = raw.slice(1).join(' ');
+      if (neg) { delete m.record; return ok(''); }
+      if (!M.QOS.PREDEF[name.toLowerCase()] && !(dev.flowRecords || {})[name]) return err('% Flow Record \'' + name + '\' does not exist');
+      m.record = M.QOS.PREDEF[name.toLowerCase()] ? name.toLowerCase() : name; return ok('');
+    }
+    if (a[0] === 'exporter') {
+      const name = raw[1]; if (!name || a.length !== 2) return err('% Use exporter <name>');
+      if (!neg && !(dev.flowExporters || {})[name]) return err('% Flow Exporter \'' + name + '\' does not exist');
+      m.exporters = m.exporters.filter(x => x !== name); if (!neg) m.exporters.push(name); return ok('');
+    }
+    if (a[0] === 'cache' && a[1] === 'timeout' && ['active', 'inactive'].includes(a[2])) { const n = num(a[3], 1, 604800); if (n == null) return err('% Use cache timeout active|inactive <seconds>'); m[a[2] + 'Timeout'] = neg ? undefined : n; return ok(''); }
+    return err('% Use record <name>, exporter <name>, cache timeout active|inactive <s>');
+  }
+  cli.iosMode = 'config'; return err('% Unknown mode');
+}
+const kbpsText = k => String(Math.round(k * 1000));
+function matchText(m) {
+  return m.type === 'dscp' ? 'dscp ' + m.values.map(v => Q.dscpName(v) + ' (' + v + ')').join(' ') : m.type === 'precedence' ? 'precedence ' + m.values.join(' ') : m.type === 'acl' ? 'access-group name ' + m.name : 'any';
+}
+function actionLines(A, ind) {
+  const out = [];
+  if (A.set) out.push(ind + 'set dscp ' + Q.dscpName(A.set.dscp));
+  if (A.police) out.push(ind + 'police ' + A.police.bps + ' conform-action transmit exceed-action ' + (A.police.exceed || 'transmit'));
+  if (A.priority) out.push(ind + 'priority ' + (A.priority.kbps != null ? A.priority.kbps : 'percent ' + A.priority.percent));
+  if (A.bandwidth) out.push(ind + 'bandwidth ' + (A.bandwidth.kbps != null ? A.bandwidth.kbps : A.bandwidth.remaining != null ? 'remaining percent ' + A.bandwidth.remaining : 'percent ' + A.bandwidth.percent));
+  if (A.shape) out.push(ind + 'shape average ' + A.shape.bps);
+  if (A.fairQueue) out.push(ind + 'fair-queue');
+  if (A.child) out.push(ind + 'service-policy ' + A.child);
+  return out;
+}
+function runConfigQos(dev) {
+  const out = [];
+  for (const [n, r] of Object.entries(dev.flowRecords || {})) out.push('flow record ' + n, ...r.match.map(f => ' match ' + f), ...r.collect.map(f => ' collect ' + f), '!');
+  for (const [n, x] of Object.entries(dev.flowExporters || {})) {
+    out.push('flow exporter ' + n);
+    if (x.destination != null) out.push(' destination ' + M.ipStr(x.destination));
+    if (x.source) out.push(' source ' + x.source);
+    if (x.port !== 9995) out.push(' transport udp ' + x.port);
+    if (x.protocol !== 'netflow-v9') out.push(' export-protocol ' + x.protocol);
+    out.push('!');
+  }
+  for (const [n, m] of Object.entries(dev.flowMonitors || {})) {
+    out.push('flow monitor ' + n, ...m.exporters.map(e => ' exporter ' + e));
+    if (m.activeTimeout) out.push(' cache timeout active ' + m.activeTimeout);
+    if (m.inactiveTimeout) out.push(' cache timeout inactive ' + m.inactiveTimeout);
+    if (m.record) out.push(' record ' + m.record);
+    out.push('!');
+  }
+  for (const [n, cm] of Object.entries(dev.classMaps || {})) out.push('class-map ' + (cm.matchAll ? 'match-all ' : 'match-any ') + n, ...cm.matches.map(m => ' match ' + matchText(m).replace(/ \(\d+\)/g, '')), '!');
+  for (const [n, pm] of Object.entries(dev.policyMaps || {})) {
+    out.push('policy-map ' + n);
+    for (const x of pm.classes) { const l = actionLines(x.actions || {}, '  '); if (x.name !== 'class-default' || l.length) out.push(' class ' + x.name, ...l); }
+    out.push('!');
+  }
+  const t = dev.flowExport;
+  if (t && t.destination != null) { if (t.source) out.push('ip flow-export source ' + t.source); if (t.version !== 5) out.push('ip flow-export version ' + t.version); out.push('ip flow-export destination ' + M.ipStr(t.destination) + ' ' + t.port, '!'); }
+  return out;
+}
+function runConfigQosIface(p) {
+  const out = [];
+  for (const d of ['ingress', 'egress']) if (p.ipFlow && p.ipFlow[d]) out.push(' ip flow ' + d);
+  for (const d of ['input', 'output']) if (p.flowMonitors && p.flowMonitors[d]) out.push(' ip flow monitor ' + p.flowMonitors[d] + ' ' + d);
+  for (const d of ['input', 'output']) if (p.servicePolicy && p.servicePolicy[d]) out.push(' service-policy ' + d + ' ' + p.servicePolicy[d]);
+  return out;
+}
+const HDR = { 'ipv4 source address': 'IPV4 SRC ADDR', 'ipv4 destination address': 'IPV4 DST ADDR', 'ipv4 protocol': 'IP PROT', 'ipv4 tos': 'IP TOS', 'ipv4 dscp': 'IP DSCP',
+  'transport source-port': 'TRNS SRC PORT', 'transport destination-port': 'TRNS DST PORT', 'interface input': 'INTF INPUT', 'interface output': 'INTF OUTPUT',
+  'counter bytes': 'bytes', 'counter bytes long': 'bytes long', 'counter packets': 'pkts', 'counter packets long': 'pkts long', 'timestamp sys-uptime first': 'time first', 'timestamp sys-uptime last': 'time last' };
+function showQos(net, devId, dev, q, ifn) {
+  if (dev.kind !== 'router') return null;
+  if (q === 'class-map' || q.startsWith('class-map ')) {
+    const want = q.split(' ')[1];
+    const list = Object.entries(dev.classMaps || {}).filter(([n]) => !want || n.toLowerCase() === want);
+    if (want && !list.length) return err('% Class Map ' + want + ' not found');
+    return ok(list.map(([n, cm], i) => ' Class Map ' + (cm.matchAll ? 'match-all ' : 'match-any ') + n + ' (id ' + (i + 1) + ')\n' + cm.matches.map(m => '   Match ' + matchText(m)).join('\n')).concat(want ? [] : [' Class Map match-any class-default (id 0)\n   Match any']).join('\n\n'));
+  }
+  const pi = /^policy-map interface(?: (\S+?))?(?: (input|output))?$/.exec(q);
+  if (pi) {
+    const only = pi[1] ? ifn(dev, pi[1]) : null;
+    if (pi[1] && !only) return err('% Invalid interface');
+    const stats = M.QOS.policyStats(net, devId), blocks = [];
+    for (const [n, p] of Object.entries(dev.ifaces)) {
+      if (only && n !== only) continue;
+      const sp = p.servicePolicy || {}, parts = [];
+      for (const dir of ['input', 'output']) {
+        if (!sp[dir] || (pi[2] && pi[2] !== dir)) continue;
+        const pm = dev.policyMaps[sp[dir]];
+        const render = (pmx, level, path) => pmx.classes.flatMap(x => {
+          const cm = (dev.classMaps || {})[x.name], ind = '    ' + '  '.repeat(level * 2);
+          const st = stats.filter(s => s.iface === n && s.dir === dir && s.cls === x.name && s.policy === pmx.name).reduce((acc, s) => ({ offered: acc.offered + s.offered, drop: acc.drop + s.policed + s.dropped }), { offered: 0, drop: 0 });
+          const A = x.actions || {}, lines = [ind + 'Class-map: ' + x.name + ' (' + (x.name === 'class-default' || !cm || !cm.matchAll ? 'match-any' : 'match-all') + ')',
+            ind + '  30 second offered rate ' + kbpsText(st.offered) + ' bps, drop rate ' + kbpsText(st.drop) + ' bps',
+            ...(x.name === 'class-default' ? [ind + '  Match: any'] : (cm ? cm.matches : []).map(m => ind + '  Match: ' + matchText(m)))];
+          if (A.set) lines.push(ind + '  QoS Set', ind + '    dscp ' + Q.dscpName(A.set.dscp));
+          if (A.police) lines.push(ind + '  police:', ind + '      cir ' + A.police.bps + ' bps', ind + '    conform actions:', ind + '      transmit', ind + '    exceed actions:', ind + '      ' + (A.police.exceed || 'transmit'));
+          if (A.priority) lines.push(ind + '  Priority: ' + (A.priority.kbps != null ? A.priority.kbps + ' kbps' : A.priority.percent + '% (' + Math.round(M.QOS.ifBw(p) * A.priority.percent / 100) + ' kbps)'));
+          if (A.bandwidth) lines.push(ind + '  Queueing', ind + '  bandwidth ' + (A.bandwidth.kbps != null ? A.bandwidth.kbps + ' (kbps)' : A.bandwidth.remaining != null ? 'remaining ' + A.bandwidth.remaining + '%' : A.bandwidth.percent + '%'));
+          if (A.fairQueue) lines.push(ind + '  Queueing', ind + '  Flow Based Fair Queueing');
+          if (A.shape) lines.push(ind + '  Queueing', ind + '  shape (average) cir ' + A.shape.bps);
+          if (A.child && dev.policyMaps[A.child]) lines.push('', ind + '  Service-policy : ' + A.child, '', ...render(dev.policyMaps[A.child], level + 1));
+          return lines.concat('');
+        });
+        parts.push('  Service-policy ' + dir + ': ' + sp[dir], '', ...render(pm, 0));
+      }
+      if (parts.length) blocks.push(' ' + n, '', ...parts);
+    }
+    return ok(blocks.join('\n').replace(/\n+$/, ''));
+  }
+  if (q === 'policy-map' || q.startsWith('policy-map ')) {
+    const want = q.split(' ')[1];
+    const list = Object.entries(dev.policyMaps || {}).filter(([n]) => !want || n.toLowerCase() === want);
+    if (want && !list.length) return err('% Policy Map ' + want + ' not found');
+    return ok(list.map(([n, pm]) => '  Policy Map ' + n + '\n' + pm.classes.map(x => '    Class ' + x.name + actionLines(x.actions || {}, '\n      ').join('')).join('\n')).join('\n\n'));
+  }
+  // NetFlow
+  const fm = /^flow monitor(?: (\S+))?( cache(?: format table)?)?$/.exec(q);
+  if (fm) {
+    const names = Object.keys(dev.flowMonitors || {}).filter(n => !fm[1] || n.toLowerCase() === fm[1]);
+    if (fm[1] && !names.length) return err('% Flow Monitor: Flow Monitor \'' + fm[1] + '\' does not exist');
+    if (fm[2]) {
+      if (!fm[1]) return err('% Use show flow monitor <name> cache');
+      const r = M.QOS.monitorCache(net, devId, names[0]);
+      if (!r.rec.match.length) return ok('  Cache type:                               Normal\n  Current entries:                             0');
+      const cols = r.rec.match.concat(r.rec.collect.filter(f => /^counter|^interface/.test(f)));
+      const w = cols.map(f => Math.max((HDR[f] || f).length, 15));
+      const rows = r.rows.map(x => cols.map((f, i) => String(/^counter bytes/.test(f) ? x.bytes : /^counter packets/.test(f) ? x.pkts : M.QOS.fieldOf(x.s, f)).padEnd(w[i])).join('  '));
+      return ok('  Cache type:                               Normal (Platform cache)\n  Cache size:                              10000\n  Current entries:                     ' + String(rows.length).padStart(8) +
+        '\n  (counters show the modelled traffic over 60 seconds)\n\n' + cols.map((f, i) => (HDR[f] || f).toUpperCase().padEnd(w[i])).join('  ') + '\n' + w.map(n => '='.repeat(n)).join('  ') + '\n' + rows.join('\n'));
+    }
+    return ok(names.map(n => { const m = dev.flowMonitors[n]; return 'Flow Monitor ' + n + ':\n  Description:       User defined\n  Flow Record:       ' + (m.record || 'not configured') + '\n  Flow Exporter:     ' + (m.exporters.join(', ') || 'not configured') +
+      '\n  Cache:\n    Type:                 normal (Platform cache)\n    Status:               ' + (Object.values(dev.ifaces).some(p => Object.values(p.flowMonitors || {}).includes(n)) ? 'allocated' : 'not allocated') +
+      '\n    Active timeout:       ' + (m.activeTimeout || 1800) + ' secs\n    Inactive timeout:     ' + (m.inactiveTimeout || 15) + ' secs'; }).join('\n\n'));
+  }
+  const fe = /^flow exporter(?: (\S+))?( statistics)?$/.exec(q);
+  if (fe) {
+    const names = Object.keys(dev.flowExporters || {}).filter(n => !fe[1] || n.toLowerCase() === fe[1]);
+    if (fe[1] && !names.length) return err('% Flow Exporter: Flow Exporter \'' + fe[1] + '\' does not exist');
+    return ok(names.map(n => { const x = dev.flowExporters[n], src = x.source && dev.ifaces[x.source], stt = M.QOS.exporterState(net, devId, n);
+      return 'Flow Exporter ' + n + ':\n  Description:              User defined\n  Export protocol:          ' + ({ 'netflow-v9': 'NetFlow Version 9', ipfix: 'IPFIX (Version 10)', 'netflow-v5': 'NetFlow Version 5' })[x.protocol] +
+        '\n  Transport Configuration:\n    Destination IP address: ' + (x.destination != null ? M.ipStr(x.destination) : 'not configured') + (src && src.ip != null ? '\n    Source IP address:      ' + M.ipStr(src.ip) + '\n    Source Interface:       ' + x.source : '') +
+        '\n    Transport Protocol:     UDP\n    Destination Port:       ' + x.port + '\n  Collector:                ' + (stt.ok ? 'reachable' : 'unreachable (' + stt.reason + ')'); }).join('\n\n'));
+  }
+  const fr = /^flow record(?: (\S+))?$/.exec(q);
+  if (fr) {
+    const list = Object.entries(dev.flowRecords || {}).filter(([n]) => !fr[1] || n.toLowerCase() === fr[1]);
+    return ok(list.map(([n, r]) => 'flow record ' + n + ':\n  Description:        User defined\n  No. of users:       ' + Object.values(dev.flowMonitors || {}).filter(m => m.record === n).length + '\n  Fields:\n' + r.match.map(f => '    match ' + f).concat(r.collect.map(f => '    collect ' + f)).join('\n')).join('\n\n'));
+  }
+  if (q === 'flow interface' || q.startsWith('flow interface ')) {
+    const only = q.split(' ')[2] ? ifn(dev, q.split(' ')[2]) : null;
+    return ok(Object.entries(dev.ifaces).filter(([n, p]) => (!only || n === only) && p.flowMonitors && Object.keys(p.flowMonitors).length).map(([n, p]) => 'Interface ' + n + Object.entries(p.flowMonitors).map(([d, m]) => '\n  FNF:  monitor:         ' + m + '\n        direction:       ' + d[0].toUpperCase() + d.slice(1) + '\n        traffic(ip):     on').join('')).join('\n'));
+  }
+  if (q === 'ip cache flow') {
+    const rows = [];
+    for (const [n, p] of Object.entries(dev.ifaces)) for (const [d, dir] of [['ingress', 'input'], ['egress', 'output']]) if (p.ipFlow && p.ipFlow[d])
+      for (const s of M.QOS.seenOn(net, devId, n, dir)) rows.push((s.inIf || 'Local').padEnd(14) + M.ipStr(s.src).padEnd(16) + (s.outIf || 'Local').padEnd(14) + M.ipStr(s.dst).padEnd(16) + (s.proto === 'tcp' ? '06' : '11') + ' ' + s.sport.toString(16).toUpperCase().padStart(4, '0') + ' ' + s.dport.toString(16).toUpperCase().padStart(4, '0') + String(s.pkts).padStart(7));
+    return ok('IP packet size distribution and protocol statistics are not simulated.\n(counters show the modelled traffic over 60 seconds)\n\nSrcIf         SrcIPaddress    DstIf         DstIPaddress    Pr SrcP DstP   Pkts\n' + rows.join('\n'));
+  }
+  if (q === 'ip flow export') {
+    const t = dev.flowExport;
+    if (!t || t.destination == null) return ok('Flow export v5 is disabled for main cache');
+    const src = t.source && dev.ifaces[t.source] ? dev.ifaces[t.source].ip : undefined, r = M.ping(net, devId, t.destination, { src, proto: 'udp', dport: t.port });
+    return ok('Flow export v' + t.version + ' is enabled for main cache\n  Export source and destination details :\n  VRF ID : Default\n    Destination(1)  ' + M.ipStr(t.destination) + ' (' + t.port + ')' + (t.source ? '\n    Source(1)       ' + t.source : '') + '\n  Collector ' + (r.ok ? 'reachable' : 'unreachable (' + r.reason + ')'));
+  }
+  if (q === 'ip flow interface') return ok(Object.entries(dev.ifaces).filter(([, p]) => p.ipFlow).map(([n, p]) => n + '\n' + Object.keys(p.ipFlow).map(d => '  ip flow ' + d).join('\n')).join('\n'));
+  return null;
+}
 /* ---------- MPLS: LDP, labels and L3VPN ---------- */
 const isPeRouter = dev => dev.kind === 'router';
 const RT_RE = /^(\d+:\d+|\d+\.\d+\.\d+\.\d+:\d+)$/;
@@ -2369,6 +2747,7 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
   if (p.mpls) out.push(' mpls ip');
+  out.push(...runConfigQosIface(p));
   if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
@@ -2458,4 +2837,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
