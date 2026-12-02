@@ -88,6 +88,11 @@ function routeSelected(net, devId, cidrStr, want = {}) {
   const expected = [want.code || want.proto, want.via && 'via ' + want.via].filter(Boolean).join(' ');
   return { ok, reason: ok ? `${devId} uses ${cidrStr}: ${describe}` : `${devId} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
 }
+function eigrpNeighbor(net, devId, peerId) {
+  const ns = M.EIGRP.neighbors(net, devId), hit = ns.some(n => n.id === peerId);
+  const why = M.EIGRP.problems(net, devId).filter(p => p.peer === peerId).map(p => p.reason).join(', ');
+  return { ok: hit, reason: hit ? `${devId} has EIGRP neighbor ${peerId}` : `${devId} has no EIGRP neighbor ${peerId}${why ? ' (' + why + ')' : ''}` };
+}
 // A static route is configured (for example a floating backup with a high distance).
 function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
   const c = M.cidr(cidrStr), dev = net.devices[devId];
@@ -223,4 +228,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { routeSelected, staticConfigured, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

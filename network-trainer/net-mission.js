@@ -20,6 +20,7 @@ function evalCheck(net, s) {
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
     case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent });
+    case 'eigrp_neighbor': return C.eigrpNeighbor(net, s.dev, s.peer);
     case 'static_configured': return C.staticConfigured(net, s.dev, s.cidr, s.via, s.minAd);
     case 'hsrp_state':    return C.hsrpState(net, s.dev, s.iface, s.state);
     case 'vrrp_state':    return C.vrrpState(net, s.dev, s.iface, s.state);

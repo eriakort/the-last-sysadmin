@@ -1961,6 +1961,183 @@
           ['r1', 'router bgp 65001'], ['r1', 'neighbor 10.0.12.2 filter-list 1 out'], ['r1', 'neighbor 10.0.13.2 filter-list 1 out'], ['r1', 'end'],
           ['h1', 'ping srvA']
         ]
+      },
+      {
+        id: 'ccnp-ent-eigrp-variance',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Load-share over an unequal-cost EIGRP path',
+        story: 'Capacity request: the 100 Mbit/s direct circuit r1–r3 sits idle while all traffic to the data-centre LAN goes the long way round through r2. EIGRP can share load over unequal paths, but only over feasible successors.',
+        objective: 'Confirm on r1 that the direct path to 10.3.0.0/24 is a feasible successor, then set the smallest variance that installs it alongside the successor, so r1 forwards over both paths.',
+        ticket: {
+          id: 'CCNP-ENT-030',
+          from: 'Capacity Management',
+          priority: 'P3',
+          symptom: 'show ip route eigrp on r1 lists 10.3.0.0/24 only via 10.0.12.2; the r1–r3 circuit carries no traffic.'
+        },
+        diagnose: {
+          q: 'When can EIGRP install an unequal-cost path with variance?',
+          options: [
+            'When the neighbor\'s reported distance is lower than the feasible distance (feasibility condition) and the path metric is within variance × FD',
+            'Whenever the path metric is within variance × FD, whatever the reported distance',
+            'Only when the paths have the same bandwidth'
+          ],
+          answer: 0,
+          because: 'Variance only applies to feasible successors, so loops cannot form; the feasibility condition RD < FD guarantees the neighbor does not route back through you.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ip eigrp topology` on r1 lists 10.3.0.0/24 with FD 3328, the successor via r2 and the direct path (28416/2816).',
+          'The direct path\'s reported distance 2816 is below the FD 3328, so it is a feasible successor. 28416 ÷ 3328 ≈ 8.5.',
+          'In `router eigrp 100` on r1: `variance 9`.'
+        ],
+        build: () => {
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.3.0.10', 24, '10.3.0.1', { 443: 'https' }),
+              r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 24), eth1: iface('10.0.13.1', 24, { bandwidth: 100000, eigrpDelay: 10 }), eth2: iface('10.1.0.1', 24) }), eigrp: { ...eigrp } },
+              r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.23.2', 24) }), eigrp: { ...eigrp } },
+              r3: { ...R('r3', 'router', { eth0: iface('10.0.13.3', 24, { bandwidth: 100000, eigrpDelay: 10 }), eth1: iface('10.0.23.3', 24), eth2: iface('10.3.0.1', 24) }), eigrp: { ...eigrp } },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r1', 'eth1', 'r3', 'eth0'), L('r2', 'eth1', 'r3', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth2', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', via: '10.0.12.2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', via: '10.0.13.3' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'show ip eigrp topology'], ['r1', 'configure terminal'], ['r1', 'router eigrp 100'], ['r1', 'variance 9'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-eigrp-stub-spokes',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Stop branch routers acting as transit with EIGRP stub',
+        story: 'Incident review: while the hub–branch3 circuit was down for maintenance, headquarters traffic for branch 3 flowed through branch 2 over the slow inter-branch backup link and saturated it. Branch routers must never be transit paths for the hub.',
+        objective: 'Configure both branch routers r2 and r3 as EIGRP stub routers advertising connected and summary routes, so the hub no longer reaches branch 3 through branch 2 while keeping its route to branch 2.',
+        ticket: {
+          id: 'CCNP-ENT-031',
+          from: 'Problem Management',
+          priority: 'P2',
+          symptom: 'With r3 eth0 shut for maintenance, show ip route on the hub r1 reaches 10.3.0.0/24 via r2 (10.0.12.2).'
+        },
+        diagnose: {
+          q: 'What does eigrp stub (connected, summary) change on a branch router?',
+          options: [
+            'It advertises only its connected and summary routes, so neighbors never learn transit paths through it, and the hub does not query it',
+            'It stops the branch from learning any routes from the hub',
+            'It turns off EIGRP on the backup link'
+          ],
+          answer: 0,
+          because: 'A stub router still receives routes; it just does not advertise routes it learned from other neighbors, and neighbors do not send it queries.'
+        },
+        console: 'r2',
+        hints: [
+          '`show ip route eigrp` on r1 shows how the hub reaches 10.3.0.0/24 today.',
+          'On r2 and r3, in `router eigrp 100`: `eigrp stub` (the default is connected summary).',
+          'Branch 3 becomes unreachable from the hub until its circuit returns; that is the intended behaviour.'
+        ],
+        build: () => {
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.2.0.10', 24, '10.2.0.1', { 443: 'https' }),
+              r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 24), eth1: iface('10.0.13.1', 24), eth2: iface('10.1.0.1', 24) }), eigrp: { ...eigrp } },
+              r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.23.2', 24, { bandwidth: 2000 }), eth2: iface('10.2.0.1', 24) }), eigrp: { ...eigrp } },
+              r3: { ...R('r3', 'router', { eth0: { ...iface('10.0.13.3', 24), up: false }, eth1: iface('10.0.23.3', 24, { bandwidth: 2000 }), eth2: iface('10.3.0.1', 24) }), eigrp: { ...eigrp } },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r1', 'eth1', 'r3', 'eth0'), L('r2', 'eth1', 'r3', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth2', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', absent: true },
+          { type: 'route_selected', dev: 'r1', cidr: '10.2.0.0/24', proto: 'eigrp' },
+          { type: 'route_selected', dev: 'r2', cidr: '10.1.0.0/24', proto: 'eigrp' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router eigrp 100'], ['r2', 'eigrp stub'], ['r2', 'end'],
+          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'router eigrp 100'], ['r3', 'eigrp stub'], ['r3', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-eigrp-auth-summary',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Restore EIGRP authentication and summarise a branch',
+        story: 'Change follow-up: after EIGRP MD5 authentication was rolled out, branch router r2 lost its neighbor. The same change was supposed to summarise the four branch LANs 10.20.0.0–10.20.3.0/24 toward the core.',
+        objective: 'Fix the authentication so r1 and r2 become EIGRP neighbors again (the agreed key is key 1, key-string Br4nch-Key), then summarise the branch LANs as 10.20.0.0/22 on r2\'s uplink so r1 holds only the summary.',
+        ticket: {
+          id: 'CCNP-ENT-032',
+          from: 'Change Management · Post-Implementation Review',
+          priority: 'P1',
+          symptom: 'show ip eigrp neighbors on r1 is empty; the device log reports an authentication mismatch with r2.'
+        },
+        diagnose: {
+          q: 'What must match for two EIGRP routers using MD5 to become neighbors?',
+          options: [
+            'The AS number, the primary subnet, the K values and the key (key ID and key string)',
+            'The hello and hold timers',
+            'The router IDs'
+          ],
+          answer: 0,
+          because: 'EIGRP timers do not need to match; authentication keys, K values, AS number and subnet do.'
+        },
+        console: 'r2',
+        hints: [
+          '`show running-config` on both routers: compare the key chain key strings (they are case-sensitive).',
+          'On r2: `key chain EIGRP`, `key 1`, `key-string Br4nch-Key`.',
+          'On r2 eth0: `ip summary-address eigrp 100 10.20.0.0 255.255.252.0`.'
+        ],
+        build: () => {
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          const auth = { eigrpAuthMode: 'md5', eigrpAuthAsn: 100, eigrpKeyChain: 'EIGRP', eigrpKeyChainAsn: 100 };
+          const lan = (a) => iface(a, 24, { kind: 'loopback' });
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.20.0.10', 24, '10.20.0.1', { 443: 'https' }),
+              r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 30, auth), eth1: iface('10.1.0.1', 24) }), eigrp: { ...eigrp },
+                keyChains: { EIGRP: { keys: { 1: { string: 'Br4nch-Key' } } } } },
+              r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, auth), eth1: iface('10.20.0.1', 24), Loopback1: lan('10.20.1.1'), Loopback2: lan('10.20.2.1'), Loopback3: lan('10.20.3.1') }),
+                eigrp: { ...eigrp }, keyChains: { EIGRP: { keys: { 1: { string: 'br4nch-key' } } } } },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.20.0.0/22', code: 'D' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.20.1.0/24', absent: true },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'key chain EIGRP'], ['r2', 'key 1'], ['r2', 'key-string Br4nch-Key'], ['r2', 'exit'], ['r2', 'exit'],
+          ['r2', 'interface eth0'], ['r2', 'ip summary-address eigrp 100 10.20.0.0 255.255.252.0'], ['r2', 'end'],
+          ['h1', 'ping srv']
+        ]
       }
     ];
 

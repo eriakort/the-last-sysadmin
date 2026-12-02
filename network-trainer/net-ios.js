@@ -179,7 +179,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -293,6 +293,7 @@ function interfaceConfig(c) {
     if (!routingCapable(dev)) return undefined;
     return ospfInterface(c, p, neg, a);
   }
+  if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
     if (!routingCapable(dev)) return undefined;
@@ -812,11 +813,12 @@ function routeTable(net, devId, dev, filter) {
   for (const r of M.allRoutes(net, devId)) { const k = r.dest + '/' + r.mask; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   for (const list of groups.values()) {
     const r = list[0], ad = M.adminDistance(r);
-    const code = r.proto === 'ospf' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
-    const metric = r.proto === 'ospf' ? r.metric : 0;
+    const code = r.proto === 'ospf' || r.proto === 'eigrp' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
+    const metric = r.proto === 'ospf' || r.proto === 'eigrp' ? r.metric : 0;
     const vias = list.map(x => '[' + ad + '/' + metric + '] via ' + M.ipStr(x.via) + (x.iface ? ', ' + x.iface : ''));
     rows.push({ dest: r.dest, mask: r.mask, code, text: ' ' + vias[0], more: vias.slice(1) });
   }
+  for (const sm of M.EIGRP.summaries(net, devId)) if (!groups.has(sm.dest + '/' + sm.mask)) rows.push({ dest: sm.dest, mask: sm.mask, code: 'D', text: ' is a summary, Null0' });
   const shown = rows.filter(r => !filter || filter(r)).sort((a, b) => a.dest - b.dest || a.mask - b.mask || (a.code === 'C' ? -1 : 1));
   const lines = shown.map(r => {
     const code = r.mask === 0 ? r.code.replace(/^([A-Z])\s?/, '$1*') : r.code;
@@ -826,11 +828,11 @@ function routeTable(net, devId, dev, filter) {
   return lines;
 }
 function showRouting(net, devId, dev, q, ifaceOf) {
-  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp') {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp' || q === 'ip route eigrp') {
     const def = M.allRoutes(net, devId).find(r => r.mask === 0);
-    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
     const lines = routeTable(net, devId, dev, filter);
-    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
+    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
       (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
   }
   const O = M.OSPF, o = dev.ospf;
@@ -850,12 +852,23 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       if (passive.length) out.push('  Passive Interface(s):', ...passive.map(n => '    ' + n));
       out.push('  Distance: (default is 110)' + (o.distance != null ? ', configured ' + o.distance : ''));
     }
+    if (dev.eigrp) {
+      const e = dev.eigrp, k = M.EIGRP.kValues(dev);
+      if (out.length) out.push('');
+      out.push('Routing Protocol is "eigrp ' + e.asn + '"', '  EIGRP-IPv4 Protocol for AS(' + e.asn + ')', '    Metric weight K1=' + k[0] + ', K2=' + k[1] + ', K3=' + k[2] + ', K4=' + k[3] + ', K5=' + k[4],
+        '    Router-ID: ' + M.ipStr(M.EIGRP.routerId(dev)));
+      if (e.stub) out.push('    Stub, ' + (e.stub.receiveOnly ? 'receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).join(', ')));
+      out.push('    Distance: internal ' + (e.distanceInternal || 90) + ' external ' + (e.distanceExternal || 170), '    Maximum metric variance ' + (e.variance || 1), '  Routing for Networks:',
+        ...(e.networks || []).map(n => '    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard)));
+      const pas = M.EIGRP.interfaces(net, devId).filter(i => i.passive);
+      if (pas.length) out.push('  Passive Interface(s):', ...pas.map(i => '    ' + i.name));
+    }
     if (dev.bgp && dev.bgp.asn != null) {
       out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
     }
     return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
   }
-  { const r = showBgp(net, devId, dev, q); if (r) return r; }
+  { const r = showBgp(net, devId, dev, q) || showEigrp(net, devId, dev, q); if (r) return r; }
   if (!/^ip ospf\b/.test(q)) return undefined;
   if (!o || o.processId == null) return ok('');   // IOS prints nothing when no OSPF process runs
   const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + o.processId + ')\n';
@@ -930,6 +943,187 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- EIGRP ---------- */
+const classfulWildcard = a => { const o = a >>> 24; return o < 128 ? 0x00ffffff : o < 192 ? 0x0000ffff : 0x000000ff; };
+function eigrpGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  if (a[0] === 'router' && a[1] === 'eigrp' && a.length === 3) {
+    const asn = num(a[2], 1, 65535);
+    if (asn == null) return err(/^\d+$/.test(a[2]) ? '% AS number must be 1-65535' : '% Named-mode EIGRP is not simulated; use router eigrp <1-65535>');
+    if (neg) { if (!dev.eigrp || dev.eigrp.asn !== asn) return err('% EIGRP process ' + asn + ' is not running'); delete dev.eigrp; return ok(''); }
+    if (dev.eigrp && dev.eigrp.asn !== asn) return err('% This simulator runs one EIGRP process per router; EIGRP ' + dev.eigrp.asn + ' is already configured');
+    dev.eigrp = dev.eigrp || { asn, networks: [] };
+    cli.iosMode = 'router-eigrp'; return ok('');
+  }
+  if (a[0] === 'key' && a[1] === 'chain' && raw[2] && a.length === 3) {
+    dev.keyChains = dev.keyChains || {};
+    if (neg) { delete dev.keyChains[raw[2]]; return ok(''); }
+    dev.keyChains[raw[2]] = dev.keyChains[raw[2]] || { keys: {} };
+    cli.iosKeyChain = raw[2]; cli.iosMode = 'keychain'; return ok('');
+  }
+  return undefined;
+}
+function keyChainMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const chain = (dev.keyChains || {})[cli.iosKeyChain];
+  if (!chain) { cli.iosMode = 'config'; return err('% Key chain no longer exists'); }
+  if (cli.iosMode === 'keychain') {
+    const id = num(a[1], 0, 2147483647);
+    if (a[0] !== 'key' || id == null || a.length !== 2) return err('% Use key <0-2147483647>');
+    if (neg) { delete chain.keys[String(id)]; return ok(''); }
+    chain.keys[String(id)] = chain.keys[String(id)] || {};
+    cli.iosKey = String(id); cli.iosMode = 'keychain-key'; return ok('');
+  }
+  const key = chain.keys[cli.iosKey];
+  if (!key) { cli.iosMode = 'keychain'; return err('% Key no longer exists'); }
+  if (a[0] === 'key-string') {
+    if (neg) { delete key.string; return ok(''); }
+    if (!raw[1]) return err('% Use key-string <text>');
+    key.string = raw.slice(1).join(' '); return ok('');
+  }
+  return err('% Use key-string <text>, or exit');
+}
+function eigrpMetricArgs(words) {
+  const v = words.map(Number);
+  if (v.length !== 5 || v.some(x => !Number.isInteger(x)) || v[0] < 1 || v[1] < 0 || v[2] < 0 || v[2] > 255 || v[3] < 1 || v[3] > 255 || v[4] < 1) return null;
+  return { bw: v[0], delay: v[1], reliability: v[2], load: v[3], mtu: v[4] };
+}
+function routerEigrp(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.eigrp;
+  if (!o) { c.cli.iosMode = 'config'; return err('% EIGRP process removed'); }
+  if (a[0] === 'network' && a[1]) {
+    const addr = v4(a[1]), wc = a[2] != null ? v4(a[2]) : (addr != null ? classfulWildcard(addr) : null);
+    if (addr == null || wc == null || a.length > 3) return err('% Use network <address> [<wildcard>]');
+    const same = n => n.address === ((addr & ~wc) >>> 0) && n.wildcard === wc;
+    o.networks = (o.networks || []).filter(n => !same(n));
+    if (!neg) o.networks.push({ address: (addr & ~wc) >>> 0, wildcard: wc });
+    return ok('');
+  }
+  if (a[0] === 'eigrp' && a[1] === 'router-id') {
+    if (neg) { delete o.routerId; return ok(''); }
+    const id = v4(a[2]); if (id == null || id === 0 || a.length !== 3) return err('% Use eigrp router-id <a.b.c.d>');
+    o.routerId = id; return ok('');
+  }
+  if (a[0] === 'eigrp' && a[1] === 'log-neighbor-changes' && a.length === 2) return ok('');
+  if (a[0] === 'eigrp' && a[1] === 'stub') {
+    if (neg) { delete o.stub; return ok(''); }
+    const opts = a.slice(2), allowed = ['connected', 'summary', 'static', 'redistributed', 'receive-only'];
+    if (opts.some(x => !allowed.includes(x)) || (opts.includes('receive-only') && opts.length > 1)) return err('% Use eigrp stub [receive-only | connected | summary | static | redistributed ...]');
+    const list = opts.length ? opts : ['connected', 'summary'];
+    o.stub = { connected: list.includes('connected'), summary: list.includes('summary'), static: list.includes('static'), redistributed: list.includes('redistributed'), receiveOnly: list.includes('receive-only') };
+    return ok('');
+  }
+  if (a[0] === 'variance') {
+    if (neg) { delete o.variance; return ok(''); }
+    const v = num(a[1], 1, 128); if (v == null || a.length !== 2) return err('% Use variance <1-128>');
+    o.variance = v; return ok('');
+  }
+  if (a[0] === 'metric' && a[1] === 'weights') {
+    if (neg) { delete o.k; return ok(''); }
+    const v = a.slice(2).map(Number);
+    if (v.length !== 6 || v[0] !== 0 || v.slice(1).some(x => !Number.isInteger(x) || x < 0 || x > 255)) return err('% Use metric weights 0 <k1> <k2> <k3> <k4> <k5>');
+    o.k = v.slice(1); return ok('');
+  }
+  if (a[0] === 'distance' && a[1] === 'eigrp') {
+    if (neg) { delete o.distanceInternal; delete o.distanceExternal; return ok(''); }
+    const i = num(a[2], 1, 255), e = num(a[3], 1, 255); if (i == null || e == null || a.length !== 4) return err('% Use distance eigrp <internal> <external>');
+    o.distanceInternal = i; o.distanceExternal = e; return ok('');
+  }
+  if (a[0] === 'default-metric') {
+    if (neg) { delete o.defaultMetric; return ok(''); }
+    const m = eigrpMetricArgs(a.slice(1)); if (!m) return err('% Use default-metric <bandwidth> <delay> <reliability> <load> <mtu>');
+    o.defaultMetric = m; return ok('');
+  }
+  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
+    o.redistribute = o.redistribute || {};
+    if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
+    let i = 2; const opt = {};
+    if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> metric <bw> <delay> <rel> <load> <mtu>'); opt.pid = pid; i = 3; }
+    if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric || a.length !== i + 6) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); }
+    else if (a.length !== i) return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>]');
+    o.redistribute[a[1]] = opt; return ok('');
+  }
+  if (a[0] === 'auto-summary' && a.length === 1) return neg ? ok('') : err('% auto-summary is not simulated (IOS 15 and later default to no auto-summary)');
+  if (a[0] === 'passive-interface' && a.length === 2) {
+    if (a[1] === 'default') { if (neg) delete o.passiveDefault; else { o.passiveDefault = true; o.passiveInterfaces = []; } o.activeInterfaces = []; return ok(''); }
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.passiveInterfaces = (o.passiveInterfaces || []).filter(x => x !== name); o.activeInterfaces = (o.activeInterfaces || []).filter(x => x !== name);
+    if (neg && o.passiveDefault) o.activeInterfaces.push(name);
+    if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
+    return ok('');
+  }
+  return err('% Use network, eigrp router-id, eigrp stub, variance, metric weights, distance eigrp, default-metric, redistribute, passive-interface');
+}
+function eigrpInterface(c, p, neg, a) {
+  const raw = rawWords(c, neg);
+  const asnAt = i => num(a[i], 1, 65535);
+  if (a[0] === 'delay') {
+    if (neg) { delete p.eigrpDelay; return ok(''); }
+    const d = num(a[1], 1, 16777215); if (d == null || a.length !== 2) return err('% Use delay <1-16777215> (tens of microseconds)');
+    p.eigrpDelay = d; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'summary-address' && a[2] === 'eigrp') {
+    const asn = asnAt(3), addr = v4(a[4]), prefix = maskPrefix(a[5]);
+    if (asn == null || addr == null || prefix == null || a.length !== 6) return err('% Use ip summary-address eigrp <as> <address> <mask>');
+    const dest = M.networkOf(addr, prefix);
+    p.eigrpSummaries = (p.eigrpSummaries || []).filter(x => !(x.asn === asn && x.dest === dest && x.mask === prefix));
+    if (!neg) p.eigrpSummaries.push({ asn, dest, mask: prefix });
+    if (!p.eigrpSummaries.length) delete p.eigrpSummaries;
+    return ok('');
+  }
+  if (a[0] === 'ip' && (a[1] === 'hello-interval' || a[1] === 'hold-time') && a[2] === 'eigrp') {
+    const key = a[1] === 'hello-interval' ? 'eigrpHello' : 'eigrpHold';
+    if (asnAt(3) == null) return err('% Use ip ' + a[1] + ' eigrp <as> <seconds>');
+    if (neg) { delete p[key]; return ok(''); }
+    const v = num(a[4], 1, 65535); if (v == null || a.length !== 5) return err('% Use ip ' + a[1] + ' eigrp <as> <1-65535>');
+    p[key] = v; p.eigrpTimerAsn = asnAt(3); return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'authentication' && a[2] === 'mode' && a[3] === 'eigrp') {
+    const asn = asnAt(4); if (asn == null || (!neg && (a[5] !== 'md5' || a.length !== 6))) return err('% Use ip authentication mode eigrp <as> md5');
+    if (neg) { delete p.eigrpAuthMode; delete p.eigrpAuthAsn; } else { p.eigrpAuthMode = 'md5'; p.eigrpAuthAsn = asn; }
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'authentication' && a[2] === 'key-chain' && a[3] === 'eigrp') {
+    const asn = asnAt(4); if (asn == null || (!neg && (!raw[5] || a.length !== 6))) return err('% Use ip authentication key-chain eigrp <as> <name>');
+    if (neg) { delete p.eigrpKeyChain; delete p.eigrpKeyChainAsn; } else { p.eigrpKeyChain = raw[5]; p.eigrpKeyChainAsn = asn; }
+    return ok('');
+  }
+  return undefined;
+}
+function showEigrp(net, devId, dev, q) {
+  if (!/^ip eigrp\b/.test(q)) return null;
+  const o = dev.eigrp; if (!o) return ok('');
+  const E = M.EIGRP, as = 'AS(' + o.asn + ')';
+  if (q === 'ip eigrp neighbors' || q === 'ip eigrp neighbor') {
+    const rows = E.neighbors(net, devId).map((n, i) => String(i).padEnd(4) + M.ipStr(n.ip).padEnd(24) + n.via.padEnd(23) + String(n.hold).padStart(4));
+    return ok('EIGRP-IPv4 Neighbors for ' + as + '\nH   Address                 Interface              Hold\n                                                   (sec)\n' + rows.join('\n'));
+  }
+  if (q === 'ip eigrp interfaces' || q === 'ip eigrp interfaces detail') {
+    const list = E.interfaces(net, devId).filter(i => !i.passive);
+    const rows = list.map(i => i.name.padEnd(23) + String(i.peers).padStart(5) + (q.endsWith('detail') ? '\n  Hello-interval is ' + i.hello + ', Hold-time is ' + i.hold + (i.auth ? '\n  Authentication mode is md5' : '\n  Authentication mode is not set') : ''));
+    return ok('EIGRP-IPv4 Interfaces for ' + as + '\nInterface              Peers\n' + rows.join('\n'));
+  }
+  if (q === 'ip eigrp topology' || q === 'ip eigrp topology all-links') {
+    const all = q.endsWith('all-links'), lines = [];
+    const sums = E.summaries(net, devId);
+    for (const r of E.topology(net, devId)) {
+      const head = 'P ' + M.ipStr(r.dest) + '/' + r.mask;
+      if (r.local) {
+        const label = r.local === 'connected' ? 'Connected' : r.local === 'static' ? 'Rstatic' : 'Redistributed';
+        const iface = r.local === 'connected' ? ', ' + (Object.entries(dev.ifaces).find(([, p]) => p.ip != null && M.networkOf(p.ip, p.mask) === r.dest && p.mask === r.mask) || [''])[0] : '';
+        lines.push(head + ', 1 successors, FD is ' + r.fd, '        via ' + label + (r.local === 'connected' ? '' : ' (' + r.fd + '/0)') + iface);
+        continue;
+      }
+      const shown = r.paths.filter(p => all || p.successor || p.feasible);
+      lines.push(head + ', ' + r.paths.filter(p => p.successor).length + ' successors, FD is ' + r.fd);
+      for (const p of shown) lines.push('        via ' + M.ipStr(p.ip) + ' (' + p.metric + '/' + p.rd + '), ' + p.iface);
+    }
+    for (const s of sums) lines.push('P ' + M.ipStr(s.dest) + '/' + s.mask + ', 1 successors, FD is (summary)', '        via Summary, Null0');
+    return ok('EIGRP-IPv4 Topology Table for ' + as + '/ID(' + M.ipStr(E.routerId(dev)) + ')\nCodes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,\n       r - reply Status, s - sia Status\n\n' + lines.join('\n'));
+  }
+  return null;
 }
 
 /* ---------- BGP and policy verification ---------- */
@@ -1045,6 +1239,12 @@ function runConfigInterface(dev, name, p) {
   }
   if (p.ip6 != null) out.push(' ipv6 address ' + p.ip6 + '/' + p.mask6);
   if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
+  if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
+  for (const sm of p.eigrpSummaries || []) out.push(' ip summary-address eigrp ' + sm.asn + ' ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
+  if (p.eigrpHello != null) out.push(' ip hello-interval eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHello);
+  if (p.eigrpHold != null) out.push(' ip hold-time eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHold);
+  if (p.eigrpAuthMode) out.push(' ip authentication mode eigrp ' + p.eigrpAuthAsn + ' md5');
+  if (p.eigrpKeyChain) out.push(' ip authentication key-chain eigrp ' + p.eigrpKeyChainAsn + ' ' + p.eigrpKeyChain);
   if (p.mtu != null) out.push(' ip mtu ' + p.mtu);
   if (p.ospfIface) out.push(' ip ospf ' + p.ospfIface.pid + ' area ' + p.ospfIface.area);
   if (p.ospfNetwork) out.push(' ip ospf network ' + p.ospfNetwork);
@@ -1094,6 +1294,24 @@ function runConfigGlobal(dev) {
     for (const ag of dev.bgp.aggregates || []) out.push(' aggregate-address ' + M.ipStr(ag.dest) + ' ' + prefixMask(ag.mask) + (ag.asSet ? ' as-set' : '') + (ag.summaryOnly ? ' summary-only' : ''));
     for (const [src, o] of Object.entries(dev.bgp.redistribute || {})) out.push(' redistribute ' + src + (o.pid != null ? ' ' + o.pid : '') + (o.metric != null ? ' metric ' + o.metric : '') + (o.routeMap ? ' route-map ' + o.routeMap : ''));
   }
+  for (const [name, ch] of Object.entries(dev.keyChains || {})) {
+    out.push('!', 'key chain ' + name);
+    for (const [id, k] of Object.entries(ch.keys || {})) { out.push(' key ' + id); if (k.string != null) out.push('  key-string ' + k.string); }
+  }
+  if (dev.eigrp) {
+    const e = dev.eigrp, mt = m => m.bw + ' ' + m.delay + ' ' + m.reliability + ' ' + m.load + ' ' + m.mtu;
+    out.push('!', 'router eigrp ' + e.asn);
+    if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
+    if (e.k) out.push(' metric weights 0 ' + e.k.join(' '));
+    for (const n of e.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
+    if (e.passiveDefault) { out.push(' passive-interface default'); for (const n of e.activeInterfaces || []) out.push(' no passive-interface ' + n); }
+    else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
+    if (e.variance) out.push(' variance ' + e.variance);
+    if (e.defaultMetric) out.push(' default-metric ' + mt(e.defaultMetric));
+    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : ''));
+    if (e.distanceInternal) out.push(' distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
+    if (e.stub) out.push(' eigrp stub' + (e.stub.receiveOnly ? ' receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).map(x => ' ' + x).join('')));
+  }
   if (dev.communityNewFormat) out.push('ip bgp-community new-format');
   for (const [id, list] of Object.entries(dev.asPathLists || {})) for (const e of list) out.push('ip as-path access-list ' + id + ' ' + e.action + ' ' + e.regex);
   for (const [name, list] of Object.entries(dev.communityLists || {})) for (const e of list) out.push('ip community-list ' + (/^\d+$/.test(name) ? name : 'standard ' + name) + ' ' + e.action + ' ' + e.values.join(' '));
@@ -1121,4 +1339,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

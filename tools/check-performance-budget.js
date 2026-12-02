@@ -31,9 +31,13 @@ const targets = [
     // model (net-bgp.js: sessions, best-path selection, route reflection,
     // aggregation, communities), route-maps, AS-path and community lists, the
     // BGP IOS commands and show views, and four ENARSI BGP missions.
+    // CCNP batch 4 (+7.1 KiB gzip, +5.5 KiB Brotli) adds the EIGRP model
+    // (net-eigrp.js: composite metric, successors, feasible successors,
+    // variance, stub, summaries, redistribution), key chains, the EIGRP IOS
+    // commands and show views, and three ENARSI EIGRP missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 272 * 1024 + 256,
-    brotliBudget: 216 * 1024
+    gzipBudget: 279 * 1024 + 256,
+    brotliBudget: 221 * 1024
   }
 ];
 
