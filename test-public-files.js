@@ -39,7 +39,7 @@ else ok('every script, stylesheet, fetch and precached asset of both pages is se
 const app = require('./server');
 const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   const port = srv.address().port;
-  const get = p => new Promise(res => http.get({ host: '127.0.0.1', port, path: p }, r => { r.resume(); r.on('end', () => res({ status: r.statusCode, location: r.headers.location })); }));
+  const get = (p, opt = {}) => new Promise(res => { const rq = http.request({ host: '127.0.0.1', port, path: p, method: opt.method || 'GET', headers: opt.headers || {} }, r => { let n = 0; r.on('data', d => { n += d.length; }); r.on('end', () => res({ status: r.statusCode, location: r.headers.location, type: r.headers['content-type'], etag: r.headers.etag, bytes: n })); }); rq.end(); });
   const expect = async (p, status, why) => { const r = await get(p); if (r.status === status) ok(p + ' → ' + status + (why ? ' (' + why + ')' : '')); else fail(p + ' → ' + r.status + ', want ' + status); return r; };
   await expect('/', 200, 'the Linux trainer');
   await expect('/network-trainer/', 200, 'the Network Trainer');
@@ -47,6 +47,14 @@ const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   if (red.location !== '/network-trainer/') fail('redirect target ' + red.location);
   await expect('/src/feedback.js?v=101', 200);
   await expect('/network-trainer/workstation.css?v=abc', 200);
+  const types = { '/': 'text/html', '/network-trainer/workstation.css': 'text/css', '/service-worker.js': 'text/javascript', '/questions.json': 'application/json', '/icon-192.png': 'image/png', '/icon.svg': 'image/svg+xml', '/manifest.webmanifest': 'application/manifest+json' };
+  for (const [p, t] of Object.entries(types)) { const r = await get(p); if (!String(r.type).startsWith(t)) fail(p + ' content-type ' + r.type + ', want ' + t); }
+  ok('content types match the files');
+  const first = await get('/'), again = await get('/', { headers: { 'If-None-Match': first.etag } }), head = await get('/', { method: 'HEAD' });
+  if (first.etag && again.status === 304) ok('an unchanged file answers 304 to its ETag'); else fail('ETag revalidation: ' + again.status);
+  if (head.status === 200 && head.bytes === 0) ok('HEAD answers without a body'); else fail('HEAD: ' + head.status + ' ' + head.bytes + ' bytes');
+  const post = await get('/', { method: 'POST' });
+  if (post.status === 404) ok('other methods get 404'); else fail('POST / → ' + post.status);
   for (const p of ['/server.js', '/package.json', '/public-files.js', '/network-trainer/ui.js', '/network-trainer/net-model.js', '/tools/check-fresh.js',
     '/supabase-setup.sql', '/.git/config', '/.github/workflows/ci.yml', '/%2e%2e/server.js', '/network-trainer/%2e%2e/package.json', '/node_modules/express/package.json'])
     await expect(p, 404, 'not part of the app');

@@ -1,26 +1,46 @@
 const express = require('express');
-const { publicFileFor } = require('./public-files');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { PUBLIC_FILES, publicFileFor } = require('./public-files');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = __dirname;
 
+// Only the app's own files (public-files.js) are served. They are read into
+// memory here, outside any request, and reloaded when they change on disk
+// (so a rebuild shows up without a restart). Requests never touch the file
+// system, and nothing else in the working copy can be reached.
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const FILES = new Map();
+function load(rel) {
+  try {
+    const body = fs.readFileSync(path.join(ROOT, rel));
+    FILES.set(rel, { body, type: TYPES[path.extname(rel)] || 'application/octet-stream', etag: '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"' });
+  } catch (e) {
+    FILES.delete(rel);
+  }
+}
+for (const rel of PUBLIC_FILES) {
+  load(rel);
+  try { fs.watch(path.join(ROOT, rel), { persistent: false }, () => setTimeout(() => load(rel), 50)); } catch (e) { /* watching is a convenience */ }
+}
+
 const notFound = res => res.status(404).type('text/plain').send('Not found');
 
-// Only the app's own files (public-files.js) are served; everything else in
-// the working copy (source, tests, tools, local files) answers 404. This
-// gate rewrites an allowed request to its file and lets express.static serve it.
-app.use((req, res, next) => {
+app.use((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
   if (req.path === '/network-trainer') return res.redirect(301, '/network-trainer/');
-  const file = publicFileFor(req.path);
-  if (!file) return notFound(res);
-  req.url = '/' + file;
-  next();
+  const file = publicFileFor(req.path), entry = file && FILES.get(file);
+  if (!entry) return notFound(res);
+  res.set({ 'Content-Type': entry.type, ETag: entry.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  if (req.headers['if-none-match'] === entry.etag) return res.status(304).end();
+  res.set('Content-Length', String(entry.body.length));
+  return req.method === 'HEAD' ? res.status(200).end() : res.status(200).end(entry.body);
 });
-app.use(express.static(ROOT, { dotfiles: 'deny', index: false, redirect: false, fallthrough: true }));
-app.use((req, res) => notFound(res));
 
 if (require.main === module) {
   app.listen(PORT, HOST, () => {
