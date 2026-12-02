@@ -41,6 +41,9 @@ function evalCheck(net, s) {
     case 'bgp_route_absent': return C.bgpRouteAbsent(net, s.dev, s.cidr);
     case 'port_forward':   return C.portForward(net, s.from, s.public, s.dport, s.server, s.proto);
     case 'mac_entry':      return C.macEntry(net, s.dev, s.device, s.vlan, s.port);
+    case 'cdp_neighbor':  return C.cdpNeighbor(net, s.dev, s.remote);
+    case 'lldp_neighbor':  return C.lldpNeighbor(net, s.dev, s.remote);
+    case 'ospf_dr':        return C.ospfDr(net, s.dev, s.iface, s.dr);
     case 'portfast':       return C.portfastEnabled(net, s.dev, s.port);
     case 'bpdu_guard':     return C.bpduGuardEnabled(net, s.dev, s.port);
     case 'stp_root':       return C.stpRoot(net, s.dev, s.vlan, s.root);

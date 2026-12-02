@@ -1840,6 +1840,110 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-cdp-lldp-discovery',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Discover neighbors with CDP and LLDP',
+    story: 'Two devices are connected but neighbor discovery is disabled. Enable CDP and LLDP so each side can identify the remote device and interface.',
+    objective: 'Enable CDP and LLDP on both ends of the link and verify each device sees the other.',
+    ticket: { id: 'CCNA-049', from: 'Lab', priority: 'P3', symptom: 'Neighbor discovery is missing; cannot identify the remote device or port.' },
+    diagnose: { q: 'Which protocols provide Layer-2 neighbor discovery?', options: ['CDP and LLDP', 'STP and LACP', 'OSPF and EIGRP'], answer: 0, because: 'CDP (Cisco) and LLDP (standard) advertise device and interface information to directly connected neighbors.' },
+    console: 'sw1',
+    hints: ['cdp run and lldp run globally.', 'On the interface: cdp enable and lldp transmit / lldp receive.', 'Verify with show cdp neighbors and show lldp neighbors.'],
+    build: () => ({
+      devices: {
+        sw1: SW2('sw1'),
+        r1: R('r1', 'router', { eth0: iface('10.1.1.1', 30) })
+      },
+      links: [L('sw1', 'p1', 'r1', 'eth0')]
+    }),
+    success: [
+      { type: 'cdp_neighbor', dev: 'sw1', remote: 'r1' },
+      { type: 'lldp_neighbor', dev: 'sw1', remote: 'r1' },
+      { type: 'cdp_neighbor', dev: 'r1', remote: 'sw1' }
+    ],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'cdp run'], ['sw1', 'lldp run'],
+      ['sw1', 'interface p1'], ['sw1', 'cdp enable'], ['sw1', 'lldp transmit'], ['sw1', 'lldp receive'], ['sw1', 'end'],
+      ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'cdp run'], ['r1', 'lldp run'],
+      ['r1', 'interface eth0'], ['r1', 'cdp enable'], ['r1', 'lldp transmit'], ['r1', 'lldp receive'], ['r1', 'end'],
+      ['sw1', 'show cdp neighbors'], ['sw1', 'show lldp neighbors']
+    ]
+  },
+
+  {
+    id: 'ccna-ospf-dr-election',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Elect the intended OSPF DR',
+    story: 'Three routers share a broadcast segment. The wrong router has become DR. Raise the priority on the preferred router so it is elected DR.',
+    objective: 'Make r1 the DR on the shared segment by setting a higher OSPF priority and verify the election.',
+    ticket: { id: 'CCNA-050', from: 'Routing lab', priority: 'P2', symptom: 'Wrong router is DR on the LAN; want r1 as DR.' },
+    diagnose: { q: 'What determines the DR on a broadcast OSPF network when priorities differ?', options: ['Highest priority, then highest router ID', 'Lowest priority', 'First router to boot'], answer: 0, because: 'OSPF elects the highest priority as DR (0 means ineligible). Router ID breaks ties.' },
+    console: 'r1',
+    hints: ['ip ospf priority 10 on the interface.', 'Clear the process or wait for re-election if needed.', 'show ip ospf neighbor shows DR/BDR.'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: iface('10.0.0.1', 24) }),
+        r2: R('r2', 'router', { eth0: iface('10.0.0.2', 24) }),
+        r3: R('r3', 'router', { eth0: iface('10.0.0.3', 24) }),
+        sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+      },
+      links: [
+        L('r1', 'eth0', 'sw1', 'p1'),
+        L('r2', 'eth0', 'sw1', 'p2'),
+        L('r3', 'eth0', 'sw1', 'p3')
+      ]
+    }),
+    success: [
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+      { type: 'ospf_dr', dev: 'r1', iface: 'eth0', dr: 'r1' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'interface eth0'], ['r1', 'ip ospf 1 area 0'], ['r1', 'ip ospf priority 10'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'interface eth0'], ['r2', 'ip ospf 1 area 0'], ['r2', 'end'],
+      ['r3', 'enable'], ['r3', 'configure terminal'],
+      ['r3', 'interface eth0'], ['r3', 'ip ospf 1 area 0'], ['r3', 'end'],
+      ['r1', 'show ip ospf neighbor']
+    ]
+  },
+
+  {
+    id: 'ccna-snmp-community',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Enable SNMP polling for the NMS',
+    story: 'The network management station cannot poll the router. Configure a read-only SNMP community and verify the NMS can retrieve sysName.',
+    objective: 'Configure snmp-server community public ro and confirm the NMS can poll the router.',
+    ticket: { id: 'CCNA-051', from: 'NOC', priority: 'P2', symptom: 'NMS cannot poll the router via SNMP.' },
+    diagnose: { q: 'What is required for an NMS to poll a router with SNMPv2c?', options: ['A matching community string and reachability', 'Only an IP address', 'An ACL that denies the NMS'], answer: 0, because: 'SNMPv2c uses a community string for authentication; the NMS must also be able to reach UDP 161.' },
+    console: 'r1',
+    hints: ['snmp-server community public ro', 'From the NMS use snmpget or the built-in poll check.'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: iface('10.50.0.1', 24) }),
+        nms: H('nms', '10.50.0.10', 24, '10.50.0.1'),
+        sw1: SW2('sw1')
+      },
+      links: [L('r1', 'eth0', 'sw1', 'p1'), L('nms', 'eth0', 'sw1', 'p2')]
+    }),
+    success: [
+      { type: 'snmp_poll', from: 'nms', ip: '10.50.0.1', community: 'public', expect: 'ok' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'snmp-server community public ro'],
+      ['r1', 'end'],
+      ['r1', 'show snmp community']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };

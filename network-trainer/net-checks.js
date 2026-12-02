@@ -293,4 +293,32 @@ function bpduGuardEnabled(net, devId, port) {
   return { ok: on, reason: on ? `${devId}/${port} has BPDU Guard enabled` : `${devId}/${port} does not have BPDU Guard` };
 }
 
-module.exports = { portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+
+// CDP neighbor is visible.
+function cdpNeighbor(net, devId, remoteId) {
+  const list = M.discoveryNeighbors(net, devId, 'cdp');
+  const hit = list.some(n => n.id === remoteId);
+  return { ok: hit, reason: hit ? `${devId} sees ${remoteId} via CDP` : `${devId} does not see ${remoteId} via CDP` };
+}
+
+// LLDP neighbor is visible.
+function lldpNeighbor(net, devId, remoteId) {
+  const list = M.discoveryNeighbors(net, devId, 'lldp');
+  const hit = list.some(n => n.id === remoteId);
+  return { ok: hit, reason: hit ? `${devId} sees ${remoteId} via LLDP` : `${devId} does not see ${remoteId} via LLDP` };
+}
+
+// OSPF interface has the expected DR.
+function ospfDr(net, devId, iface, expectedDr) {
+  const info = M.OSPF.interfaceInfo(net, devId, iface);
+  if (!info) return { ok: false, reason: `${devId}/${iface} is not in OSPF` };
+  const exp = net.devices[expectedDr];
+  const expRid = exp && M.OSPF.routerId ? M.OSPF.routerId(net, expectedDr) : null;
+  // Fall back to comparing the DR IP against the expected device's primary address.
+  const expIp = exp && Object.values(exp.ifaces || {}).find(f => f.ip != null);
+  const dr = info.dr;
+  const ok = !!(dr && ((expRid != null && dr.rid === expRid) || (expIp && dr.ip === expIp.ip) || info.role === 'DR' && expectedDr === devId));
+  return { ok, reason: ok ? `${devId}/${iface} DR is ${expectedDr}` : `${devId}/${iface} DR is ${dr ? (info.role || 'other') : 'none'}, expected ${expectedDr}` };
+}
+
+module.exports = { cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
