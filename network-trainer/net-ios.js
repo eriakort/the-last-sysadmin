@@ -38,7 +38,7 @@ function cidr4(text) {
 }
 const asnOk = n => Number.isInteger(n) && n >= 1 && n <= 4294967295;
 // Routers, and IOS routers deployed as firewalls (firewallOS 'ios').
-const routingCapable = dev => dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
+const routingCapable = dev => dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios') || (dev.kind === 'switch' && !!dev.ipRouting);
 const loopbackName = token => { const m = /^lo(?:opback)?\s*(\d{1,10})$/i.exec(String(token || '')); return m ? 'Loopback' + Number(m[1]) : null; };
 const tunnelName = token => { const m = /^tu(?:nnel)?\s*(\d{1,5})$/i.exec(String(token || '')); return m ? 'Tunnel' + Number(m[1]) : null; };
 
@@ -81,6 +81,7 @@ function ensureBgp(dev) {
 /* ---------- global configuration ---------- */
 function globalConfig(c) {
   const { cli, dev, words: w, raw } = c;
+  { const r = switchGlobal(c); if (r) return r; }
 
   if (c.lower === 'ip routing') return routingCapable(dev) ? ok('') : undefined;
 
@@ -293,6 +294,7 @@ function interfaceConfig(c) {
     if (!routingCapable(dev)) return undefined;
     return ospfInterface(c, p, neg, a);
   }
+  { const r = switchInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
@@ -579,6 +581,7 @@ function pkiTrustpoint(c) {
 /* ---------- show commands ---------- */
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
+  { const r = showSwitching(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -943,6 +946,242 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- switching: L3 switching, DTP, STP features, CDP/LLDP, SPAN ---------- */
+const iosGear = dev => dev.kind === 'router' || dev.kind === 'switch' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
+function switchGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (!iosGear(dev)) return undefined;
+  // CDP and LLDP exist on IOS routers and switches.
+  if (a[0] === 'cdp' && a[1] === 'run' && a.length === 2) { if (neg) dev.cdp = false; else delete dev.cdp; return ok(''); }
+  if (a[0] === 'cdp' && a[1] === 'holdtime') { if (neg) { delete dev.cdpHoldtime; return ok(''); } const n = num(a[2], 10, 255); if (n == null) return err('% Use cdp holdtime <10-255>'); dev.cdpHoldtime = n; return ok(''); }
+  if (a[0] === 'lldp' && a[1] === 'run' && a.length === 2) { if (neg) delete dev.lldp; else dev.lldp = true; return ok(''); }
+  if (dev.kind !== 'switch') {
+    return undefined;
+  }
+  if (a[0] === 'ip' && a[1] === 'routing' && a.length === 2) { if (neg) delete dev.ipRouting; else dev.ipRouting = true; return ok(''); }
+  if (a[0] === 'ip' && a[1] === 'default-gateway') {
+    if (neg) { delete dev.defaultGateway; return ok(''); }
+    const gw = v4(a[2]); if (gw == null || a.length !== 3) return err('% Use ip default-gateway <address>');
+    dev.defaultGateway = gw; return ok('');
+  }
+  if (!dev.ipRouting && ((a[0] === 'router' && ['ospf', 'eigrp', 'bgp'].includes(a[1])) || (a[0] === 'ip' && a[1] === 'route'))) return err('% IP routing not enabled');
+  if (a[0] === 'interface' && /^vlan\s*\d+$/i.test(a.slice(1).join(''))) {
+    const id = Number(a.slice(1).join('').replace(/\D/g, ''));
+    if (id < 1 || id > 4094) return err('% VLAN must be between 1 and 4094');
+    const name = 'Vlan' + id;
+    if (neg) { if (!dev.ifaces[name]) return err('% Interface ' + name + ' not found'); delete dev.ifaces[name]; return ok(''); }
+    if (!dev.ifaces[name]) dev.ifaces[name] = { kind: 'svi', vlan: id, up: false };
+    cli.iosIface = name; cli.iosMode = 'interface'; return ok('');
+  }
+  if (a[0] === 'spanning-tree' && a[1] === 'mode') {
+    if (neg) { dev.stp = dev.stp || {}; delete dev.stp.mode; return ok(''); }
+    if (a[2] === 'mst') return err('% MST is not simulated; use spanning-tree mode pvst or rapid-pvst');
+    if (!['pvst', 'rapid-pvst'].includes(a[2]) || a.length !== 3) return err('% Use spanning-tree mode pvst | rapid-pvst');
+    dev.stp = dev.stp || {}; dev.stp.mode = a[2]; return ok('');
+  }
+  const pf = a[0] === 'spanning-tree' && a[1] === 'portfast' ? a.slice(2).filter(x => x !== 'edge') : null;
+  if (pf && pf.length === 1 && pf[0] === 'default') { dev.stp = dev.stp || {}; if (neg) delete dev.stp.portfastDefault; else dev.stp.portfastDefault = true; return ok(neg ? '' : '%Warning: this command enables portfast by default on all interfaces. You\n should now disable portfast explicitly on switched ports leading to hubs,\n switches and bridges as they may create temporary bridging loops.'); }
+  if (pf && pf.length === 2 && pf[0] === 'bpduguard' && pf[1] === 'default') { dev.stp = dev.stp || {}; if (neg) delete dev.stp.bpduGuardDefault; else dev.stp.bpduGuardDefault = true; return ok(''); }
+  if (a[0] === 'errdisable' && a[1] === 'recovery') {
+    dev.errdisableRecovery = dev.errdisableRecovery || { causes: [] };
+    const r = dev.errdisableRecovery;
+    if (a[2] === 'cause' && ['bpduguard', 'psecure-violation', 'all'].includes(a[3]) && a.length === 4) {
+      r.causes = r.causes.filter(x => x !== a[3]); if (!neg) r.causes.push(a[3]); return ok('');
+    }
+    if (a[2] === 'interval') { if (neg) { delete r.interval; return ok(''); } const n = num(a[3], 30, 86400); if (n == null) return err('% Use errdisable recovery interval <30-86400>'); r.interval = n; return ok(''); }
+    return err('% Use errdisable recovery cause bpduguard | psecure-violation | all, or errdisable recovery interval <seconds>');
+  }
+  if (a[0] === 'monitor' && a[1] === 'session') {
+    const id = num(a[2], 1, 66); if (id == null) return err('% Use monitor session <1-66> source|destination interface <if>');
+    dev.span = dev.span || {};
+    if (neg && a.length === 3) { delete dev.span[id]; return ok(''); }
+    const sess = dev.span[id] = dev.span[id] || { sources: [], destination: null };
+    const name = c.h.iface(dev, a[4] || '');
+    if (a[3] === 'source' && a[4] === 'interface' || (a[3] === 'source' && name)) {
+      const ifn = c.h.iface(dev, a[5] || ''); const dir = a[6] || 'both';
+      if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use monitor session <n> source interface <if> [rx | tx | both]');
+      sess.sources = sess.sources.filter(x => x.iface !== ifn); if (!neg) sess.sources.push({ iface: ifn, dir });
+      return ok('');
+    }
+    if (a[3] === 'destination' && a[4] === 'interface') {
+      const ifn = c.h.iface(dev, a[5] || ''); if (!ifn) return err('% Use monitor session <n> destination interface <if>');
+      if (sess.sources.some(x => x.iface === ifn)) return err('% Interface ' + ifn + ' is already a source in this session');
+      sess.destination = neg ? null : ifn; return ok('');
+    }
+    return err('% Use monitor session <n> source interface <if> [rx|tx|both] | destination interface <if>');
+  }
+  return undefined;
+}
+function switchInterface(c, p, neg, a) {
+  const { dev } = c;
+  if (!iosGear(dev)) return undefined;
+  if (a[0] === 'cdp' && a[1] === 'enable' && a.length === 2) { if (neg) p.cdp = false; else delete p.cdp; return ok(''); }
+  if (a[0] === 'lldp' && ['transmit', 'receive'].includes(a[1]) && a.length === 2) { const k = a[1] === 'transmit' ? 'lldpTransmit' : 'lldpReceive'; if (neg) p[k] = false; else delete p[k]; return ok(''); }
+  if (dev.kind !== 'switch' || p.kind === 'svi' || p.kind === 'loopback') {
+    if (dev.kind === 'switch' && a[0] === 'switchport') return err('% Switchport commands apply to physical ports, not ' + c.cli.iosIface);
+    return undefined;
+  }
+  if (a[0] === 'switchport' && a.length === 1) {
+    if (neg) { p.routed = true; delete p.mode; delete p.dtp; delete p.accessVlan; delete p.vlan; delete p.allowedVlans; delete p.nativeVlan; delete p.channelGroup; }
+    else { delete p.routed; delete p.ip; delete p.mask; }
+    return ok('');
+  }
+  if (p.routed && a[0] === 'switchport') return err('% Interface ' + c.cli.iosIface + ' is a routed port; use switchport first');
+  if (a[0] === 'ip' && a[1] === 'address' && !p.routed && !neg) return err('% IP addresses may not be configured on L2 links.');
+  if (a[0] === 'switchport' && a[1] === 'mode') {
+    if (a[2] === 'dynamic' && ['auto', 'desirable'].includes(a[3]) && a.length === 4) {
+      if (p.nonegotiate) return err("% Conflict between 'nonegotiate' and 'dynamic' status");
+      p.dtp = a[3]; return ok('');
+    }
+    if (['access', 'trunk'].includes(a[2])) { delete p.dtp; return undefined; }       // the existing handler sets the mode
+    return err('% Use switchport mode access | trunk | dynamic auto | dynamic desirable');
+  }
+  if (a[0] === 'switchport' && a[1] === 'nonegotiate' && a.length === 2) {
+    if (!neg && p.dtp) return err("% Conflict between 'nonegotiate' and 'dynamic' status");
+    if (neg) delete p.nonegotiate; else p.nonegotiate = true; return ok('');
+  }
+  if (a[0] === 'switchport' && a[1] === 'voice' && a[2] === 'vlan') {
+    if (neg) { delete p.voiceVlan; return ok(''); }
+    const id = num(a[3], 1, 4094); if (id == null || a.length !== 4) return err('% Use switchport voice vlan <1-4094>');
+    p.voiceVlan = id; return ok('');
+  }
+  if (a[0] === 'spanning-tree' && a[1] === 'portfast') {
+    const rest = a.slice(2).filter(x => x !== 'edge' && x !== 'trunk');
+    if (neg) { delete p.portfast; return ok(''); }
+    if (rest[0] === 'disable') { p.portfast = false; return ok(''); }
+    if (rest.length) return err('% Use spanning-tree portfast [disable]');
+    p.portfast = true;
+    return ok('%Warning: portfast should only be enabled on ports connected to a single\n host. Connecting hubs, concentrators, switches, bridges, etc... to this\n interface  when portfast is enabled, can cause temporary bridging loops.\n Use with CAUTION');
+  }
+  if (a[0] === 'spanning-tree' && a[1] === 'bpduguard') {
+    if (neg) { delete p.bpduGuard; return ok(''); }
+    if (!['enable', 'disable'].includes(a[2]) || a.length !== 3) return err('% Use spanning-tree bpduguard enable | disable');
+    p.bpduGuard = a[2] === 'enable'; return ok('');
+  }
+  if (a[0] === 'spanning-tree' && a[1] === 'guard') {
+    if (neg || a[2] === 'none') { delete p.guardRoot; return ok(''); }
+    if (a[2] === 'loop') return err('% Loop guard is not simulated (it needs unidirectional link failures); root guard is: spanning-tree guard root');
+    if (a[2] !== 'root' || a.length !== 3) return err('% Use spanning-tree guard root | none');
+    p.guardRoot = true; return ok('');
+  }
+  if (a[0] === 'storm-control') {
+    p.stormControl = p.stormControl || {};
+    if (['broadcast', 'multicast', 'unicast'].includes(a[1]) && a[2] === 'level') {
+      if (neg) { delete p.stormControl[a[1]]; return ok(''); }
+      const lv = Number(a[3]); if (!(lv >= 0 && lv <= 100) || a.length !== 4) return err('% Use storm-control ' + a[1] + ' level <0.00-100.00>');
+      p.stormControl[a[1]] = lv; return ok('');
+    }
+    if (a[1] === 'action' && ['shutdown', 'trap'].includes(a[2])) { if (neg) delete p.stormControl.action; else p.stormControl.action = a[2]; return ok(''); }
+    return err('% Use storm-control broadcast | multicast | unicast level <percent>, or storm-control action shutdown | trap');
+  }
+  return undefined;
+}
+function showSwitching(net, devId, dev, q, ifaceOf) {
+  if (!iosGear(dev)) return null;
+  const nbTable = proto => {
+    const list = M.discoveryNeighbors(net, devId, proto);
+    const cap = n => n.kind === 'switch' ? (n.routing ? 'R S I' : 'S I') : 'R';
+    if (proto === 'cdp') return 'Capability Codes: R - Router, T - Trans Bridge, B - Source Route Bridge\n                  S - Switch, H - Host, I - IGMP, r - Repeater, P - Phone\n\n' +
+      'Device ID        Local Intrfce     Holdtme    Capability  Port ID\n' + list.map(n => n.hostname.padEnd(17) + n.local.padEnd(18) + String(n.holdtime).padEnd(11) + cap(n).padEnd(12) + n.port).join('\n') +
+      '\n\nTotal cdp entries displayed : ' + list.length;
+    return 'Capability codes:\n    (R) Router, (B) Bridge, (T) Telephone, (C) DOCSIS Cable Device\n    (W) WLAN Access Point, (P) Repeater, (S) Station, (O) Other\n\n' +
+      'Device ID           Local Intf     Hold-time  Capability      Port ID\n' + list.map(n => n.hostname.padEnd(20) + n.local.padEnd(15) + '120'.padEnd(11) + (n.kind === 'switch' ? (n.routing ? 'B,R' : 'B') : 'R').padEnd(16) + n.port).join('\n') +
+      '\n\nTotal entries displayed: ' + list.length;
+  };
+  const detail = proto => M.discoveryNeighbors(net, devId, proto).map(n => ['-------------------------', 'Device ID: ' + n.hostname, 'Entry address(es):',
+    n.ip != null ? '  IP address: ' + M.ipStr(n.ip) : '  (none)', 'Platform: Cisco IOS ' + (n.kind === 'switch' ? 'switch' : 'router') + ',  Capabilities: ' + (n.kind === 'switch' ? (n.routing ? 'Router Switch IGMP' : 'Switch IGMP') : 'Router'),
+    'Interface: ' + n.local + ',  Port ID (outgoing port): ' + n.port, 'Holdtime : ' + n.holdtime + ' sec' + (n.nativeVlan != null ? '\nNative VLAN: ' + n.nativeVlan : '')].join('\n')).join('\n\n');
+  if (q === 'cdp neighbors' || q === 'cdp neighbor') return dev.cdp === false ? err('% CDP is not enabled') : ok(nbTable('cdp'));
+  if (q === 'cdp neighbors detail' || q === 'cdp entry *') return dev.cdp === false ? err('% CDP is not enabled') : ok(detail('cdp'));
+  if (q === 'cdp') return ok(dev.cdp === false ? '% CDP is not enabled' : 'Global CDP information:\n\tSending CDP packets every 60 seconds\n\tSending a holdtime value of ' + (dev.cdpHoldtime || 180) + ' seconds\n\tSending CDPv2 advertisements is  enabled');
+  if (q === 'lldp neighbors' || q === 'lldp neighbor') return dev.lldp ? ok(nbTable('lldp')) : err('% LLDP is not enabled');
+  if (q === 'lldp neighbors detail') return dev.lldp ? ok(detail('lldp')) : err('% LLDP is not enabled');
+  if (q === 'lldp') return ok(dev.lldp ? 'Global LLDP Information:\n    Status: ACTIVE\n    LLDP advertisements are sent every 30 seconds\n    LLDP hold time advertised is 120 seconds' : '% LLDP is not enabled');
+  if (dev.kind !== 'switch') return null;
+  if (q === 'interfaces status err-disabled' || q === 'int status err-disabled') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.errDisabled).map(([n, p]) => n.padEnd(10) + ''.padEnd(19) + 'err-disabled ' + (p.errReason || 'unknown'));
+    return ok('Port      Name               Status       Reason\n' + rows.join('\n'));
+  }
+  if (q === 'errdisable recovery') {
+    const r = dev.errdisableRecovery || { causes: [] }, on = x => r.causes.includes(x) || r.causes.includes('all') ? 'Enabled' : 'Disabled';
+    return ok('ErrDisable Reason            Timer Status\n-----------------            --------------\nbpduguard                    ' + on('bpduguard') + '\npsecure-violation            ' + on('psecure-violation') +
+      '\n\nTimer interval: ' + (r.interval || 300) + ' seconds\n(Recovery happens as soon as the cause clears; the interval itself is not timed.)');
+  }
+  const sw = /^interfaces(?: (\S+))? switchport$/.exec(q);
+  if (sw) {
+    const names = sw[1] ? [ifaceOf(dev, sw[1])].filter(Boolean) : Object.keys(dev.ifaces).filter(n => !dev.ifaces[n].kind);
+    if (sw[1] && !names.length) return err('% Invalid interface');
+    return ok(names.map(n => {
+      const p = dev.ifaces[n];
+      if (p.routed || p.kind) return 'Name: ' + n + '\nSwitchport: Disabled';
+      const admin = p.dtp ? 'dynamic ' + p.dtp : p.mode === 'trunk' ? 'trunk' : 'static access';
+      return ['Name: ' + n, 'Switchport: Enabled', 'Administrative Mode: ' + admin, 'Operational Mode: ' + (p.up === false || p.errDisabled ? 'down' : p.mode === 'trunk' ? 'trunk' : 'static access'),
+        'Negotiation of Trunking: ' + (p.nonegotiate || (!p.dtp && p.mode !== 'trunk') ? 'Off' : 'On'), 'Access Mode VLAN: ' + (p.accessVlan || p.vlan || 1),
+        'Trunking Native Mode VLAN: ' + (p.nativeVlan || 1), 'Voice VLAN: ' + (p.voiceVlan || 'none')].join('\n');
+    }).join('\n\n'));
+  }
+  if (q === 'storm-control') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.stormControl && Object.keys(p.stormControl).some(k => k !== 'action'))
+      .flatMap(([n, p]) => ['broadcast', 'multicast', 'unicast'].filter(t => p.stormControl[t] != null).map(t => n.padEnd(10) + t.padEnd(11) + (p.stormControl[t].toFixed(2) + '%').padEnd(10) + (p.stormControl.action || 'filter')));
+    return ok('Interface Type       Upper     Action\n' + rows.join('\n') + '\n(Thresholds are configuration only: traffic rates are not simulated.)');
+  }
+  const mon = /^monitor(?: session (\d+|all))?$/.exec(q);
+  if (mon) {
+    const ids = Object.keys(dev.span || {}).filter(id => !mon[1] || mon[1] === 'all' || id === mon[1]);
+    if (mon[1] && mon[1] !== 'all' && !ids.length) return ok('% Session ' + mon[1] + ' not configured');
+    return ok(ids.map(id => {
+      const sx = dev.span[id], src = d => sx.sources.filter(x => x.dir === d || x.dir === 'both').map(x => x.iface).join(',') || 'None';
+      return 'Session ' + id + '\n---------\nType                   : Local Session\nSource Ports           :\n    RX Only            : ' + src('rx') + '\n    TX Only            : ' + src('tx') + '\n    Both               : ' + (sx.sources.filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None') + '\nDestination Ports      : ' + (sx.destination || 'None');
+    }).join('\n\n'));
+  }
+  if (q === 'spanning-tree summary') {
+    const st = dev.stp || {};
+    return ok('Switch is in ' + (st.mode || 'pvst') + ' mode\nPortfast Default                       is ' + (st.portfastDefault ? 'enabled' : 'disabled') +
+      '\nPortFast BPDU Guard Default            is ' + (st.bpduGuardDefault ? 'enabled' : 'disabled') + '\nLoopguard Default                      is disabled');
+  }
+  if (q === 'spanning-tree inconsistentports') {
+    const rows = [];
+    for (const v of dev.vlans || [1]) { const t = M.spanningTree(net, v).switches[devId]; if (t) for (const [pn, st] of Object.entries(t.ports)) if (st.role === 'root-inconsistent') rows.push(('VLAN' + String(v).padStart(4, '0')).padEnd(20) + pn.padEnd(25) + 'Root Inconsistent'); }
+    return ok('Name                Interface                Inconsistency\n' + rows.join('\n') + '\n\nNumber of inconsistent ports (segments) in the system : ' + rows.length);
+  }
+  return null;
+}
+function runConfigSwitching(dev) {
+  const out = [];
+  if (dev.ipRouting) out.push('ip routing');
+  if (dev.defaultGateway != null) out.push('ip default-gateway ' + M.ipStr(dev.defaultGateway));
+  if (dev.cdp === false) out.push('no cdp run');
+  if (dev.cdpHoldtime) out.push('cdp holdtime ' + dev.cdpHoldtime);
+  if (dev.lldp) out.push('lldp run');
+  const st = dev.stp || {};
+  if (st.mode) out.push('spanning-tree mode ' + st.mode);
+  if (st.portfastDefault) out.push('spanning-tree portfast default');
+  if (st.bpduGuardDefault) out.push('spanning-tree portfast bpduguard default');
+  const r = dev.errdisableRecovery;
+  if (r) { for (const x of r.causes || []) out.push('errdisable recovery cause ' + x); if (r.interval) out.push('errdisable recovery interval ' + r.interval); }
+  for (const [id, sx] of Object.entries(dev.span || {})) {
+    for (const x of sx.sources) out.push('monitor session ' + id + ' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
+    if (sx.destination) out.push('monitor session ' + id + ' destination interface ' + sx.destination);
+  }
+  return out;
+}
+function runConfigSwitchPort(p) {
+  const out = [];
+  if (p.routed) out.push(' no switchport');
+  if (p.dtp) out.push(' switchport mode dynamic ' + p.dtp);
+  if (p.nonegotiate) out.push(' switchport nonegotiate');
+  if (p.voiceVlan) out.push(' switchport voice vlan ' + p.voiceVlan);
+  if (p.portfast === true) out.push(' spanning-tree portfast'); else if (p.portfast === false) out.push(' spanning-tree portfast disable');
+  if (p.bpduGuard != null) out.push(' spanning-tree bpduguard ' + (p.bpduGuard ? 'enable' : 'disable'));
+  if (p.guardRoot) out.push(' spanning-tree guard root');
+  for (const t of ['broadcast', 'multicast', 'unicast']) if (p.stormControl && p.stormControl[t] != null) out.push(' storm-control ' + t + ' level ' + p.stormControl[t].toFixed(2));
+  if (p.stormControl && p.stormControl.action) out.push(' storm-control action ' + p.stormControl.action);
+  if (p.cdp === false) out.push(' no cdp enable');
+  if (p.lldpTransmit === false) out.push(' no lldp transmit');
+  if (p.lldpReceive === false) out.push(' no lldp receive');
+  return out;
 }
 
 /* ---------- EIGRP ---------- */
@@ -1339,4 +1578,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

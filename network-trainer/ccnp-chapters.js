@@ -2138,6 +2138,160 @@
           ['r2', 'interface eth0'], ['r2', 'ip summary-address eigrp 100 10.20.0.0 255.255.252.0'], ['r2', 'end'],
           ['h1', 'ping srv']
         ]
+      },
+      {
+        id: 'ccnp-ent-l3-switch-intervlan',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Turn an access switch into the inter-VLAN router',
+        story: 'Refresh project: the old router-on-a-stick is gone and distribution switch dsw1 must route between the user VLAN 10 and the server VLAN 20 itself. The SVIs were pre-staged by a script, but nothing routes.',
+        objective: 'Make dsw1 route between VLAN 10 and VLAN 20 with its SVIs (10.10.0.1 and 10.20.0.1), so h1 reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-033',
+          from: 'Infrastructure Refresh',
+          priority: 'P2',
+          symptom: 'h1 cannot ping its gateway 10.10.0.1; show ip interface brief on dsw1 lists Vlan10 and Vlan20 as administratively down.'
+        },
+        diagnose: {
+          q: 'Which two things does a Catalyst switch need before it routes between its SVIs?',
+          options: [
+            'The SVIs must be up (no shutdown, VLAN with an active port), and ip routing must be enabled globally',
+            'A router-on-a-stick trunk and subinterfaces',
+            'A routing protocol such as OSPF on every SVI'
+          ],
+          answer: 0,
+          because: 'Connected SVIs are routed as soon as IP routing is on; a dynamic routing protocol is only needed to reach networks the switch is not attached to.'
+        },
+        console: 'dsw1',
+        hints: [
+          '`show ip interface brief` and `show ip route` on dsw1.',
+          'Bring the SVIs up: `interface vlan 10` then `no shutdown`, and the same for VLAN 20.',
+          'Enable routing between them: `ip routing` in global configuration.'
+        ],
+        build: () => {
+          const s = SW('dsw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 20 }], { vlans: [1, 10, 20] });
+          s.ifaces.Vlan10 = { kind: 'svi', vlan: 10, ip: ip('10.10.0.1'), mask: 24, up: false };
+          s.ifaces.Vlan20 = { kind: 'svi', vlan: 20, ip: ip('10.20.0.1'), mask: 24, up: false };
+          return {
+            devices: { h1: H('h1', '10.10.0.10', 24, '10.10.0.1'), srv: SRV('srv', '10.20.0.10', 24, '10.20.0.1', { 443: 'https' }), dsw1: s },
+            links: [L('h1', 'eth0', 'dsw1', 'p1'), L('srv', 'eth0', 'dsw1', 'p2')]
+          };
+        },
+        success: [
+          { type: 'reachable', a: 'h1', b: 'srv' },
+          { type: 'reachable', a: 'srv', b: 'h1' }
+        ],
+        solution: [
+          ['dsw1', 'enable'], ['dsw1', 'configure terminal'], ['dsw1', 'interface vlan 10'], ['dsw1', 'no shutdown'], ['dsw1', 'interface vlan 20'], ['dsw1', 'no shutdown'],
+          ['dsw1', 'exit'], ['dsw1', 'ip routing'], ['dsw1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-dtp-trunk',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Fix an inter-switch link that never became a trunk',
+        story: 'New closet: the link between sw1 and sw2 was left with both ends in dynamic auto. The voice VLAN 20 phones on sw2 cannot reach the call server on sw1, although VLAN 1 traffic crosses the link.',
+        objective: 'Make the sw1–sw2 link (port p4 on both) a trunk without negotiation: set it to trunk on both sides and turn DTP off with nonegotiate. Then confirm phone reaches callmgr in VLAN 20.',
+        ticket: {
+          id: 'CCNP-ENT-034',
+          from: 'Voice Team',
+          priority: 'P2',
+          symptom: 'show interfaces p4 switchport on sw1: Administrative Mode: dynamic auto, Operational Mode: static access.'
+        },
+        diagnose: {
+          q: 'Why did two ports in dynamic auto not form a trunk?',
+          options: [
+            'dynamic auto only answers DTP; it never asks, so two auto ports both wait and stay access ports',
+            'DTP requires matching VTP passwords',
+            'Trunks need the same native VLAN before DTP runs'
+          ],
+          answer: 0,
+          because: 'A trunk forms when one side is trunk or dynamic desirable; auto + auto stays access. Hardening practice is to set trunk explicitly and disable DTP.'
+        },
+        console: 'sw1',
+        hints: [
+          '`show interfaces p4 switchport` on both switches.',
+          'On p4 of each switch: `switchport mode trunk`.',
+          'Then `switchport nonegotiate` on both ends so DTP is not sent at all.'
+        ],
+        build: () => {
+          const a = SW('sw1', [{ n: 'p1', v: 20 }, { n: 'p4' }], { vlans: [1, 20] });
+          const b = SW('sw2', [{ n: 'p1', v: 20 }, { n: 'p4' }], { vlans: [1, 20] });
+          a.ifaces.p4.dtp = 'auto'; b.ifaces.p4.dtp = 'auto';
+          return {
+            devices: { callmgr: SRV('callmgr', '10.20.0.10', 24, null, { 5060: 'sip' }), phone: H('phone', '10.20.0.50', 24), sw1: a, sw2: b },
+            links: [L('callmgr', 'eth0', 'sw1', 'p1'), L('phone', 'eth0', 'sw2', 'p1'), L('sw1', 'p4', 'sw2', 'p4')]
+          };
+        },
+        success: [
+          { type: 'reachable', a: 'phone', b: 'callmgr' },
+          { type: 'reachable', a: 'callmgr', b: 'phone' }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'], ['sw1', 'interface p4'], ['sw1', 'switchport mode trunk'], ['sw1', 'switchport nonegotiate'], ['sw1', 'end'],
+          ['sw2', 'enable'], ['sw2', 'configure terminal'], ['sw2', 'interface p4'], ['sw2', 'switchport mode trunk'], ['sw2', 'switchport nonegotiate'], ['sw2', 'end'],
+          ['phone', 'ping callmgr']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-root-guard',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Protect the root bridge with root guard',
+        story: 'Incident: a test switch in the lab, configured with bridge priority 0, was patched into access switch acc on port p2. It became the spanning-tree root for VLAN 1 and pulled the tree through the lab.',
+        objective: 'Keep the core switch as root bridge for VLAN 1 by enabling root guard on acc port p2, the port facing the lab, and confirm the lab port is blocked as root-inconsistent while h1 still reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-035',
+          from: 'Network Operations',
+          priority: 'P1',
+          symptom: 'show spanning-tree on acc names labsw as the root bridge for VLAN 1.'
+        },
+        diagnose: {
+          q: 'What does root guard do when a superior BPDU arrives on a guarded port?',
+          options: [
+            'It puts the port into the root-inconsistent (blocking) state until superior BPDUs stop, so the existing root stays',
+            'It err-disables the port permanently',
+            'It lowers the local bridge priority to win the election'
+          ],
+          answer: 0,
+          because: 'Root guard stops a port from ever becoming a root port; the port recovers by itself once the superior BPDUs stop.'
+        },
+        console: 'acc',
+        hints: [
+          '`show spanning-tree` on acc shows which switch is root and through which port.',
+          'On acc: `interface p2`, then `spanning-tree guard root`.',
+          'Verify with `show spanning-tree inconsistentports`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24), srv: SRV('srv', '10.1.0.20', 24, null, { 443: 'https' }),
+            core: SW('core', [{ n: 'p1' }, { n: 'p3' }], { stpPriority: 4096 }),
+            acc: SW('acc', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+            labsw: SW('labsw', [{ n: 'p1' }], { stpPriority: 0 })
+          },
+          links: [L('core', 'p1', 'acc', 'p1'), L('acc', 'p2', 'labsw', 'p1'), L('h1', 'eth0', 'acc', 'p3'), L('srv', 'eth0', 'core', 'p3')]
+        }),
+        success: [
+          { type: 'stp_root', dev: 'acc', vlan: 1, root: 'core' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['acc', 'enable'], ['acc', 'configure terminal'], ['acc', 'interface p2'], ['acc', 'spanning-tree guard root'], ['acc', 'end'],
+          ['acc', 'show spanning-tree inconsistentports'], ['h1', 'ping srv']
+        ]
       }
     ];
 

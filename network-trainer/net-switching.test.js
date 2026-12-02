@@ -96,7 +96,7 @@ test('VLAN and trunk show commands expose configuration for troubleshooting', ()
   const ports = command(cli, 'sw1', 'show interfaces switchport');
   assert(vlans.includes('10') && vlans.includes('p1'), 'VLAN table should show VLAN 10 and its access port');
   assert(trunks.includes('p2') && trunks.includes('1,10'), 'trunk table should show native and allowed VLANs');
-  assert(ports.includes('access VLAN 10') && ports.includes('trunk'), 'switchport view should show both port modes');
+  assert(ports.includes('Access Mode VLAN: 10') && ports.includes('Administrative Mode: trunk'), 'switchport view should show both port modes');
 });
 
 test('VLAN-aware traversal terminates on redundant switch links', () => {

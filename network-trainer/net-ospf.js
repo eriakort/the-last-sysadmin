@@ -36,7 +36,7 @@ function create(H) {
     return s;
   };
   const up = p => p.up !== false;
-  const peerCapable = dev => !!dev && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios'));
+  const peerCapable = dev => !!dev && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios') || (dev.kind === 'switch' && !!dev.ipRouting));
   const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
   const isTunnel = (name, p) => p.kind === 'tunnel';
   const areaOf = (dev, name) => { const p = dev.ifaces[name]; return p && p.ospf != null ? normArea(p.ospf) : null; };
