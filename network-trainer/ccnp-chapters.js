@@ -65,6 +65,28 @@
           L('h1', 'eth0', 'ce1', 'eth1'), L('h2', 'eth0', 'ce2', 'eth1'), L('hb', 'eth0', 'ceb', 'eth1')]
       };
     };
+    // QoS branch lab: phone + pc - sw - r1 ==WAN== isp - r2 - hq servers; nms on r2.
+    const qosLab = ({ wanKbps = 2000, ispCir = null, edgePolicy = false } = {}) => {
+      const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24), eth1: iface('203.0.113.2', 30, { rateKbps: wanKbps }) }, [{ dest: 0, mask: 0, via: ip('203.0.113.1') }]) };
+      if (edgePolicy) Object.assign(r1, {
+        classMaps: { VOICE: { matchAll: false, matches: [{ type: 'dscp', values: [46] }] }, VIDEO: { matchAll: false, matches: [{ type: 'dscp', values: [34] }] } },
+        policyMaps: { 'WAN-EDGE': { name: 'WAN-EDGE', classes: [{ name: 'VOICE', actions: { priority: { kbps: 512 } } }, { name: 'VIDEO', actions: { bandwidth: { kbps: 800 } } }, { name: 'class-default', actions: { fairQueue: true } }] } } });
+      if (edgePolicy) r1.ifaces.eth1.servicePolicy = { output: 'WAN-EDGE' };
+      const isp = { ...R('isp', 'router', { eth0: iface('203.0.113.1', 30), eth1: iface('198.51.100.1', 30) }, [{ dest: ip('10.1.0.0'), mask: 24, via: ip('203.0.113.2') }, { dest: ip('10.0.0.0'), mask: 8, via: ip('198.51.100.2') }]) };
+      if (ispCir) Object.assign(isp, { policyMaps: { 'CUSTOMER-CIR': { name: 'CUSTOMER-CIR', classes: [{ name: 'class-default', actions: { police: { bps: ispCir * 1000, exceed: 'drop' } } }] } } }), isp.ifaces.eth0.servicePolicy = { input: 'CUSTOMER-CIR' };
+      return {
+        devices: {
+          phone: H('phone', '10.1.0.20', 24, '10.1.0.1'), pc: H('pc', '10.1.0.30', 24, '10.1.0.1'), sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]), r1, isp,
+          r2: R('r2', 'router', { eth0: iface('198.51.100.2', 30), eth1: iface('10.2.0.1', 24), eth2: iface('10.9.0.1', 24) }, [{ dest: 0, mask: 0, via: ip('198.51.100.1') }]),
+          pbx: SRV('pbx', '10.2.0.20', 24, '10.2.0.1', { 5060: 'sip' }), files: SRV('files', '10.2.0.30', 24, '10.2.0.1', { 445: 'smb', 5201: 'iperf3' }), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+          nms: SRV('nms', '10.9.0.10', 24, '10.9.0.1', { 2055: 'netflow' })
+        },
+        links: [L('phone', 'eth0', 'sw1', 'p1'), L('pc', 'eth0', 'sw1', 'p2'), L('r1', 'eth0', 'sw1', 'p3'), L('r1', 'eth1', 'isp', 'eth0'), L('isp', 'eth1', 'r2', 'eth0'),
+          L('pbx', 'eth0', 'sw2', 'p1'), L('files', 'eth0', 'sw2', 'p2'), L('r2', 'eth1', 'sw2', 'p3'), L('nms', 'eth0', 'r2', 'eth2')],
+        traffic: [{ id: 'voice', src: 'phone', dst: 'pbx', proto: 'udp', dport: 16384, dscp: 46, kbps: 256 }, { id: 'video', src: 'pc', dst: 'pbx', proto: 'udp', dport: 5004, dscp: 34, kbps: 600 },
+          { id: 'backup', src: 'pc', dst: 'files', proto: 'tcp', dport: 445, dscp: 0, kbps: 3000 }]
+      };
+    };
     const ENT_TRACK = 'ccnp-ent';
     const ccnpEnterpriseChapters = [
       {
@@ -2990,6 +3012,134 @@
           ['pe1', 'router bgp 65000'], ['pe1', 'address-family vpnv4'], ['pe1', 'neighbor 2.2.2.2 activate'], ['pe1', 'exit-address-family'],
           ['pe1', 'address-family ipv4 vrf A'], ['pe1', 'redistribute connected'], ['pe1', 'redistribute static'], ['pe1', 'end'],
           ['pe1', 'show ip route vrf A'], ['h1', 'ping h2']
+        ]
+      },
+      {
+        id: 'ccnp-ent-qos-llq-wan',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 1.0 Architecture',
+        domain: '1.0 Architecture',
+        exams: ['350-401 ENCOR'],
+        title: 'Protect voice on a congested branch WAN',
+        story: 'Incident: every evening the branch backup to the file server fills the 2 Mbit/s WAN link and phone calls break up. The phones already mark their media EF and video conferencing marks AF41; nothing on r1 acts on the marking.',
+        objective: 'On r1, put EF traffic in a 512 kbit/s priority queue, guarantee AF41 800 kbit/s, and fair-queue the rest, as policy-map WAN-EDGE output on eth1. Voice and video must not be dropped, and the backup must keep at least 500 kbit/s.',
+        ticket: {
+          id: 'CCNP-ENT-048',
+          from: 'Branch users',
+          priority: 'P2',
+          symptom: 'iperf3 -c files -u -b 200K -S 184 from the phone VLAN loses datagrams in the evening.'
+        },
+        diagnose: {
+          q: 'The phones already mark EF. Why are calls still dropped?',
+          options: [
+            'Marking only labels packets; without a queuing policy the congested interface is FIFO and drops all traffic alike',
+            'EF packets are dropped first by default',
+            'The marking is lost at the switch'
+          ],
+          answer: 0,
+          because: 'DSCP is a label. Behaviour comes from the per-hop policy at the congested egress: LLQ gives EF a policed strict-priority queue, CBWFQ guarantees the other classes.'
+        },
+        console: 'r1',
+        hints: [
+          '`show policy-map interface eth1` is empty; on pc, `iperf3 -c files -u -b 200K -S 184`.',
+          '`class-map match-any VOICE` / `match dscp ef`, `class-map match-any VIDEO` / `match dscp af41`.',
+          '`policy-map WAN-EDGE`, `class VOICE` / `priority 512`, `class VIDEO` / `bandwidth 800`, `class class-default` / `fair-queue`, then `interface eth1` / `service-policy output WAN-EDGE`.'
+        ],
+        build: () => qosLab(),
+        success: [
+          { type: 'flow_quality', flow: 'voice', maxLossPct: 1, lowDelay: true },
+          { type: 'flow_quality', flow: 'video', maxLossPct: 1 },
+          { type: 'flow_quality', flow: 'backup', minKbps: 500 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'class-map match-any VOICE'], ['r1', 'match dscp ef'], ['r1', 'class-map match-any VIDEO'], ['r1', 'match dscp af41'], ['r1', 'exit'],
+          ['r1', 'policy-map WAN-EDGE'], ['r1', 'class VOICE'], ['r1', 'priority 512'], ['r1', 'class VIDEO'], ['r1', 'bandwidth 800'], ['r1', 'class class-default'], ['r1', 'fair-queue'], ['r1', 'exit'], ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'service-policy output WAN-EDGE'], ['r1', 'end'], ['r1', 'show policy-map interface eth1']
+        ]
+      },
+      {
+        id: 'ccnp-ent-qos-hqos-shaper',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 1.0 Architecture',
+        domain: '1.0 Architecture',
+        exams: ['350-401 ENCOR'],
+        title: 'Shape to the provider\'s CIR with a hierarchical policy',
+        story: 'Migration: the branch moved to a gigabit Ethernet handoff with a 2 Mbit/s contract. WAN-EDGE is still attached to eth1, but calls break up again: the provider\'s router polices everything above 2 Mbit/s, and r1 never sees congestion.',
+        objective: 'On r1, create policy-map SHAPE-2M that shapes class-default to 2000000 bit/s and runs WAN-EDGE inside it, and attach it to eth1 instead of WAN-EDGE, so voice and video survive the provider policer.',
+        ticket: {
+          id: 'CCNP-ENT-049',
+          from: 'Network Engineering',
+          priority: 'P2',
+          symptom: 'show policy-map interface eth1 on r1 shows no drops, yet voice loses datagrams.'
+        },
+        diagnose: {
+          q: 'Why does WAN-EDGE do nothing on the gigabit port?',
+          options: [
+            'Queuing only acts when the interface is congested; at 1 Gbit/s r1 never queues, so the provider\'s policer drops traffic without regard to class',
+            'LLQ needs a serial interface',
+            'The provider strips the DSCP marking'
+          ],
+          answer: 0,
+          because: 'A shaper creates the congestion point on your own router at the contracted rate, so the child policy decides what waits and what is dropped before the provider\'s policer sees it.'
+        },
+        console: 'r1',
+        hints: [
+          '`show policy-map interface eth1` on r1; on isp, `show policy-map interface eth0`.',
+          '`policy-map SHAPE-2M`, `class class-default`, `shape average 2000000`, `service-policy WAN-EDGE`.',
+          '`interface eth1`, `no service-policy output WAN-EDGE`, `service-policy output SHAPE-2M`.'
+        ],
+        build: () => qosLab({ wanKbps: 1000000, ispCir: 2000, edgePolicy: true }),
+        success: [
+          { type: 'flow_quality', flow: 'voice', maxLossPct: 1, lowDelay: true },
+          { type: 'flow_quality', flow: 'video', maxLossPct: 1 },
+          { type: 'flow_quality', flow: 'backup', minKbps: 500 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'policy-map SHAPE-2M'], ['r1', 'class class-default'], ['r1', 'shape average 2000000'], ['r1', 'service-policy WAN-EDGE'], ['r1', 'exit'], ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'no service-policy output WAN-EDGE'], ['r1', 'service-policy output SHAPE-2M'], ['r1', 'end'], ['r1', 'show policy-map interface eth1']
+        ]
+      },
+      {
+        id: 'ccnp-ent-netflow-fnf',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        exams: ['350-401 ENCOR'],
+        title: 'Find the top talker with Flexible NetFlow',
+        story: 'Capacity review: the branch WAN runs hot every evening and the NMS team wants per-flow data. The collector nms (10.9.0.10) listens for NetFlow v9 on UDP 2055.',
+        objective: 'On r1, build Flexible NetFlow: a record keyed on source and destination address, destination port and DSCP that collects bytes and packets, an exporter to 10.9.0.10 UDP 2055, and a monitor using both, applied to traffic entering eth0. Then read the cache to see which flow fills the link.',
+        ticket: {
+          id: 'CCNP-ENT-050',
+          from: 'NMS team',
+          priority: 'P4',
+          symptom: 'The collector receives no flow records from r1.'
+        },
+        diagnose: {
+          q: 'In Flexible NetFlow, what decides which packets belong to the same flow?',
+          options: [
+            'The match fields of the flow record; collect fields are only counted',
+            'The exporter destination',
+            'The cache timeout'
+          ],
+          answer: 0,
+          because: 'Match (key) fields define a flow; collect (non-key) fields are gathered per flow. The monitor ties a record to a cache and exporters; the interface command decides where and in which direction it collects.'
+        },
+        console: 'r1',
+        hints: [
+          '`flow record APP`, `match ipv4 source address`, `match ipv4 destination address`, `match transport destination-port`, `match ipv4 dscp`, `collect counter bytes long`, `collect counter packets long`.',
+          '`flow exporter NMS`, `destination 10.9.0.10`, `transport udp 2055`; `flow monitor WAN`, `record APP`, `exporter NMS`.',
+          '`interface eth0`, `ip flow monitor WAN input`, then `show flow monitor WAN cache format table`.'
+        ],
+        build: () => qosLab(),
+        success: [
+          { type: 'netflow_export', dev: 'r1', collector: '10.9.0.10' },
+          { type: 'reachable', a: 'r1', b: 'nms', proto: 'udp', dport: 2055 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'flow record APP'], ['r1', 'match ipv4 source address'], ['r1', 'match ipv4 destination address'], ['r1', 'match transport destination-port'], ['r1', 'match ipv4 dscp'],
+          ['r1', 'collect counter bytes long'], ['r1', 'collect counter packets long'], ['r1', 'exit'], ['r1', 'flow exporter NMS'], ['r1', 'destination 10.9.0.10'], ['r1', 'transport udp 2055'], ['r1', 'exit'],
+          ['r1', 'flow monitor WAN'], ['r1', 'record APP'], ['r1', 'exporter NMS'], ['r1', 'exit'], ['r1', 'interface eth0'], ['r1', 'ip flow monitor WAN input'], ['r1', 'end'],
+          ['r1', 'show flow monitor WAN cache format table']
         ]
       }
     ];

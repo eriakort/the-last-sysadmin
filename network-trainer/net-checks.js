@@ -68,6 +68,20 @@ function ospfNeighbor(net, devId, peerId) {
   const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
+function flowQuality(net, id, want = {}) {
+  const r = M.QOS.flowResult(net, id);
+  if (!r) return { ok: false, reason: 'no traffic flow ' + id };
+  if (!r.ok) return { ok: false, reason: id + ' does not reach its destination (' + r.reason + ')' };
+  const bad = [];
+  if (want.maxLossPct != null && r.lossPct > want.maxLossPct) bad.push('loses ' + r.lossPct.toFixed(1) + '% (at most ' + want.maxLossPct + '%)');
+  if (want.minKbps != null && r.delivered < want.minKbps - 1e-6) bad.push('gets ' + Math.round(r.delivered) + ' kbit/s (at least ' + want.minKbps + ')');
+  if (want.lowDelay && !r.lowDelay) bad.push('waits in a congested queue');
+  return { ok: !bad.length, reason: bad.length ? id + ' ' + bad.join(', ') : id + ': ' + Math.round(r.delivered) + ' of ' + r.offered + ' kbit/s, ' + (r.lowDelay ? 'no queuing delay' : 'queuing delay') };
+}
+function netflowExport(net, devId, collector) {
+  const r = M.QOS.exportsTo(net, devId, M.ip(collector));
+  return { ok: r.ok, reason: r.ok ? devId + ' exports flows to ' + collector + ' (' + r.via + ')' : devId + ' does not export flow records to ' + collector };
+}
 function ldpNeighbor(net, devId, peerId) {
   const n = M.MPLS.neighbors(net, devId).find(x => x.peer === peerId);
   return { ok: !!(n && n.up), reason: n && n.up ? `${devId} has an LDP session with ${peerId}` : `${devId} has no LDP session with ${peerId}` + (n ? ' (' + n.reason + ')' : '') };
@@ -253,4 +267,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

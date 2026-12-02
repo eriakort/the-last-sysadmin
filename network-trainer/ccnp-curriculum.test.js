@@ -49,7 +49,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 47, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 50, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);

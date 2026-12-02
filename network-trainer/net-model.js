@@ -1304,6 +1304,9 @@ function routeLookup6(dev, dst) { const d = ip6(dst); let best = null; for (cons
 // IPv6 routing table: static routes plus OSPFv3 and EIGRP for IPv6, the lowest
 // administrative distance winning for each prefix.
 const V6R = require('./net-ipv6-routing').create({ l2Domain, ip6, ip6Str, networkOf6, stableMac, fingerprint: netFingerprint });
+const QOS = require('./net-qos').create({ ipStr, fingerprint: netFingerprint, forward: (n, d, pkt, o) => forward(n, d, pkt, o), faceToward: (n, a, b) => faceToward(n, a, b),
+  ping: (n, d, dst, b) => ping(n, d, dst, b), sourceIpToward: (n, d, dst) => sourceIpToward(n, d, dst), aclPermits: (dev, name, pkt, iface) => aclPermits(dev, name, pkt, iface),
+  primaryIp: (n, id) => { const d = n.devices[id]; const f = d && Object.values(d.ifaces || {}).find(x => x.ip != null && x.up !== false && x.kind !== 'loopback'); return f ? f.ip : null; } });
 const ACCESS = require('./net-access').create({ ping, deviceOwning, ipStr, sourceIpToward, aclPermits: (dev, name, pkt, iface) => aclPermits(dev, name, pkt, iface),
   resolve: (net, src, t) => { const r = resolveName(net, src, String(t)); return r.ok ? r.ip : null; } });
 function allRoutes6(net, devId) {
@@ -1415,7 +1418,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

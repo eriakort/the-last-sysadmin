@@ -20,6 +20,8 @@ function evalCheck(net, s) {
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
     case 'ldp_neighbor':   return C.ldpNeighbor(net, s.dev, s.peer);
+    case 'flow_quality':   return C.flowQuality(net, s.flow, { maxLossPct: s.maxLossPct, minKbps: s.minKbps, lowDelay: s.lowDelay });
+    case 'netflow_export': return C.netflowExport(net, s.dev, s.collector);
     case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent, vrf: s.vrf });
     case 'eigrp_neighbor': return C.eigrpNeighbor(net, s.dev, s.peer);
     case 'track_state':    return C.trackState(net, s.dev, s.track, s.up);
