@@ -93,6 +93,18 @@ function eigrpNeighbor(net, devId, peerId) {
   const why = M.EIGRP.problems(net, devId).filter(p => p.peer === peerId).map(p => p.reason).join(', ');
   return { ok: hit, reason: hit ? `${devId} has EIGRP neighbor ${peerId}` : `${devId} has no EIGRP neighbor ${peerId}${why ? ' (' + why + ')' : ''}` };
 }
+function trackState(net, devId, id, wantUp) {
+  const dev = net.devices[devId], exists = !!(dev.tracks && dev.tracks[id]);
+  const up = exists && M.trackUp(net, devId, String(id));
+  const ok = exists && up === !!wantUp;
+  return { ok, reason: !exists ? `${devId} has no track object ${id}` : `${devId} track ${id} is ${up ? 'Up' : 'Down'}` };
+}
+function reachableVia(net, aId, bId, viaId) {
+  const target = primaryIp(net.devices[bId]), r = M.ping(net, aId, target);
+  const path = (r.forward && r.forward.path) || [];
+  const ok = r.ok && path.includes(viaId);
+  return { ok, reason: !r.ok ? `${aId} cannot reach ${bId}: ${r.reason}` : `${aId} -> ${bId} path: ${path.join(' -> ')}${ok ? '' : ' (expected through ' + viaId + ')'}` };
+}
 // A static route is configured (for example a floating backup with a high distance).
 function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
   const c = M.cidr(cidrStr), dev = net.devices[devId];
@@ -228,4 +240,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

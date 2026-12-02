@@ -109,6 +109,8 @@ function ciscoRunConfig(dev) {
   for (const [name, p] of Object.entries(dev.ifaces || {})) {
     lines.push('!', 'interface ' + name);
     if (p.description) lines.push(' description ' + p.description);
+    if (p.vrf) lines.push(((dev.vrfs || {})[p.vrf] || {}).style === 'ip' ? ' ip vrf forwarding ' + p.vrf : ' vrf forwarding ' + p.vrf);
+    if (p.policyRouteMap) lines.push(' ip policy route-map ' + p.policyRouteMap);
     if (dev.kind === 'switch' && !p.routed && !p.kind) {
       lines.push(' switchport');
       if (p.mode && !p.dtp) lines.push(' switchport mode ' + p.mode);
@@ -131,14 +133,14 @@ function ciscoRunConfig(dev) {
       lines.push(' standby ' + h.group + ' ip ' + M.ipStr(h.virtualIp));
       if (h.priority != null && h.priority !== 100) lines.push(' standby ' + h.group + ' priority ' + h.priority);
       if (h.preempt) lines.push(' standby ' + h.group + ' preempt');
-      for (const t of h.track || []) lines.push(' standby ' + h.group + ' track ' + t.iface + ' decrement ' + t.decrement);
+      for (const t of h.track || []) lines.push(' standby ' + h.group + ' track ' + (t.object != null ? t.object : t.iface) + ' decrement ' + t.decrement);
     }
     if (p.vrrp) {
       const v = p.vrrp;
       lines.push(' vrrp ' + v.group + ' ip ' + M.ipStr(v.virtualIp));
       if (v.priority != null && v.priority !== 100) lines.push(' vrrp ' + v.group + ' priority ' + v.priority);
       if (v.preempt) lines.push(' vrrp ' + v.group + ' preempt');
-      for (const t of v.track || []) lines.push(' vrrp ' + v.group + ' track ' + t.iface + ' decrement ' + t.decrement);
+      for (const t of v.track || []) lines.push(' vrrp ' + v.group + ' track ' + (t.object != null ? t.object : t.iface) + ' decrement ' + t.decrement);
     }
     for (const dir of ['in','out']) {
       const acl = p.accessGroups && p.accessGroups[dir];
@@ -150,7 +152,8 @@ function ciscoRunConfig(dev) {
   { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
-  for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : ''));
+  { const sv = IOSCMD.runConfigServices(dev); if (sv.length) lines.splice(1, 0, '!', ...sv); }
+  for (const r of dev.routes || []) lines.push('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : ''));
   if (dev.ospf && dev.ospf.processId != null) {
     lines.push('!', 'router ospf ' + dev.ospf.processId);
     if (dev.ospf.routerId != null) lines.push(' router-id ' + M.ipStr(dev.ospf.routerId));
@@ -1192,7 +1195,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1204,7 +1207,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1245,6 +1248,8 @@ function runCiscoMode(cli, line) {
   if (lower === 'end' || lower === 'end\n') { cli.iosMode = 'privileged'; cli.iosIface = null; cli.contextIface = null; return ok(''); }
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
+    if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
+    if (['ip-sla', 'ip-sla-echo', 'track', 'vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
@@ -1433,6 +1438,7 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
+  if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
@@ -1501,6 +1507,12 @@ function runCiscoMode(cli, line) {
       const group = Number(words[1]); if (!p.hsrp || p.hsrp.group !== group) return err('% Configure standby <group> ip first');
       p.hsrp.preempt = true; return ok('');
     }
+    if (words[0] === 'standby' && words[1] && words[2] === 'track' && words.length === 6 && words[4] === 'decrement' && /^\d+$/.test(words[3]) && (dev.tracks || {})[words[3]]) {
+      const group = Number(words[1]), decrement = Number(words[5]);
+      if (!p.hsrp || p.hsrp.group !== group) return err('% Configure standby <group> ip first');
+      if (!Number.isInteger(decrement) || decrement < 1 || decrement > 255) return err('% Use standby <group> track <object> decrement <1-255>');
+      p.hsrp.track = (p.hsrp.track || []).filter(t => String(t.object) !== words[3]).concat([{ object: words[3], decrement }]); return ok('');
+    }
     if (words[0] === 'standby' && words[1] && words[2] === 'track' && words.length === 6 && words[4] === 'decrement') {
       const group = Number(words[1]), tracked = ciscoIface(dev, words[3]), decrement = Number(words[5]);
       if (!p.hsrp || p.hsrp.group !== group) return err('% Configure standby <group> ip first');
@@ -1528,6 +1540,12 @@ function runCiscoMode(cli, line) {
     if (words[0] === 'vrrp' && words[1] && words[2] === 'preempt' && words.length === 3) {
       const group = Number(words[1]); if (!p.vrrp || p.vrrp.group !== group) return err('% Configure vrrp <group> ip first');
       p.vrrp.preempt = true; return ok('');
+    }
+    if (words[0] === 'vrrp' && words[1] && words[2] === 'track' && words.length === 6 && words[4] === 'decrement' && /^\d+$/.test(words[3]) && (dev.tracks || {})[words[3]]) {
+      const group = Number(words[1]), decrement = Number(words[5]);
+      if (!p.vrrp || p.vrrp.group !== group) return err('% Configure vrrp <group> ip first');
+      if (!Number.isInteger(decrement) || decrement < 1 || decrement > 255) return err('% Use vrrp <group> track <object> decrement <1-255>');
+      p.vrrp.track = (p.vrrp.track || []).filter(t => String(t.object) !== words[3]).concat([{ object: words[3], decrement }]); return ok('');
     }
     if (words[0] === 'vrrp' && words[1] && words[2] === 'track' && words.length === 6 && words[4] === 'decrement') {
       const group = Number(words[1]), tracked = ciscoIface(dev, words[3]), decrement = Number(words[5]);
@@ -1594,6 +1612,7 @@ function runCiscoMode(cli, line) {
     return err('% Invalid input in VLAN configuration mode');
   }
   // User and privileged EXEC: IOS operational commands only.
+  if (words[0] === 'ping' && words[1] === 'vrf' && M.isL3(dev) && deviceDialect(dev) === 'ios') return IOSCMD.iosPing(cli.net, cli.cur, dev, raw.split(/\s+/));
   // clear ip bgp * | <neighbor> [soft] [in|out] — policy already applies immediately here
   if (words[0] === 'clear' && words[1] === 'ip' && words[2] === 'bgp') {
     if (!dev.bgp || dev.bgp.asn == null) return err('% BGP not active');
@@ -1666,7 +1685,16 @@ const HELP_SECTIONS = [
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
   ]},
   { h: 'ROUTING', items: [
-    ['ip route <net> <mask> <next-hop> [distance]', 'Add a static route; a distance above 110 makes it a floating backup', ['router']],
+    ['ip route [vrf <name>] <net> <mask> <next-hop> [distance] [track <n>]', 'Static route; a distance above the IGP floats it, track ties it to an object', ['router']],
+    ['ip sla <n> / icmp-echo <ip> [source-interface <if>] / frequency <s>', 'Define an IP SLA probe', ['router']],
+    ['ip sla schedule <n> life forever start-time now', 'Start an IP SLA probe', ['router']],
+    ['track <n> ip sla <id> reachability | interface <if> line-protocol', 'Track object for static routes, HSRP and VRRP', ['router']],
+    ['standby|vrrp <group> track <object> decrement <n>', 'Lower first-hop priority when a track object goes down (interface mode)', ['router']],
+    ['vrf definition <name> / rd <asn:nn> / address-family ipv4', 'Create a VRF (VRF-lite)', ['router']],
+    ['vrf forwarding <name>', 'Put this interface in a VRF; its address is removed (interface mode)', ['router']],
+    ['ip policy route-map <name>', 'Policy-based routing on traffic entering this interface (interface mode)', ['router']],
+    ['match ip address <acl> / set ip next-hop <ip>', 'PBR route-map clauses (route-map mode)', ['router']],
+    ['ping vrf <name> <ip>', 'Ping from inside a VRF', ['router']],
     ['router ospf <process-id>', 'Enter OSPF configuration', ['router']],
     ['network <net> <wildcard> area <id>', 'Enable OSPF on matching interfaces', ['router']],
     ['ip ospf <process-id> area <id>', 'Enable OSPF on this interface (interface mode)', ['router']],
@@ -1722,6 +1750,10 @@ const HELP_SECTIONS = [
     ['show ip ospf', 'OSPF process: router ID, ABR/ASBR role, area types', ['router']],
     ['show ip ospf database', 'Router, network, summary and external LSAs', ['router']],
     ['show ip route ospf|eigrp|bgp|static|connected', 'Routing table filtered by source', ['router']],
+    ['show ip sla summary / statistics / configuration', 'IP SLA probe results', ['router']],
+    ['show track [brief]', 'Track object state and what uses it', ['router']],
+    ['show ip vrf / show ip route vrf <name>', 'VRFs, their interfaces and routing tables', ['router']],
+    ['show ip policy', 'Interfaces with policy routing', ['router']],
     ['show ip eigrp neighbors / interfaces [detail]', 'EIGRP adjacencies and enabled interfaces', ['router']],
     ['show ip eigrp topology [all-links]', 'Successors, feasible successors, FD and RD', ['router']],
     ['show ip bgp / show ip bgp summary', 'Review BGP routes and peers', ['router']],

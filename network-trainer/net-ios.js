@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || servicesGlobal(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -295,6 +295,7 @@ function interfaceConfig(c) {
     return ospfInterface(c, p, neg, a);
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = servicesInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
@@ -490,12 +491,18 @@ function routeMapEntry(c) {
   if (a[0] === 'description') { if (neg) delete entry.description; else entry.description = raw.slice(1).join(' '); return ok(''); }
   if (a[0] === 'match') {
     if (a[1] === 'ip' && a[2] === 'address' && a[3] === 'prefix-list' && (neg || raw[4])) { if (neg) delete m.prefixList; else m.prefixList = raw[4].toUpperCase(); return ok(''); }
+    if (a[1] === 'ip' && a[2] === 'address' && a[3] !== 'prefix-list' && (neg || raw[3])) { if (neg) delete m.ipAddress; else m.ipAddress = /^\d+$/.test(raw[3]) ? raw[3] : raw[3].toUpperCase(); return ok(''); }
     if (a[1] === 'as-path' && (neg || num(a[2], 1, 500) != null)) { if (neg) delete m.asPath; else m.asPath = String(Number(a[2])); return ok(''); }
     if (a[1] === 'community' && (neg || raw[2])) { if (neg) delete m.community; else m.community = raw[2].toUpperCase(); return ok(''); }
     return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list>');
   }
   if (a[0] === 'set') {
     const setNum = (key, hi) => { if (neg) { delete st[key]; return ok(''); } const n = num(a[2], 0, hi); if (n == null || a.length !== 3) return null; st[key] = n; return ok(''); };
+    if (a[1] === 'ip' && a[2] === 'next-hop') {
+      if (neg) { delete st.nextHop; return ok(''); }
+      const nh = v4(a[3]); if (nh == null || a.length !== 4) return err('% Use set ip next-hop <address>');
+      st.nextHop = nh; return ok('');
+    }
     if (a[1] === 'local-preference') return setNum('localPref', 4294967295) || err('% Use set local-preference <0-4294967295>');
     if (a[1] === 'weight') return setNum('weight', 65535) || err('% Use set weight <0-65535>');
     if (a[1] === 'metric') return setNum('metric', 4294967295) || err('% Use set metric <0-4294967295>');
@@ -582,6 +589,7 @@ function pkiTrustpoint(c) {
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
+  if (routingCapable(dev)) { const r = showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -946,6 +954,199 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
+function servicesGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  if (a[0] === 'ip' && a[1] === 'sla' && a[2] === 'schedule') {
+    const id = num(a[3], 1, 2147483647); if (id == null) return err('% Use ip sla schedule <id> life forever start-time now');
+    const sla = (dev.sla || {})[id]; if (!sla) return err('% IP SLA ' + id + ' is not configured');
+    if (neg) { delete sla.scheduled; delete sla.life; return ok(''); }
+    const rest = a.slice(4).join(' ');
+    if (!/^(life (forever|\d+) )?start-time now( life (forever|\d+))?$/.test(rest)) return err('% Use ip sla schedule <id> life forever start-time now');
+    sla.scheduled = true; sla.life = /life (\d+)/.test(rest) ? Number(rest.match(/life (\d+)/)[1]) : 'forever'; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'sla' && a.length === 3) {
+    const id = num(a[2], 1, 2147483647); if (id == null) return err('% Use ip sla <1-2147483647>');
+    dev.sla = dev.sla || {};
+    if (neg) { delete dev.sla[id]; return ok(''); }
+    dev.sla[id] = dev.sla[id] || {};
+    cli.iosSla = String(id); cli.iosMode = 'ip-sla'; return ok('');
+  }
+  if (a[0] === 'track' && a[1]) {
+    const id = num(a[1], 1, 1000); if (id == null) return err('% Use track <1-1000> ip sla <id> reachability | interface <if> line-protocol');
+    dev.tracks = dev.tracks || {};
+    if (neg) { delete dev.tracks[id]; return ok(''); }
+    let t = null;
+    if (a[2] === 'ip' && a[3] === 'sla' && num(a[4], 1, 2147483647) != null && (!a[5] || ['reachability', 'state'].includes(a[5])) && a.length <= 6) t = { type: 'sla', sla: String(Number(a[4])), mode: a[5] || 'state' };
+    else if (a[2] === 'interface' && ['line-protocol', 'ip'].includes(a[4])) {
+      const name = c.h.iface(dev, a[3] || ''); if (!name) return err('% Invalid interface');
+      t = { type: 'interface', iface: name, mode: a[4] === 'ip' ? 'routing' : 'line-protocol' };
+    }
+    if (!t) return err('% Use track <id> ip sla <id> [reachability | state] | track <id> interface <if> line-protocol | ip routing');
+    dev.tracks[id] = Object.assign(dev.tracks[id] || {}, t);
+    cli.iosTrack = String(id); cli.iosMode = 'track'; return ok('');
+  }
+  if ((a[0] === 'vrf' && a[1] === 'definition') || (a[0] === 'ip' && a[1] === 'vrf' && a[2] !== 'forwarding')) {
+    const name = raw[a[0] === 'vrf' ? 2 : 2];
+    if (!name || a.length !== 3) return err('% Use vrf definition <name>');
+    dev.vrfs = dev.vrfs || {};
+    if (neg) {
+      if (!dev.vrfs[name]) return err('% VRF ' + name + ' not configured');
+      delete dev.vrfs[name];
+      for (const p of Object.values(dev.ifaces)) if (p.vrf === name) { delete p.vrf; delete p.ip; delete p.mask; }
+      dev.routes = (dev.routes || []).filter(r => r.vrf !== name);
+      return ok('');
+    }
+    dev.vrfs[name] = dev.vrfs[name] || { style: a[0] === 'vrf' ? 'definition' : 'ip' };
+    cli.iosVrf = name; cli.iosMode = 'vrf'; return ok('');
+  }
+  // ip route [vrf <name>] <net> <mask> <next-hop> [distance] [track <n>]
+  if (a[0] === 'ip' && a[1] === 'route' && (a[2] === 'vrf' || a.includes('track'))) {
+    let i = 2, vrf = null;
+    if (a[2] === 'vrf') { vrf = raw[3]; i = 4; if (!(dev.vrfs || {})[vrf]) return err('% VRF ' + vrf + ' not configured'); }
+    const dest = v4(a[i]), prefix = maskPrefix(a[i + 1]), via = v4(a[i + 2]);
+    let ad = null, track = null, j = i + 3;
+    if (a[j] != null && /^\d+$/.test(a[j])) { ad = num(a[j], 1, 255); j++; if (ad == null) return err('% Distance must be 1-255'); }
+    if (a[j] === 'track') { track = num(a[j + 1], 1, 1000); j += 2; if (track == null) return err('% Track object must be 1-1000'); }
+    if (dest == null || prefix == null || via == null || j !== a.length) return err('% Use ip route [vrf <name>] <network> <mask> <next-hop> [distance] [track <n>]');
+    const network = M.networkOf(dest, prefix);
+    dev.routes = (dev.routes || []).filter(r => !(r.dest === network && r.mask === prefix && r.via === via && (r.vrf || null) === vrf));
+    if (!neg) { const r = { dest: network, mask: prefix, via }; if (vrf) r.vrf = vrf; if (ad != null) r.ad = ad; if (track != null) r.track = String(track); dev.routes.push(r); }
+    return ok('');
+  }
+  return undefined;
+}
+function servicesMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  if (cli.iosMode === 'ip-sla' || cli.iosMode === 'ip-sla-echo') {
+    const sla = (dev.sla || {})[cli.iosSla];
+    if (!sla) { cli.iosMode = 'config'; return err('% IP SLA no longer exists'); }
+    if (cli.iosMode === 'ip-sla' && a[0] === 'icmp-echo') {
+      const target = v4(a[1]); if (target == null) return err('% Use icmp-echo <address> [source-interface <if>]');
+      let src = null;
+      if (a[2] === 'source-interface') { src = c.h.iface(dev, a[3] || ''); if (!src) return err('% Invalid source interface'); }
+      else if (a.length > 2) return err('% Use icmp-echo <address> [source-interface <if>]');
+      sla.type = 'icmp-echo'; sla.target = target; if (src) sla.sourceIface = src; else delete sla.sourceIface;
+      cli.iosMode = 'ip-sla-echo'; return ok('');
+    }
+    if (cli.iosMode === 'ip-sla-echo' && ['frequency', 'timeout', 'threshold'].includes(a[0])) {
+      if (neg) { delete sla[a[0]]; return ok(''); }
+      const n = num(a[1], 1, a[0] === 'frequency' ? 604800 : 604800000); if (n == null || a.length !== 2) return err('% Use ' + a[0] + ' <value>');
+      sla[a[0]] = n; return ok('');
+    }
+    return err(cli.iosMode === 'ip-sla' ? '% Use icmp-echo <address> [source-interface <if>]' : '% Use frequency <s>, timeout <ms> or threshold <ms>');
+  }
+  if (cli.iosMode === 'track') {
+    const t = (dev.tracks || {})[cli.iosTrack];
+    if (!t) { cli.iosMode = 'config'; return err('% Track object no longer exists'); }
+    if (a[0] === 'delay') {
+      if (neg) { delete t.delay; return ok(''); }
+      const m = /^delay(?: down (\d+))?(?: up (\d+))?$/.exec(a.join(' '));
+      if (!m || (!m[1] && !m[2])) return err('% Use delay [down <s>] [up <s>]');
+      t.delay = { down: m[1] ? Number(m[1]) : null, up: m[2] ? Number(m[2]) : null }; return ok('');
+    }
+    return err('% Use delay down <s> up <s>, or exit');
+  }
+  if (cli.iosMode === 'vrf' || cli.iosMode === 'vrf-af') {
+    const v = (dev.vrfs || {})[cli.iosVrf];
+    if (!v) { cli.iosMode = 'config'; return err('% VRF no longer exists'); }
+    if (a[0] === 'rd') {
+      if (neg) { delete v.rd; return ok(''); }
+      if (!/^(\d+:\d+|\d+\.\d+\.\d+\.\d+:\d+)$/.test(a[1] || '') || a.length !== 2) return err('% Use rd <ASN:nn> or rd <A.B.C.D:nn>');
+      if (v.rd && v.rd !== a[1]) return err('% Do "no rd" before redefining rd');
+      v.rd = a[1]; return ok('');
+    }
+    if (a[0] === 'description') { if (neg) delete v.description; else v.description = raw.slice(1).join(' '); return ok(''); }
+    if (a[0] === 'address-family' && a[1] === 'ipv4' && (!a[2] || a[2] === 'unicast')) { if (neg) { delete v.ipv4; return ok(''); } v.ipv4 = true; cli.iosMode = 'vrf-af'; return ok(''); }
+    if (a[0] === 'exit-address-family' && cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
+    return err('% Use rd, description, address-family ipv4, exit-address-family');
+  }
+  return undefined;
+}
+function servicesInterface(c, p, neg, a) {
+  const { dev } = c, raw = rawWords(c, neg);
+  if ((a[0] === 'vrf' && a[1] === 'forwarding') || (a[0] === 'ip' && a[1] === 'vrf' && a[2] === 'forwarding')) {
+    const name = raw[a[0] === 'vrf' ? 2 : 3];
+    if (neg) { if (p.vrf) { delete p.vrf; delete p.ip; delete p.mask; } return ok(''); }
+    if (!name || !(dev.vrfs || {})[name]) return err('% VRF ' + (name || '') + ' not configured');
+    const had = p.ip != null;
+    p.vrf = name; delete p.ip; delete p.mask; delete p.ospf; delete p.ospfIface;
+    return ok(had ? '% Interface ' + c.cli.iosIface + ' IPv4 disabled and address(es) removed due to enabling VRF ' + name : '');
+  }
+  if (a[0] === 'ip' && a[1] === 'policy' && a[2] === 'route-map') {
+    if (neg) { delete p.policyRouteMap; return ok(''); }
+    if (!raw[3] || a.length !== 4) return err('% Use ip policy route-map <name>');
+    p.policyRouteMap = raw[3]; return ok('');
+  }
+  return undefined;
+}
+function iosPing(net, devId, dev, words) {
+  // ping vrf <name> <address>
+  const vrf = words[2], target = v4(words[3]);
+  if (!vrf || target == null || words.length !== 4) return err('% Use ping vrf <name> <address>');
+  if (!(dev.vrfs || {})[vrf]) return err('% VRF ' + vrf + ' does not have a usable source address');
+  const r = M.ping(net, devId, target, { vrf });
+  return { code: r.ok ? 0 : 1, out: 'Type escape sequence to abort.\nSending 5, 100-byte ICMP Echos to ' + M.ipStr(target) + ', timeout is 2 seconds:\n' + (r.ok ? '!!!!!' : '.....') +
+    '\nSuccess rate is ' + (r.ok ? '100 percent (5/5)' : '0 percent (0/5)') + (r.ok ? '' : '\n(' + r.reason + ')') };
+}
+function showServices(net, devId, dev, q) {
+  if (q === 'ip sla summary' || q === 'ip sla statistics' || /^ip sla statistics \d+$/.test(q) || q === 'ip sla configuration') {
+    const ids = Object.keys(dev.sla || {}).filter(id => !/\d+$/.test(q) || q.endsWith(' ' + id));
+    if (q === 'ip sla configuration') return ok(ids.map(id => { const x = dev.sla[id]; return 'IP SLAs Infrastructure Engine-III\nEntry number: ' + id + '\nType of operation to perform: ' + (x.type || 'not set') +
+      '\nTarget address/Source interface: ' + (x.target != null ? M.ipStr(x.target) : '-') + '/' + (x.sourceIface || '-') + '\nOperation frequency (seconds): ' + (x.frequency || 60) + '\nSchedule:\n   Operation frequency (seconds): ' + (x.frequency || 60) +
+      '\n   Life (seconds): ' + (x.scheduled ? x.life === 'forever' ? 'Forever' : x.life : 'not scheduled'); }).join('\n\n'));
+    if (q === 'ip sla summary') return ok('IPSLAs Latest Operation Summary\nCodes: * active, ^ inactive, ~ pending\n\nID           Type        Destination       Return Code\n' +
+      ids.map(id => { const x = dev.sla[id], okk = M.slaUp(net, devId, id); return ((x.scheduled ? '*' : '^') + id).padEnd(13) + (x.type || '-').padEnd(12) + (x.target != null ? M.ipStr(x.target) : '-').padEnd(18) + (!x.scheduled ? '-' : okk ? 'OK' : 'Timeout'); }).join('\n'));
+    return ok(ids.map(id => { const x = dev.sla[id], okk = x.scheduled && M.slaUp(net, devId, id);
+      return 'IPSLA operation id: ' + id + '\n        Latest operation return code: ' + (!x.scheduled ? 'not started' : okk ? 'OK' : 'Timeout') + '\nNumber of successes: ' + (okk ? 1 : 0) + '\nNumber of failures: ' + (x.scheduled && !okk ? 1 : 0) + '\nOperation time to live: ' + (x.scheduled ? 'Forever' : '0'); }).join('\n\n') +
+      '\n(Counters reflect the current state: probe timing is not simulated.)');
+  }
+  if (q === 'track' || q === 'track brief' || /^track \d+$/.test(q)) {
+    const ids = Object.keys(dev.tracks || {}).filter(id => !/^track \d+$/.test(q) || q === 'track ' + id);
+    if (q === 'track brief') return ok('Track Type        Instance                   Parameter        State\n' + ids.map(id => { const t = dev.tracks[id];
+      return id.padEnd(6) + (t.type === 'sla' ? 'ip sla' : 'interface').padEnd(14) + (t.type === 'sla' ? t.sla : t.iface).padEnd(27) + (t.type === 'sla' ? t.mode : t.mode).padEnd(17) + (M.trackUp(net, devId, id) ? 'Up' : 'Down'); }).join('\n'));
+    return ok(ids.map(id => { const t = dev.tracks[id], st = M.trackUp(net, devId, id) ? 'Up' : 'Down';
+      return 'Track ' + id + '\n  ' + (t.type === 'sla' ? 'IP SLA ' + t.sla + ' ' + t.mode : 'Interface ' + t.iface + ' ' + (t.mode === 'routing' ? 'ip routing' : 'line-protocol')) + '\n  ' + (t.type === 'sla' ? 'Reachability' : 'Line protocol') + ' is ' + st +
+        (t.delay ? '\n  Delay' + (t.delay.up != null ? ' up ' + t.delay.up + ' secs' : '') + (t.delay.down != null ? ' down ' + t.delay.down + ' secs' : '') : '') +
+        '\n  Tracked by:' + (dev.routes || []).filter(r => r.track === id).map(r => '\n    Static IP Routing 0').join('') + Object.entries(dev.ifaces).filter(([, p]) => (p.hsrp && (p.hsrp.track || []).some(x => String(x.object) === id))).map(([n]) => '\n    HSRP ' + n).join(''); }).join('\n\n'));
+  }
+  if (q === 'ip vrf' || q === 'ip vrf brief' || q === 'vrf') {
+    return ok('  Name                             Default RD            Interfaces\n' + Object.entries(dev.vrfs || {}).map(([n, v]) =>
+      '  ' + n.padEnd(33) + (v.rd || '<not set>').padEnd(22) + Object.keys(dev.ifaces).filter(i => dev.ifaces[i].vrf === n).join(', ')).join('\n'));
+  }
+  const rv = /^ip route vrf (\S+)$/.exec(q);
+  if (rv) {
+    const name = Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === rv[1]);
+    if (!name) return err('% IP routing table ' + rv[1] + ' does not exist');
+    const view = M.vrfView(dev, name), rows = [];
+    for (const [n, p] of Object.entries(view.ifaces)) if (p.ip != null && p.up !== false) rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, line: 'C        ' + M.ipStr(M.networkOf(p.ip, p.mask)) + '/' + p.mask + ' is directly connected, ' + n });
+    for (const r of (dev.routes || []).filter(r => r.vrf === name && (r.track == null || M.trackUp(net, devId, r.track))))
+      rows.push({ dest: r.dest, mask: r.mask, line: (r.mask === 0 ? 'S*' : 'S').padEnd(9) + M.ipStr(r.dest) + '/' + r.mask + ' [' + (r.ad || 1) + '/0] via ' + M.ipStr(r.via) });
+    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
+  }
+  if (q === 'ip policy') return ok('Interface      Route map\n' + Object.entries(dev.ifaces).filter(([, p]) => p.policyRouteMap).map(([n, p]) => n.padEnd(15) + p.policyRouteMap).join('\n'));
+  return null;
+}
+function runConfigServices(dev) {
+  const out = [];
+  for (const [n, v] of Object.entries(dev.vrfs || {})) {
+    if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); }
+    else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4) out.push(' !', ' address-family ipv4', ' exit-address-family'); }
+    out.push('!');
+  }
+  for (const [id, x] of Object.entries(dev.sla || {})) {
+    out.push('ip sla ' + id);
+    if (x.type === 'icmp-echo') out.push(' icmp-echo ' + M.ipStr(x.target) + (x.sourceIface ? ' source-interface ' + x.sourceIface : ''));
+    for (const k of ['threshold', 'timeout', 'frequency']) if (x[k] != null) out.push('  ' + k + ' ' + x[k]);
+    if (x.scheduled) out.push('ip sla schedule ' + id + ' life ' + x.life + ' start-time now');
+  }
+  for (const [id, t] of Object.entries(dev.tracks || {})) {
+    out.push('track ' + id + (t.type === 'sla' ? ' ip sla ' + t.sla + ' ' + t.mode : ' interface ' + t.iface + (t.mode === 'routing' ? ' ip routing' : ' line-protocol')));
+    if (t.delay) out.push(' delay' + (t.delay.down != null ? ' down ' + t.delay.down : '') + (t.delay.up != null ? ' up ' + t.delay.up : ''));
+  }
+  return out;
 }
 
 /* ---------- switching: L3 switching, DTP, STP features, CDP/LLDP, SPAN ---------- */
@@ -1400,10 +1601,10 @@ function showBgp(net, devId, dev, q) {
       if (want && !maps.length) return ok('% route-map ' + want + ' not found');
       return ok(maps.map(([n, l]) => l.map(e => {
         const m = e.match || {}, st = e.set || {};
-        const mc = [m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community].filter(Boolean);
-        const sc = [st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric,
+        const mc = [m.ipAddress && '    ip address (access-lists): ' + m.ipAddress, m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community].filter(Boolean);
+        const sc = [st.nextHop != null && '    ip next-hop ' + M.ipStr(st.nextHop), st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric,
           st.prepend && '    as-path prepend ' + st.prepend.join(' '), st.community && '    community ' + (st.community.values.map(v => communityText(dev, v)).join(' ') || 'none') + (st.community.additive ? ' additive' : '')].filter(Boolean);
-        return 'route-map ' + n + ', ' + e.action + ', sequence ' + e.seq + '\n  Match clauses:\n' + mc.join('\n') + (mc.length ? '\n' : '') + '  Set clauses:\n' + sc.join('\n');
+        return 'route-map ' + n + ', ' + e.action + ', sequence ' + e.seq + '\n  Match clauses:\n' + mc.join('\n') + (mc.length ? '\n' : '') + '  Set clauses:\n' + sc.join('\n') + (st.nextHop != null || m.ipAddress ? '\n  Policy routing matches: ' + (e.policyMatches || 0) + ' packets' : '');
       }).join('\n')).join('\n'));
     }
     return null;
@@ -1561,6 +1762,8 @@ function runConfigGlobal(dev) {
     if (m.prefixList) out.push(' match ip address prefix-list ' + m.prefixList);
     if (m.asPath) out.push(' match as-path ' + m.asPath);
     if (m.community) out.push(' match community ' + m.community);
+    if (m.ipAddress) out.push(' match ip address ' + m.ipAddress);
+    if (st.nextHop != null) out.push(' set ip next-hop ' + M.ipStr(st.nextHop));
     if (st.localPref != null) out.push(' set local-preference ' + st.localPref);
     if (st.weight != null) out.push(' set weight ' + st.weight);
     if (st.metric != null) out.push(' set metric ' + st.metric);
@@ -1578,4 +1781,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

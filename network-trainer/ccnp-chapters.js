@@ -2292,6 +2292,184 @@
           ['acc', 'enable'], ['acc', 'configure terminal'], ['acc', 'interface p2'], ['acc', 'spanning-tree guard root'], ['acc', 'end'],
           ['acc', 'show spanning-tree inconsistentports'], ['h1', 'ping srv']
         ]
+      },
+      {
+        id: 'ccnp-ent-ip-sla-failover',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Fail over to the backup ISP when the primary breaks upstream',
+        story: 'Outage review: ISP-A\'s upstream link failed but the circuit to our router stayed up, so r1 kept sending all traffic to ISP-A. A floating static to ISP-B exists, but nothing told r1 the primary path was dead.',
+        objective: 'On r1, probe ISP-A\'s upstream address 192.0.2.2 with IP SLA 1 (icmp-echo, source eth0) pinned through ISP-A with a host route, track it as track 1, and tie the primary default route to track 1 so r1 fails over to ISP-B and h1 reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-036',
+          from: 'Network Operations · Outage Review',
+          priority: 'P1',
+          symptom: 'show ip route on r1 still uses 10.0.1.2 (ISP-A) as gateway of last resort; h1 cannot reach srv.'
+        },
+        diagnose: {
+          q: 'Why did tracking the interface line protocol not help here?',
+          options: [
+            'The failure was beyond the ISP-A circuit, which stayed up; only an end-to-end probe such as IP SLA sees it',
+            'Static routes cannot be tracked',
+            'The backup route had a lower distance than the primary'
+          ],
+          answer: 0,
+          because: 'Line-protocol tracking only sees the local link. An SLA probe tests the path through the provider, and the tracked route is withdrawn when the probe fails.'
+        },
+        console: 'r1',
+        hints: [
+          'Pin the probe to ISP-A: `ip route 192.0.2.2 255.255.255.255 10.0.1.2`. Otherwise the probe could follow the backup route and keep succeeding.',
+          '`ip sla 1`, `icmp-echo 192.0.2.2 source-interface eth0`, `exit`, `ip sla schedule 1 life forever start-time now`, then `track 1 ip sla 1 reachability`.',
+          'Replace the primary: `no ip route 0.0.0.0 0.0.0.0 10.0.1.2`, then `ip route 0.0.0.0 0.0.0.0 10.0.1.2 track 1`. Verify with `show track` and `show ip route`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '203.0.113.10', 24, '203.0.113.1', { 443: 'https' }),
+            r1: R('r1', 'router', { eth0: iface('10.0.1.1', 30), eth1: iface('10.0.2.1', 30), eth2: iface('10.1.0.1', 24) },
+              [{ dest: 0, mask: 0, via: ip('10.0.1.2') }, { dest: 0, mask: 0, via: ip('10.0.2.2'), ad: 10 }]),
+            ispA: R('ispA', 'router', { eth0: iface('10.0.1.2', 30), eth1: { ...iface('192.0.2.1', 30), up: false } },
+              [{ dest: 0, mask: 0, via: ip('192.0.2.2') }, { dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.1.1') }]),
+            ispB: R('ispB', 'router', { eth0: iface('10.0.2.2', 30), eth1: iface('192.0.2.5', 30) },
+              [{ dest: 0, mask: 0, via: ip('192.0.2.6') }, { dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.2.1') }]),
+            inet: R('inet', 'router', { eth0: iface('192.0.2.2', 30), eth1: iface('192.0.2.6', 30), eth2: iface('203.0.113.1', 24) },
+              [{ dest: ip('10.1.0.0'), mask: 24, via: ip('192.0.2.1') }, { dest: ip('10.1.0.0'), mask: 24, via: ip('192.0.2.5') }]),
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'ispA', 'eth0'), L('r1', 'eth1', 'ispB', 'eth0'),
+            L('ispA', 'eth1', 'inet', 'eth0'), L('ispB', 'eth1', 'inet', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('inet', 'eth2', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'track_state', dev: 'r1', track: 1, up: false },
+          { type: 'static_configured', dev: 'r1', cidr: '0.0.0.0/0', via: '10.0.1.2' },
+          { type: 'route_selected', dev: 'r1', cidr: '0.0.0.0/0', via: '10.0.2.2' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip route 192.0.2.2 255.255.255.255 10.0.1.2'],
+          ['r1', 'ip sla 1'], ['r1', 'icmp-echo 192.0.2.2 source-interface eth0'], ['r1', 'exit'], ['r1', 'ip sla schedule 1 life forever start-time now'],
+          ['r1', 'track 1 ip sla 1 reachability'], ['r1', 'exit'],
+          ['r1', 'no ip route 0.0.0.0 0.0.0.0 10.0.1.2'], ['r1', 'ip route 0.0.0.0 0.0.0.0 10.0.1.2 track 1'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-pbr-guest',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Send guest Wi-Fi traffic out the cheap ISP with PBR',
+        story: 'Policy: guest Wi-Fi (10.2.0.0/24) must leave through the low-cost ISP-B link, while staff (10.3.0.0/24) keep using ISP-A through the normal default route.',
+        objective: 'On r1, create ACL GUEST matching 10.2.0.0/24, a route-map GUEST-PBR that matches it and sets next hop 10.0.2.2, and apply it with ip policy on the guest interface eth2. Guest traffic must reach srv through ispB; staff traffic stays on ispA.',
+        ticket: {
+          id: 'CCNP-ENT-037',
+          from: 'IT Policy',
+          priority: 'P3',
+          symptom: 'Guest traffic currently follows the default route through ispA.'
+        },
+        diagnose: {
+          q: 'Where must a PBR route-map be applied to steer a subnet\'s traffic?',
+          options: [
+            'With ip policy route-map on the interface where that traffic enters the router',
+            'On the outgoing interface toward the ISP',
+            'Under router ospf with distribute-list'
+          ],
+          answer: 0,
+          because: 'Policy routing is evaluated on ingress, before the normal routing lookup; packets that do not match fall back to the routing table.'
+        },
+        console: 'r1',
+        hints: [
+          '`ip access-list extended GUEST`, then `permit ip 10.2.0.0 0.0.0.255 any`.',
+          '`route-map GUEST-PBR permit 10`, `match ip address GUEST`, `set ip next-hop 10.0.2.2`.',
+          '`interface eth2`, `ip policy route-map GUEST-PBR`. Check with `show route-map GUEST-PBR`.'
+        ],
+        build: () => ({
+          devices: {
+            guest: H('guest', '10.2.0.10', 24, '10.2.0.1'), staff: H('staff', '10.3.0.10', 24, '10.3.0.1'),
+            srv: SRV('srv', '203.0.113.10', 24, '203.0.113.1', { 443: 'https' }),
+            r1: R('r1', 'router', { eth0: iface('10.0.1.1', 30), eth1: iface('10.0.2.1', 30), eth2: iface('10.2.0.1', 24), eth3: iface('10.3.0.1', 24) }, [{ dest: 0, mask: 0, via: ip('10.0.1.2') }]),
+            ispA: R('ispA', 'router', { eth0: iface('10.0.1.2', 30), eth1: iface('192.0.2.1', 30) }, [{ dest: 0, mask: 0, via: ip('192.0.2.2') }, { dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.1.1') }]),
+            ispB: R('ispB', 'router', { eth0: iface('10.0.2.2', 30), eth1: iface('192.0.2.5', 30) }, [{ dest: 0, mask: 0, via: ip('192.0.2.6') }, { dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.2.1') }]),
+            inet: R('inet', 'router', { eth0: iface('192.0.2.2', 30), eth1: iface('192.0.2.6', 30), eth2: iface('203.0.113.1', 24) }, [{ dest: ip('10.2.0.0'), mask: 24, via: ip('192.0.2.5') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('192.0.2.1') }]),
+            sw1: SW2('sw1'), sw2: SW2('sw2'), sw3: SW2('sw3')
+          },
+          links: [L('guest', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('staff', 'eth0', 'sw3', 'p1'), L('r1', 'eth3', 'sw3', 'p2'), L('r1', 'eth0', 'ispA', 'eth0'), L('r1', 'eth1', 'ispB', 'eth0'),
+            L('ispA', 'eth1', 'inet', 'eth0'), L('ispB', 'eth1', 'inet', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('inet', 'eth2', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'reachable_via', a: 'guest', b: 'srv', via: 'ispB' },
+          { type: 'reachable_via', a: 'staff', b: 'srv', via: 'ispA' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip access-list extended GUEST'], ['r1', 'permit ip 10.2.0.0 0.0.0.255 any'], ['r1', 'exit'],
+          ['r1', 'route-map GUEST-PBR permit 10'], ['r1', 'match ip address GUEST'], ['r1', 'set ip next-hop 10.0.2.2'], ['r1', 'exit'],
+          ['r1', 'interface eth2'], ['r1', 'ip policy route-map GUEST-PBR'], ['r1', 'end'],
+          ['guest', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-vrf-lite',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Separate two tenants on a shared router with VRF-lite',
+        story: 'Audit finding: the shared edge router r1 routes between tenant A and tenant B. Each tenant must only reach its own networks, without buying a second router.',
+        objective: 'On r1, create VRFs TENANT-A and TENANT-B, put eth0 and eth1 (tenant A) in TENANT-A and eth2 and eth3 (tenant B) in TENANT-B, and restore their addresses. Each tenant must still reach its own server, and tenant B must not reach tenant A.',
+        ticket: {
+          id: 'CCNP-ENT-038',
+          from: 'Security Audit',
+          priority: 'P2',
+          symptom: 'hB (tenant B) can ping hA (tenant A) through r1.'
+        },
+        diagnose: {
+          q: 'Why must the IP address be entered again after vrf forwarding?',
+          options: [
+            'Moving an interface into a VRF removes its IPv4 address, because the address now belongs to a different routing table',
+            'VRF interfaces need secondary addresses',
+            'The router reboots the interface'
+          ],
+          answer: 0,
+          because: 'IOS warns "IPv4 disabled and address(es) removed due to enabling VRF"; the address must be configured again inside the VRF.'
+        },
+        console: 'r1',
+        hints: [
+          '`vrf definition TENANT-A`, `address-family ipv4`, `exit-address-family`, `exit`, and the same for TENANT-B.',
+          'On each interface: `vrf forwarding TENANT-A` (or B), then the `ip address` again (eth0 10.1.0.1/24, eth1 10.1.1.1/24, eth2 10.2.0.1/24, eth3 10.2.1.1/24).',
+          'Verify with `show ip vrf`, `show ip route vrf TENANT-A` and `ping vrf TENANT-A 10.1.1.10`.'
+        ],
+        build: () => ({
+          devices: {
+            hA: H('hA', '10.1.0.10', 24, '10.1.0.1'), srvA: SRV('srvA', '10.1.1.10', 24, '10.1.1.1', { 443: 'https' }),
+            hB: H('hB', '10.2.0.10', 24, '10.2.0.1'), srvB: SRV('srvB', '10.2.1.10', 24, '10.2.1.1', { 443: 'https' }),
+            r1: R('r1', 'router', { eth0: iface('10.1.0.1', 24), eth1: iface('10.1.1.1', 24), eth2: iface('10.2.0.1', 24), eth3: iface('10.2.1.1', 24) })
+          },
+          links: [L('hA', 'eth0', 'r1', 'eth0'), L('srvA', 'eth0', 'r1', 'eth1'), L('hB', 'eth0', 'r1', 'eth2'), L('srvB', 'eth0', 'r1', 'eth3')]
+        }),
+        success: [
+          { type: 'not_reachable', a: 'hB', b: 'hA' },
+          { type: 'not_reachable', a: 'hA', b: 'srvB' },
+          { type: 'reachable', a: 'hA', b: 'srvA' },
+          { type: 'reachable', a: 'hB', b: 'srvB' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'vrf definition TENANT-A'], ['r1', 'address-family ipv4'], ['r1', 'exit-address-family'], ['r1', 'exit'],
+          ['r1', 'vrf definition TENANT-B'], ['r1', 'address-family ipv4'], ['r1', 'exit-address-family'], ['r1', 'exit'],
+          ['r1', 'interface eth0'], ['r1', 'vrf forwarding TENANT-A'], ['r1', 'ip address 10.1.0.1 255.255.255.0'],
+          ['r1', 'interface eth1'], ['r1', 'vrf forwarding TENANT-A'], ['r1', 'ip address 10.1.1.1 255.255.255.0'],
+          ['r1', 'interface eth2'], ['r1', 'vrf forwarding TENANT-B'], ['r1', 'ip address 10.2.0.1 255.255.255.0'],
+          ['r1', 'interface eth3'], ['r1', 'vrf forwarding TENANT-B'], ['r1', 'ip address 10.2.1.1 255.255.255.0'], ['r1', 'end'],
+          ['hA', 'ping srvA']
+        ]
       }
     ];
 

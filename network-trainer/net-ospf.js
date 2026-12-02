@@ -40,7 +40,7 @@ function create(H) {
   const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
   const isTunnel = (name, p) => p.kind === 'tunnel';
   const areaOf = (dev, name) => { const p = dev.ifaces[name]; return p && p.ospf != null ? normArea(p.ospf) : null; };
-  const active = (dev, name) => { const p = dev.ifaces[name]; return !!p && p.ospf != null && p.ip != null && up(p); };
+  const active = (dev, name) => { const p = dev.ifaces[name]; return !!p && p.ospf != null && p.ip != null && up(p) && !p.vrf; };
 
   function routerId(dev) {
     if (dev.ospf && dev.ospf.routerId != null) return dev.ospf.routerId;
