@@ -39,6 +39,7 @@ function cidr4(text) {
 const asnOk = n => Number.isInteger(n) && n >= 1 && n <= 4294967295;
 // Routers, and IOS routers deployed as firewalls (firewallOS 'ios').
 const routingCapable = dev => dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
+const loopbackName = token => { const m = /^lo(?:opback)?\s*(\d{1,10})$/i.exec(String(token || '')); return m ? 'Loopback' + Number(m[1]) : null; };
 const tunnelName = token => { const m = /^tu(?:nnel)?\s*(\d{1,5})$/i.exec(String(token || '')); return m ? 'Tunnel' + Number(m[1]) : null; };
 
 /* ---------- NAT: IOS statements compile to the engine's NAT rules ---------- */
@@ -178,6 +179,19 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
+  // interface Loopback<n> — a virtual interface that is always up
+  if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
+    if (!routingCapable(dev)) return undefined;
+    const name = loopbackName(w.slice(1).join(''));
+    if (!dev.ifaces[name]) dev.ifaces[name] = { kind: 'loopback', up: true, ios: true };
+    cli.iosIface = name; cli.iosMode = 'interface'; return ok('');
+  }
+  if (w[0] === 'no' && w[1] === 'interface' && loopbackName(w.slice(2).join(''))) {
+    const name = loopbackName(w.slice(2).join(''));
+    if (!dev.ifaces[name] || dev.ifaces[name].kind !== 'loopback') return err('% Interface ' + name + ' not found');
+    delete dev.ifaces[name]; c.h.applyOspfNetworks(dev); return ok('');
+  }
+
   // interface Tunnel<n>
   if (w[0] === 'interface' && tunnelName(w.slice(1).join(''))) {
     if (!routingCapable(dev)) return undefined;
@@ -272,6 +286,24 @@ function interfaceConfig(c) {
     dev.ospf = dev.ospf || { processId: pid, networks: [], passiveInterfaces: [] };
     if (dev.ospf.processId == null) dev.ospf.processId = pid;
     p.ospfIface = { pid, area }; c.h.applyOspfNetworks(dev); return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'ospf' && a[2] && !/^\d+$/.test(a[2])) {
+    if (!routingCapable(dev)) return undefined;
+    return ospfInterface(c, p, neg, a);
+  }
+  // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
+  if (a[0] === 'bandwidth') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.bandwidth; return ok(''); }
+    const n = num(a[1], 1, 10000000); if (n == null || a.length !== 2) return err('% Use bandwidth <1-10000000> (kbit/s)');
+    p.bandwidth = n; return ok('');
+  }
+  // ip mtu <bytes>
+  if (a[0] === 'ip' && a[1] === 'mtu') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.mtu; return ok(''); }
+    const n = num(a[2], 68, 9216); if (n == null || a.length !== 3) return err('% Use ip mtu <68-9216>');
+    p.mtu = n; return ok('');
   }
 
   // ipv6 address <addr>/<len> | no ipv6 address
@@ -371,6 +403,7 @@ function pkiTrustpoint(c) {
 /* ---------- show commands ---------- */
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
+  if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
     const rows = (dev.nat || []).map(r => r.kind === 'dnat'
@@ -425,6 +458,300 @@ function show(c, q) {
   return undefined;
 }
 
+/* ---------- OSPF: interface tuning and router ospf sub-commands ---------- */
+function num(v, lo, hi) { const n = Number(v); return /^\d+$/.test(String(v == null ? '' : v)) && n >= lo && n <= hi ? n : null; }
+function ospfInterface(c, p, neg, a) {
+  const raw = c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);   // keys keep their case
+  const setNum = (field, lo, hi, usage) => {
+    if (neg) { delete p[field]; return ok(''); }
+    const n = num(a[3], lo, hi); if (n == null || a.length !== 4) return err('% Use ' + usage);
+    p[field] = n; return ok('');
+  };
+  switch (a[2]) {
+    case 'cost': return setNum('ospfCost', 1, 65535, 'ip ospf cost <1-65535>');
+    case 'priority': return setNum('ospfPriority', 0, 255, 'ip ospf priority <0-255>');
+    case 'hello-interval': return setNum('ospfHello', 1, 65535, 'ip ospf hello-interval <1-65535>');
+    case 'dead-interval': return setNum('ospfDead', 1, 65535, 'ip ospf dead-interval <1-65535>');
+    case 'network':
+      if (neg) { delete p.ospfNetwork; return ok(''); }
+      if (a.length !== 4 || !['point-to-point', 'broadcast'].includes(a[3])) return err('% Use ip ospf network point-to-point | broadcast');
+      p.ospfNetwork = a[3]; return ok('');
+    case 'authentication':
+      if (neg) { delete p.ospfAuth; return ok(''); }
+      if (a.length === 3) p.ospfAuth = 'text';
+      else if (a.length === 4 && a[3] === 'message-digest') p.ospfAuth = 'md5';
+      else if (a.length === 4 && a[3] === 'null') p.ospfAuth = 'null';
+      else return err('% Use ip ospf authentication [message-digest | null]');
+      return ok('');
+    case 'authentication-key':
+      if (neg) { delete p.ospfAuthKey; return ok(''); }
+      if (a.length !== 4) return err('% Use ip ospf authentication-key <key>');
+      p.ospfAuthKey = raw[3].slice(0, 8); return ok('');   // IOS keeps the first 8 characters
+    case 'message-digest-key': {
+      const id = num(a[3], 1, 255);
+      if (neg) { if (id == null || !p.ospfMd5Key || p.ospfMd5Key.id !== id) return err('% Key ' + a[3] + ' is not configured'); delete p.ospfMd5Key; return ok(''); }
+      if (id == null || a[4] !== 'md5' || a.length !== 6) return err('% Use ip ospf message-digest-key <1-255> md5 <key>');
+      p.ospfMd5Key = { id, key: raw[5] }; return ok('');
+    }
+    case 'mtu-ignore':
+      if (a.length !== 3) return err('% Use ip ospf mtu-ignore');
+      if (neg) delete p.ospfMtuIgnore; else p.ospfMtuIgnore = true; return ok('');
+  }
+  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore');
+}
+// Parse "[always] [subnets] [metric <n>] [metric-type 1|2]" into an options object.
+function externalOptions(words, allowed) {
+  const cfg = {};
+  for (let i = 0; i < words.length; i++) {
+    const x = words[i];
+    if (x === 'always' && allowed.includes('always')) cfg.always = true;
+    else if (x === 'subnets' && allowed.includes('subnets')) cfg.subnets = true;
+    else if (x === 'metric') { const n = num(words[++i], 0, 16777214); if (n == null) return null; cfg.metric = n; }
+    else if (x === 'metric-type') { const n = num(words[++i], 1, 2); if (n == null) return null; cfg.metricType = n; }
+    else return null;
+  }
+  return cfg;
+}
+function routerOspf(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.ospf;
+  if (a[0] === 'area' && a.length >= 3) {
+    const id = c.h.ospfAreaId(a[1]); if (id == null) return err('% Invalid area ID');
+    o.areas = o.areas || {};
+    const A = o.areas[id] = o.areas[id] || {};
+    const done = r => { if (!Object.keys(A).length) delete o.areas[id]; return r; };
+    const rest = a.slice(2);
+    if (rest[0] === 'stub' || rest[0] === 'nssa') {
+      const allowed = rest[0] === 'stub' ? ['no-summary'] : ['no-summary', 'default-information-originate'];
+      const opts = rest.slice(1);
+      if (opts.some(x => !allowed.includes(x))) return done(err('% Use area <id> ' + rest[0] + ' [' + allowed.join('] [') + ']'));
+      if (id === '0') return done(err('% OSPF: Backbone can not be configured as ' + rest[0] + ' area'));
+      if (neg) {
+        if (A.type !== rest[0]) return done(err('% Area ' + a[1] + ' is not a ' + rest[0] + ' area'));
+        if (opts.includes('no-summary')) delete A.noSummary;
+        if (opts.includes('default-information-originate')) delete A.nssaDefault;
+        if (!opts.length) { delete A.type; delete A.noSummary; delete A.nssaDefault; }
+        return done(ok(''));
+      }
+      if (A.type !== rest[0]) { delete A.noSummary; delete A.nssaDefault; }
+      A.type = rest[0];
+      if (opts.includes('no-summary')) A.noSummary = true;
+      if (opts.includes('default-information-originate')) A.nssaDefault = true;
+      return done(ok(''));
+    }
+    if (rest[0] === 'range') {
+      const dest = v4(rest[1]), prefix = maskPrefix(rest[2]);
+      if (dest == null || prefix == null || rest.length > 4 || (rest[3] && rest[3] !== 'not-advertise')) return done(err('% Use area <id> range <address> <mask> [not-advertise]'));
+      const net = M.networkOf(dest, prefix);
+      A.ranges = (A.ranges || []).filter(r => !(r.dest === net && r.mask === prefix));
+      if (!neg) A.ranges.push({ dest: net, mask: prefix, notAdvertise: rest[3] === 'not-advertise' });
+      if (!A.ranges.length) delete A.ranges;
+      return done(ok(''));
+    }
+    if (rest[0] === 'authentication') {
+      if (rest.length > 2 || (rest[1] && rest[1] !== 'message-digest')) return done(err('% Use area <id> authentication [message-digest]'));
+      if (neg) delete A.auth; else A.auth = rest[1] ? 'md5' : 'text';
+      return done(ok(''));
+    }
+    if (rest[0] === 'default-cost') {
+      if (neg) { delete A.defaultCost; return done(ok('')); }
+      const n = num(rest[1], 0, 16777215); if (n == null || rest.length !== 2) return done(err('% Use area <id> default-cost <0-16777215>'));
+      A.defaultCost = n; return done(ok(''));
+    }
+    return done(err('% Use area <id> stub | nssa | range | authentication | default-cost'));
+  }
+  if (a[0] === 'default-information' && a[1] === 'originate') {
+    if (neg) { delete o.defaultOriginate; return ok(''); }
+    const cfg = externalOptions(a.slice(2), ['always']);
+    if (!cfg) return err('% Use default-information originate [always] [metric <n>] [metric-type 1|2]');
+    o.defaultOriginate = cfg; return ok('');
+  }
+  if (a[0] === 'redistribute') {
+    if (!['static', 'connected'].includes(a[1])) return err('% Redistribution into OSPF covers static and connected routes here: redistribute static | connected [subnets] [metric <n>] [metric-type 1|2]');
+    o.redistribute = o.redistribute || {};
+    if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
+    const cfg = externalOptions(a.slice(2), ['subnets']);
+    if (!cfg) return err('% Use redistribute ' + a[1] + ' [subnets] [metric <n>] [metric-type 1|2]');
+    o.redistribute[a[1]] = cfg; return ok('');
+  }
+  if (a[0] === 'auto-cost' && a[1] === 'reference-bandwidth') {
+    if (neg) { delete o.referenceBandwidth; return ok(''); }
+    const n = num(a[2], 1, 4294967); if (n == null || a.length !== 3) return err('% Use auto-cost reference-bandwidth <1-4294967> (Mbit/s)');
+    o.referenceBandwidth = n;
+    return ok('% OSPF: Reference bandwidth is changed.\n        Please ensure reference bandwidth is consistent across all routers.');
+  }
+  if (a[0] === 'distance') {
+    if (neg) { delete o.distance; return ok(''); }
+    const n = num(a[1], 1, 255); if (n == null || a.length !== 2) return err('% Use distance <1-255>');
+    o.distance = n; return ok('');
+  }
+  if (a[0] === 'passive-interface' && a.length === 2) {
+    o.passiveInterfaces = o.passiveInterfaces || [];
+    if (a[1] === 'default') {
+      if (neg) delete o.passiveDefault; else { o.passiveDefault = true; o.passiveInterfaces = []; }
+      o.activeInterfaces = []; return ok('');
+    }
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.activeInterfaces = (o.activeInterfaces || []).filter(x => x !== name);
+    o.passiveInterfaces = o.passiveInterfaces.filter(x => x !== name);
+    if (neg && o.passiveDefault) o.activeInterfaces.push(name);
+    if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
+    return ok('');
+  }
+  return undefined;
+}
+function runConfigOspf(dev) {
+  const o = dev.ospf, out = [];
+  if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
+  else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
+  if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
+  for (const [id, A] of Object.entries(o.areas || {})) {
+    if (A.auth) out.push(' area ' + id + ' authentication' + (A.auth === 'md5' ? ' message-digest' : ''));
+    if (A.type) out.push(' area ' + id + ' ' + A.type + (A.noSummary ? ' no-summary' : '') + (A.nssaDefault ? ' default-information-originate' : ''));
+    if (A.defaultCost != null) out.push(' area ' + id + ' default-cost ' + A.defaultCost);
+    for (const r of A.ranges || []) out.push(' area ' + id + ' range ' + M.ipStr(r.dest) + ' ' + prefixMask(r.mask) + (r.notAdvertise ? ' not-advertise' : ''));
+  }
+  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '');
+  for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.subnets ? ' subnets' : '') + ext(cfg));
+  if (o.defaultOriginate) out.push(' default-information originate' + (o.defaultOriginate.always ? ' always' : '') + ext(o.defaultOriginate));
+  if (o.distance != null) out.push(' distance ' + o.distance);
+  return out;
+}
+
+/* ---------- routing table and OSPF verification ---------- */
+const NET_TYPE_LABEL = { broadcast: 'BROADCAST', 'point-to-point': 'POINT_TO_POINT', loopback: 'LOOPBACK', 'non-broadcast': 'NON_BROADCAST' };
+const hms = sec => [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(x => String(x).padStart(2, '0')).join(':');
+const areaName = a => a === '0' ? 'BACKBONE(0)' : a;
+function routeTable(net, devId, dev, filter) {
+  const rows = [];
+  for (const [name, p] of Object.entries(dev.ifaces || {})) {
+    if (p.ip == null || p.up === false) continue;
+    rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, code: 'C', text: ' is directly connected, ' + name });
+    if (p.mask < 32) rows.push({ dest: p.ip, mask: 32, code: 'L', text: ' is directly connected, ' + name });
+  }
+  for (const [name, p] of Object.entries(dev.ifaces || {})) if (p.kind === 'tunnel' && p.remote) rows.push({ dest: p.remote.net, mask: p.remote.prefix, code: 'S', text: ' is directly connected, ' + name });
+  const groups = new Map();
+  for (const r of M.allRoutes(net, devId)) { const k = r.dest + '/' + r.mask; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  for (const list of groups.values()) {
+    const r = list[0], ad = M.adminDistance(r);
+    const code = r.proto === 'ospf' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
+    const metric = r.proto === 'ospf' ? r.metric : 0;
+    const vias = list.map(x => '[' + ad + '/' + metric + '] via ' + M.ipStr(x.via) + (x.iface ? ', ' + x.iface : ''));
+    rows.push({ dest: r.dest, mask: r.mask, code, text: ' ' + vias[0], more: vias.slice(1) });
+  }
+  const shown = rows.filter(r => !filter || filter(r)).sort((a, b) => a.dest - b.dest || a.mask - b.mask || (a.code === 'C' ? -1 : 1));
+  const lines = shown.map(r => {
+    const code = r.mask === 0 ? r.code.replace(/^([A-Z])\s?/, '$1*') : r.code;
+    const head = code.padEnd(9) + M.ipStr(r.dest) + '/' + r.mask;
+    return [head + r.text, ...(r.more || []).map(m => ' '.repeat(head.length) + ' ' + m)].join('\n');
+  });
+  return lines;
+}
+function showRouting(net, devId, dev, q, ifaceOf) {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected') {
+    const def = M.allRoutes(net, devId).find(r => r.mask === 0);
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const lines = routeTable(net, devId, dev, filter);
+    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
+      (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
+  }
+  const O = M.OSPF, o = dev.ospf;
+  const ospfIfaces = () => Object.keys(dev.ifaces || {}).filter(n => dev.ifaces[n].ospf != null);
+  if (q === 'ip protocols') {
+    const out = [];
+    if (o && o.processId != null) {
+      const areas = [...O.areasOf(dev)], kinds = t => areas.filter(a => O.areaType(dev, a) === t).length;
+      out.push('Routing Protocol is "ospf ' + o.processId + '"', '  Router ID ' + M.ipStr(O.routerId(dev)));
+      if (O.isABR(dev)) out.push('  It is an area border router');
+      if (O.isASBR(dev)) out.push('  It is an autonomous system boundary router');
+      out.push('  Number of areas in this router is ' + areas.length + '. ' + kinds('normal') + ' normal ' + kinds('stub') + ' stub ' + kinds('nssa') + ' nssa', '  Maximum path: 4', '  Routing for Networks:');
+      for (const n of o.networks || []) out.push('    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
+      const explicit = ospfIfaces().filter(n => dev.ifaces[n].ospfIface);
+      if (explicit.length) out.push('  Routing on Interfaces Configured Explicitly:', ...explicit.map(n => '    ' + n + ' (area ' + dev.ifaces[n].ospfIface.area + ')'));
+      const passive = ospfIfaces().filter(n => O.interfaceInfo(net, devId, n).passive);
+      if (passive.length) out.push('  Passive Interface(s):', ...passive.map(n => '    ' + n));
+      out.push('  Distance: (default is 110)' + (o.distance != null ? ', configured ' + o.distance : ''));
+    }
+    if (dev.bgp && dev.bgp.asn != null) {
+      out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
+    }
+    return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
+  }
+  if (!/^ip ospf\b/.test(q)) return undefined;
+  if (!o || o.processId == null) return ok('');   // IOS prints nothing when no OSPF process runs
+  const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + o.processId + ')\n';
+  const ridOf = id => M.ipStr(O.routerId(net.devices[id]));
+  if (q === 'ip ospf neighbor' || q === 'ip ospf neighbor brief') {
+    const rows = M.ospfNeighbors(net, devId).map(n => ridOf(n.id).padEnd(16) + String(n.pri).padStart(3) + '   ' + n.display.padEnd(16) + hms(n.dead).padEnd(12) + M.ipStr(n.ip).padEnd(16) + n.via);
+    return ok('Neighbor ID     Pri   State           Dead Time   Address         Interface\n' + rows.join('\n'));
+  }
+  if (q === 'ip ospf interface brief') {
+    const rows = ospfIfaces().map(n => O.interfaceInfo(net, devId, n)).map(i => i.name.padEnd(13) + String(o.processId).padEnd(6) + String(i.area).padEnd(16) +
+      ((i.ip != null ? M.ipStr(i.ip) : 'unassigned') + '/' + (i.type === 'loopback' ? 32 : i.mask)).padEnd(19) + String(i.cost).padEnd(6) +
+      (i.up ? i.role : 'DOWN').padEnd(6) + i.neighbors.filter(x => x.full).length + '/' + i.neighbors.length);
+    return ok('Interface    PID   Area            IP Address/Mask    Cost  State Nbrs F/C\n' + rows.join('\n'));
+  }
+  if (q === 'ip ospf interface' || q.startsWith('ip ospf interface ')) {
+    const want = q.slice('ip ospf interface'.length).trim();
+    const names = want ? [ifaceOf(dev, want)].filter(Boolean) : ospfIfaces();
+    if (want && !names.length) return err('% Invalid interface ' + want);
+    const blocks = names.map(n => {
+      const i = O.interfaceInfo(net, devId, n);
+      if (!i) return n + ' is up, line protocol is up\n  OSPF not enabled on this interface';
+      const lines = [n + (i.up ? ' is up, line protocol is up' : ' is administratively down, line protocol is down'),
+        '  Internet Address ' + (i.ip != null ? M.ipStr(i.ip) : 'unassigned') + '/' + (i.type === 'loopback' ? 32 : i.mask) + ', Area ' + i.area,
+        '  Process ID ' + o.processId + ', Router ID ' + rid + ', Network Type ' + NET_TYPE_LABEL[i.type] + ', Cost: ' + i.cost];
+      if (i.type === 'loopback') { lines.push('  Loopback interface is treated as a stub Host'); return lines.join('\n'); }
+      lines.push('  Transmit Delay is 1 sec, State ' + i.role + (i.type === 'point-to-point' ? '' : ', Priority ' + i.priority));
+      if (i.type !== 'point-to-point') {
+        lines.push(i.dr ? '  Designated Router (ID) ' + M.ipStr(i.dr.rid) + ', Interface address ' + M.ipStr(i.dr.ip) : '  No designated router on this network');
+        if (i.bdr) lines.push('  Backup Designated router (ID) ' + M.ipStr(i.bdr.rid) + ', Interface address ' + M.ipStr(i.bdr.ip));
+      }
+      lines.push('  Timer intervals configured, Hello ' + i.hello + ', Dead ' + i.dead + ', Wait ' + i.dead + ', Retransmit 5');
+      if (i.passive) lines.push('    No Hellos (Passive interface)');
+      lines.push('  Neighbor Count is ' + i.neighbors.length + ', Adjacent neighbor count is ' + i.neighbors.filter(x => x.full).length);
+      for (const x of i.neighbors.filter(x => x.full)) lines.push('    Adjacent with neighbor ' + ridOf(x.id) + (x.role === 'DR' ? '  (Designated Router)' : x.role === 'BDR' ? '  (Backup Designated Router)' : ''));
+      if (i.auth === 'md5') lines.push('  Cryptographic authentication enabled' + (dev.ifaces[n].ospfMd5Key ? '\n    Youngest key id is ' + dev.ifaces[n].ospfMd5Key.id : ''));
+      else if (i.auth === 'text') lines.push('  Simple password authentication enabled');
+      return lines.join('\n');
+    });
+    return ok(blocks.join('\n'));
+  }
+  if (q === 'ip ospf') {
+    const areas = [...O.areasOf(dev)].sort((x, y) => Number(x) - Number(y)), kinds = t => areas.filter(a => O.areaType(dev, a) === t).length;
+    const lines = [' Routing Process "ospf ' + o.processId + '" with ID ' + rid];
+    if (O.isABR(dev)) lines.push(' It is an area border router');
+    if (O.isASBR(dev)) {
+      lines.push(' It is an autonomous system boundary router', ' Redistributing External Routes from,');
+      for (const [src, cfg] of Object.entries(o.redistribute || {})) lines.push('    ' + src + (cfg.subnets ? ', includes subnets in redistribution' : ''));
+    }
+    lines.push(' Reference bandwidth unit is ' + (o.referenceBandwidth || 100) + ' mbps', ' Number of areas in this router is ' + areas.length + '. ' + kinds('normal') + ' normal ' + kinds('stub') + ' stub ' + kinds('nssa') + ' nssa');
+    for (const a of areas) {
+      const A = (o.areas || {})[a] || {}, t = O.areaType(dev, a);
+      lines.push('    Area ' + areaName(a), '        Number of interfaces in this area is ' + ospfIfaces().filter(n => O.normArea(dev.ifaces[n].ospf) === a).length);
+      if (t === 'stub') lines.push('        It is a stub area' + (A.noSummary ? ', no summary LSA in this area' : ''));
+      if (t === 'nssa') lines.push('        It is a NSSA area' + (A.noSummary ? ', no summary LSA in this area' : ''));
+      if (O.isABR(dev) && (t === 'stub' || (t === 'nssa' && A.noSummary))) lines.push('        Generates stub default route with cost ' + (A.defaultCost != null ? A.defaultCost : 1));
+      lines.push('        Area has ' + (A.auth === 'md5' ? 'message digest authentication' : A.auth === 'text' ? 'simple password authentication' : 'no authentication'));
+      for (const r of A.ranges || []) lines.push('        Area ranges are', '           ' + M.ipStr(r.dest) + '/' + r.mask + ' ' + (r.notAdvertise ? 'DoNotAdvertise' : 'Passive Advertise'));
+    }
+    return ok(lines.join('\n'));
+  }
+  if (q === 'ip ospf database') {
+    const db = O.database(net, devId), out = [header];
+    const sec = (title, cols, rows) => { out.push('                ' + title + '\n', cols, ...rows, ''); };
+    for (const A of db.areas) {
+      sec('Router Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Link count', A.routers.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + r.links));
+      if (A.networks.length) sec('Net Link States (Area ' + A.area + ')', 'Link ID         ADV Router', A.networks.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv)));
+      if (A.summaries.length) sec('Summary Net Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Metric', A.summaries.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + r.cost));
+      if (A.nssa.length) sec('Type-7 AS External Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Metric   Type', A.nssa.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + String(r.metric).padEnd(9) + 'N' + r.mtype));
+    }
+    if (db.external.length) sec('Type-5 AS External Link States', 'Link ID         ADV Router      Metric   Type', db.external.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + String(r.metric).padEnd(9) + 'E' + r.mtype));
+    out.push('(Simplified: the Age, Seq# and Checksum columns are not simulated.)');
+    return ok(out.join('\n'));
+  }
+  return undefined;
+}
+
 /* ---------- running-config fragments ---------- */
 function runConfigInterface(dev, name, p) {
   const out = [];
@@ -433,7 +760,18 @@ function runConfigInterface(dev, name, p) {
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
   }
   if (p.ip6 != null) out.push(' ipv6 address ' + p.ip6 + '/' + p.mask6);
+  if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
+  if (p.mtu != null) out.push(' ip mtu ' + p.mtu);
   if (p.ospfIface) out.push(' ip ospf ' + p.ospfIface.pid + ' area ' + p.ospfIface.area);
+  if (p.ospfNetwork) out.push(' ip ospf network ' + p.ospfNetwork);
+  if (p.ospfCost != null) out.push(' ip ospf cost ' + p.ospfCost);
+  if (p.ospfPriority != null) out.push(' ip ospf priority ' + p.ospfPriority);
+  if (p.ospfHello != null) out.push(' ip ospf hello-interval ' + p.ospfHello);
+  if (p.ospfDead != null) out.push(' ip ospf dead-interval ' + p.ospfDead);
+  if (p.ospfAuth) out.push(' ip ospf authentication' + (p.ospfAuth === 'md5' ? ' message-digest' : p.ospfAuth === 'null' ? ' null' : ''));
+  if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
+  if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
+  if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
 }
@@ -464,4 +802,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { globalConfig, interfaceConfig, routerBgp, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

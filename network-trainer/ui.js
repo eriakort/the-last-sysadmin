@@ -2261,7 +2261,7 @@ function renderAdvancedProtocolLab(kind) {
     title = 'OSPF · neighbor and route learning'; intro = 'Enable matching area 0 on the transit link, then advertise the branch LAN through the same OSPF process.';
     facts = '<div class="protocol-facts"><div><small>Router</small><b>r1 · 10.0.12.1</b></div><div><small>Adjacency</small><b>' + (neighbors.some(n => n.id === 'r2') ? 'FULL · r2' : 'No neighbor') + '</b></div><div><small>Learned prefix</small><b>' + (route ? '10.0.8.0/24 · OSPF' : 'Not learned') + '</b></div><div><small>End-to-end</small><b>' + (reach.ok ? 'HQ → branch reachable' : 'Not reachable') + '</b></div></div>';
     rows = [['r1 eth1','Area 0 enabled','Transit adjacency'],['r2 eth0','Area 0 enabled','Matching area forms the neighbor relationship'],['r2 eth1','Area 0 enabled','Branch LAN is included in advertisements']];
-    note = 'Observed from ospfNeighbors(), ospfLearned() and ping(). This teaching model uses a bounded single-area view; it does not simulate every OSPF packet or election.';
+    note = 'Observed from ospfNeighbors(), ospfLearned() and ping(). The model runs per-area SPF with costs, DR/BDR election, ABR summaries and externals; it does not simulate individual packets, LSA ageing or virtual links.';
     completed = !!(route && reach.ok && neighbors.some(n => n.id === 'r2'));
   } else if (kind === 'bgp') {
     const net = chapters.find(c => c.id === 'bgp-neighbor').build();

@@ -1415,6 +1415,309 @@
           ['r1', 'logging trap informational'], ['r1', 'end'], ['r1', 'write memory'],
           ['h1', 'ping ops_srv']
         ]
+      },
+      {
+        id: 'ccnp-ent-ospf-summary-stub',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Summarise a branch area and make it totally stubby',
+        story: 'Change request: the core router r3 carries every branch /24 and the small branch router r1 carries every core prefix and external route. Summarise branch area 1 at the ABR and shrink the branch table to a single default route.',
+        objective: 'On ABR r2, advertise area 1 into the backbone as 10.1.0.0/22 only (`area 1 range`), and make area 1 totally stubby (`area 1 stub no-summary` on r2, `area 1 stub` on r1). r3 must see only the /22; r1 must reach the core through an O*IA default.',
+        ticket: {
+          id: 'CCNP-ENT-021',
+          from: 'Routing Architecture · Change Request',
+          priority: 'P3',
+          symptom: 'show ip route on r3 lists 10.1.0.0/24 to 10.1.3.0/24 separately; r1 holds core prefixes and E2 routes it never needs.'
+        },
+        diagnose: {
+          q: 'Where must an OSPF inter-area summary for area 1 be configured?',
+          options: [
+            'On the ABR r2, with area 1 range, because only ABRs originate type-3 summaries',
+            'On r1, with summary-address, because it owns the branch subnets',
+            'On r3, with a static route to Null0'
+          ],
+          answer: 0,
+          because: 'Inter-area summaries are type-3 LSAs, and only an area border router originates them; summary-address is for external routes on an ASBR.'
+        },
+        console: 'r2',
+        hints: [
+          'Compare `show ip route ospf` on r3 and r1, and `show ip ospf database` on r2.',
+          'On r2 in `router ospf 1`: `area 1 range 10.1.0.0 255.255.252.0` and `area 1 stub no-summary`.',
+          'Every router in area 1 must agree on the stub flag: on r1, `router ospf 1` then `area 1 stub`. no-summary is only needed on the ABR.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '10.30.0.10', 24, '10.30.0.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', {
+                eth0: iface('10.1.0.1', 24, { ospf: '1' }), eth1: iface('10.0.12.1', 30, { ospf: '1' }),
+                Loopback1: iface('10.1.1.1', 24, { kind: 'loopback', ospf: '1', ospfNetwork: 'point-to-point' }),
+                Loopback2: iface('10.1.2.1', 24, { kind: 'loopback', ospf: '1', ospfNetwork: 'point-to-point' }),
+                Loopback3: iface('10.1.3.1', 24, { kind: 'loopback', ospf: '1', ospfNetwork: 'point-to-point' }) }),
+              ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '1' }] } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '1' }), eth1: iface('10.0.23.1', 30, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [], networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '1' }, { address: ip('10.0.23.0'), wildcard: ip('0.0.0.3'), area: '0' }] } },
+            r3: { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30, { ospf: '0' }), eth1: iface('10.30.0.1', 24, { ospf: '0' }), eth2: iface('192.168.3.1', 24) },
+                [{ dest: ip('172.16.0.0'), mask: 16, via: ip('192.168.3.10') }]),
+              ospf: { processId: 1, routerId: ip('3.3.3.3'), passiveInterfaces: ['eth1'], redistribute: { static: { subnets: true } },
+                networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.30.0.0'), wildcard: ip('0.0.0.255'), area: '0' }] } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/22', code: 'O IA' },
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.1.0/24', absent: true },
+          { type: 'route_selected', dev: 'r1', cidr: '0.0.0.0/0', code: 'O IA' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.30.0.0/24', absent: true },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
+          ['r2', 'area 1 range 10.1.0.0 255.255.252.0'], ['r2', 'area 1 stub no-summary'], ['r2', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 1'], ['r1', 'area 1 stub'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ospf-adjacency-triage',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Triage an OSPF adjacency with three stacked faults',
+        story: 'Incident: after a hardening change and a carrier MTU change, the WAN adjacency between r1 and r2 is gone. Three separate settings are wrong, and each one hides the next.',
+        objective: 'Restore a FULL adjacency between r1 and r2 on the WAN link: match the hello timers, match the MD5 key (keys are case-sensitive; the standard key is Bl0ckade), and clear the MTU mismatch. Then confirm h1 reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-022',
+          from: 'NOC · WAN Adjacency Down',
+          priority: 'P1',
+          symptom: 'show ip ospf neighbor on r1 is empty; the branch LAN 10.2.0.0/24 is missing from r1.'
+        },
+        diagnose: {
+          q: 'Once the timers and keys match, the neighbor appears but stays in EXSTART. What is the cause?',
+          options: [
+            'The interface MTUs differ, so the database description exchange is rejected',
+            'The routers use different OSPF process IDs',
+            'The DR election has not finished yet'
+          ],
+          answer: 0,
+          because: 'Hello packets do not check MTU, so the neighbor appears; the database description exchange does, so the routers stop in EXSTART/EXCHANGE.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ip ospf interface eth1` on both routers shows the timers and authentication; the device log names the current failure.',
+          'On r2 eth0: `no ip ospf hello-interval` and `ip ospf message-digest-key 1 md5 Bl0ckade`.',
+          'r1 eth1 runs `ip mtu 1400`; remove it (`no ip mtu`) or tell OSPF to ignore it on the smaller-MTU side (`ip ospf mtu-ignore`).'
+        ],
+        build: () => {
+          const wan = (a, extra) => iface(a, 30, { ospf: '0', ospfAuth: 'md5', ...extra });
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.2.0.10', 24, '10.2.0.1', { 443: 'https' }),
+              r1: { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: wan('10.0.12.1', { ospfMd5Key: { id: 1, key: 'Bl0ckade' }, mtu: 1400 }) }),
+                ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+              r2: { ...R('r2', 'router', { eth0: wan('10.0.12.2', { ospfMd5Key: { id: 1, key: 'bl0ckade' }, ospfHello: 5 }), eth1: iface('10.2.0.1', 24, { ospf: '0' }) }),
+                ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth1'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.2.0.0/24', code: 'O' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth0'],
+          ['r2', 'no ip ospf hello-interval'], ['r2', 'ip ospf message-digest-key 1 md5 Bl0ckade'], ['r2', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'interface eth1'], ['r1', 'no ip mtu'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ospf-reference-bandwidth',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Stop OSPF preferring the 100 Mbit/s backup link',
+        story: 'Capacity alert: traffic between the two sites runs over the 100 Mbit/s backup circuit r1–r3 instead of the gigabit path through r2. With the default 100 Mbit/s reference bandwidth, OSPF gives both link speeds a cost of 1.',
+        objective: 'Raise the OSPF reference bandwidth to 10 Gbit/s (`auto-cost reference-bandwidth 10000`) on r1, r2 and r3 so costs reflect link speed. Both directions must then use the gigabit path through r2.',
+        ticket: {
+          id: 'CCNP-ENT-023',
+          from: 'Capacity Management',
+          priority: 'P2',
+          symptom: 'show ip route ospf on r1 sends 10.3.0.0/24 via 10.0.13.2 (backup circuit) and the backup link is saturated.'
+        },
+        diagnose: {
+          q: 'Why do a gigabit link and a 100 Mbit/s link both have OSPF cost 1 here?',
+          options: [
+            'Cost is reference bandwidth divided by interface bandwidth, rounded down with a minimum of 1, and the default reference is 100 Mbit/s',
+            'OSPF ignores bandwidth and counts hops',
+            'The backup link has a lower router ID'
+          ],
+          answer: 0,
+          because: '100 Mbit/s ÷ 1000 Mbit/s rounds up to the minimum cost of 1, the same as 100 ÷ 100. A higher reference bandwidth separates them.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ip ospf interface brief` on r1 shows the cost of each link.',
+          'In `router ospf 1` on every router: `auto-cost reference-bandwidth 10000`.',
+          'Change it on all three routers: costs are set by the sending router, so the return path needs r3 changed too.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '10.3.0.10', 24, '10.3.0.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 30, { ospf: '0' }), eth1: iface('10.0.13.1', 30, { ospf: '0', bandwidth: 100000 }), eth2: iface('10.1.0.1', 24, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth2'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+            r3: { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30, { ospf: '0' }), eth1: iface('10.0.13.2', 30, { ospf: '0', bandwidth: 100000 }), eth2: iface('10.3.0.1', 24, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('3.3.3.3'), passiveInterfaces: ['eth2'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('r1', 'eth1', 'r3', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth2', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', via: '10.0.12.2' },
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/24', via: '10.0.23.1' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'router ospf 1'], ['r1', 'auto-cost reference-bandwidth 10000'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'], ['r2', 'auto-cost reference-bandwidth 10000'], ['r2', 'end'],
+          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'router ospf 1'], ['r3', 'auto-cost reference-bandwidth 10000'], ['r3', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-floating-static-backup',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Turn a backup static route into a floating static',
+        story: 'Billing alert: the metered LTE backup link r1–r2 is carrying all branch traffic. A static route meant as a backup was entered with the default administrative distance, so it beats the OSPF route over the fibre link.',
+        objective: 'On r1, keep the static route to 10.2.0.0/24 via the LTE next hop 10.0.99.2 but give it distance 250, so OSPF (110) is used while the fibre is up and the static takes over only when OSPF loses the route.',
+        ticket: {
+          id: 'CCNP-ENT-024',
+          from: 'Finance · LTE Overage',
+          priority: 'P2',
+          symptom: 'show ip route on r1 shows S 10.2.0.0/24 [1/0] via 10.0.99.2 although the OSPF adjacency over the fibre is FULL.'
+        },
+        diagnose: {
+          q: 'Why does the static route win although OSPF knows the same prefix?',
+          options: [
+            'For the same prefix the router installs the source with the lowest administrative distance: static 1 beats OSPF 110',
+            'Static routes always have a longer prefix',
+            'OSPF routes are only used when no static exists, whatever the distance'
+          ],
+          answer: 0,
+          because: 'Administrative distance decides between sources for the same prefix; a floating static has a distance higher than the protocol it backs up.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ip route` shows [distance/metric] for the installed route: the static (1) hides the OSPF route (110).',
+          'Remove the current route with `no ip route 10.2.0.0 255.255.255.0 10.0.99.2`.',
+          'Add it back with a distance: `ip route 10.2.0.0 255.255.255.0 10.0.99.2 250`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '10.2.0.10', 24, '10.2.0.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }), eth2: iface('10.0.99.1', 30) },
+                [{ dest: ip('10.2.0.0'), mask: 24, via: ip('10.0.99.2') }]),
+              ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.2.0.1', 24, { ospf: '0' }), eth2: iface('10.0.99.2', 30) },
+                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.99.1'), ad: 250 }]),
+              ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth1'], networks: [{ address: ip('10.2.0.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('r1', 'eth2', 'r2', 'eth2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '10.2.0.0/24', proto: 'ospf' },
+          { type: 'static_configured', dev: 'r1', cidr: '10.2.0.0/24', via: '10.0.99.2', minAd: 111 },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'no ip route 10.2.0.0 255.255.255.0 10.0.99.2'], ['r1', 'ip route 10.2.0.0 255.255.255.0 10.0.99.2 250'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ospf-nssa-partner',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Convert a stub area to NSSA for a partner connection',
+        story: 'Project: branch router r3 now connects a partner network and redistributes it into OSPF, but area 2 is a stub area. Stub areas cannot carry external routes, so headquarters never learns the partner network.',
+        objective: 'Make area 2 a not-so-stubby area on r2 and r3 so the partner network 192.168.50.0/24 reaches r1 as an external route, and have ABR r2 originate an NSSA default route into area 2.',
+        ticket: {
+          id: 'CCNP-ENT-025',
+          from: 'Partner Integration',
+          priority: 'P2',
+          symptom: 'r3 has `redistribute connected subnets`, yet show ip route on r1 has no 192.168.50.0/24.'
+        },
+        diagnose: {
+          q: 'Which LSA type carries the partner route inside an NSSA, and who turns it into a type-5 for the rest of the domain?',
+          options: [
+            'Type 7 inside the NSSA, translated to type 5 by the NSSA ABR',
+            'Type 3, originated by the ASBR',
+            'Type 5 everywhere; NSSA only changes the metric'
+          ],
+          answer: 0,
+          because: 'An NSSA blocks type-5 LSAs but lets its own ASBRs originate type-7 LSAs, which the ABR translates to type 5 for other areas.'
+        },
+        console: 'r3',
+        hints: [
+          '`show ip ospf` on r3 shows area 2 as a stub area; `show ip route` on r1 lacks the partner network.',
+          'On r2 and r3 in `router ospf 1`: `no area 2 stub` then `area 2 nssa`.',
+          'On ABR r2, `area 2 nssa default-information-originate` gives r3 an O*N2 default route.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            partner: SRV('partner', '192.168.50.10', 24, '192.168.50.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30, { ospf: '2' }) }),
+              ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [], areas: { 2: { type: 'stub' } },
+                networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.0.23.0'), wildcard: ip('0.0.0.3'), area: '2' }] } },
+            r3: { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30, { ospf: '2' }), eth1: iface('192.168.50.1', 24) }),
+              ospf: { processId: 1, routerId: ip('3.3.3.3'), passiveInterfaces: [], areas: { 2: { type: 'stub' } }, redistribute: { connected: { subnets: true } },
+                networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3'), area: '2' }] } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('partner', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '192.168.50.0/24', code: 'O E2' },
+          { type: 'route_selected', dev: 'r3', cidr: '0.0.0.0/0', code: 'O N2' },
+          { type: 'reachable', a: 'h1', b: 'partner' }
+        ],
+        solution: [
+          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'router ospf 1'], ['r3', 'no area 2 stub'], ['r3', 'area 2 nssa'], ['r3', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'], ['r2', 'no area 2 stub'], ['r2', 'area 2 nssa default-information-originate'], ['r2', 'end'],
+          ['h1', 'ping partner']
+        ]
       }
     ];
 

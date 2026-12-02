@@ -19,6 +19,8 @@ function evalCheck(net, s) {
     case 'resolves':       return C.resolves(net, s.dev, s.name, s.ip);
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
+    case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent });
+    case 'static_configured': return C.staticConfigured(net, s.dev, s.cidr, s.via, s.minAd);
     case 'hsrp_state':    return C.hsrpState(net, s.dev, s.iface, s.state);
     case 'vrrp_state':    return C.vrrpState(net, s.dev, s.iface, s.state);
     case 'etherchannel_up':return C.etherchannelUp(net, s.dev, s.group);

@@ -148,12 +148,12 @@ function ciscoRunConfig(dev) {
   }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
-  for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via));
+  for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : ''));
   if (dev.ospf && dev.ospf.processId != null) {
     lines.push('!', 'router ospf ' + dev.ospf.processId);
     if (dev.ospf.routerId != null) lines.push(' router-id ' + M.ipStr(dev.ospf.routerId));
     for (const n of dev.ospf.networks || []) lines.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
-    for (const name of dev.ospf.passiveInterfaces || []) lines.push(' passive-interface ' + name);
+    lines.push(...IOSCMD.runConfigOspf(dev));
   }
   lines.push(...IOSCMD.runConfigGlobal(dev));
   if (dev.dhcp && dev.dhcp.name) {
@@ -302,7 +302,7 @@ function ciscoShow(cli, words) {
     const connected = Object.entries(dev.ifaces || {}).filter(([,p]) => p.ip != null && p.up !== false)
       .map(([n,p]) => 'C    ' + M.ipStr(M.networkOf(p.ip,p.mask)) + '/' + p.mask + ' is directly connected, ' + n);
     const statics = (dev.routes || []).map(r => 'S    ' + (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' [1/0] via ' + M.ipStr(r.via));
-    const ospf = M.ospfLearned(cli.net, cli.cur).map(r => 'O    ' + M.ipStr(r.dest) + '/' + r.mask + ' [110/' + (r.hops || 1) + '] via ' + M.ipStr(r.via) + ', OSPF');
+    const ospf = M.ospfLearned(cli.net, cli.cur).map(r => 'O    ' + M.ipStr(r.dest) + '/' + r.mask + ' [110/' + r.metric + '] via ' + M.ipStr(r.via) + ', OSPF');
     const bgp = M.bgpLearned(cli.net, cli.cur).map(r => 'B    ' + M.ipStr(r.dest) + '/' + r.mask + ' [20/0] via ' + M.ipStr(r.via) + ', BGP');
     return ok('Codes: C - connected, S - static, O - OSPF, B - BGP\n' + (connected.concat(statics, ospf, bgp).join('\n') || '% No routes'));
   }
@@ -1371,17 +1371,21 @@ function runCiscoMode(cli, line) {
       if (dev.ospf && dev.ospf.processId === Number(words[3])) { delete dev.ospf; applyOspfNetworks(dev); return ok(''); }
       return err('% OSPF process not found');
     }
-    if (words[0] === 'ip' && words[1] === 'route' && words.length === 5) {
+    if (words[0] === 'ip' && words[1] === 'route' && (words.length === 5 || (words.length === 6 && /^\d+$/.test(words[5])))) {
       if (!['router','firewall'].includes(dev.kind)) return err('% Static routes can only be configured on routers/firewalls');
       const dest = parseIPv4(words[2]), prefix = ciscoMaskPrefix(words[3]), via = parseIPv4(words[4]);
       if (dest == null || prefix == null || via == null) return err('% Invalid static route address or mask');
+      const ad = words.length === 6 ? Number(words[5]) : null;
+      if (ad != null && (ad < 1 || ad > 255)) return err('% Administrative distance must be 1-255');
       const gwIf = M.directIface(dev,via);
       if (!gwIf || dev.ifaces[gwIf].up === false || Object.values(dev.ifaces).some(p=>p.ip===via)) return err('% Next hop must be another address on an active connected subnet');
       const network = M.networkOf(dest,prefix);
       // IOS keeps every next hop for a prefix (equal-cost paths); a wrong route
       // must be removed explicitly with `no ip route`.
       dev.routes = dev.routes || [];
-      if (!dev.routes.some(r => r.dest === network && r.mask === prefix && r.via === via)) dev.routes.push({dest:network,mask:prefix,via});
+      const existing = dev.routes.find(r => r.dest === network && r.mask === prefix && r.via === via);
+      if (existing) { if (ad == null) delete existing.ad; else existing.ad = ad; }
+      else dev.routes.push(ad == null ? {dest:network,mask:prefix,via} : {dest:network,mask:prefix,via,ad});
       return ok('');
     }
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'route' && (words.length === 5 || words.length === 6)) {
@@ -1396,6 +1400,7 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'router-ospf') {
     dev.ospf = dev.ospf || { processId: cli.iosOspf, networks: [], passiveInterfaces: [] };
     dev.ospf.networks = dev.ospf.networks || []; dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces || [];
+    { const r = IOSCMD.routerOspf(ctx); if (r) return r; }
     if (words[0] === 'router-id' && words.length === 2) {
       const id = parseIPv4(words[1]); if (id == null || id === 0) return err('% Invalid OSPF router ID');
       dev.ospf.routerId = id; return ok('');
@@ -1412,15 +1417,7 @@ function runCiscoMode(cli, line) {
       dev.ospf.networks = dev.ospf.networks.filter(n => !(n.address === address && n.wildcard === wildcard && n.area === area));
       applyOspfNetworks(dev); return ok('');
     }
-    if (words[0] === 'passive-interface' && words.length === 2) {
-      const name = ciscoIface(dev, words[1]); if (!name) return err('% Invalid interface');
-      if (!dev.ospf.passiveInterfaces.includes(name)) dev.ospf.passiveInterfaces.push(name); return ok('');
-    }
-    if (words[0] === 'no' && words[1] === 'passive-interface' && words.length === 3) {
-      const name = ciscoIface(dev, words[2]); if (!name) return err('% Invalid interface');
-      dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces.filter(x => x !== name); return ok('');
-    }
-    return err('% Use router-id, network <address> <wildcard> area <area-id>, or passive-interface <interface>');
+    return err('% Use router-id, network, passive-interface, area, redistribute, default-information originate, auto-cost reference-bandwidth or distance');
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
@@ -1630,11 +1627,28 @@ const HELP_SECTIONS = [
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
   ]},
   { h: 'ROUTING', items: [
-    ['ip route <net> <mask> <next-hop>', 'Add a static route (0.0.0.0 0.0.0.0 for default)', ['router']],
+    ['ip route <net> <mask> <next-hop> [distance]', 'Add a static route; a distance above 110 makes it a floating backup', ['router']],
     ['router ospf <process-id>', 'Enter OSPF configuration', ['router']],
     ['network <net> <wildcard> area <id>', 'Enable OSPF on matching interfaces', ['router']],
     ['ip ospf <process-id> area <id>', 'Enable OSPF on this interface (interface mode)', ['router']],
-    ['router-id <id> / passive-interface <if>', 'Set the OSPF router ID or silence an interface', ['router']],
+    ['router-id <id> / passive-interface <if>|default', 'Set the OSPF router ID or silence interfaces', ['router']],
+    ['interface loopback <n>', 'Create a loopback interface (router ID, stable /32)', ['router']],
+    ['area <id> stub [no-summary]', 'Stub or totally stubby area (router ospf)', ['router']],
+    ['area <id> nssa [no-summary] [default-information-originate]', 'Not-so-stubby area (router ospf)', ['router']],
+    ['area <id> range <net> <mask> [not-advertise]', 'Summarise an area at the ABR (router ospf)', ['router']],
+    ['area <id> authentication [message-digest]', 'Require authentication in an area (router ospf)', ['router']],
+    ['area <id> default-cost <n>', 'Cost of the default route an ABR sends into a stub area', ['router']],
+    ['redistribute static|connected [subnets] [metric <n>] [metric-type 1|2]', 'Inject external routes into OSPF', ['router']],
+    ['default-information originate [always] [metric <n>] [metric-type 1|2]', 'Advertise a default route into OSPF', ['router']],
+    ['auto-cost reference-bandwidth <mbps>', 'Change the bandwidth OSPF costs are derived from', ['router']],
+    ['distance <1-255>', 'Change the OSPF administrative distance (router ospf)', ['router']],
+    ['ip ospf cost <n> / bandwidth <kbps>', 'Set an interface cost directly or through bandwidth', ['router']],
+    ['ip ospf network point-to-point|broadcast', 'Set the OSPF network type (interface mode)', ['router']],
+    ['ip ospf priority <0-255>', 'DR election priority; 0 never becomes DR (interface mode)', ['router']],
+    ['ip ospf hello-interval <s> / dead-interval <s>', 'OSPF timers; both sides must match (interface mode)', ['router']],
+    ['ip ospf authentication [message-digest|null]', 'Interface authentication type (interface mode)', ['router']],
+    ['ip ospf message-digest-key <id> md5 <key>', 'MD5 key; must match the neighbor (interface mode)', ['router']],
+    ['ip mtu <bytes> / ip ospf mtu-ignore', 'Interface MTU and the OSPF MTU check (interface mode)', ['router']],
     ['router bgp <asn>', 'Enter BGP configuration', ['router']],
     ['neighbor <ip> remote-as <asn>', 'Define a BGP peer', ['router']],
     ['network <net> mask <mask>', 'Advertise a prefix into BGP', ['router']],
@@ -1642,7 +1656,11 @@ const HELP_SECTIONS = [
     ['ip prefix-list <name> seq <n> permit|deny <net>/<len>', 'Define a prefix-list (ge/le optional)', ['router']],
     ['show ip route', 'Display the routing table', ['router']],
     ['show ip protocols', 'Review active routing protocols', ['router']],
-    ['show ip ospf neighbor', 'Check OSPF adjacencies', ['router']],
+    ['show ip ospf neighbor', 'Check OSPF adjacencies, states and DR/BDR roles', ['router']],
+    ['show ip ospf interface [brief] [<if>]', 'OSPF cost, network type, timers, DR and authentication per interface', ['router']],
+    ['show ip ospf', 'OSPF process: router ID, ABR/ASBR role, area types', ['router']],
+    ['show ip ospf database', 'Router, network, summary and external LSAs', ['router']],
+    ['show ip route ospf|static|connected', 'Routing table filtered by source', ['router']],
     ['show ip bgp / show ip bgp summary', 'Review BGP routes and peers', ['router']],
     ['show ip prefix-list', 'List prefix-list entries', ['router']],
     ['ip route', 'Display the routing table', ['host', 'server', 'firewall']],
@@ -2363,13 +2381,13 @@ function routeLabel(net, cur, r) {
 // Manual pages for IOS gear. Linux devices use MAN below; each dialect sees only its own.
 const IOS_ONLY_MAN = ['access-list', 'spanning-tree', 'vlan', 'mac'];
 const IOS_MAN = {
-  ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>>   static route (0.0.0.0 0.0.0.0 for default)\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)',
-  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>\n  Verify with show ip protocols, show ip ospf neighbor, show ip bgp summary, show ip route.',
-  interface: 'interface <name> — configure a port, SVI or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
+  ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>> [distance]   static route; distance > 110 = floating backup\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)\n  ip ospf cost|priority|network|hello-interval|dead-interval|authentication|message-digest-key|mtu-ignore (interface)\n  ip mtu <bytes> (interface)',
+  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface <if>|default,\n                        area <id> stub|nssa|range|authentication|default-cost,\n                        redistribute static|connected, default-information originate,\n                        auto-cost reference-bandwidth <mbps>, distance <n>\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>\n  Verify with show ip protocols, show ip ospf [neighbor|interface|database], show ip bgp summary, show ip route.',
+  interface: 'interface <name> — configure a port, SVI, Loopback<n> or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
   crypto: 'crypto — VPN authentication (configure terminal).\n  crypto isakmp key <key> address <peer>     pre-shared key for a tunnel peer\n  crypto pki trustpoint <ca>                 define a CA (then enrollment terminal, exit)\n  crypto pki authenticate <ca>               trust that CA\'s certificate\n  Verify with show crypto isakmp sa and show crypto pki trustpoints.',
   ipv6: 'ipv6 — IPv6 on IOS.\n  ipv6 unicast-routing                       let the router forward IPv6\n  ipv6 address <addr>/<len>                  (interface mode)\n  ipv6 route <prefix>/<len> <next-hop>       static IPv6 route\n  Verify with show ipv6 interface brief and show ipv6 route.',
   'access-list': 'access-list — numbered ACLs (configure terminal).\n  access-list <1-99> permit|deny <net> <wildcard>|host <ip>|any        standard (sources; used by NAT)\n  access-list <100-199> permit|deny <proto> <src> <dst> [eq <port>]   extended\n  ip access-list extended <name> for named ACLs; apply with ip access-group <acl> in|out.',
-  show: 'show — IOS verification commands, e.g. show ip interface brief, show ip route, show ip protocols,\n  show ip ospf neighbor, show ip bgp summary, show ip nat translations, show ipv6 route,\n  show crypto isakmp sa, show vlan brief, show interfaces trunk, show spanning-tree, show running-config.',
+  show: 'show — IOS verification commands, e.g. show ip interface brief, show ip route, show ip protocols,\n  show ip ospf [neighbor|interface [brief]|database], show ip route ospf, show ip bgp summary, show ip nat translations, show ipv6 route,\n  show crypto isakmp sa, show vlan brief, show interfaces trunk, show spanning-tree, show running-config.',
   'spanning-tree': 'spanning-tree vlan <id> priority <0-61440, step 4096> — set the bridge priority (configure terminal).\n  The lowest bridge ID becomes root. Verify with show spanning-tree vlan <id>.',
   vlan: 'vlan <id> — create a VLAN (configure terminal), then name <text>.\n  Assign ports with interface <port>, switchport mode access, switchport access vlan <id>.'
 };
