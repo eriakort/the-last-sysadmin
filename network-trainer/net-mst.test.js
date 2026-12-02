@@ -63,7 +63,7 @@ test('priority rules and routers', () => {
   const c = lab();
   c.on('sw1'); c.run('enable'); c.run('configure terminal');
   has(c.run('spanning-tree mst 1 priority 5000').out, 'increments of 4096', 'priority step');
-  has(c.run('spanning-tree mst 1 cost 10').out, 'not simulated', 'costs refused');
+  has(c.run('spanning-tree mst 1 cost 10').out, 'is an interface command', 'port cost belongs on the interface');
   const net = { devices: { r: { id: 'r', kind: 'router', ifaces: {}, routes: [] } }, links: [] };
   const r = makeCLI(net, 'r'); r.run('enable'); r.run('configure terminal');
   eq(r.run('spanning-tree mst configuration').code, 1, 'routers have no spanning tree');

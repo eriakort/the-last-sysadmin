@@ -223,6 +223,11 @@ function stpRoot(net, switchId, vlan, expectedRoot) {
   const ok = !!(state && state.root === expectedRoot);
   return { ok, reason: ok ? expectedRoot + ' is root bridge for VLAN ' + vlan : (state ? state.root + ' is root for VLAN ' + vlan + ', expected ' + expectedRoot : switchId + ' has no active STP instance for VLAN ' + vlan) };
 }
+function stpRootPort(net, switchId, vlan, port) {
+  const st = M.spanningTree(net, vlan).switches[switchId];
+  const ok = !!(st && st.rootPort === port);
+  return { ok, reason: !st ? switchId + ' has no active STP instance for VLAN ' + vlan : ok ? switchId + ' uses ' + port + ' as root port for VLAN ' + vlan + ' (cost ' + st.cost + ')' : switchId + ' uses ' + (st.rootPort || 'no root port') + ' for VLAN ' + vlan + ', expected ' + port };
+}
 function dhcpLease(net, devId, ifaceName, cidrStr) {
   const host = net.devices[devId], iface = host && host.ifaces[ifaceName];
   if (!iface || iface.ip == null) return { ok: false, reason: devId + '/' + ifaceName + ' has no DHCP address' };
@@ -271,4 +276,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

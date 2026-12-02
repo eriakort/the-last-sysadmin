@@ -80,8 +80,12 @@ function switchIngressVlan(port, taggedVlan) {
   const vlan = switchAccessVlan(port);
   return taggedVlan == null ? vlan : null;
 }
-// Deterministic per-VLAN spanning tree. Lowest bridge priority wins; device ID
-// breaks ties. A breadth-first tree gives one root port per non-root switch.
+// Deterministic per-VLAN spanning tree (802.1D election). Lowest bridge ID
+// (priority, then device ID in place of the MAC) is root; each switch's root
+// port has the lowest root path cost, then sender bridge ID, sender port ID
+// (port priority, port number) and own port ID; on each link the end with the
+// superior BPDU is designated and the other end, if not a root port, blocks.
+// Not modelled: timers, convergence, BPDU ageing.
 // MST: VLANs map to instances (unmapped VLANs are instance 0, the IST).
 const isMst = dev => !!dev && (dev.stp || {}).mode === 'mst';
 function mstInstanceOf(dev, vlan) {
@@ -106,6 +110,38 @@ function bridgeCompare(net, vlan, a, b, prio) {
   const pa = prio ? prio[a] : stpPriority(net.devices[a], vlan), pb = prio ? prio[b] : stpPriority(net.devices[b], vlan);
   return pa - pb || String(a).localeCompare(String(b));
 }
+// Port cost: a configured cost (per VLAN, per MST instance or for the port),
+// else the default for the port speed (Mbit/s, default 1000): the short
+// method (PVST default) or the long method (MST always, or
+// spanning-tree pathcost method long). A bundle's speed is the sum of its
+// live members.
+// Short-method values for 2-9 Gbit/s bundles are an approximation (3).
+const STP_SHORT = [[10000, 2], [2000, 3], [1000, 4], [100, 19], [10, 100]];
+function stpDefaultCost(speed, long) {
+  if (long) return Math.max(1, Math.round(20000000 / speed));
+  for (const [s, c] of STP_SHORT) if (speed >= s) return c;
+  return 100;
+}
+function stpPortSpeed(net, devId, port) {
+  const dev = net.devices[devId], p = dev.ifaces[port];
+  if (p.channelGroup == null) return Number(p.speed) || 1000;
+  const live = Object.entries(dev.ifaces).filter(([n, x]) => x.channelGroup === p.channelGroup && x.up !== false && ifaceUp(net, devId, n));
+  return live.reduce((n, [, x]) => n + (Number(x.speed) || 1000), 0) || 1000;
+}
+function stpPortCost(net, devId, port, vlan, region) {
+  const dev = net.devices[devId], p = dev.ifaces[port], mst = isMst(dev), inst = mst ? (region ? mstInstanceOf(dev, vlan) : 0) : null;
+  if (mst && p.mstCost && p.mstCost[inst] != null) return p.mstCost[inst];
+  if (!mst && p.stpVlanCost && p.stpVlanCost[vlan] != null) return p.stpVlanCost[vlan];
+  if (p.stpCost != null) return p.stpCost;
+  return stpDefaultCost(stpPortSpeed(net, devId, port), mst || (dev.stp || {}).pathcost === 'long');
+}
+function stpPortPriority(dev, port, vlan, region) {
+  const p = dev.ifaces[port], mst = isMst(dev), inst = mst ? (region ? mstInstanceOf(dev, vlan) : 0) : null;
+  if (mst && p.mstPortPriority && p.mstPortPriority[inst] != null) return p.mstPortPriority[inst];
+  if (!mst && p.stpVlanPortPriority && p.stpVlanPortPriority[vlan] != null) return p.stpVlanPortPriority[vlan];
+  return p.stpPortPriority != null ? p.stpPortPriority : 128;
+}
+const stpPortNumber = (dev, port) => Object.keys(dev.ifaces).indexOf(port) + 1;
 /* ---------- LACP / EtherChannel link aggregation ----------
  * Member ports carry `channelGroup`. A bundle between two switches contributes a
  * single logical link: its deterministic active member link forwards, standby
@@ -204,9 +240,9 @@ function stpCompute(net, vlan, excluded) {
   });
   for (const id of ids) adj[id].sort((x,y) => String(x.id).localeCompare(String(y.id)) || x.port.localeCompare(y.port));
   const info = Object.fromEntries(ids.map(id => [id, {
-    root: null, distance: Infinity, priority: stpPriority(net.devices[id], vlan), ports: {}
+    root: null, distance: Infinity, cost: Infinity, rootPort: null, priority: stpPriority(net.devices[id], vlan), ports: {}
   }]));
-  const visited = new Set(), treeEdges = new Set(), parent = {};
+  const visited = new Set();
   for (const start of ids) {
     if (visited.has(start)) continue;
     const component = [], queue = [start]; visited.add(start);
@@ -215,31 +251,46 @@ function stpCompute(net, vlan, excluded) {
       for (const e of adj[id]) if (!visited.has(e.id)) { visited.add(e.id); queue.push(e.id); }
     }
     const prio = componentPriorities(net, vlan, component);
-    for (const id of component) { info[id].priority = prio[id]; info[id].prio = prio; info[id].region = component.every(x => isMst(net.devices[x])) && new Set(component.map(x => mstRegionKey(net.devices[x]))).size === 1; }
+    const region = component.every(x => isMst(net.devices[x])) && new Set(component.map(x => mstRegionKey(net.devices[x]))).size === 1;
+    for (const id of component) { info[id].priority = prio[id]; info[id].prio = prio; info[id].region = region; }
     const root = component.slice().sort((a,b)=>bridgeCompare(net,vlan,a,b,prio))[0];
-    const bfs = [root]; info[root].root = root; info[root].distance = 0;
-    const treeSeen = new Set([root]);
-    while (bfs.length) {
-      const id = bfs.shift();
-      for (const e of adj[id]) {
-        if (treeSeen.has(e.id)) continue;
-        treeSeen.add(e.id); bfs.push(e.id); parent[e.id] = { id, edge: e.index };
-        treeEdges.add(e.index); info[e.id].root = root; info[e.id].distance = info[id].distance + 1;
+    // Root path cost: Dijkstra over port costs (the cost of the port that receives the BPDU).
+    const cost = { [root]: 0 }, hops = { [root]: 0 }, done = new Set();
+    for (;;) {
+      let cur = null;
+      for (const id of component) if (!done.has(id) && cost[id] != null && (cur == null || cost[id] < cost[cur] || (cost[id] === cost[cur] && bridgeCompare(net, vlan, id, cur, prio) < 0))) cur = id;
+      if (cur == null) break;
+      done.add(cur);
+      for (const e of adj[cur]) {
+        const c = cost[cur] + stpPortCost(net, e.id, e.peerPort, vlan, region);
+        if (cost[e.id] == null || c < cost[e.id]) { cost[e.id] = c; hops[e.id] = hops[cur] + 1; }
       }
     }
-  }
-  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
-    const e = edges[edgeIndex], ia = info[e.a], ib = info[e.b];
-    let ra, rb;
-    if (treeEdges.has(edgeIndex)) {
-      if (parent[e.a] && parent[e.a].edge === edgeIndex) { ra = 'root'; rb = 'designated'; }
-      else { ra = 'designated'; rb = 'root'; }
-    } else {
-      const aWins = ia.distance < ib.distance || (ia.distance === ib.distance && bridgeCompare(net,vlan,e.a,e.b,ia.prio) < 0);
-      ra = aWins ? 'designated' : 'alternate'; rb = aWins ? 'alternate' : 'designated';
+    const portId = (id, port) => [stpPortPriority(net.devices[id], port, vlan, region), stpPortNumber(net.devices[id], port)];
+    const vcmp = (x, y) => { for (let i = 0; i < x.length; i++) { const d = typeof x[i] === 'string' ? x[i].localeCompare(y[i]) : x[i] - y[i]; if (d) return d; } return 0; };
+    // Root port: lowest (root path cost, sender bridge ID, sender port ID, own port ID).
+    for (const id of component) {
+      info[id].root = root; info[id].cost = cost[id]; info[id].distance = hops[id];
+      if (id === root) continue;
+      let best = null;
+      for (const e of adj[id]) {
+        const v = [cost[e.id] + stpPortCost(net, id, e.port, vlan, region), prio[e.id], e.id, ...portId(e.id, e.peerPort), ...portId(id, e.port)];
+        if (!best || vcmp(v, best.v) < 0) best = { v, e };
+      }
+      info[id].rootPort = best && best.e.port;
     }
-    info[e.a].ports[e.ap] = { role: ra, state: ra === 'alternate' ? 'blocking' : 'forwarding', neighbor: e.b, peerPort: e.bp };
-    info[e.b].ports[e.bp] = { role: rb, state: rb === 'alternate' ? 'blocking' : 'forwarding', neighbor: e.a, peerPort: e.ap };
+  }
+  // Designated port per link: the end whose BPDU is superior (root path cost, bridge ID, port ID).
+  for (const e of edges) {
+    const ia = info[e.a], ib = info[e.b], pa = ia.prio || {}, pr = (id, port) => [stpPortPriority(net.devices[id], port, vlan, ia.region), stpPortNumber(net.devices[id], port)];
+    const va = [ia.cost, pa[e.a], e.a, ...pr(e.a, e.ap)], vb = [ib.cost, pa[e.b], e.b, ...pr(e.b, e.bp)];
+    let aDesig = false;
+    for (let i = 0; i < va.length; i++) { const d = typeof va[i] === 'string' ? va[i].localeCompare(vb[i]) : va[i] - vb[i]; if (d) { aDesig = d < 0; break; } }
+    const role = (id, port, desig) => desig ? 'designated' : info[id].rootPort === port ? 'root' : 'alternate';
+    const ra = role(e.a, e.ap, aDesig), rb = role(e.b, e.bp, !aDesig);
+    const cA = stpPortCost(net, e.a, e.ap, vlan, ia.region), cB = stpPortCost(net, e.b, e.bp, vlan, ib.region);
+    info[e.a].ports[e.ap] = { role: ra, state: ra === 'alternate' ? 'blocking' : 'forwarding', neighbor: e.b, peerPort: e.bp, cost: cA, prio: pr(e.a, e.ap)[0], num: pr(e.a, e.ap)[1] };
+    info[e.b].ports[e.bp] = { role: rb, state: rb === 'alternate' ? 'blocking' : 'forwarding', neighbor: e.a, peerPort: e.ap, cost: cB, prio: pr(e.b, e.bp)[0], num: pr(e.b, e.bp)[1] };
   }
   for (const id of ids) {
     for (const [port, p] of Object.entries(net.devices[id].ifaces || {})) {
@@ -1433,7 +1484,7 @@ function packetJourney(net, srcDev, destination, opts = {}) {
 }
 
 module.exports = {
-  isMst, mstInstanceOf, mstRegionKey,
+  isMst, mstInstanceOf, mstRegionKey, stpPortCost, stpDefaultCost,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
   ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, deviceOwning6, directIface6, ownsIp6,
   neighbor, l2Domain, arpResolve, switchAccessVlan, switchNativeVlan, switchPortAllowsVlan, switchVlanExists, spanningTree, switchMacTable, stableMac, learnMacOnSegment, ownsIp, directIface, routeLookup, routeLookupReachable, deviceOwning,

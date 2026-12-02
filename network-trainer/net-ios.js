@@ -2298,11 +2298,11 @@ function runConfigServices(dev) {
 /* ---------- switching: L3 switching, DTP, STP features, CDP/LLDP, SPAN ---------- */
 const iosGear = dev => dev.kind === 'router' || dev.kind === 'switch' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
 /* ---------- MST (802.1s) ---------- */
-function vlanListArg(text) {
+function vlanListArg(text, min = 1) {
   const out = [];
   for (const part of String(text || '').split(',')) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim()); if (!m) return null;
-    const lo = Number(m[1]), hi = Number(m[2] || m[1]); if (lo < 1 || hi > 4094 || lo > hi) return null;
+    const lo = Number(m[1]), hi = Number(m[2] || m[1]); if (lo < min || hi > 4094 || lo > hi) return null;
     for (let v = lo; v <= hi; v++) out.push(v);
   }
   return out.length ? out : null;
@@ -2321,19 +2321,18 @@ function mstGlobal(c) {
     cli.iosMstPending = { name: m.name || '', revision: m.revision || 0, instances: JSON.parse(JSON.stringify(m.instances || {})) };
     cli.iosMode = 'mst-cfg'; return ok('');
   }
-  const inst = num(a[2], 0, 4094);
-  if (inst == null) return err('% Use spanning-tree mst configuration | spanning-tree mst <instance> priority <n> | root primary|secondary');
+  const insts = vlanListArg(a[2], 0);
+  if (!insts) return err('% Use spanning-tree mst configuration | spanning-tree mst <instance-list> priority <n> | root primary|secondary');
   dev.mst = dev.mst || {}; dev.mst.priorities = dev.mst.priorities || {};
+  const setAll = v => { for (const i of insts) { if (v == null) delete dev.mst.priorities[i]; else dev.mst.priorities[i] = v; } return ok(''); };
   if (a[3] === 'priority') {
-    if (neg) { delete dev.mst.priorities[inst]; return ok(''); }
+    if (neg) return setAll(null);
     const p = num(a[4], 0, 61440); if (p == null || p % 4096 || a.length !== 5) return err('% Bridge Priority must be in increments of 4096. Allowed values are: 0 4096 8192 ... 57344 61440');
-    dev.mst.priorities[inst] = p; return ok('');
+    return setAll(p);
   }
-  if (a[3] === 'root' && ['primary', 'secondary'].includes(a[4]) && a.length === 5) {
-    if (neg) { delete dev.mst.priorities[inst]; return ok(''); }
-    dev.mst.priorities[inst] = a[4] === 'primary' ? 24576 : 28672; return ok('');
-  }
-  if (['cost', 'port-priority', 'hello-time', 'forward-time', 'max-age', 'max-hops'].includes(a[3])) return err('% MST timers and port costs are not simulated (the tree is chosen by bridge priority and hop count)');
+  if (a[3] === 'root' && ['primary', 'secondary'].includes(a[4]) && a.length === 5) return setAll(neg ? null : a[4] === 'primary' ? 24576 : 28672);
+  if (['cost', 'port-priority'].includes(a[3])) return err('% spanning-tree mst <instance> ' + a[3] + ' is an interface command');
+  if (['hello-time', 'forward-time', 'max-age', 'max-hops'].includes(a[3])) return err('% MST timers are not simulated');
   return err('% Use spanning-tree mst <instance> priority <n> | root primary | root secondary');
 }
 function mstMode(c) {
@@ -2377,11 +2376,11 @@ function showMst(net, devId, dev, q) {
       const v = i === 0 ? ([1].concat(dev.vlans || []).find(x => M.mstInstanceOf(dev, x) === 0) || 1) : vlans[0];
       const t = M.spanningTree(net, v), st = t.switches[devId];
       if (!st) return '##### MST' + i + '    vlans mapped:   ' + (vlans ? vlanListText(vlans) : '-') + '\n(no active VLANs in this instance on this switch)';
-      const rows = Object.entries(st.ports).filter(([p]) => !dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p, x]) => p.padEnd(17) + ({ root: 'Root', designated: 'Desg', alternate: 'Altn' }[x.role] || 'Desg').padEnd(5) + (x.state === 'blocking' ? 'BLK' : 'FWD').padEnd(4) + (x.neighbor ? '' : ''));
+      const rows = Object.entries(st.ports).filter(([p]) => !dev.ifaces[p].kind && !dev.ifaces[p].routed && st.ports[p].neighbor).map(([p, x]) => p.padEnd(17) + ({ root: 'Root', designated: 'Desg', alternate: 'Altn' }[x.role] || 'Desg').padEnd(5) + (x.state === 'blocking' ? 'BLK' : 'FWD').padEnd(4) + String(x.cost).padEnd(10) + x.prio + '.' + x.num);
       return '##### MST' + i + '    vlans mapped:   ' + (i === 0 ? vlanListText(Array.from({ length: 4094 }, (_, k) => k + 1).filter(x => M.mstInstanceOf(dev, x) === 0)) : vlanListText(vlans)) +
-        '\nBridge        address ' + devId + '  priority      ' + st.priority + ' (' + st.priority + ' sysid ' + i + ')' + (st.root === devId ? '\nRoot          this switch for ' + (i === 0 ? 'the CIST' : 'MST' + i) : '\nRoot          address ' + st.root + '  priority      ' + t.switches[st.root].priority) +
+        '\nBridge        address ' + devId + '  priority      ' + st.priority + ' (' + st.priority + ' sysid ' + i + ')' + (st.root === devId ? '\nRoot          this switch for ' + (i === 0 ? 'the CIST' : 'MST' + i) : '\nRoot          address ' + st.root + '  priority      ' + t.switches[st.root].priority + '\n              port    ' + st.rootPort + '  cost          ' + st.cost) +
         (st.region ? '' : '\n(region boundary: not every switch on this tree is in the same MST region; MST switches follow the CIST)') +
-        '\n\nInterface        Role Sts\n---------------- ---- ---\n' + rows.join('\n');
+        '\n\nInterface        Role Sts Cost      Prio.Nbr\n---------------- ---- --- --------- --------\n' + rows.join('\n');
     }).join('\n\n'));
   }
   return null;
@@ -2410,6 +2409,13 @@ function switchGlobal(c) {
     if (neg) { if (!dev.ifaces[name]) return err('% Interface ' + name + ' not found'); delete dev.ifaces[name]; return ok(''); }
     if (!dev.ifaces[name]) dev.ifaces[name] = { kind: 'svi', vlan: id, up: false };
     cli.iosIface = name; cli.iosMode = 'interface'; return ok('');
+  }
+  if (a[0] === 'spanning-tree' && a[1] === 'pathcost' && a[2] === 'method') {
+    dev.stp = dev.stp || {};
+    if (neg) { delete dev.stp.pathcost; return ok(''); }
+    if (!['long', 'short'].includes(a[3]) || a.length !== 4) return err('% Use spanning-tree pathcost method long | short');
+    if (a[3] === 'short') delete dev.stp.pathcost; else dev.stp.pathcost = 'long';
+    return ok('');
   }
   if (a[0] === 'spanning-tree' && a[1] === 'mode') {
     if (neg) { dev.stp = dev.stp || {}; delete dev.stp.mode; return ok(''); }
@@ -2494,6 +2500,30 @@ function switchInterface(c, p, neg, a) {
     if (neg) { delete p.bpduGuard; return ok(''); }
     if (!['enable', 'disable'].includes(a[2]) || a.length !== 3) return err('% Use spanning-tree bpduguard enable | disable');
     p.bpduGuard = a[2] === 'enable'; return ok('');
+  }
+  if (a[0] === 'spanning-tree' && (a.includes('cost') || a.includes('port-priority')) && ['cost', 'port-priority', 'vlan', 'mst'].includes(a[1])) {
+    const scoped = a[1] === 'vlan' || a[1] === 'mst', what = scoped ? a[3] : a[1], val = scoped ? a[4] : a[2], len = scoped ? 5 : 3;
+    const insts = a[1] === 'vlan' ? vlanListArg(a[2]) : a[1] === 'mst' ? vlanListArg(a[2], 0) : null;
+    if (scoped && !insts) return err('% Use spanning-tree ' + a[1] + ' <' + (a[1] === 'vlan' ? 'vlan' : 'instance') + '-list> ' + (what || 'cost') + ' <value>');
+    if (!['cost', 'port-priority'].includes(what) || (!neg && a.length !== len)) return err('% Use spanning-tree [vlan <list> | mst <list>] cost <1-200000000> | port-priority <0-240>');
+    let v = null;
+    if (!neg) {
+      v = what === 'cost' ? num(val, 1, 200000000) : num(val, 0, 240);
+      if (v == null) return err(what === 'cost' ? '% Cost must be 1-200000000' : '% Port Priority must be 0-240');
+      if (what === 'port-priority' && v % 16) return err('% Port Priority in increments of 16 is required\n  Allowed values are:\n  0   16  32  48  64  80  96  112 128 144 160 176 192 208 224 240');
+    }
+    const field = { cost: { vlan: 'stpVlanCost', mst: 'mstCost', all: 'stpCost' }, 'port-priority': { vlan: 'stpVlanPortPriority', mst: 'mstPortPriority', all: 'stpPortPriority' } }[what][scoped ? a[1] : 'all'];
+    if (!scoped) { if (neg) delete p[field]; else p[field] = v; return ok(''); }
+    p[field] = p[field] || {};
+    for (const x of insts) { if (neg) delete p[field][x]; else p[field][x] = v; }
+    if (!Object.keys(p[field]).length) delete p[field];
+    return ok('');
+  }
+  if (a[0] === 'speed' && c.dev.kind === 'switch') {
+    if (neg || a[1] === 'auto') { delete p.speed; return ok(''); }
+    const v = ['10', '100', '1000', '10000'].includes(a[1]) && a.length === 2 ? Number(a[1]) : null;
+    if (v == null) return err('% Use speed 10 | 100 | 1000 | 10000 | auto');
+    p.speed = v; return ok('');
   }
   if (a[0] === 'spanning-tree' && a[1] === 'guard') {
     if (neg || a[2] === 'none') { delete p.guardRoot; return ok(''); }
@@ -2593,6 +2623,7 @@ function runConfigSwitching(dev) {
   if (dev.lldp) out.push('lldp run');
   const st = dev.stp || {};
   if (st.mode) out.push('spanning-tree mode ' + st.mode);
+  if (st.pathcost === 'long') out.push('spanning-tree pathcost method long');
   const mst = dev.mst || {};
   if (mst.name || mst.revision || Object.keys(mst.instances || {}).length) {
     out.push('!', 'spanning-tree mst configuration');
@@ -2621,6 +2652,14 @@ function runConfigSwitchPort(p) {
   if (p.portfast === true) out.push(' spanning-tree portfast'); else if (p.portfast === false) out.push(' spanning-tree portfast disable');
   if (p.bpduGuard != null) out.push(' spanning-tree bpduguard ' + (p.bpduGuard ? 'enable' : 'disable'));
   if (p.guardRoot) out.push(' spanning-tree guard root');
+  if (p.speed) out.push(' speed ' + p.speed);
+  if (p.stpCost != null) out.push(' spanning-tree cost ' + p.stpCost);
+  if (p.stpPortPriority != null) out.push(' spanning-tree port-priority ' + p.stpPortPriority);
+  for (const [f, kw, w] of [['stpVlanCost', 'vlan', 'cost'], ['stpVlanPortPriority', 'vlan', 'port-priority'], ['mstCost', 'mst', 'cost'], ['mstPortPriority', 'mst', 'port-priority']]) {
+    const by = {};
+    for (const [k, v] of Object.entries(p[f] || {})) (by[v] = by[v] || []).push(Number(k));
+    for (const [v, ks] of Object.entries(by)) out.push(' spanning-tree ' + kw + ' ' + vlanListText(ks) + ' ' + w + ' ' + v);
+  }
   for (const t of ['broadcast', 'multicast', 'unicast']) if (p.stormControl && p.stormControl[t] != null) out.push(' storm-control ' + t + ' level ' + p.stormControl[t].toFixed(2));
   if (p.stormControl && p.stormControl.action) out.push(' storm-control action ' + p.stormControl.action);
   if (p.cdp === false) out.push(' no cdp enable');
