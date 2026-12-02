@@ -340,4 +340,25 @@ function portSecurityEnabled(net, devId, port, max) {
   return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
 }
 
-module.exports = { rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+
+// DHCP Snooping is enabled (optionally for a VLAN).
+function dhcpSnoopingOn(net, devId, vlan) {
+  const on = M.dhcpSnoopingEnabled(net, devId, vlan);
+  return { ok: on, reason: on ? `${devId} has DHCP Snooping${vlan ? ' for VLAN ' + vlan : ''}` : `${devId} does not have DHCP Snooping${vlan ? ' for VLAN ' + vlan : ''}` };
+}
+
+// DAI is enabled.
+function daiOn(net, devId) {
+  const d = net.devices[devId];
+  const on = !!(d && d.dai && d.dai.enabled);
+  return { ok: on, reason: on ? `${devId} has Dynamic ARP Inspection` : `${devId} does not have DAI` };
+}
+
+// A DHCP binding exists for the host.
+function dhcpBinding(net, switchId, hostId) {
+  const sw = net.devices[switchId];
+  const b = sw && sw.dhcpBindings && sw.dhcpBindings[hostId];
+  return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
+}
+
+module.exports = { dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

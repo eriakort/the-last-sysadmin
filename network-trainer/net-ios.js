@@ -2516,6 +2516,28 @@ function switchGlobal(c) {
   if (a[0] === 'cdp' && a[1] === 'run' && a.length === 2) { if (neg) dev.cdp = false; else delete dev.cdp; return ok(''); }
   if (a[0] === 'cdp' && a[1] === 'holdtime') { if (neg) { delete dev.cdpHoldtime; return ok(''); } const n = num(a[2], 10, 255); if (n == null) return err('% Use cdp holdtime <10-255>'); dev.cdpHoldtime = n; return ok(''); }
   if (a[0] === 'lldp' && a[1] === 'run' && a.length === 2) { if (neg) delete dev.lldp; else dev.lldp = true; return ok(''); }
+  if (a[0] === 'ip' && a[1] === 'dhcp' && a[2] === 'snooping') {
+    dev.dhcpSnooping = dev.dhcpSnooping || { enabled: false, vlans: [] };
+    if (a.length === 3) { dev.dhcpSnooping.enabled = !neg; return ok(''); }
+    if (a[3] === 'vlan') {
+      const list = a.slice(4).join(' ').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+      if (!list.length) return err('% Use ip dhcp snooping vlan <list>');
+      if (neg) dev.dhcpSnooping.vlans = (dev.dhcpSnooping.vlans || []).filter(v => !list.includes(v));
+      else dev.dhcpSnooping.vlans = Array.from(new Set((dev.dhcpSnooping.vlans || []).concat(list)));
+      return ok('');
+    }
+    return err('% Use ip dhcp snooping [vlan <list>]');
+  }
+  if (a[0] === 'ip' && a[1] === 'arp' && a[2] === 'inspection' && a[3] === 'vlan') {
+    dev.dai = dev.dai || { enabled: false, vlans: [] };
+    const list = a.slice(4).join(' ').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+    if (!list.length) return err('% Use ip arp inspection vlan <list>');
+    if (neg) { if (!dev.dai.vlans.filter(v => list.includes(v)).length) dev.dai.enabled = false; }
+    else { dev.dai.enabled = true; dev.dai.vlans = Array.from(new Set((dev.dai.vlans || []).concat(list))); }
+    return ok('');
+  }
+
+
   if (dev.kind !== 'switch') {
     return undefined;
   }
@@ -2612,6 +2634,14 @@ function switchInterface(c, p, neg, a) {
     const id = num(a[3], 1, 4094); if (id == null || a.length !== 4) return err('% Use switchport voice vlan <1-4094>');
     p.voiceVlan = id; return ok('');
   }
+  
+  if (a[0] === 'ip' && a[1] === 'dhcp' && a[2] === 'snooping' && a[3] === 'trust') {
+    if (neg) delete p.dhcpSnoopingTrust; else p.dhcpSnoopingTrust = true; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'arp' && a[2] === 'inspection' && a[3] === 'trust') {
+    if (neg) delete p.daiTrust; else p.daiTrust = true; return ok('');
+  }
+
   if (a[0] === 'spanning-tree' && a[1] === 'portfast') {
     const rest = a.slice(2).filter(x => x !== 'edge' && x !== 'trunk');
     if (neg) { delete p.portfast; return ok(''); }

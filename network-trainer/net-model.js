@@ -1197,6 +1197,7 @@ function dhclient(net, hostId, ifaceName) {
   if (dns != null) host.resolver = dns;
   if (p.domainName) host.domainName = p.domainName;
   p.bindings[hostId] = { ip: addr, iface: ifaceName, prefix, gateway: gw, dns, domainName: p.domainName || null, leaseDays: p.leaseDays || 1 };
+  recordDhcpBinding(net, hostId, ifaceName, addr, stableMac(hostId, ifaceName, host, host.ifaces[ifaceName]));
   return { ok: true, ip: addr, gw, dns, prefix, domainName: p.domainName || null, relayed: srv.relayed };
 }
 
@@ -1489,6 +1490,40 @@ function packetJourney(net, srcDev, destination, opts = {}) {
   };
 }
 
+
+// ---- DHCP Snooping & Dynamic ARP Inspection (simplified) ----
+// A switch with dhcpSnooping.enabled records bindings when a host leases on a segment that passes through it.
+// DAI drops ARP from untrusted ports that do not match a binding.
+function dhcpSnoopingEnabled(net, switchId, vlan) {
+  const sw = net.devices[switchId];
+  if (!sw || !sw.dhcpSnooping || !sw.dhcpSnooping.enabled) return false;
+  if (vlan == null) return true;
+  return !sw.dhcpSnooping.vlans || sw.dhcpSnooping.vlans.includes(vlan);
+}
+function recordDhcpBinding(net, hostId, ifaceName, ip, mac) {
+  // Record on the directly connected switch (the access switch).
+  const nb = neighbor(net, hostId, ifaceName);
+  if (!nb) return;
+  const [swId, port] = nb;
+  const sw = net.devices[swId];
+  if (sw && sw.kind === 'switch' && dhcpSnoopingEnabled(net, swId)) {
+    sw.dhcpBindings = sw.dhcpBindings || {};
+    const p = sw.ifaces[port] || {};
+    sw.dhcpBindings[hostId] = { ip, mac, iface: port, vlan: switchAccessVlan(p) };
+  }
+}
+function daiAllows(net, switchId, port, srcIp, srcMac) {
+  const sw = net.devices[switchId];
+  if (!sw || !sw.dai || !sw.dai.enabled) return true;
+  const p = sw.ifaces[port];
+  if (p && p.daiTrust) return true; // trusted ports allow anything
+  const bindings = sw.dhcpBindings || {};
+  for (const b of Object.values(bindings)) {
+    if (b.iface === port && b.ip === srcIp && (!srcMac || b.mac === srcMac)) return true;
+  }
+  return false;
+}
+
 module.exports = {
   isMst, mstInstanceOf, mstRegionKey, stpPortCost, stpDefaultCost,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
@@ -1497,7 +1532,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

@@ -81,9 +81,10 @@ const targets = [
     // CCNA PortFast + BPDU Guard mission (+0.1 KiB gzip, +0.1 KiB Brotli).
     // Extra 1 KiB margin for CI zlib variation.
     // CCNA Root Guard / OSPF passive / IPv6 batch (+1.2 KiB gzip).
+    // DHCP Snooping + DAI (+0.3 KiB).
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 357 * 1024,
-    brotliBudget: 282 * 1024
+    gzipBudget: 358 * 1024,
+    brotliBudget: 283 * 1024
   }
 ];
 
