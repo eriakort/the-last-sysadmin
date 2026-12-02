@@ -276,4 +276,21 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+
+// PortFast is enabled on an access port (edge behavior).
+function portfastEnabled(net, devId, port) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const on = M.portfastOn(d, p);
+  return { ok: on, reason: on ? `${devId}/${port} has PortFast enabled` : `${devId}/${port} does not have PortFast` };
+}
+
+// BPDU Guard is enabled on a port.
+function bpduGuardEnabled(net, devId, port) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const on = M.bpduGuardOn(d, p);
+  return { ok: on, reason: on ? `${devId}/${port} has BPDU Guard enabled` : `${devId}/${port} does not have BPDU Guard` };
+}
+
+module.exports = { portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
