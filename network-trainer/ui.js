@@ -895,10 +895,38 @@ function renderBrief() {
     ${body}
     <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>`;
 }
+// The side panel speaks the selected device's own language: the same GUI
+// action is labelled and explained with that operating system's terms and CLI.
+const { deviceDialect } = require('./net-cli');
+const panelDialect = d => d.firewallOS === 'asa' ? 'asa' : deviceDialect(d);
+const PANEL_VOCAB = {
+  ios:   { acl: 'Access list · inbound', deny: 'deny', allow: 'permit', addr: 'interface <if> → ip address <ip> <mask>', route: 'ip route <net> <mask> <next-hop>',
+           aclCli: 'access-list <100-199> permit|deny <proto> <src> <dst> [eq <port>] → interface <if> → ip access-group <acl> in', ospf: 'interface <if> → ip ospf 1 area <area>', bgp: 'router bgp <asn> → neighbor <ip> remote-as <asn> → network <net> mask <mask>',
+           rule: r => `${r.action === 'deny' ? 'deny' : 'permit'} ${r.proto || 'ip'} ${r.src != null ? 'host ' + M.ipStr(r.src) : 'any'} ${r.dst != null ? 'host ' + M.ipStr(r.dst) : r.dstnet ? M.ipStr(r.dstnet.net) + '/' + r.dstnet.prefix : 'any'}${r.dport != null ? ' eq ' + r.dport : ''} · in on ${r.dev || 'any'}`,
+           routeRow: r => 'S   ' + (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' via ' + M.ipStr(r.via) },
+  linux: { acl: 'iptables · INPUT chain', deny: 'DROP', allow: 'ACCEPT', addr: 'ip addr add <ip>/<len> dev <if>', route: 'ip route add <cidr>|default via <gw>',
+           aclCli: 'iptables -A INPUT -i <if> -p <proto> --dport <port> -j DROP|ACCEPT',
+           rule: r => `-A INPUT${r.dev ? ' -i ' + r.dev : ''}${r.proto ? ' -p ' + r.proto : ''}${r.src != null ? ' -s ' + M.ipStr(r.src) : ''}${r.dst != null ? ' -d ' + M.ipStr(r.dst) : ''}${r.dport != null ? ' --dport ' + r.dport : ''} -j ${r.action === 'deny' ? 'DROP' : 'ACCEPT'}`,
+           routeRow: r => (r.mask === 0 ? 'default' : M.ipStr(r.dest) + '/' + r.mask) + ' via ' + M.ipStr(r.via) },
+  asa:   { acl: 'Access list · inbound (ASA)', deny: 'deny', allow: 'permit', addr: 'interface <if> → nameif <name> → ip address <ip> <mask>', route: 'route <nameif> <net> <mask> <gateway>',
+           aclCli: 'access-list <name> extended permit|deny <proto> <src> <dst> [eq <port>] → access-group <name> in interface <nameif>',
+           rule: r => `access-list extended ${r.action === 'deny' ? 'deny' : 'permit'} ${r.proto || 'ip'} ${r.src != null ? 'host ' + M.ipStr(r.src) : 'any'} ${r.dst != null ? 'host ' + M.ipStr(r.dst) : 'any'}${r.dport != null ? ' eq ' + r.dport : ''} · ${r.dev || 'any'}`,
+           routeRow: r => 'S ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + '/' + r.mask) + ' via ' + M.ipStr(r.via) },
+  junos: { acl: 'Firewall filter · input', deny: 'discard', allow: 'accept', addr: 'set interfaces <if> unit 0 family inet address <ip>/<len>', route: 'set routing-options static route <cidr> next-hop <ip>',
+           aclCli: 'set firewall family inet filter <name> term <t> from ... then accept|discard', ospf: 'set protocols ospf area <area> interface <if>',
+           rule: r => `term ${r.proto || 'any'}${r.dport != null ? '-' + r.dport : ''} then ${r.action === 'deny' ? 'discard' : 'accept'} · ${r.dev || 'any'}`,
+           routeRow: r => (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' next-hop ' + M.ipStr(r.via) },
+  panos: { acl: 'Security policy', deny: 'deny', allow: 'allow', addr: 'set network interface ethernet <if> layer3 ip <ip>/<len>', route: 'set network virtual-router default routing-table ip static-route <name> destination <cidr> nexthop ip-address <ip>',
+           aclCli: 'set rulebase security rules <name> ... action allow|deny',
+           rule: r => `rule ${r.proto || 'any'}${r.dport != null ? '/' + r.dport : ''} action ${r.action === 'deny' ? 'deny' : 'allow'} · ${r.dev || 'any'}`,
+           routeRow: r => (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' nexthop ' + M.ipStr(r.via) }
+};
+const cliHint = text => `<p class="dim pal-hint">CLI: <code>${esc(text)}</code></p>`;
 function renderConfig() {
   const pal = renderPalette();
   if (!SEL || !RUN.net.devices[SEL]) return pal + '<div class="inspector-empty"><b>Device inspector</b><p class="dim">Select a device from the explorer or topology to inspect its interfaces, routes and policy.</p></div>';
   const d = RUN.net.devices[SEL];
+  const V = PANEL_VOCAB[panelDialect(d)] || PANEL_VOCAB.linux;
   const panels = [];
   let overview = '';
   if (d.kind !== 'switch') {
@@ -909,6 +937,7 @@ function renderConfig() {
       const f = d.ifaces[n];
       overview += `<div class="ifrow" data-if="${esc(n)}"><span class="ifn">${esc(n)}</span><input class="ip" value="${f.ip != null ? M.ipStr(f.ip) : ''}" placeholder="address"/><span>/</span><input class="pfx" value="${f.mask != null ? f.mask : ''}" placeholder="24" size="2"/><label class="up"><input type="checkbox" class="upc"${f.up !== false ? ' checked' : ''}/>up</label></div>`;
     }
+    overview += cliHint(V.addr);
   } else {
     const vlans = [...new Set([1, ...(d.vlans || [])])].sort((a,b)=>a-b);
     overview += `<div class="label2">VLAN database</div><div class="dim">${vlans.map(v=>'VLAN '+v).join(' · ')}</div><div class="label2">Switch ports</div>`;
@@ -953,15 +982,16 @@ function renderConfig() {
   panels.push({ id:'interfaces', label:'Interfaces', html:interfaces });
   if (d.kind !== 'switch') {
     let routing = '<div class="label2">Static routes</div>';
-    (d.routes || []).forEach((r, i) => { const dest = r.mask === 0 ? 'default' : M.ipStr(r.dest) + '/' + r.mask; routing += `<div class="rrow">${dest} via ${M.ipStr(r.via)} <button class="x" data-rt="${i}">✕</button></div>`; });
-    routing += `<div class="addrow"><input class="rdest" placeholder="default or 10.0.3.0/24"/><input class="rvia" placeholder="via gateway"/><button class="btn sm" id="addrt">Add route</button></div>`;
-    if (d.kind === 'router') {
+    (d.routes || []).forEach((r, i) => { routing += `<div class="rrow mono">${esc(V.routeRow(r))} <button class="x" data-rt="${i}" aria-label="Remove route">✕</button></div>`; });
+    routing += `<div class="addrow"><input class="rdest" placeholder="default or 10.0.3.0/24"/><input class="rvia" placeholder="via gateway"/><button class="btn sm" id="addrt">Add route</button></div>` + cliHint(V.route);
+    if (d.kind === 'router' && (V.ospf || V.bgp)) {
       const ospfIfs = Object.entries(d.ifaces).filter(([,f]) => f.ospf != null).map(([n,f]) => `${n} area ${f.ospf}`).join(', ') || '(none)';
       const ons = (typeof M.ospfNeighbors === 'function') ? M.ospfNeighbors(RUN.net, SEL) : [];
       const ost = ons.map(n => `${n.id} ${M.ipStr(n.ip)} area ${n.area}`).join(' · ') || 'no neighbors';
       const ifopts = Object.keys(d.ifaces).map(n => `<option>${esc(n)}</option>`).join('');
       routing += `<div class="label2">OSPF</div><div class="dim" style="margin-bottom:6px">Enabled: ${esc(ospfIfs)}<br>Neighbors: ${esc(ost)}</div>
-        <div class="addrow"><select class="oif">${ifopts}</select><input class="oarea" placeholder="area" value="0" size="4"/><button class="btn sm" id="ospfen">Enable</button></div>`;
+        <div class="addrow"><select class="oif">${ifopts}</select><input class="oarea" placeholder="area" value="0" size="4"/><button class="btn sm" id="ospfen">Enable</button></div>` + cliHint(V.ospf);
+      if (V.bgp) {
       const b = d.bgp || { asn: '', neighbors: [], networks: [] };
       const neigh = (b.neighbors || []).map(n => `${M.ipStr(n.ip)} AS${n.remoteAs}`).join(', ') || '(none)';
       const nets = (b.networks || []).join(', ') || '(none)';
@@ -970,16 +1000,17 @@ function renderConfig() {
       routing += `<div class="label2">BGP</div><div class="dim" style="margin-bottom:6px">Neighbors: ${esc(neigh)}<br>Networks: ${esc(nets)}<br>Session: ${esc(st)}</div>
         <div class="addrow"><input class="basn" placeholder="local ASN" value="${b.asn != null ? b.asn : ''}" size="6"/><button class="btn sm" id="bgpasn">Set ASN</button></div>
         <div class="addrow"><input class="bnip" placeholder="neighbor IP" size="10"/><input class="bnas" placeholder="remote AS" size="6"/><button class="btn sm" id="bgpnei">Add neighbor</button></div>
-        <div class="addrow"><input class="bnet" placeholder="10.0.8.0/24" size="12"/><button class="btn sm" id="bgpnet">Advertise</button></div>`;
+        <div class="addrow"><input class="bnet" placeholder="10.0.8.0/24" size="12"/><button class="btn sm" id="bgpnet">Advertise</button></div>` + cliHint(V.bgp);
+      }
     }
     panels.push({ id:'routing', label:'Routing', html:routing });
   }
   if (d.kind === 'router' || d.kind === 'firewall') {
-    let security = '<div class="label2">Firewall policy · inbound</div>';
+    let security = '<div class="label2">' + esc(V.acl) + '</div>';
     const dstTxt = r => r.dst != null ? ' dst:' + M.ipStr(r.dst) : r.dstnet ? ' dst:' + M.ipStr(r.dstnet.net) + '/' + r.dstnet.prefix : '';
-    (d.acls || []).forEach((r, i) => { security += `<div class="rrow">${r.action === 'deny' ? 'DROP' : 'ALLOW'} ${r.proto || 'all'} in:${r.dev || 'any'}${r.src != null ? ' src:' + M.ipStr(r.src) : ''}${dstTxt(r)}${r.dport != null ? ' dpt:' + r.dport : ''} <button class="x" data-acl="${i}">✕</button></div>`; });
+    (d.acls || []).forEach((r, i) => { security += `<div class="rrow mono">${esc(V.rule(r))} <button class="x" data-acl="${i}" aria-label="Remove rule">✕</button></div>`; });
     const ifopts = Object.keys(d.ifaces).map(n => `<option>${esc(n)}</option>`).join('');
-    security += `<div class="addrow"><select class="aif">${ifopts}</select><select class="aproto"><option value="">any</option><option>tcp</option><option>udp</option><option>icmp</option></select><input class="adport" placeholder="dport" size="4"/><input class="asrc" placeholder="src IP" size="8"/><input class="adst" placeholder="dst IP/cidr" size="10"/><select class="aact"><option value="deny">DROP</option><option value="allow">ALLOW</option></select><button class="btn sm" id="addacl">Add</button></div>`;
+    security += `<div class="addrow"><select class="aif">${ifopts}</select><select class="aproto"><option value="">any</option><option>tcp</option><option>udp</option><option>icmp</option></select><input class="adport" placeholder="dport" size="4"/><input class="asrc" placeholder="src IP" size="8"/><input class="adst" placeholder="dst IP/cidr" size="10"/><select class="aact"><option value="deny">${esc(V.deny)}</option><option value="allow">${esc(V.allow)}</option></select><button class="btn sm" id="addacl">Add</button></div>` + cliHint(V.aclCli);
     panels.push({ id:'security', label:'Security', html:security });
   }
   if (!panels.some(p => p.id === INSPECTOR_TAB)) INSPECTOR_TAB = 'overview';
@@ -2101,6 +2132,8 @@ function wireConfig() {
   document.querySelectorAll('#config [data-acl]').forEach(b => b.addEventListener('click', () => { d.acls.splice(+b.dataset.acl, 1); refresh(); }));
 }
 
+// The OS whose commands the selected device accepts, as named in KNOWLEDGE_COMMANDS categories.
+function knowledgeDefaultOs() { const d = SEL && RUN && RUN.net.devices[SEL]; if (!d) return ''; return ({ ios: 'Cisco IOS', linux: 'Linux' })[panelDialect(d)] || ''; }
 const KNOWLEDGE_COMMANDS = [
   {cmd:'ip addr',cat:'Linux · basics',desc:'Inspect interface addresses and link state.'},
   {cmd:'ip route',cat:'Linux · basics',desc:'Inspect the host routing table and default gateway.'},
@@ -2409,7 +2442,7 @@ function renderKnowledgeCenter() {
     ${renderNetworkLearningPlan()}
     ${networkRecallPanelMarkup()}
     <section class="knowledge-playbooks"><div class="knowledge-section-head"><h2>Troubleshooting playbooks</h2><span>Work methodically · capture evidence</span></div><div class="knowledge-playbook-grid">${KNOWLEDGE_PLAYBOOKS.map((p,i)=>`<article class="knowledge-playbook"><div class="eyebrow">PLAYBOOK 0${i+1}</div><h3>${esc(p.title)}</h3><ol>${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></article>`).join('')}</div></section>
-    <section class="knowledge-library"><div class="knowledge-section-head"><div><h2>Command reference</h2><p>Search by command, task or description. Availability depends on the selected simulator device and CLI mode.</p></div></div><div class="knowledge-toolbar"><input id="knowledgeSearch" type="search" placeholder="Search commands and tasks…" aria-label="Search commands"><select id="knowledgeCategory" aria-label="Filter command category"><option value="all">All categories</option>${[...new Set(KNOWLEDGE_COMMANDS.map(x=>x.cat))].map(c=>`<option>${esc(c)}</option>`).join('')}</select></div><div id="knowledgeCommands" class="knowledge-command-list">${renderKnowledgeCommands(KNOWLEDGE_COMMANDS)}</div>
+    <section class="knowledge-library"><div class="knowledge-section-head"><div><h2>Command reference</h2><p>Search by command, task or description. Each device accepts only its own operating system's commands; the list starts with the selected device's.</p></div></div><div class="knowledge-toolbar"><input id="knowledgeSearch" type="search" placeholder="Search commands and tasks…" aria-label="Search commands"><select id="knowledgeOs" aria-label="Filter by operating system"><option value="all">All operating systems</option>${[...new Set(KNOWLEDGE_COMMANDS.map(x=>x.cat.split(' · ')[0]))].map(o=>`<option${o===knowledgeDefaultOs()?' selected':''}>${esc(o)}</option>`).join('')}</select><select id="knowledgeCategory" aria-label="Filter command category"><option value="all">All categories</option>${[...new Set(KNOWLEDGE_COMMANDS.map(x=>x.cat))].map(c=>`<option>${esc(c)}</option>`).join('')}</select></div><div id="knowledgeCommands" class="knowledge-command-list">${renderKnowledgeCommands(KNOWLEDGE_COMMANDS.filter(x=>!knowledgeDefaultOs()||x.cat.startsWith(knowledgeDefaultOs())))}</div>
       <section class="network-command-coach" id="networkCommandCoach" aria-live="polite" aria-label="Network command coach"><div class="coach-empty">Choose <b>Coach</b> beside a command to get a guided explanation and a safe practice prompt.</div></section>
     </section>
     <p class="knowledge-caveat">Simulator reference only: this is not a complete Cisco IOS / IOS XE command catalogue. Commands vary by device and CLI context; unsupported commands should be treated as unavailable, not assumed to work on production equipment.</p>`;
@@ -2431,8 +2464,9 @@ function renderKnowledgeCenter() {
       }
     });
   }
-  const filter=()=>{const q=search.value.trim().toLowerCase(), cat=category.value; const matches=KNOWLEDGE_COMMANDS.filter(x=>(cat==='all'||x.cat===cat)&&(!q||[x.cmd,x.cat,x.desc].join(' ').toLowerCase().includes(q))); list.innerHTML=renderKnowledgeCommands(matches); wireKnowledgeCommands(root);};
-  search.addEventListener('input',filter); category.addEventListener('change',filter); wireKnowledgeCommands(root);
+  const osSel=root.querySelector('#knowledgeOs');
+  const filter=()=>{const q=search.value.trim().toLowerCase(), cat=category.value, os=osSel?osSel.value:'all'; const matches=KNOWLEDGE_COMMANDS.filter(x=>(os==='all'||x.cat.startsWith(os))&&(cat==='all'||x.cat===cat)&&(!q||[x.cmd,x.cat,x.desc].join(' ').toLowerCase().includes(q))); list.innerHTML=renderKnowledgeCommands(matches); wireKnowledgeCommands(root);};
+  search.addEventListener('input',filter); category.addEventListener('change',()=>{const c=category.value; if(osSel&&c!=='all'&&osSel.value!=='all'&&!c.startsWith(osSel.value))osSel.value=c.split(' · ')[0]; filter();}); if(osSel)osSel.addEventListener('change',filter); wireKnowledgeCommands(root);
   const practice = root.querySelector('#coachPracticeFocus');
   if (practice) practice.addEventListener('click', () => { const command = networkLearningRecommendation().focus.command; showWorkspaceView('workbench'); const input = $('#tin'); if (input) { input.value = command; openTerminalWindow(true); } });
 }
@@ -2503,6 +2537,37 @@ function exportJournal() {
 }
 function openJournal() { showWorkspaceView('journal'); }
 function openHelp() { showWorkspaceView('knowledge'); }
+// Device-scoped command help: parsed from the selected device's own `help`
+// output, so it lists exactly the commands that device's console accepts.
+function deviceHelpSections(id) {
+  if (!RUN || !RUN.cli || !RUN.net.devices[id]) return null;
+  const cli = RUN.cli, prior = { ...cli };
+  let text; try { text = cli.on(id).run('help').out || ''; } finally { Object.assign(cli, prior); }
+  const lines = text.split('\n'), sections = []; let title = lines[0] || '', cur = null;
+  for (const line of lines.slice(1)) {
+    const item = /^\s{2,}(\S.*?)\s{2,}(\S.*)$/.exec(line);
+    if (item && cur) { cur.items.push([item[1].trim(), item[2].trim()]); continue; }
+    if (/^[A-Z][A-Z0-9 ·&()\/,+-]{2,}$/.test(line.trim()) && !/^\s/.test(line)) { cur = { h: line.trim(), items: [] }; sections.push(cur); }
+  }
+  return { title, sections: sections.filter(x => x.items.length) };
+}
+function openDeviceHelp() {
+  const ref = SEL && deviceHelpSections(SEL);
+  if (!ref || !ref.sections.length) return openHelp();
+  const wrap = modalShell(ref.title.replace(/^NETWORK TERMINAL HELP — /, 'Command help — '));
+  wrap.querySelector('.sheet').classList.add('sheet-wide', 'help-sheet');
+  wrap.querySelector('.cx-body').innerHTML = '<p class="dim">Only the commands this device accepts. Pick one to place it in the terminal; replace values in &lt;angle brackets&gt;.</p>' +
+    ref.sections.map(sec => '<div class="rlabel">' + esc(sec.h) + '</div><div class="help-groups">' + sec.items.map(([c, d]) =>
+      '<button type="button" class="help-command" data-help-cmd="' + esc(c) + '"><span><b>' + esc(c) + '</b></span><span>' + esc(d) + '</span></button>').join('') + '</div>').join('');
+  const row = wrap.querySelector('.row'), lib = document.createElement('button');
+  lib.className = 'btn'; lib.id = 'helpLibrary'; lib.textContent = 'Full command library'; row.prepend(lib);
+  lib.addEventListener('click', () => { closeModal(); openHelp(); });
+  wrap.querySelectorAll('[data-help-cmd]').forEach(b => b.addEventListener('click', () => {
+    const c = b.dataset.helpCmd.split(' / ')[0], cut = c.search(/\s(<|\.\.\.|\[)/);
+    const text = cut > 0 ? c.slice(0, cut + 1) : c;
+    closeModal(); const inp = $('#tin'); if (inp) { inp.value = text; inp.dispatchEvent(new Event('input')); inp.focus(); }
+  }));
+}
 function ensureBuildMenuStyles() {
   if (document.getElementById('buildMenuStyles')) return;
   const style = document.createElement('style');
@@ -3149,7 +3214,7 @@ function collectPaletteResults(query) {
   if(RUN&&RUN.net) Object.entries(RUN.net.devices||{}).forEach(([id,d])=>add('Device',id,(d.kind||'device')+' · '+(primaryIp(d)||'no IP'),()=>{showWorkspaceView('workbench');selectDevice(id);}));
   allTickets().forEach(t=>add('Incident',t.id+' · '+t.title,[t.priority,t.status,t.service,t.symptom].join(' · '),()=>{INCIDENT_SELECTED=t.id;INCIDENT_FILTERS.query='';INCIDENT_FILTERS.status='all';showWorkspaceView('incidents');}));
   (PROG.changes||[]).forEach(c=>add('Change',c.id+' · '+c.title,[changeStateLabel(c.status),c.affected].join(' · '),()=>{CHANGE_SELECTED=c.id;showWorkspaceView('changes');}));
-  KNOWLEDGE_COMMANDS.forEach(c=>add('Command',c.cmd,c.cat+' · '+c.desc,()=>{showWorkspaceView('workbench');const input=$('#tin');if(input){input.value=c.cmd;input.focus();}}));
+  KNOWLEDGE_COMMANDS.filter(c=>!knowledgeDefaultOs()||c.cat.startsWith(knowledgeDefaultOs())).forEach(c=>add('Command',c.cmd,c.cat+' · '+c.desc,()=>{showWorkspaceView('workbench');const input=$('#tin');if(input){input.value=c.cmd;input.focus();}}));
   (PROG.journal||[]).forEach((e,i)=>add('Journal',e.type||'Activity',[e.device,e.ticket,e.command,e.text,e.output].filter(Boolean).join(' · '),()=>{JOURNAL_FILTERS.query=q;JOURNAL_FILTERS.type='all';JOURNAL_FILTERS.range='all';showWorkspaceView('journal');}));
   return results.slice(0,40);
 }
@@ -3319,7 +3384,7 @@ function boot() {
   $('#workbenchTerminalBtn').addEventListener('click', () => { const w = $('#terminalWindow'); if (w && !w.hidden) collapseTerminalWindow(); else openTerminalWindow(true); });
   $('#btnHelp').addEventListener('click', openHelp);
   $('#btnQueue').addEventListener('click', openTicketQueue);
-  $('#termHelp').addEventListener('click', openHelp);
+  $('#termHelp').addEventListener('click', openDeviceHelp);
   $('#btnJournal').addEventListener('click', openJournal);
   $('#btnSet').addEventListener('click', openSettings);
   $('#btnStats').addEventListener('click', openStats);

@@ -27,7 +27,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   else fail('device result did not hand off to the matching Workbench session');
 
   await page.keyboard.press('Control+k');
-  await page.locator('#paletteSearch').fill('show');
+  // Commands are scoped to the selected device's OS; `ip ` occurs in both Linux and IOS commands.
+  await page.locator('#paletteSearch').fill('ip ');
   const commandResult = page.locator('.palette-result').filter({ hasText: 'Command' }).first();
   if (await commandResult.count()) {
     const commandText = await commandResult.locator('.palette-result-copy b').innerText();

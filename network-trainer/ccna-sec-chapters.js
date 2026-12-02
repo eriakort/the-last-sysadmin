@@ -708,7 +708,7 @@
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Fix remote-access VPN split-DNS & client tunnel steering',
         story: 'AnyConnect / Remote Access Ticket: remote worker `vpn_client` establishes the SSL/TLS headend tunnel to `vpn_gw`, yet cannot resolve internal `crm.corp.internal` or reach `crm` because split-DNS pushed a public resolver (`198.51.100.99`) and `vpn_gw` omitted the internal `10.68.2.0/24` tunnel route.',
-        objective: 'Update `vpn_client` DNS resolver to internal `10.68.2.53` (`resolvectl dns eth0 10.68.2.53`), add `10.68.2.0/24 dev Tunnel0` on `vpn_gw`, align `Tunnel0` key to `RA-TLS-77`, and verify internal DNS + HTTPS CRM reachability.',
+        objective: 'Update `vpn_client` DNS resolver to internal `10.68.2.53` (`resolvectl dns eth0 10.68.2.53`), add `ip route 10.68.2.0 255.255.255.0 Tunnel0` on `vpn_gw`, align `Tunnel0` key to `RA-TLS-77`, and verify internal DNS + HTTPS CRM reachability.',
         ticket: {
           id: 'CCNA-SEC-010',
           from: 'Remote Access Support · AnyConnect VPN',

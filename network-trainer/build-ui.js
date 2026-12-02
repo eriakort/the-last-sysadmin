@@ -156,7 +156,7 @@ select,input{background:var(--raise);border:1px solid var(--line);color:var(--in
 .brandname{font-weight:700;font-size:13px;color:var(--ink)}
 .xlink{color:var(--amber);text-decoration:none;font-size:12px;font-weight:600}
 .xlink:hover{text-decoration:underline}
-#modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:flex;align-items:center;justify-content:center;z-index:50}
+#modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:flex;align-items:center;justify-content:center;z-index:1000}
 .sheet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(420px,92vw);max-height:85vh;overflow:auto}
 .sheet h2{margin:0 0 10px}
 .themes{display:grid;grid-template-columns:1fr 1fr;gap:6px}

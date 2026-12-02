@@ -20,10 +20,12 @@ const targets = [
     // Brotli) adds the IOS engine module (router bgp, prefix-lists, IOS NAT,
     // tunnels and crypto, IPv6 routing, interface OSPF) and per-device command
     // scoping, IOS manual pages and the IOS-migrated missions. Each later batch
-    // raises this by what it adds.
+    // raises this by what it adds. The device-scope surfaces (+1.5 KiB gzip,
+    // +0.7 KiB Brotli) add the per-OS side-panel vocabulary, the device-scoped
+    // Command help dialog and the OS filter in the command library.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 246 * 1024 + 256,
-    brotliBudget: 195 * 1024
+    gzipBudget: 248 * 1024 + 256,
+    brotliBudget: 196 * 1024
   }
 ];
 

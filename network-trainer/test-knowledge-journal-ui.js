@@ -29,6 +29,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   if (await page.locator('.knowledge-playbook').count() >= 4) ok('troubleshooting playbooks are available');
   else fail('troubleshooting playbooks are missing');
 
+  // The library opens on the selected device's OS; widen it to search across every OS.
+  await page.locator('#knowledgeOs').selectOption('all');
   const commandCount = await page.locator('.knowledge-command').count();
   await page.locator('#knowledgeSearch').fill('spanning-tree');
   if (await page.locator('.knowledge-command').count() > 0 && await page.locator('.knowledge-command').count() < commandCount)
@@ -62,6 +64,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   if ((await page.locator('#networkRecallDue').innerText()).includes('0 due')) ok('review count refreshes when the due card is completed');
   else fail('due count did not refresh after review');
 
+  await page.locator('#knowledgeOs').selectOption('all');
   await page.locator('[data-knowledge-coach="show spanning-tree"]').click();
   if (await page.locator('#networkCommandCoach').isVisible() && (await page.locator('#networkCommandCoach').innerText()).includes('How to interpret the output') && (await page.locator('#networkCommandCoach').innerText()).includes('Common pitfall'))
     ok('Network Learning Coach shows command-specific output interpretation and pitfalls');
