@@ -3,7 +3,7 @@
 <link rel="icon" href="../icon.svg?v=d3b4de2f14" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icon-192.png?v=3e6f38e88d">
 <title>Networking Trainer — prototype</title><style>:root{--bg:#081318;--panel:#0e1f25;--raise:#152b32;--line:#213c44;--ink:#dcf3f6;--muted:#7ba7ae;--amber:#22d3ee;--good:#6ee7b7;--bad:#fb7185;--host:#38bdf8;--switch:#a78bfa;--router:#22d3ee;--fw:#fb7185}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif}#app{display:flex;flex-direction:column;height:100vh}#top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}.apphdr{display:flex;align-items:center;gap:22px}.brand{display:flex;align-items:center;gap:10px}.brand .name{font-weight:800;letter-spacing:.05em;font-size:17px;line-height:1.15;text-transform:uppercase;white-space:nowrap}.brand .sub{color:var(--muted);font-size:12px;line-height:1.25;letter-spacing:0;text-transform:none;font-weight:400;white-space:nowrap}.mark{width:24px;height:18px;border:1.5px solid var(--muted);border-radius:4px;position:relative;flex:none}.mark::after{content:"";position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--amber)}.apptabs{display:flex;gap:4px}.apptab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;color:var(--muted);font-size:13.5px;font-weight:600;text-decoration:none;border:1px solid transparent}.apptab:hover{color:var(--ink)}.apptab.on{color:var(--ink);border-color:var(--line);border-bottom:2px solid var(--amber)}.apptab svg{width:17px;height:17px}.hud{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted)}.hud b{color:var(--ink);font-size:14px;margin-left:4px}#cols{display:grid;grid-template-columns:320px 1fr 320px;flex:1;min-height:0}aside{background:var(--panel);overflow:auto;padding:16px;border-left:1px solid var(--line);border-right:1px solid var(--line)}#brief{border-left:none}.done{color:var(--good);font-weight:600}main{display:flex;flex-direction:column;min-width:0}#topoWrap{position:relative;flex:1;overflow:auto;padding:16px;display:flex;align-items:center;justify-content:center}svg#topo{max-width:100%;height:auto}.edge{stroke:#44506a;stroke-width:2}.topo-drawing{cursor:pointer;pointer-events:all}.topo-drawing.selected{stroke:#38bdf8;stroke-width:4}.topo-drawing.draft{pointer-events:none}.draw-tool.active{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 18%,var(--raise));color:var(--ink);box-shadow:inset 0 0 0 1px var(--amber)}.edge.down{stroke:var(--bad);stroke-dasharray:5 4}.node{cursor:grab;color:var(--muted);touch-action:none}.node:active{cursor:grabbing}.pal-hint{font-size:11px;margin-top:5px}.node .ico{color:var(--muted)}.node .device-art{overflow:visible;filter:drop-shadow(0 3px 2px rgba(0,0,0,.28))}.node .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.node .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.node .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.palette-device-icon .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.palette-device-icon .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.palette-device-icon .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.device-art .iso-screen{fill:#102a35;stroke:#8bdcf2;stroke-width:.8}.device-art .iso-screen-glint{fill:#8bdcf2;stroke:none;opacity:.78}.device-art .iso-detail,.device-art .iso-port,.device-art .iso-port-side{fill:none;stroke:color-mix(in srgb,currentColor 55%,#e2e8f0);stroke-width:1.05}.device-art .iso-led{fill:#6ee7b7;stroke:#d1fae5;stroke-width:.55}.device-art .iso-antenna{fill:none;stroke:color-mix(in srgb,currentColor 65%,#e2e8f0);stroke-width:1.5}.device-art .iso-brick{fill:color-mix(in srgb,currentColor 22%,#111827);stroke:color-mix(in srgb,currentColor 48%,#e2e8f0);stroke-width:.7}.device-art .iso-shield{fill:#451b27;stroke:#fecdd3;stroke-width:.8}.node:hover .device-art{filter:drop-shadow(0 4px 4px rgba(0,0,0,.42)) brightness(1.12)}.node.sel .device-art{filter:drop-shadow(0 0 5px var(--amber)) drop-shadow(0 3px 2px rgba(0,0,0,.35))}.node.k-host,.node.k-host .ico{color:var(--host)}.node.k-server,.node.k-server .ico{color:var(--host)}.node.k-switch,.node.k-switch .ico{color:var(--switch)}.node.k-router,.node.k-router .ico{color:var(--router)}.node.k-firewall,.node.k-fw,.node.k-firewall .ico,.node.k-fw .ico{color:var(--fw)}.node.sel .ico{color:var(--amber);filter:drop-shadow(0 0 4px var(--amber))}.node .n-id{fill:var(--ink);font-size:12px;font-weight:600}.node .n-sub{fill:var(--muted);font-size:10px}.topo-device-resize,.topo-label-resize{cursor:nwse-resize;touch-action:none}.topo-device-resize:hover,.topo-label-resize:hover{filter:drop-shadow(0 0 3px var(--amber))}.device-label{fill:var(--ink);font-size:12px;font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.device-label.type-label{fill:var(--muted);font-size:10px;font-weight:500}.device-label:focus,.topo-text:focus{outline:none;filter:drop-shadow(0 0 4px var(--amber))}.topo-text{font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.topo-text.insert-ready{cursor:crosshair}.n-id{fill:var(--ink);font-size:13px;font-weight:600}.n-sub{fill:var(--muted);font-size:10.5px;font-family:ui-monospace,monospace}#flows{flex:none;max-height:132px;overflow:auto;border-top:1px solid var(--line);background:#0c161c;font-size:12px}.fl-h{padding:4px 12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:10px}.fl-empty{padding:6px 12px;color:var(--muted)}.fl-row{display:grid;grid-template-columns:70px 1fr 1.4fr 70px;gap:8px;padding:3px 12px;border-top:1px solid var(--line)}.fl-row.ok .fl-st{color:var(--good)}.fl-row.bad .fl-st{color:var(--bad)}.fl-proto{color:var(--amber);font-weight:600}.fl-path{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#term{height:40%;min-height:180px;border-top:1px solid var(--line);background:#0b0f16;display:flex;flex-direction:column}#tout{flex:1;margin:0;padding:12px;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfe}.tline{display:flex;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}.tline span{color:var(--amber);font-family:ui-monospace,monospace}#tin{flex:1;background:transparent;border:none;color:var(--ink);font:13px ui-monospace,monospace;outline:none}h1{font-size:20px;margin:6px 0}.eyebrow{color:var(--amber);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}.story{color:var(--muted)}.label{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:14px 0 4px}.label2{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}.dim{color:var(--muted)}.ticket{background:var(--raise);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;margin:10px 0 4px}.tk-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.tk-id{font-family:ui-monospace,monospace;font-size:11.5px;letter-spacing:.06em;color:var(--muted);font-weight:600}.tk-pri{font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}.tk-pri.tk-p1{color:#26070b;background:var(--bad);border-color:var(--bad)}.tk-pri.tk-p2{color:var(--amber);border-color:var(--amber)}.tk-pri.tk-p3{color:var(--muted)}.tk-from{font-size:11.5px;color:var(--muted);margin-top:4px}.tk-sym{margin-top:6px;font-size:13px;line-height:1.5;color:var(--ink);font-style:italic}.diag-q{font-size:13.5px;line-height:1.5;margin:4px 0 10px}.diag-opts{display:flex;flex-direction:column;gap:6px}.rev-list{display:flex;flex-direction:column;gap:6px;margin:8px 0}.rev-row{display:flex;gap:8px;align-items:flex-start;font-size:13px}.diag-opt{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 11px;cursor:pointer;font:inherit;line-height:1.4;transition:border-color .12s}.diag-opt:hover{border-color:var(--amber)}.diag-opt.wrong{border-color:var(--bad);opacity:.6}.diag-fb{margin-top:8px;font-size:12.5px;min-height:0}.diag-fb.bad{color:#ffbcbc}.diag-tip{font-size:11.5px;margin-top:10px}.diag-done{background:rgba(110,231,183,.08);border:1px solid var(--good);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--ink);margin:10px 0 4px}.builder{border:1px solid var(--amber);border-radius:8px;padding:8px 10px;margin:0 0 12px;background:rgba(34,211,238,.04)}.pal-row{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0;align-items:center}.btn.pal{background:var(--raise)}.wire-on{font-size:11.5px;color:var(--amber)}.wide{width:100%;box-sizing:border-box;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit;margin-top:2px}textarea.wide{resize:vertical;font-family:inherit}.canvas-empty{padding:48px 16px;text-align:center;color:var(--muted);font-size:13px}.topo-context-menu{position:fixed;z-index:1000;min-width:198px;max-width:260px;padding:5px;background:var(--panel);border:1px solid var(--amber);border-radius:9px;box-shadow:0 14px 38px rgba(0,0,0,.48);color:var(--ink)}.topo-context-menu .ctx-heading{padding:6px 9px 5px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.topo-context-menu button{display:block;width:100%;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:12.5px;cursor:pointer}.topo-context-menu button:hover,.topo-context-menu button:focus-visible{outline:none;background:var(--raise);color:var(--amber)}.topo-context-menu button.danger{color:var(--bad)}.topo-context-menu button:disabled{opacity:.4;cursor:not-allowed}.topo-context-menu .ctx-separator{height:1px;margin:4px 2px;background:var(--line)}.cx-body{max-height:60vh;overflow:auto}.rlabel{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:12px 0 6px}.cx-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin:4px 0;font-size:13px}.row{display:flex;gap:8px;margin-top:12px}.btn{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:7px 12px;cursor:pointer;font:inherit}.btn.primary{background:var(--amber);color:#1a1205;border-color:var(--amber);font-weight:600}.btn.sm{padding:4px 8px;font-size:12px}select,input{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 7px;font:inherit}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;padding-bottom:10px;border-bottom:1px solid var(--line)}.brandname{font-weight:700;font-size:13px;color:var(--ink)}.xlink{color:var(--amber);text-decoration:none;font-size:12px;font-weight:600}.xlink:hover{text-decoration:underline}#modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:flex;align-items:center;justify-content:center;z-index:1000}.sheet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(420px,92vw);max-height:85vh;overflow:auto}.sheet h2{margin:0 0 10px}.themes{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tm{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit}.tm.sel{border-color:var(--amber)}table.stats{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}table.stats th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;padding:4px 6px;border-bottom:1px solid var(--line)}table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}.finale{margin-top:8px;padding:8px 10px;border:1px solid var(--good);border-radius:8px;color:var(--ink)}#pick{width:100%;margin-bottom:10px}.ifrow,.rrow,.addrow{display:flex;gap:5px;align-items:center;margin:4px 0;flex-wrap:wrap;font-family:ui-monospace,monospace;font-size:12.5px}.ifrow .ip{width:110px}.ifn{color:var(--amber);width:38px}.up{display:flex;align-items:center;gap:3px;color:var(--muted);font-size:11px}.rrow{color:var(--ink)}.x{background:none;border:none;color:var(--bad);cursor:pointer;font-size:12px}.addrow input{flex:1;min-width:70px}#status{margin-top:12px;padding:10px;border-radius:8px;font-size:13px}#status.ok{background:rgba(125,255,158,.1);border:1px solid var(--good);color:var(--good)}#status.info{background:color-mix(in srgb,var(--host) 12%,transparent);border:1px solid color-mix(in srgb,var(--host) 55%,var(--line));color:var(--ink)}#status.bad{background:rgba(255,128,128,.08);border:1px solid #5a3b3b;color:#ffbcbc}#status ul{margin:6px 0 0;padding-left:18px}:root[data-theme="halcyon"]{--bg:#0f141c;--panel:#161d28;--raise:#1d2634;--line:#2a3545;--ink:#e6ecf5;--muted:#8da1bd;--amber:#f2b04b;--good:#7dff9e;--bad:#ff8080;--host:#3b82f6;--switch:#8b5cf6;--router:#f2b04b;--fw:#ef4444}:root[data-theme="amber"]{--bg:#120d02;--panel:#1a1304;--raise:#241905;--line:#3a2a08;--ink:#ffe8c2;--muted:#b89158;--amber:#ffb224}:root[data-theme="green"]{--bg:#02100a;--panel:#061a10;--raise:#0a2417;--line:#113524;--ink:#c8ffd9;--muted:#6fae86;--amber:#7dff9e}:root[data-theme="tokyo-night"]{--bg:#1a1b26;--panel:#1f2335;--raise:#24283b;--line:#2f334d;--ink:#c0caf5;--muted:#7982a9;--amber:#7aa2f7;--good:#9ece6a;--bad:#f7768e;--host:#7aa2f7;--switch:#bb9af7;--router:#7aa2f7;--fw:#f7768e;--surface-2:#1f2335;--surface-3:#24283b;--focus:#7aa2f7;color-scheme:dark}:root[data-theme="dracula"]{--bg:#282a36;--panel:#2d2f3b;--raise:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#8b93c4;--amber:#bd93f9;--good:#50fa7b;--bad:#ff5555;--host:#8be9fd;--switch:#ff79c6;--router:#bd93f9;--fw:#ff5555;--surface-2:#2d2f3b;--surface-3:#343746;--focus:#bd93f9;color-scheme:dark}:root[data-theme="catppuccin"]{--bg:#181825;--panel:#1e1e2e;--raise:#313244;--line:#45475a;--ink:#cdd6f4;--muted:#9399b2;--amber:#cba6f7;--good:#a6e3a1;--bad:#f38ba8;--host:#89b4fa;--switch:#f5c2e7;--router:#cba6f7;--fw:#f38ba8;--surface-2:#1e1e2e;--surface-3:#313244;--focus:#cba6f7;color-scheme:dark}:root[data-theme="gruvbox"]{--bg:#282828;--panel:#32302f;--raise:#3c3836;--line:#504945;--ink:#ebdbb2;--muted:#a89984;--amber:#fabd2f;--good:#b8bb26;--bad:#fb4934;--host:#83a598;--switch:#d3869b;--router:#fabd2f;--fw:#fb4934;--surface-2:#32302f;--surface-3:#3c3836;--focus:#fabd2f;color-scheme:dark}:root[data-theme="solarized"]{--bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#6d8086;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#073642;--surface-3:#0a4250;--focus:#b58900;color-scheme:dark}:root[data-theme="rose-pine"]{--bg:#191724;--panel:#1f1d2e;--raise:#26233a;--line:#403d52;--ink:#e0def4;--muted:#908caa;--amber:#ebbcba;--good:#31748f;--bad:#eb6f92;--host:#9ccfd8;--switch:#c4a7e7;--router:#ebbcba;--fw:#eb6f92;--surface-2:#1f1d2e;--surface-3:#26233a;--focus:#ebbcba;color-scheme:dark}:root[data-theme="latte"]{--bg:#eff1f5;--panel:#ffffff;--raise:#e6e9ef;--line:#ccd0da;--ink:#4c4f69;--muted:#6c6f85;--amber:#8839ef;--good:#40a02b;--bad:#d20f39;--host:#1e66f5;--switch:#ea76cb;--router:#8839ef;--fw:#d20f39;--surface-2:#ffffff;--surface-3:#e6e9ef;--focus:#8839ef;color-scheme:light}:root[data-theme="solarized-light"]{--bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#839496;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#eee8d5;--surface-3:#e7e0cc;--focus:#b58900;color-scheme:light}#cols{grid-template-columns:minmax(270px,310px) minmax(0,1fr) minmax(280px,320px);gap:0}#brief,#config{background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 92%,var(--bg)));padding:17px 15px}#brief{border-right:1px solid var(--line)}#config{border-left:1px solid var(--line)}.workbench{background-color:var(--bg);background-image:linear-gradient(rgba(80,150,160,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(80,150,160,.045) 1px,transparent 1px);background-size:24px 24px}.deskbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:rgba(8,19,24,.82);flex:none}.deskbar>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.deskbar .eyebrow{font-size:9px}.deskbar strong{font-size:13px;letter-spacing:.04em;text-transform:uppercase}.desk-hint{font-size:11px;color:var(--muted)}.live-indicator{font:10px ui-monospace,monospace;letter-spacing:.1em;color:var(--good);white-space:nowrap}.live-indicator i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;box-shadow:0 0 9px var(--good)}#topoWrap{background-image:radial-gradient(circle at 50% 45%,rgba(34,211,238,.07),transparent 55%);min-height:250px}#topo{filter:drop-shadow(0 8px 22px rgba(0,0,0,.18))}#term{height:38%;min-height:210px;border-top:1px solid var(--line);background:#070d12}.term-head{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid #1b3038;background:#0c171d;color:var(--muted);font:10px ui-monospace,monospace;letter-spacing:.08em}.term-head b{color:var(--amber);font-size:10px}.term-head span{flex:1}#termTarget{color:var(--good);font-weight:700;min-width:90px}.tline{background:#091219}#tin{min-width:0}.help-launch{border-color:var(--amber);color:var(--amber);font-weight:700}.sheet-wide{width:min(880px,94vw)}.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.modal-head h2{margin:2px 0 4px}.modal-head .dim{margin:0 0 10px}.journal-compose{padding:12px;background:var(--raise);border:1px solid var(--line);border-radius:9px;margin:12px 0}.journal-compose label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.journal-list{max-height:48vh;overflow:auto;display:grid;gap:7px}.journal-entry{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(8,19,24,.35)}.journal-meta{display:flex;justify-content:space-between;gap:10px;font-size:12px}.journal-result{font:9px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em}.journal-result.success{color:var(--good)}.journal-result.error{color:var(--bad)}.journal-meta b{color:var(--amber);text-transform:uppercase;letter-spacing:.06em;font-size:10px}.journal-meta time,.journal-context{color:var(--muted);font-size:10.5px}.journal-context{margin:3px 0 6px}.journal-command{display:inline-block;color:var(--good);font:12px ui-monospace,monospace;background:#071016;padding:3px 6px;border-radius:4px}.journal-entry p{margin:6px 0 0;font-size:12.5px}.journal-entry pre{margin:6px 0 0;padding:7px;background:#071016;color:#b9d6dc;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 ui-monospace,monospace;max-height:150px;overflow:auto}.help-sheet{max-height:90vh}.help-key{font:10px ui-monospace,monospace;color:var(--amber);border:1px solid var(--line);border-radius:5px;padding:5px 7px;white-space:nowrap}.help-groups{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px;max-height:48vh;overflow:auto}.help-command{display:grid;grid-template-columns:minmax(170px,.85fr) 1.15fr;gap:9px;align-items:center;text-align:left;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:8px;color:var(--ink);cursor:pointer;font:inherit}.help-command:hover,.help-command:focus-visible{border-color:var(--amber);outline:none}.help-command b{display:block;color:var(--good);font:11.5px ui-monospace,monospace;overflow-wrap:anywhere}.help-command small{display:block;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.08em;margin-top:3px}.help-command>span:last-child{font-size:11px;color:var(--muted);line-height:1.4}.help-note{padding:10px 12px;border-left:3px solid var(--amber);background:rgba(34,211,238,.05);font-size:11.5px;color:var(--muted);margin-top:12px}.help-note b{color:var(--ink)}@media(max-width:1100px){#cols{grid-template-columns:minmax(240px,280px) minmax(0,1fr)}#config{grid-column:1/-1;border-top:1px solid var(--line);border-left:0;max-height:380px}}@media(max-width:760px){#top{flex-direction:column;align-items:stretch;gap:8px}.apphdr{width:100%;gap:8px;flex-wrap:wrap}.hud{justify-content:flex-start;flex-wrap:wrap}#app{height:auto;min-height:100vh}#cols{display:flex;flex-direction:column}#brief{order:1;max-height:none}main{order:2;min-height:650px}#config{order:3;max-height:none}.hud{gap:6px;flex-wrap:wrap;justify-content:flex-end}.hud>span{display:none}.apphdr{gap:8px;flex-wrap:wrap}.apptabs{display:flex;flex-wrap:wrap;gap:4px;width:100%}.apptab{padding:5px 8px;font-size:12px}.deskbar>div{gap:5px}.desk-hint{width:100%}.help-groups{grid-template-columns:1fr}.help-command{grid-template-columns:minmax(135px,.8fr) 1.2fr}.journal-list{max-height:42vh}}.diag-evidence{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:7px;background:var(--raise);color:var(--muted);font-size:12px;line-height:1.45}.queue-launch{border-color:var(--good);color:var(--good);font-weight:700}.queue-launch #queueOpenCount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--good);color:#071318;font:700 10px ui-monospace,monospace}.ticket-desk{max-height:94vh;overflow:auto}.queue-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}.queue-metrics>div{display:flex;align-items:baseline;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--raise)}.queue-metrics b{font-size:22px;color:var(--amber);font-variant-numeric:tabular-nums}.queue-metrics span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.queue-toolbar label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar select{background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px}.queue-toolbar .dim{margin-left:auto}.queue-list{display:grid;gap:8px;max-height:50vh;overflow:auto;padding-right:3px}.queue-ticket{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:rgba(12,27,33,.78)}.queue-ticket[hidden]{display:none}.qt-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.qt-top>b{font:700 11px ui-monospace,monospace;color:var(--amber)}.ticket-state{display:inline-flex;align-items:center;border-radius:20px;padding:2px 8px;background:var(--raise);border:1px solid var(--line);font-size:9px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}.state-new{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.state-acknowledged{color:var(--amber)}.state-investigating{color:var(--host);border-color:color-mix(in srgb,var(--host) 40%,var(--line))}.state-resolved{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,var(--line))}.queue-ticket h3{font-size:14px;margin:7px 0 3px}.queue-ticket p{font-size:12px;color:var(--muted);margin:0 0 8px}.qt-meta{display:flex;gap:6px 14px;flex-wrap:wrap;color:var(--muted);font-size:10px}.qt-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}@media(max-width:650px){.queue-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.queue-ticket{grid-template-columns:1fr}.qt-actions{justify-content:flex-start}.queue-toolbar .dim{width:100%;margin:0}}@media(max-width:900px){#cols{grid-template-columns:1fr}#app{height:auto}aside{max-height:none}}</style><link rel="stylesheet" href="./workstation.css?v=7b4bd828f9"></head>
-<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-interface.js?v=c35a034343"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=9cad0904dc"></script><script src="./ccnp-interface.js?v=c4458bd934"></script><script src="./terminal-console.js?v=e96aeb49c1"></script><script>
+<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-interface.js?v=c35a034343"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=b44896135c"></script><script src="./ccnp-interface.js?v=c4458bd934"></script><script src="./terminal-console.js?v=873e9bdc23"></script><script>
 var __mods = {};
 function __def(id, fn){ var m = { exports: {} }; fn(m, m.exports, require); __mods[id] = m; }
 function require(id){ if(!__mods[id]) throw new Error('module not found: '+id); return __mods[id].exports; }
@@ -778,6 +778,7 @@ function create(H) {
   const up = p => p.up !== false;
   const keyOf = r => r.dest + '/' + r.mask;
   const speaks = dev => !!dev && !!dev.bgp && dev.bgp.asn != null;
+  const ipv4On = (cfg, n) => n.ipv4Activate != null ? n.ipv4Activate : !cfg.noDefaultIpv4;
   const ownsIp = (dev, a) => Object.values(dev.ifaces || {}).some(p => p.ip === a && up(p));
   function routerId(dev) {
     if (dev.bgp && dev.bgp.routerId != null) return dev.bgp.routerId;
@@ -1011,6 +1012,7 @@ function create(H) {
         for (const s of sessions(net, S, memo)) {
           if (!s.up) continue;
           const P = s.peer, pdev = net.devices[P], n = s.localNeighbor, pn = s.peerNeighbor, toEbgp = s.type === 'eBGP';
+          if (!ipv4On(scfg, n) || !ipv4On(pdev.bgp, pn)) continue;        // address-family ipv4 not activated
           const sent = [];
           const candidates = [...sRib.best.values()];
           if (n.defaultOriginate) candidates.push(basePath(0, 0, { defaultOriginate: true }));
@@ -1105,6 +1107,216 @@ function create(H) {
   }
   function ebgpRoutes(net, devId) { return routes(net, devId).filter(r => !r.ibgp); }
   return { routes, table, sessions: sessionsOf, advertisedTo, receivedFrom, ebgpRoutes, routerId, asPathText, applyRouteMap, ciscoRegex };
+}
+module.exports = { create };
+
+});
+__def("./net-mpls", function(module, exports, require){
+
+'use strict';
+function create(H) {
+  const { networkOf, sameNet, l2Domain, ownsIp, globalView, directIface } = H;
+  const up = p => p && p.up !== false;
+  const isLsr = dev => !!dev && dev.kind === 'router';
+  const isLoop = (n, p) => p.kind === 'loopback' || /^loopback/i.test(n);
+  const keyOf = r => r.dest + '/' + r.mask;
+  function ldpOn(dev, name) {
+    const p = dev.ifaces[name];
+    if (!isLsr(dev) || !up(p) || p.ip == null || p.vrf || isLoop(name, p)) return false;
+    if (p.mpls) return true;
+    const ac = dev.ospf && dev.ospf.ldpAutoconfig;
+    return !!ac && p.ospf != null && !p.noLdpAutoconfig && (ac.area == null || String(p.ospf) === String(ac.area));
+  }
+  function ldpRouterId(dev) {
+    const want = dev.mplsLdp && dev.mplsLdp.routerId, wp = want && dev.ifaces[want.iface];
+    if (wp && up(wp) && wp.ip != null && !wp.vrf) return wp.ip;
+    let loop = null, any = null;
+    for (const [n, p] of Object.entries(dev.ifaces || {})) {
+      if (p.ip == null || !up(p) || p.vrf) continue;
+      if (isLoop(n, p)) { if (loop == null || p.ip > loop) loop = p.ip; } else if (any == null || p.ip > any) any = p.ip;
+    }
+    return loop != null ? loop : any;
+  }
+  const reaches = (net, id, a) => ownsIp(globalView(net.devices[id]), a) || !!directIface(globalView(net.devices[id]), a) || !!H.routeLookupReachable(net, id, a);
+  function neighbors(net, devId) {
+    const dev = net.devices[devId], out = new Map();
+    if (!isLsr(dev)) return [];
+    const rid = ldpRouterId(dev);
+    for (const name of Object.keys(dev.ifaces)) {
+      if (!ldpOn(dev, name)) continue;
+      for (const [d, i] of l2Domain(net, devId, name)) {
+        if (d === devId || !isLsr(net.devices[d]) || !ldpOn(net.devices[d], i)) continue;
+        const peer = net.devices[d], prid = ldpRouterId(peer);
+        if (!out.has(d)) out.set(d, { peer: d, peerRid: prid, localRid: rid, links: [], up: true, reason: 'Oper' });
+        out.get(d).links.push({ iface: name, peerIface: i, peerIp: peer.ifaces[i].ip });
+      }
+    }
+    for (const n of out.values()) {
+      if (n.peerRid === n.localRid) { n.up = false; n.reason = 'duplicate LDP router ID'; }
+      else if (!reaches(net, devId, n.peerRid)) { n.up = false; n.reason = 'no route to transport address ' + H.ipStr(n.peerRid); }
+      else if (!reaches(net, n.peer, n.localRid)) { n.up = false; n.reason = 'peer has no route to transport address ' + H.ipStr(n.localRid); }
+    }
+    return [...out.values()];
+  }
+  function bindings(net, devId) {
+    const dev = net.devices[devId], gv = globalView(dev), conn = new Map(), other = new Map();
+    for (const [n, p] of Object.entries(gv.ifaces || {})) if (p.ip != null && up(p)) {
+      const mask = isLoop(n, p) ? 32 : p.mask, k = networkOf(p.ip, mask) + '/' + mask;
+      conn.set(k, { dest: networkOf(p.ip, mask), mask, label: 'imp-null', connected: true, iface: n });
+    }
+    for (const r of H.allRoutes(net, devId)) if (r.proto !== 'bgp' && !conn.has(keyOf(r)) && !other.has(keyOf(r))) other.set(keyOf(r), { dest: r.dest, mask: r.mask });
+    const list = [...other.values()].sort((a, b) => a.dest - b.dest || a.mask - b.mask);
+    list.forEach((b, i) => { b.label = 16 + i; });
+    return [...conn.values()].concat(list);
+  }
+  function lfib(net, devId) {
+    const dev = net.devices[devId];
+    if (!isLsr(dev)) return [];
+    const sess = new Map(neighbors(net, devId).filter(n => n.up).map(n => [n.peer, n]));
+    const out = [];
+    for (const b of bindings(net, devId)) {
+      if (b.connected) continue;
+      const r = H.routeLookupReachable(net, devId, b.dest);
+      if (!r || r.dest !== b.dest || r.mask !== b.mask || r.via == null) continue;
+      const eg = r.iface && dev.ifaces[r.iface] ? r.iface : directIface(globalView(dev), r.via);
+      const hop = eg && l2Domain(net, devId, eg).find(([d, i]) => net.devices[d].ifaces[i].ip === r.via);
+      let outLabel = 'No Label';
+      if (hop && sess.has(hop[0])) {
+        const pb = bindings(net, hop[0]).find(x => x.dest === b.dest && x.mask === b.mask);
+        if (pb) outLabel = pb.label === 'imp-null' ? 'Pop Label' : pb.label;
+      }
+      out.push({ local: b.label, out: outLabel, dest: b.dest, mask: b.mask, iface: eg, via: r.via, next: hop ? hop[0] : null });
+    }
+    return out;
+  }
+  function lsp(net, fromId, dst) {
+    const path = [], labels = [];
+    let cur = fromId;
+    for (let i = 0; i < 16; i++) {
+      if (ownsIp(globalView(net.devices[cur]), dst)) return { ok: true, path, labels };
+      const dev = net.devices[cur];
+      if (!isLsr(dev)) return { ok: false, path, reason: cur + ' is not an MPLS router', at: cur };
+      const r = H.routeLookupReachable(net, cur, dst);
+      const conn = directIface(globalView(dev), dst);
+      if (conn && !r) {
+        const hop = l2Domain(net, cur, conn).find(([d, n]) => net.devices[d].ifaces[n].ip === dst);
+        if (!hop) return { ok: false, path, reason: 'no route to ' + H.ipStr(dst), at: cur };
+        cur = hop[0]; continue;
+      }
+      if (!r) return { ok: false, path, reason: cur + ' has no route to ' + H.ipStr(dst), at: cur };
+      const e = lfib(net, cur).find(x => x.dest === r.dest && x.mask === r.mask);
+      if (!e || e.out === 'No Label') {
+        const why = !e ? '' : e.next && !neighbors(net, cur).some(n => n.peer === e.next && n.up) ? ' (no LDP session with ' + e.next + ')' : '';
+        return { ok: false, path, reason: cur + ' has no outgoing label for ' + H.ipStr(r.dest) + '/' + r.mask + why, at: cur };
+      }
+      labels.push({ at: cur, label: e.out });
+      cur = e.next;
+      if (e.out === 'Pop Label' && !ownsIp(globalView(net.devices[cur]), dst)) return { ok: false, path: path.concat(cur), reason: 'label popped at ' + cur + ', which is not the PE that owns ' + H.ipStr(dst) + ' (check that the PE address is advertised as a /32)', at: cur };
+      if (!ownsIp(globalView(net.devices[cur]), dst)) path.push(cur);
+    }
+    return { ok: false, path, reason: 'LSP loop toward ' + H.ipStr(dst) };
+  }
+  
+  const rtList = (v, dir) => (v && v.rt && v.rt[dir]) || [];
+  const vpnOn = n => !!(n && n.vpnv4 && n.vpnv4.activate);
+  function exported(net, devId) {
+    const dev = net.devices[devId], out = [];
+    if (!dev.bgp || dev.bgp.asn == null) return out;
+    for (const [v, af] of Object.entries(dev.bgp.vrfAf || {})) {
+      const vrf = (dev.vrfs || {})[v];
+      if (!vrf || !vrf.rd) continue;
+      const seen = new Set(), add = (dest, mask, origin, metric) => { const k = dest + '/' + mask; if (!seen.has(k)) { seen.add(k); out.push({ vrf: v, rd: vrf.rd, rts: rtList(vrf, 'export'), dest, mask, origin, metric: metric || 0 }); } };
+      const conn = Object.entries(dev.ifaces).filter(([, p]) => p.vrf === v && p.ip != null && up(p)).map(([n, p]) => { const m = isLoop(n, p) ? 32 : p.mask; return { dest: networkOf(p.ip, m), mask: m }; });
+      const statics = (dev.routes || []).filter(r => r.vrf === v && r.mask !== 0 && (r.track == null || H.trackUp(net, devId, r.track)));
+      const ospf = dev.ospfVrf && dev.ospfVrf[v] ? H.vrfOspfRoutes(net, devId, v) : [];
+      for (const t of af.networks || []) {
+        const [a, l] = t.split('/'), dest = H.ip(a), mask = Number(l);
+        if (conn.concat(statics, ospf).some(r => r.dest === dest && r.mask === mask)) add(dest, mask, 'i', 0);
+      }
+      const rd = af.redistribute || {};
+      if (rd.connected) for (const c of conn) add(c.dest, c.mask, '?', 0);
+      if (rd.static) for (const r of statics) add(r.dest, r.mask, '?', 0);
+      if (rd.ospf && dev.ospfVrf[v] && rd.ospf.pid === dev.ospfVrf[v].processId) for (const r of ospf) if (r.code === 'O' || r.code === 'O IA') add(r.dest, r.mask, '?', r.metric);
+    }
+    const base = out.length ? 16 + bindings(net, devId).filter(b => !b.connected).length : 16;
+    return out.sort((a, b) => (a.vrf < b.vrf ? -1 : a.vrf > b.vrf ? 1 : 0) || a.dest - b.dest || a.mask - b.mask)
+      .map((p, i) => Object.assign(p, { label: base + i }));
+  }
+  function compute(net) {
+    const pes = Object.keys(net.devices).filter(id => { const d = net.devices[id]; return isLsr(d) && d.bgp && d.bgp.asn != null && ((d.bgp.neighbors || []).some(vpnOn) || d.bgp.vrfAf); });
+    const local = new Map(pes.map(id => [id, exported(net, id)]));
+    const rid = id => H.bgpRouterId(net.devices[id]);
+    let rin = new Map(pes.map(id => [id, []]));
+    const sessionsOf = id => H.bgpSessions(net, id).filter(s => s.up && s.type === 'iBGP' && vpnOn(s.localNeighbor) && vpnOn(s.peerNeighbor));
+    const best = new Map();
+    for (let round = 0; round < 16; round++) {
+      for (const id of pes) {
+        const b = new Map();
+        for (const p of local.get(id)) b.set(p.rd + ' ' + keyOf(p), Object.assign({ src: 'local', pe: id, nextHop: null, originator: rid(id) }, p));
+        for (const p of rin.get(id)) {
+          if (!reaches(net, id, p.nextHop)) continue;
+          const k = p.rd + ' ' + keyOf(p), cur = b.get(k);
+          if (!cur || (cur.src !== 'local' && (p.localPref > cur.localPref || (p.localPref === cur.localPref && p.originator < cur.originator)))) b.set(k, p);
+        }
+        best.set(id, b);
+      }
+      const next = new Map(pes.map(id => [id, []]));
+      for (const id of pes) for (const s of sessionsOf(id)) {
+        for (const p of best.get(id).values()) {
+          if (p.src !== 'local') {
+            if (p.from === s.peer) continue;
+            const fromClient = p.fromNeighbor && p.fromNeighbor.vpnv4.rrClient;
+            if (!fromClient && !s.localNeighbor.vpnv4.rrClient) continue;
+          }
+          if (p.originator === rid(s.peer)) continue;
+          const ext = s.localNeighbor.vpnv4.sendCommunity !== 'standard';
+          next.get(s.peer).push(Object.assign({}, p, { src: 'ibgp', from: id, fromNeighbor: s.peerNeighbor, fromIp: s.localIp,
+            nextHop: p.src === 'local' ? s.localIp : p.nextHop, rts: ext ? p.rts : [], localPref: p.localPref != null ? p.localPref : 100 }));
+        }
+      }
+      const sig = m => JSON.stringify([...m].map(([k, v]) => [k, v.map(p => [p.rd, p.dest, p.mask, p.nextHop, p.from]).sort()]));
+      if (sig(next) === sig(rin)) break;
+      rin = next;
+    }
+    const imports = new Map();
+    for (const id of pes) {
+      const dev = net.devices[id];
+      for (const [v, vrf] of Object.entries(dev.vrfs || {})) {
+        const imp = rtList(vrf, 'import'), chosen = new Map();
+        if (!imp.length) continue;
+        for (const p of (best.get(id) || new Map()).values()) {
+          if (p.src === 'local' && p.vrf === v) continue;
+          if (!p.rts.some(t => imp.includes(t))) continue;
+          const k = keyOf(p), cur = chosen.get(k);
+          if (!cur || (cur.src !== 'local' && p.src === 'local')) chosen.set(k, p);
+        }
+        imports.set(id + '@' + v, [...chosen.values()]);
+      }
+    }
+    return { best, imports, rin };
+  }
+  const cache = new WeakMap();
+  let busy = false;
+  function state(net) {
+    const fp = H.fingerprint(net), hit = cache.get(net);
+    if (hit && hit.fp === fp) return hit.res;
+    if (busy) return { best: new Map(), imports: new Map(), rin: new Map() };
+    busy = true;
+    try { const res = compute(net); cache.set(net, { fp, res }); return res; } finally { busy = false; }
+  }
+  function vrfImports(net, devId, vrf) {
+    return (state(net).imports.get(devId + '@' + vrf) || []).map(p => ({ dest: p.dest, mask: p.mask, proto: 'bgp', ibgp: true, ad: 200, metric: p.metric || 0,
+      via: p.nextHop, nextHop: p.nextHop, vpn: { pe: p.pe, vrf: p.vrf, label: p.label, nh: p.nextHop, local: p.src === 'local', rd: p.rd } }));
+  }
+  function vpnTable(net, devId) {
+    const b = state(net).best.get(devId);
+    return b ? [...b.values()].sort((x, y) => (x.rd < y.rd ? -1 : x.rd > y.rd ? 1 : 0) || x.dest - y.dest) : [];
+  }
+  const vpnSessions = (net, devId) => H.bgpSessions(net, devId).filter(s => vpnOn(s.localNeighbor)).map(s => Object.assign({}, s, {
+    vpnUp: s.up && s.type === 'iBGP' && vpnOn(s.peerNeighbor),
+    vpnReason: !s.up ? s.reason : s.type !== 'iBGP' ? 'inter-AS VPNv4 is not simulated' : !vpnOn(s.peerNeighbor) ? 'peer has not activated vpnv4' : 'Established',
+    received: (state(net).rin.get(devId) || []).filter(p => p.from === s.peer).length }));
+  return { ldpOn, ldpRouterId, neighbors, bindings, lfib, lsp, vrfImports, vpnTable, vpnSessions, exported: (net, id) => exported(net, id) };
 }
 module.exports = { create };
 
@@ -2006,6 +2218,7 @@ function vrfNet(net) {
   }
   const at = e => [owner.get(e[0] + '|' + e[1]) || e[0], e[1]];
   const vnet = { devices, links: (net.links || []).map(l => Object.assign({}, l, { a: at(l.a), b: at(l.b) })) };
+  Object.defineProperty(vnet, 'orig', { value: net });
   VRFNET.set(net, { fp, net: vnet });
   return vnet;
 }
@@ -2019,7 +2232,7 @@ const globalView = dev => hasVrfs(dev) ? vrfView(dev, null) : dev;
 function vrfRoutes(net, devId, vrf) {
   const dev = net.devices[devId];
   const cands = (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
-    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : []);
+    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : [], MPLS.vrfImports(net, devId, vrf));
   const best = new Map();
   for (const r of cands) { const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k); if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] }); else if (ad === cur.ad) cur.list.push(r); }
   return [...best.values()].flatMap(x => x.list);
@@ -2029,6 +2242,7 @@ function vrfRouteLookup(net, devId, view, vrf, dst) {
   const cands = (vrf ? vrfRoutes(net, devId, vrf) : allRoutes(net, devId))
     .filter(r => sameNet(dst, r.dest, r.mask)).sort((a, b) => b.mask - a.mask);
   for (const r of cands) {
+    if (r.vpn) return r;                       // VPNv4: next hop checked on import, LSP in forward()
     if (r.iface && dev.ifaces[r.iface] && r.via == null) return r;
     const look = r.global ? globalView(dev) : view;
     const gi = r.iface && dev.ifaces[r.iface] ? r.iface : directIface(look, r.via); if (!gi) continue;
@@ -2087,7 +2301,15 @@ function netFingerprint(net) {
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
-OSPF.setBgpSource && OSPF.setBgpSource((net, devId) => BGP.ebgpRoutes(net, devId));
+OSPF_CORE.setBgpSource((net, devId) => {
+  const at = String(devId).indexOf('@');
+  if (at < 0) return BGP.ebgpRoutes(net, devId);
+  return net.orig ? MPLS.vrfImports(net.orig, devId.slice(0, at), devId.slice(at + 1)) : [];
+});
+const MPLS = require('./net-mpls').create({ networkOf, sameNet, l2Domain, ownsIp, directIface, ip, ipStr, fingerprint: netFingerprint,
+  globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a), allRoutes: (n, id) => allRoutes(n, id),
+  trackUp: (n, id, t) => trackUp(n, id, t), bgpSessions: (n, id) => BGP.sessions(n, id), bgpRouterId: d => BGP.routerId(d),
+  vrfOspfRoutes: (n, id, v) => OSPF_CORE.routes(vrfNet(n), id + '@' + v, { noBgp: true }) });
 function bgpPrefixListAllows(dev, name, dest, mask) {
   if (!name) return true;
   const entries = dev.bgp && dev.bgp.prefixLists && dev.bgp.prefixLists[String(name).toUpperCase()];
@@ -2172,7 +2394,7 @@ function forward(net, srcDev, pktIn, opts = {}) {
   syncSwitchState(net);
   const ttl = opts.ttl || 16, path = [];
   const ct = opts.ct, reverse = !!opts.reverse;
-  let pkt = { ...pktIn }, cur = srcDev, ingressIface = null;
+  let pkt = { ...pktIn }, cur = srcDev, ingressIface = null, vpnVrf = null;
   for (let hop = 0; hop < ttl; hop++) {
     const dev = net.devices[cur];
     if (!dev) return { ok: false, path, reason: 'unknown device', at: cur };
@@ -2182,7 +2404,8 @@ function forward(net, srcDev, pktIn, opts = {}) {
     if (dev.nat) pkt = applyNat(dev, pkt, ct, reverse);   // DNAT / reverse-NAT on arrival
     const dst = pkt.dst;
     const srcIface = hop === 0 && !opts.vrf ? Object.values(dev.ifaces || {}).find(f => f.ip != null && f.ip === pkt.src) : null;
-    const vrf = ingressIface != null ? (dev.ifaces[ingressIface] && dev.ifaces[ingressIface].vrf) || null : (hop === 0 ? opts.vrf || (srcIface && srcIface.vrf) || null : null);
+    const vrf = vpnVrf != null ? vpnVrf : ingressIface != null ? (dev.ifaces[ingressIface] && dev.ifaces[ingressIface].vrf) || null : (hop === 0 ? opts.vrf || (srcIface && srcIface.vrf) || null : null);
+    vpnVrf = null;
     const view = hasVrfs(dev) || vrf ? vrfView(dev, vrf) : dev;
     if (ownsIp(view, dst) || ownsVirtualIp(net, cur, dst)) return { ok: true, path, reason: 'delivered', pkt };
     if (hop > 0 && dev.kind === 'switch' && !dev.ipRouting) return { ok: false, path, reason: cur + ' does not route between subnets (ip routing is disabled)', at: cur };
@@ -2199,6 +2422,12 @@ function forward(net, srcDev, pktIn, opts = {}) {
     else if (!eg) {
       viaRoute = view === dev ? routeLookupReachable(net, cur, dst) : vrfRouteLookup(net, cur, view, vrf, dst);      // skip a dead next hop
       if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst) + (vrf ? ' in VRF ' + vrf : ''), at: cur };
+      if (viaRoute.vpn) {                        // MPLS L3VPN: label-switch to the egress PE, continue in its VRF
+        const l = viaRoute.vpn.local ? { ok: true, path: [] } : MPLS.lsp(net, cur, viaRoute.vpn.nh);
+        if (!l.ok) return { ok: false, path: path.concat(l.path || []), reason: 'MPLS: ' + l.reason, at: l.at || cur };
+        if (viaRoute.vpn.local) path.pop();
+        path.push(...l.path); cur = viaRoute.vpn.pe; ingressIface = null; vpnVrf = viaRoute.vpn.vrf; continue;
+      }
       eg = viaRoute.iface && dev.ifaces[viaRoute.iface] ? viaRoute.iface : directIface(viaRoute.global ? globalView(dev) : view, viaRoute.via);
       if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet', at: cur };
       targetIp = viaRoute.via == null ? dst : (nhrpShortcut(net, cur, eg, viaRoute.via, dst) || viaRoute.via);
@@ -2487,6 +2716,8 @@ function ping(net, srcDev, dst, base = {}) {
   const dstDev = (fwd.path && fwd.path[fwd.path.length - 1] && ownsIp(net.devices[fwd.path[fwd.path.length - 1]], arrivedDst)) ? fwd.path[fwd.path.length - 1] : deviceOwning(net, arrivedDst);
   if (!dstDev) return { ok: false, dir: 'request', reason: 'no such host' };
   const rev = forward(net, dstDev, { src: arrivedDst, dst: arrivedSrc, proto, dport }, { ct, reverse: true });
+  const endAt = rev.ok && rev.path && rev.path[rev.path.length - 1];
+  if (endAt && endAt !== srcDev && ownsIp(net.devices[endAt], arrivedSrc)) return { ok: false, to: dstDev, reason: 'reply: delivered to ' + endAt + ', another device using ' + ipStr(arrivedSrc), forward: fwd, reply: rev };
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : ('reply: ' + rev.reason), forward: fwd, reply: rev };
 }
 const eq6 = (a, b) => a != null && b != null && ip6(a) === ip6(b);
@@ -2597,7 +2828,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
@@ -2657,6 +2888,10 @@ function ospfNeighbor(net, devId, peerId) {
   const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
+function ldpNeighbor(net, devId, peerId) {
+  const n = M.MPLS.neighbors(net, devId).find(x => x.peer === peerId);
+  return { ok: !!(n && n.up), reason: n && n.up ? `${devId} has an LDP session with ${peerId}` : `${devId} has no LDP session with ${peerId}` + (n ? ' (' + n.reason + ')' : '') };
+}
 function ospfRoute(net, devId, cidrStr) {
   const c = M.cidr(cidrStr);
   const hit = M.ospfLearned(net, devId).some(r => M.networkOf(r.dest, c.prefix) === c.net && r.mask >= c.prefix);
@@ -2664,7 +2899,7 @@ function ospfRoute(net, devId, cidrStr) {
 }
 function routeSelected(net, devId, cidrStr, want = {}) {
   const c = M.cidr(cidrStr);
-  const rs = M.allRoutes(net, devId).filter(r => r.dest === c.net && r.mask === c.prefix);
+  const rs = (want.vrf ? M.vrfRoutes(net, devId, want.vrf) : M.allRoutes(net, devId)).filter(r => r.dest === c.net && r.mask === c.prefix);
   const describe = rs.map(r => (r.code || (r.proto === 'bgp' ? 'B' : 'S')) + ' via ' + M.ipStr(r.via)).join(', ') || 'no route';
   const proto = r => r.proto || 'static';
   if (want.absent) {
@@ -2673,7 +2908,8 @@ function routeSelected(net, devId, cidrStr, want = {}) {
   }
   const ok = rs.some(r => (!want.proto || proto(r) === want.proto) && (!want.code || r.code === want.code) && (want.via == null || r.via === M.ip(want.via)));
   const expected = [want.code || want.proto, want.via && 'via ' + want.via].filter(Boolean).join(' ');
-  return { ok, reason: ok ? `${devId} uses ${cidrStr}: ${describe}` : `${devId} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
+  const where = want.vrf ? devId + ' (VRF ' + want.vrf + ')' : devId;
+  return { ok, reason: ok ? `${where} uses ${cidrStr}: ${describe}` : `${where} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
 }
 function eigrpNeighbor(net, devId, peerId) {
   const ns = M.EIGRP.neighbors(net, devId), hit = ns.some(n => n.id === peerId);
@@ -2825,7 +3061,7 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -2977,7 +3213,7 @@ function globalConfig(c) {
     }
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
     if (!routingCapable(dev)) return undefined;
     const name = loopbackName(w.slice(1).join(''));
@@ -3078,7 +3314,7 @@ function interfaceConfig(c) {
     return ospfInterface(c, p, neg, a);
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = servicesInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   if (a[0] === 'bandwidth') {
     if (!routingCapable(dev)) return undefined;
@@ -3146,6 +3382,8 @@ function interfaceConfig(c) {
 function routerBgp(c) {
   const { dev, words: w } = c, cfg = ensureBgp(dev);
   const neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] === 'address-family') return neg ? err('% Removing an address family is not simulated; undo its commands instead') : bgpAddressFamily(c);
+  if (a[0] === 'bgp' && a[1] === 'default' && a[2] === 'ipv4-unicast' && a.length === 3) { if (neg) cfg.noDefaultIpv4 = true; else delete cfg.noDefaultIpv4; return ok(''); }
   if (a[0] === 'bgp' && a[1] === 'router-id' && a.length === 3) {
     if (neg) { delete cfg.routerId; return ok(''); }
     const id = v4(a[2]); if (id == null || id === 0) return err('% Invalid router ID'); cfg.routerId = id; return ok('');
@@ -3371,7 +3609,7 @@ function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showDmvpn(net, cli.cur, dev, q); if (r) return r; }
-  if (routingCapable(dev)) { const r = showServices(net, cli.cur, dev, q); if (r) return r; }
+  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -3481,6 +3719,7 @@ function externalOptions(words, allowed) {
 }
 function routerOspf(c) {
   const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.ospf;
+  { const r = ospfLdpAutoconfig(c, o, neg, a); if (r) return c.vrfProcess ? err('% mpls ldp autoconfig is configured in the global OSPF process') : r; }
   if (a[0] === 'area' && a.length >= 3) {
     const id = c.h.ospfAreaId(a[1]); if (id == null) return err('% Invalid area ID');
     o.areas = o.areas || {};
@@ -3572,6 +3811,7 @@ function routerOspf(c) {
 }
 function runConfigOspf(dev) {
   const o = dev.ospf, out = [];
+  if (o.ldpAutoconfig) out.push(' mpls ldp autoconfig' + (o.ldpAutoconfig.area != null ? ' area ' + o.ldpAutoconfig.area : ''));
   if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
   else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
   if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
@@ -4100,6 +4340,217 @@ function runConfigIpv6Interface(p) {
   if (p.eigrp6 != null) out.push(' ipv6 eigrp ' + p.eigrp6);
   return out;
 }
+const isPeRouter = dev => dev.kind === 'router';
+const RT_RE = /^(\d+:\d+|\d+\.\d+\.\d+\.\d+:\d+)$/;
+function mplsGlobal(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'mpls' || !isPeRouter(dev)) return undefined;
+  if (a[1] === 'label' && a[2] === 'protocol') return a[3] === 'ldp' && a.length === 4 ? ok('') : err('% Only LDP is simulated: mpls label protocol ldp');
+  if (a[1] === 'ip' && a.length === 2) return neg ? err('% Disabling MPLS globally is not simulated; use no mpls ip on interfaces') : ok('');
+  if (a[1] === 'ldp' && a[2] === 'router-id') {
+    dev.mplsLdp = dev.mplsLdp || {};
+    if (neg) { delete dev.mplsLdp.routerId; return ok(''); }
+    const name = c.h.iface(dev, a[3] || ''), rest = a.slice(4);
+    if (!name || rest.some(x => x !== 'force')) return err('% Use mpls ldp router-id <interface> [force]');
+    dev.mplsLdp.routerId = { iface: name, force: rest.includes('force') }; return ok('');
+  }
+  if (a[1] === 'ldp') return err('% Simulated: mpls ldp router-id <interface> [force]; LDP timers, authentication and label filters are not simulated');
+  if (a[1] === 'traffic-eng') return err('% MPLS traffic engineering (RSVP-TE) is not simulated');
+  return err('% Use mpls label protocol ldp | mpls ldp router-id <interface> [force]');
+}
+function mplsInterface(c, p, neg, a) {
+  if (a[0] !== 'mpls' || !isPeRouter(c.dev)) return undefined;
+  if (a[1] === 'ip' && a.length === 2) { if (neg) delete p.mpls; else p.mpls = true; return ok(''); }
+  if (a[1] === 'label' && a[2] === 'protocol') return a[3] === 'ldp' && a.length === 4 ? ok('') : err('% Only LDP is simulated: mpls label protocol ldp');
+  if (a[1] === 'ldp' && a[2] === 'igp' && a[3] === 'autoconfig' && a.length === 4) { if (neg) p.noLdpAutoconfig = true; else delete p.noLdpAutoconfig; return ok(''); }
+  if (a[1] === 'mtu') return err('% MPLS MTU is not simulated');
+  return err('% Use mpls ip, mpls label protocol ldp, or no mpls ldp igp autoconfig');
+}
+function ospfLdpAutoconfig(c, o, neg, a) {
+  if (!(a[0] === 'mpls' && a[1] === 'ldp' && a[2] === 'autoconfig')) return undefined;
+  if (neg) { delete o.ldpAutoconfig; return ok(''); }
+  if (a.length === 3) { o.ldpAutoconfig = {}; return ok(''); }
+  const area = a[3] === 'area' && a.length === 5 ? c.h.ospfAreaId(a[4]) : null;
+  if (area == null) return err('% Use mpls ldp autoconfig [area <area-id>]');
+  o.ldpAutoconfig = { area }; return ok('');
+}
+function vrfRouteTarget(v, neg, a) {
+  if (a[0] !== 'route-target') return undefined;
+  const dir = a.length === 3 ? a[1] : 'both', val = a.length === 3 ? a[2] : a[1];
+  if (!['import', 'export', 'both'].includes(dir) || !RT_RE.test(val || '') || a.length > 3) return err('% Use route-target {import | export | both} <ASN:nn>');
+  v.rt = v.rt || { import: [], export: [] };
+  for (const d of dir === 'both' ? ['import', 'export'] : [dir]) {
+    v.rt[d] = v.rt[d].filter(x => x !== val);
+    if (!neg) v.rt[d].push(val);
+  }
+  return ok('');
+}
+function bgpAddressFamily(c) {
+  const { dev, cli, words: w } = c, raw = rawWords(c, false), cfg = ensureBgp(dev);
+  if (w[0] !== 'address-family') return undefined;
+  if (w[1] === 'vpnv4' && (w.length === 2 || (w[2] === 'unicast' && w.length === 3))) {
+    if (!isPeRouter(dev)) return undefined;
+    cli.iosBgpAf = 'vpnv4'; cli.iosMode = 'router-bgp-af'; return ok('');
+  }
+  if (w[1] === 'ipv4' && w[2] === 'vrf' && w.length === 4) {
+    if (!isPeRouter(dev)) return undefined;
+    const name = raw[3];
+    if (!(dev.vrfs || {})[name]) return err('% VRF ' + name + ' not configured');
+    if (!dev.vrfs[name].rd) return err('% VRF ' + name + ' does not have an RD configured.');
+    cfg.vrfAf = cfg.vrfAf || {}; cfg.vrfAf[name] = cfg.vrfAf[name] || {};
+    cli.iosBgpAf = 'vrf:' + name; cli.iosMode = 'router-bgp-af'; return ok('');
+  }
+  if (w[1] === 'ipv4' && (w.length === 2 || (w[2] === 'unicast' && w.length === 3))) { cli.iosBgpAf = 'ipv4'; cli.iosMode = 'router-bgp-af'; return ok(''); }
+  if (w[1] === 'ipv6' || w[1] === 'l2vpn' || w[1] === 'vpnv6') return err('% address-family ' + w[1] + ' is not simulated');
+  return err('% Use address-family ipv4 [unicast] | vpnv4 [unicast] | ipv4 vrf <name>');
+}
+function bgpAfMode(c) {
+  const { dev, cli, words: w } = c, cfg = ensureBgp(dev), neg = w[0] === 'no', a = neg ? w.slice(1) : w, af = cli.iosBgpAf || 'ipv4';
+  if (a[0] === 'exit-address-family' && !neg) { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
+  if (a[0] === 'address-family') return bgpAddressFamily(c);
+  const nb = () => { const ip = v4(a[1]); return ip == null ? null : (cfg.neighbors || []).find(x => x.ip === ip); };
+  if (af === 'ipv4') {
+    if (a[0] === 'neighbor' && a[2] === 'activate' && a.length === 3) { const n = nb(); if (!n) return err('% Specify remote-as or peer-group commands first'); n.ipv4Activate = !neg; return ok(''); }
+    return routerBgp(c);
+  }
+  if (af === 'vpnv4') {
+    if (a[0] !== 'neighbor' || !a[1]) return err('% Use neighbor <ip> activate | send-community [extended | both] | route-reflector-client, or exit-address-family');
+    const n = nb(); if (!n) return err('% Specify remote-as or peer-group commands first');
+    if (a[2] === 'activate' && a.length === 3) {
+      if (neg) { delete n.vpnv4; return ok(''); }
+      n.vpnv4 = Object.assign({ sendCommunity: 'extended' }, n.vpnv4, { activate: true }); return ok('');   // IOS adds send-community extended
+    }
+    if (!n.vpnv4) return err('% Activate the neighbor for vpnv4 first: neighbor ' + a[1] + ' activate');
+    if (a[2] === 'send-community') {
+      if (a.length > 4 || (a[3] && !['standard', 'extended', 'both'].includes(a[3]))) return err('% Use neighbor <ip> send-community [standard | extended | both]');
+      if (neg) n.vpnv4.sendCommunity = 'standard'; else n.vpnv4.sendCommunity = a[3] || 'standard';
+      return ok('');
+    }
+    if (a[2] === 'route-reflector-client' && a.length === 3) { if (neg) delete n.vpnv4.rrClient; else n.vpnv4.rrClient = true; return ok(''); }
+    if (a[2] === 'next-hop-self') return err('% next-hop-self is not needed for VPNv4 here: a PE always sets itself as next hop for routes it exports');
+    return err('% Use neighbor <ip> activate | send-community [extended | both] | route-reflector-client');
+  }
+  const vrf = af.slice(4), vaf = (cfg.vrfAf || {})[vrf];
+  if (!vaf) { cli.iosMode = 'router-bgp'; return err('% VRF address family removed'); }
+  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
+    vaf.redistribute = vaf.redistribute || {};
+    if (a[1] === 'ospf') {
+      const pid = num(a[2], 1, 65535); if (pid == null || a.length > 3 + (a[3] === 'match' ? 3 : 0)) return err('% Use redistribute ospf <process-id>');
+      if (!neg && !((dev.ospfVrf || {})[vrf] && dev.ospfVrf[vrf].processId === pid)) return err('% OSPF process ' + pid + ' is not running in VRF ' + vrf);
+      if (neg) delete vaf.redistribute.ospf; else vaf.redistribute.ospf = { pid };
+      return ok('');
+    }
+    if (a.length !== 2) return err('% Use redistribute ' + a[1]);
+    if (neg) delete vaf.redistribute[a[1]]; else vaf.redistribute[a[1]] = {};
+    return ok('');
+  }
+  if (a[0] === 'network' && a[1]) {
+    const addr = v4(a[1]), prefix = a[2] === 'mask' && a.length === 4 ? maskPrefix(a[3]) : null;
+    if (addr == null || prefix == null) return err('% Use network <network> mask <subnet-mask>');
+    const text = M.ipStr(M.networkOf(addr, prefix)) + '/' + prefix;
+    vaf.networks = (vaf.networks || []).filter(x => x !== text);
+    if (!neg) vaf.networks.push(text);
+    return ok('');
+  }
+  if (a[0] === 'neighbor') return err('% PE-CE BGP is not simulated; route to the CE with static routes or OSPF in the VRF');
+  return err('% Use redistribute connected | static | ospf <pid>, network <net> mask <mask>, or exit-address-family');
+}
+function runConfigBgpAf(dev) {
+  const out = [], b = dev.bgp, ip = n => M.ipStr(n.ip);
+  const v4list = (b.neighbors || []).filter(n => n.ipv4Activate != null && n.ipv4Activate === !!b.noDefaultIpv4);
+  if (v4list.length) { out.push(' !', ' address-family ipv4'); for (const n of v4list) out.push((n.ipv4Activate ? '  ' : '  no ') + 'neighbor ' + ip(n) + ' activate'); out.push(' exit-address-family'); }
+  const vpn = (b.neighbors || []).filter(n => n.vpnv4);
+  if (vpn.length) {
+    out.push(' !', ' address-family vpnv4');
+    for (const n of vpn) {
+      out.push('  neighbor ' + ip(n) + ' activate');
+      if (n.vpnv4.sendCommunity !== 'standard') out.push('  neighbor ' + ip(n) + ' send-community ' + n.vpnv4.sendCommunity);
+      if (n.vpnv4.rrClient) out.push('  neighbor ' + ip(n) + ' route-reflector-client');
+    }
+    out.push(' exit-address-family');
+  }
+  for (const [v, af] of Object.entries(b.vrfAf || {})) {
+    out.push(' !', ' address-family ipv4 vrf ' + v);
+    for (const t of af.networks || []) { const n = cidr4(t); out.push('  network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
+    for (const [src, o] of Object.entries(af.redistribute || {})) out.push('  redistribute ' + src + (o.pid != null ? ' ' + o.pid : ''));
+    out.push(' exit-address-family');
+  }
+  return out;
+}
+const pfx = (d, m) => M.ipStr(d) + '/' + m;
+function showMpls(net, devId, dev, q) {
+  if (!isPeRouter(dev)) return null;
+  const MP = M.MPLS;
+  if (q === 'mpls interfaces') {
+    const rows = Object.keys(dev.ifaces).filter(n => MP.ldpOn(dev, n)).map(n => n.padEnd(23) + 'Yes (ldp)     No       No  No     Yes');
+    return ok('Interface              IP            Tunnel   BGP Static Operational\n' + rows.join('\n'));
+  }
+  const rid = () => { const r = MP.ldpRouterId(dev); return r == null ? '0.0.0.0' : M.ipStr(r); };
+  if (q === 'mpls ldp neighbor' || q === 'mpls ldp neighbor detail' || q === 'mpls ldp neighbors') {
+    const ns = MP.neighbors(net, devId).filter(n => n.up);
+    return ok(ns.map(n => '    Peer LDP Ident: ' + M.ipStr(n.peerRid) + ':0; Local LDP Ident ' + rid() + ':0\n' +
+      '        TCP connection: ' + (n.peerRid > n.localRid ? M.ipStr(n.peerRid) + '.646 - ' + M.ipStr(n.localRid) : M.ipStr(n.peerRid) + ' - ' + M.ipStr(n.localRid) + '.646') + '\n' +
+      '        State: Oper; Downstream\n        LDP discovery sources:\n' + n.links.map(l => '          ' + l.iface + ', Src IP addr: ' + M.ipStr(l.peerIp)).join('\n') + '\n' +
+      '        Addresses bound to peer LDP Ident:\n          ' + Object.values(net.devices[n.peer].ifaces).filter(p => p.ip != null && p.up !== false && !p.vrf).map(p => M.ipStr(p.ip).padEnd(16)).join(' ').trim()).join('\n') || '');
+  }
+  if (q === 'mpls ldp discovery' || q === 'mpls ldp discovery detail') {
+    const ns = MP.neighbors(net, devId), lines = [' Local LDP Identifier:', '    ' + rid() + ':0', '    Discovery Sources:', '    Interfaces:'];
+    for (const n of Object.keys(dev.ifaces).filter(x => MP.ldpOn(dev, x))) {
+      lines.push('        ' + n + ' (ldp): xmit' + (ns.some(x => x.links.some(l => l.iface === n)) ? '/recv' : ''));
+      for (const x of ns.filter(y => y.links.some(l => l.iface === n))) lines.push('            LDP Id: ' + M.ipStr(x.peerRid) + ':0' + (x.up ? '' : '; ' + (/no route/.test(x.reason) ? 'no route' : x.reason)) + (x.up ? '' : '\n              (' + x.reason + ')'));
+    }
+    return ok(lines.join('\n'));
+  }
+  if (q === 'mpls ldp bindings') {
+    const nbr = MP.neighbors(net, devId).filter(n => n.up);
+    return ok(MP.bindings(net, devId).map(b => '  lib entry: ' + pfx(b.dest, b.mask) + ', rev 1\n        local binding:  label: ' + b.label + nbr.map(n => {
+      const pb = MP.bindings(net, n.peer).find(x => x.dest === b.dest && x.mask === b.mask);
+      return pb ? '\n        remote binding: lsr: ' + M.ipStr(n.peerRid) + ':0, label: ' + pb.label : '';
+    }).join('')).join('\n'));
+  }
+  const fw = /^mpls forwarding-table(?: vrf (\S+))?$/.exec(q);
+  if (fw) {
+    const head = 'Local      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n';
+    const row = (l, o, p, i, h) => String(l).padEnd(11) + String(o).padEnd(11) + (p + ' ').padEnd(17) + '0'.padEnd(14) + String(i).padEnd(11) + h;
+    const vname = fw[1] && Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === fw[1]);
+    if (fw[1] && !vname) return err('% VRF ' + fw[1] + ' not configured');
+    const rows = vname ? [] : MP.lfib(net, devId).map(e => row(e.local, e.out, pfx(e.dest, e.mask), e.iface, M.ipStr(e.via)));
+    for (const e of MP.exported(net, devId).filter(x => !vname || x.vrf === vname)) {
+      const r = (dev.routes || []).find(x => x.vrf === e.vrf && x.dest === e.dest && x.mask === e.mask);
+      rows.push(row(e.label, 'No Label', pfx(e.dest, e.mask) + '[V]', r && r.via != null ? (r.iface || M.vrfRouteLookup(net, devId, M.vrfView(dev, e.vrf), e.vrf, e.dest) && Object.keys(dev.ifaces).find(n => dev.ifaces[n].vrf === e.vrf && dev.ifaces[n].ip != null && M.sameNet(dev.ifaces[n].ip, r.via, dev.ifaces[n].mask)) || '') : 'aggregate/' + e.vrf, r && r.via != null ? M.ipStr(r.via) : ''));
+    }
+    return ok(head + rows.join('\n'));
+  }
+  const vp = /^(?:ip bgp vpnv4|bgp vpnv4 unicast) (all|vrf (\S+))( summary)?$/.exec(q);
+  if (vp) {
+    if (!dev.bgp || dev.bgp.asn == null) return ok('% BGP not active');
+    const brid = M.ipStr(M.BGP.routerId(dev));
+    if (vp[3]) {
+      const ss = MP.vpnSessions(net, devId);
+      return ok('BGP router identifier ' + brid + ', local AS number ' + dev.bgp.asn + '\n\nNeighbor        V           AS  State/PfxRcd\n' +
+        ss.map(s => M.ipStr(s.ip).padEnd(16) + '4' + String(s.remoteAs).padStart(13) + '  ' + (s.vpnUp ? String(s.received) : s.vpnReason)).join('\n'));
+    }
+    const vname = vp[2] && Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === vp[2]);
+    if (vp[2] && !vname) return err('% VRF ' + vp[2] + ' not configured');
+    const rows = [], byRd = new Map();
+    for (const p of MP.vpnTable(net, devId)) { if (!byRd.has(p.rd)) byRd.set(p.rd, []); byRd.get(p.rd).push(p); }
+    for (const [v, vr] of Object.entries(dev.vrfs || {})) {
+      if (!vr.rd) continue;
+      const imp = MP.vrfImports(net, devId, v).map(r => ({ dest: r.dest, mask: r.mask, nextHop: r.nextHop, src: r.vpn.local ? 'local' : 'ibgp', imported: true, metric: r.metric }));
+      const own = (byRd.get(vr.rd) || []).filter(p => p.src === 'local' && p.vrf === v);
+      byRd.set(vr.rd, own.concat(imp, (byRd.get(vr.rd) || []).filter(p => p.src !== 'local')).filter((p, i, l) => l.findIndex(x => x.dest === p.dest && x.mask === p.mask && x.src === p.src) === i));
+    }
+    for (const [rd, list] of byRd) {
+      const v = Object.keys(dev.vrfs || {}).find(n => dev.vrfs[n].rd === rd);
+      if (vname && v !== vname) continue;
+      rows.push('Route Distinguisher: ' + rd + (v ? ' (default for vrf ' + v + ')' : ''));
+      for (const p of list.sort((x, y) => x.dest - y.dest || x.mask - y.mask))
+        rows.push(' *>' + (p.src === 'ibgp' ? 'i ' : '  ') + pfx(p.dest, p.mask).padEnd(17) + (p.nextHop != null && p.src !== 'local' ? M.ipStr(p.nextHop) : '0.0.0.0').padEnd(20) + String(p.metric || 0).padStart(6) + (p.src === 'ibgp' ? '    100' : '       ') + (p.src === 'local' ? '  32768 ?' : '      0 ?'));
+    }
+    return ok('BGP table version is 1, local router ID is ' + brid + '\nStatus codes: * valid, > best, i - internal\nOrigin codes: i - IGP, e - EGP, ? - incomplete\n\n     Network          Next Hop            Metric LocPrf Weight Path\n' + rows.join('\n'));
+  }
+  return null;
+}
 function servicesGlobal(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
   if (a[0] === 'ip' && a[1] === 'sla' && a[2] === 'schedule') {
@@ -4194,7 +4645,7 @@ function ospfVrfMode(c) {
   }
   if (a[0] === 'router-id') { if (neg) { delete proc.routerId; return ok(''); } const id = v4(a[1]); if (id == null || id === 0) return err('% Invalid OSPF router ID'); proc.routerId = id; return ok(''); }
   const view = Object.create(dev); view.ospf = proc;
-  const r = routerOspf(Object.assign({}, c, { dev: view }));
+  const r = routerOspf(Object.assign({}, c, { dev: view, vrfProcess: true }));
   return r || err('% Use network <address> <wildcard> area <id>, router-id, passive-interface, area, redistribute');
 }
 function servicesMode(c) {
@@ -4238,9 +4689,10 @@ function servicesMode(c) {
       v.rd = a[1]; return ok('');
     }
     if (a[0] === 'description') { if (neg) delete v.description; else v.description = raw.slice(1).join(' '); return ok(''); }
+    { const r = vrfRouteTarget(v, neg, a); if (r) return r; }
     if (a[0] === 'address-family' && a[1] === 'ipv4' && (!a[2] || a[2] === 'unicast')) { if (neg) { delete v.ipv4; return ok(''); } v.ipv4 = true; cli.iosMode = 'vrf-af'; return ok(''); }
     if (a[0] === 'exit-address-family' && cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
-    return err('% Use rd, description, address-family ipv4, exit-address-family');
+    return err('% Use rd, route-target {import | export | both} <ASN:nn>, description, address-family ipv4, exit-address-family');
   }
   return undefined;
 }
@@ -4301,10 +4753,10 @@ function showServices(net, devId, dev, q) {
     const view = M.vrfView(dev, name), rows = [];
     for (const [n, p] of Object.entries(view.ifaces)) if (p.ip != null && p.up !== false) rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, line: 'C        ' + M.ipStr(M.networkOf(p.ip, p.mask)) + '/' + p.mask + ' is directly connected, ' + n });
     for (const r of M.vrfRoutes(net, devId, name)) {
-      const code = r.proto === 'ospf' ? r.code : 'S';
+      const code = r.proto === 'ospf' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
       rows.push({ dest: r.dest, mask: r.mask, line: (r.mask === 0 ? code.replace(/^(\S)\s?/, '$1*') : code).padEnd(9) + M.ipStr(r.dest) + '/' + r.mask + ' [' + M.adminDistance(r) + '/' + (r.metric || 0) + '] via ' + (r.via != null ? M.ipStr(r.via) : r.iface) + (r.global ? ' (global)' : r.iface && r.proto === 'ospf' ? ', ' + r.iface : '') });
     }
-    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static, O - OSPF, IA - OSPF inter area, E2 - OSPF external type 2\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
+    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static, B - BGP, O - OSPF, IA - OSPF inter area, E2 - OSPF external type 2\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
   }
   if (q === 'ip policy') return ok('Interface      Route map\n' + Object.entries(dev.ifaces).filter(([, p]) => p.policyRouteMap).map(([n, p]) => n.padEnd(15) + p.policyRouteMap).join('\n'));
   return null;
@@ -4318,8 +4770,9 @@ function runConfigServices(dev) {
     out.push(...runConfigOspf(dev.ospfVrf ? Object.assign(Object.create(dev), { ospf: o }) : dev), '!');
   }
   for (const [n, v] of Object.entries(dev.vrfs || {})) {
-    if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); }
-    else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4) out.push(' !', ' address-family ipv4', ' exit-address-family'); }
+    const rts = ind => ['export', 'import'].flatMap(d => ((v.rt || {})[d] || []).map(x => ind + 'route-target ' + d + ' ' + x));
+    if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); out.push(...rts(' ')); }
+    else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4 || v.rt) out.push(' !', ' address-family ipv4', ...rts('  '), ' exit-address-family'); }
     out.push('!');
   }
   for (const [id, x] of Object.entries(dev.sla || {})) {
@@ -4888,6 +5341,8 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
+  if (p.mpls) out.push(' mpls ip');
+  if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
 }
@@ -4900,6 +5355,7 @@ function runConfigGlobal(dev) {
   if (dev.bgp && dev.bgp.asn != null) {
     out.push('!', 'router bgp ' + dev.bgp.asn);
     if (dev.bgp.routerId != null) out.push(' bgp router-id ' + M.ipStr(dev.bgp.routerId));
+    if (dev.bgp.noDefaultIpv4) out.push(' no bgp default ipv4-unicast');
     for (const n of dev.bgp.neighbors || []) {
       out.push(' neighbor ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs);
       if (n.description) out.push(' neighbor ' + M.ipStr(n.ip) + ' description ' + n.description);
@@ -4926,6 +5382,7 @@ function runConfigGlobal(dev) {
     for (const text of dev.bgp.networks || []) { const n = cidr4(text); if (n) out.push(' network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
     for (const ag of dev.bgp.aggregates || []) out.push(' aggregate-address ' + M.ipStr(ag.dest) + ' ' + prefixMask(ag.mask) + (ag.asSet ? ' as-set' : '') + (ag.summaryOnly ? ' summary-only' : ''));
     for (const [src, o] of Object.entries(dev.bgp.redistribute || {})) out.push(' redistribute ' + src + (o.pid != null ? ' ' + o.pid : '') + (o.metric != null ? ' metric ' + o.metric : '') + (o.routeMap ? ' route-map ' + o.routeMap : ''));
+    out.push(...runConfigBgpAf(dev));
   }
   for (const [name, ch] of Object.entries(dev.keyChains || {})) {
     out.push('!', 'key chain ' + name);
@@ -4973,7 +5430,7 @@ function runConfigGlobal(dev) {
   for (const r of dev.routes6 || []) out.push('ipv6 route ' + (r.prefix === 0 ? '::' : r.dest) + '/' + r.prefix + ' ' + r.via);
   return out;
 }
-module.exports = { ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
 
 });
 __def("./net-cli", function(module, exports, require){
@@ -6121,7 +6578,7 @@ function runSnort3(cli, line) {
   if (lower[0] === 'snort' && lower[1] === 'alerts' && lower[2] === 'clear') { cfg.alerts = []; return ok('Snort alert log cleared'); }
   return err('unknown Snort command — type help');
 }
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -6133,7 +6590,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -6150,7 +6607,7 @@ function runCiscoMode(cli, line) {
   if (brandFamily === 'junos') return runJunos(cli, raw);
   if (brandFamily === 'panos') return runPanos(cli, raw);
   if (deviceDialect(dev) === 'linux') return runLinux(cli, raw, words, dev);
-  if (cli.iosMode !== 'router-bgp' && isLinuxDialect(words))
+  if (cli.iosMode !== 'router-bgp' && cli.iosMode !== 'router-bgp-af' && isLinuxDialect(words))
     return err('% Invalid input — ' + (dev.hostname || dev.id) + ' runs ' + (brandFamily === 'linux' ? 'Cisco IOS' : brandProfile(dev).label) + '. Use IOS commands (e.g. "show ip interface brief", "configure terminal" then "interface <port>"). Type "?" for the command set.');
   const ctx = { cli, dev, words, raw, lower, h: { iface: ciscoIface, ospfAreaId, applyOspfNetworks } };
   if (lower === '?' || lower === 'help') return ok(buildHelp(dev));
@@ -6171,6 +6628,7 @@ function runCiscoMode(cli, line) {
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
+    if (cli.iosMode === 'router-bgp-af') { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
@@ -6355,6 +6813,7 @@ function runCiscoMode(cli, line) {
     return err('% Use router-id, network, passive-interface, area, redistribute, default-information originate, auto-cost reference-bandwidth or distance');
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
+  if (cli.iosMode === 'router-bgp-af') return IOSCMD.bgpAfMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
@@ -6691,6 +7150,15 @@ const HELP_SECTIONS = [
     ['router ospf <pid> vrf <name>', 'An OSPF process inside a VRF (its own LSDB, neighbors and routes)', ['router']],
     ['ip route vrf <name> <net> <mask> <next-hop> [global]', 'VRF static route; global resolves the next hop in the global table (route leaking)', ['router']],
     ['ip route <net> <mask> <interface> [next-hop]', 'Static route out an interface, e.g. a global return route into a VRF', ['router']],
+    ['mpls ip (interface) / mpls ldp autoconfig (router ospf)', 'Enable LDP on an interface, or on every OSPF interface', ['router']],
+    ['mpls ldp router-id <interface> [force]', 'LDP router ID; peers need a route to it (the transport address)', ['router']],
+    ['route-target {import | export | both} <ASN:nn>', 'VRF route targets for MPLS L3VPN (vrf definition, address-family ipv4)', ['router']],
+    ['address-family vpnv4 / neighbor <ip> activate', 'Carry VPNv4 routes to another PE (router bgp)', ['router']],
+    ['address-family ipv4 vrf <name> / redistribute connected|static|ospf <pid>', 'Export a VRF\'s routes into VPNv4 (router bgp)', ['router']],
+    ['no bgp default ipv4-unicast', 'Neighbors exchange IPv4 routes only where activated in address-family ipv4', ['router']],
+    ['show mpls ldp neighbor / discovery / bindings', 'LDP sessions, hello sources and label bindings', ['router']],
+    ['show mpls forwarding-table [vrf <name>] / show mpls interfaces', 'Label forwarding table (LFIB) and LDP-enabled interfaces', ['router']],
+    ['show bgp vpnv4 unicast all [summary] / show ip bgp vpnv4 vrf <name>', 'VPNv4 table by route distinguisher, and VPNv4 neighbors', ['router']],
     ['show ip policy', 'Interfaces with policy routing', ['router']],
     ['show ip eigrp neighbors / interfaces [detail]', 'EIGRP adjacencies and enabled interfaces', ['router']],
     ['show ip eigrp topology [all-links]', 'Successors, feasible successors, FD and RD', ['router']],
@@ -7486,7 +7954,8 @@ function evalCheck(net, s) {
     case 'resolves':       return C.resolves(net, s.dev, s.name, s.ip);
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
-    case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent });
+    case 'ldp_neighbor':   return C.ldpNeighbor(net, s.dev, s.peer);
+    case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent, vrf: s.vrf });
     case 'eigrp_neighbor': return C.eigrpNeighbor(net, s.dev, s.peer);
     case 'track_state':    return C.trackState(net, s.dev, s.track, s.up);
     case 'reachable_via':  return C.reachableVia(net, s.a, s.b, s.via, s.avoid);
@@ -14345,6 +14814,7 @@ function describeCheck(s) {
     case 'resolves': return `${s.dev} resolves ${s.name}`;
     case 'ospf_neighbor': return `${s.dev} OSPF-neighbors ${s.peer}`;
     case 'ospf_route': return `${s.dev} learns ${s.cidr} (OSPF)`;
+    case 'ldp_neighbor': return `${s.dev} LDP session with ${s.peer}`;
     case 'bgp_session': return `${s.dev} BGP session with ${s.peer}`;
     case 'bgp_route': return `${s.dev} learns ${s.cidr} (BGP)`;
     case 'port_forward': return `${s.from} reaches ${s.server} via ${s.public}:${s.dport}`;

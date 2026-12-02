@@ -14,6 +14,8 @@
 //     iBGP split horizon, route reflection (client / non-client rules,
 //     originator check), next-hop-self, well-known communities no-export and
 //     no-advertise, send-community, MED not passed between ASes
+//   - address families: no bgp default ipv4-unicast, neighbor activate under
+//     address-family ipv4 (VPNv4 lives in net-mpls.js)
 //   - policy: prefix-lists, route-maps (match prefix-list / as-path /
 //     community; set local-preference / weight / metric / as-path prepend /
 //     community [additive]), as-path filter-lists with Cisco regex '_'
@@ -33,6 +35,7 @@ function create(H) {
   const up = p => p.up !== false;
   const keyOf = r => r.dest + '/' + r.mask;
   const speaks = dev => !!dev && !!dev.bgp && dev.bgp.asn != null;
+  const ipv4On = (cfg, n) => n.ipv4Activate != null ? n.ipv4Activate : !cfg.noDefaultIpv4;
   const ownsIp = (dev, a) => Object.values(dev.ifaces || {}).some(p => p.ip === a && up(p));
 
   function routerId(dev) {
@@ -278,6 +281,7 @@ function create(H) {
         for (const s of sessions(net, S, memo)) {
           if (!s.up) continue;
           const P = s.peer, pdev = net.devices[P], n = s.localNeighbor, pn = s.peerNeighbor, toEbgp = s.type === 'eBGP';
+          if (!ipv4On(scfg, n) || !ipv4On(pdev.bgp, pn)) continue;        // address-family ipv4 not activated
           const sent = [];
           const candidates = [...sRib.best.values()];
           if (n.defaultOriginate) candidates.push(basePath(0, 0, { defaultOriginate: true }));

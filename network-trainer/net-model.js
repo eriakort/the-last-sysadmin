@@ -691,6 +691,7 @@ function vrfNet(net) {
   }
   const at = e => [owner.get(e[0] + '|' + e[1]) || e[0], e[1]];
   const vnet = { devices, links: (net.links || []).map(l => Object.assign({}, l, { a: at(l.a), b: at(l.b) })) };
+  Object.defineProperty(vnet, 'orig', { value: net });
   VRFNET.set(net, { fp, net: vnet });
   return vnet;
 }
@@ -708,7 +709,7 @@ const globalView = dev => hasVrfs(dev) ? vrfView(dev, null) : dev;
 function vrfRoutes(net, devId, vrf) {
   const dev = net.devices[devId];
   const cands = (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
-    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : []);
+    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : [], MPLS.vrfImports(net, devId, vrf));
   const best = new Map();
   for (const r of cands) { const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k); if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] }); else if (ad === cur.ad) cur.list.push(r); }
   return [...best.values()].flatMap(x => x.list);
@@ -718,6 +719,7 @@ function vrfRouteLookup(net, devId, view, vrf, dst) {
   const cands = (vrf ? vrfRoutes(net, devId, vrf) : allRoutes(net, devId))
     .filter(r => sameNet(dst, r.dest, r.mask)).sort((a, b) => b.mask - a.mask);
   for (const r of cands) {
+    if (r.vpn) return r;                       // VPNv4: next hop checked on import, LSP in forward()
     if (r.iface && dev.ifaces[r.iface] && r.via == null) return r;
     const look = r.global ? globalView(dev) : view;
     const gi = r.iface && dev.ifaces[r.iface] ? r.iface : directIface(look, r.via); if (!gi) continue;
@@ -789,7 +791,16 @@ function netFingerprint(net) {
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
-OSPF.setBgpSource && OSPF.setBgpSource((net, devId) => BGP.ebgpRoutes(net, devId));
+// Redistribute bgp into a VRF's OSPF process takes the VRF's VPNv4 routes.
+OSPF_CORE.setBgpSource((net, devId) => {
+  const at = String(devId).indexOf('@');
+  if (at < 0) return BGP.ebgpRoutes(net, devId);
+  return net.orig ? MPLS.vrfImports(net.orig, devId.slice(0, at), devId.slice(at + 1)) : [];
+});
+const MPLS = require('./net-mpls').create({ networkOf, sameNet, l2Domain, ownsIp, directIface, ip, ipStr, fingerprint: netFingerprint,
+  globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a), allRoutes: (n, id) => allRoutes(n, id),
+  trackUp: (n, id, t) => trackUp(n, id, t), bgpSessions: (n, id) => BGP.sessions(n, id), bgpRouterId: d => BGP.routerId(d),
+  vrfOspfRoutes: (n, id, v) => OSPF_CORE.routes(vrfNet(n), id + '@' + v, { noBgp: true }) });
 function bgpPrefixListAllows(dev, name, dest, mask) {
   if (!name) return true;
   const entries = dev.bgp && dev.bgp.prefixLists && dev.bgp.prefixLists[String(name).toUpperCase()];
@@ -888,7 +899,7 @@ function forward(net, srcDev, pktIn, opts = {}) {
   syncSwitchState(net);
   const ttl = opts.ttl || 16, path = [];
   const ct = opts.ct, reverse = !!opts.reverse;
-  let pkt = { ...pktIn }, cur = srcDev, ingressIface = null;
+  let pkt = { ...pktIn }, cur = srcDev, ingressIface = null, vpnVrf = null;
   for (let hop = 0; hop < ttl; hop++) {
     const dev = net.devices[cur];
     if (!dev) return { ok: false, path, reason: 'unknown device', at: cur };
@@ -898,7 +909,8 @@ function forward(net, srcDev, pktIn, opts = {}) {
     if (dev.nat) pkt = applyNat(dev, pkt, ct, reverse);   // DNAT / reverse-NAT on arrival
     const dst = pkt.dst;
     const srcIface = hop === 0 && !opts.vrf ? Object.values(dev.ifaces || {}).find(f => f.ip != null && f.ip === pkt.src) : null;
-    const vrf = ingressIface != null ? (dev.ifaces[ingressIface] && dev.ifaces[ingressIface].vrf) || null : (hop === 0 ? opts.vrf || (srcIface && srcIface.vrf) || null : null);
+    const vrf = vpnVrf != null ? vpnVrf : ingressIface != null ? (dev.ifaces[ingressIface] && dev.ifaces[ingressIface].vrf) || null : (hop === 0 ? opts.vrf || (srcIface && srcIface.vrf) || null : null);
+    vpnVrf = null;
     const view = hasVrfs(dev) || vrf ? vrfView(dev, vrf) : dev;
     if (ownsIp(view, dst) || ownsVirtualIp(net, cur, dst)) return { ok: true, path, reason: 'delivered', pkt };
     if (hop > 0 && dev.kind === 'switch' && !dev.ipRouting) return { ok: false, path, reason: cur + ' does not route between subnets (ip routing is disabled)', at: cur };
@@ -921,6 +933,12 @@ function forward(net, srcDev, pktIn, opts = {}) {
     else if (!eg) {
       viaRoute = view === dev ? routeLookupReachable(net, cur, dst) : vrfRouteLookup(net, cur, view, vrf, dst);      // skip a dead next hop
       if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst) + (vrf ? ' in VRF ' + vrf : ''), at: cur };
+      if (viaRoute.vpn) {                        // MPLS L3VPN: label-switch to the egress PE, continue in its VRF
+        const l = viaRoute.vpn.local ? { ok: true, path: [] } : MPLS.lsp(net, cur, viaRoute.vpn.nh);
+        if (!l.ok) return { ok: false, path: path.concat(l.path || []), reason: 'MPLS: ' + l.reason, at: l.at || cur };
+        if (viaRoute.vpn.local) path.pop();
+        path.push(...l.path); cur = viaRoute.vpn.pe; ingressIface = null; vpnVrf = viaRoute.vpn.vrf; continue;
+      }
       eg = viaRoute.iface && dev.ifaces[viaRoute.iface] ? viaRoute.iface : directIface(viaRoute.global ? globalView(dev) : view, viaRoute.via);
       if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet', at: cur };
       targetIp = viaRoute.via == null ? dst : (nhrpShortcut(net, cur, eg, viaRoute.via, dst) || viaRoute.via);
@@ -1267,6 +1285,9 @@ function ping(net, srcDev, dst, base = {}) {
   const dstDev = (fwd.path && fwd.path[fwd.path.length - 1] && ownsIp(net.devices[fwd.path[fwd.path.length - 1]], arrivedDst)) ? fwd.path[fwd.path.length - 1] : deviceOwning(net, arrivedDst);
   if (!dstDev) return { ok: false, dir: 'request', reason: 'no such host' };
   const rev = forward(net, dstDev, { src: arrivedDst, dst: arrivedSrc, proto, dport }, { ct, reverse: true });
+  // Overlapping addresses (VRFs): a reply that reaches another device with the same address is lost.
+  const endAt = rev.ok && rev.path && rev.path[rev.path.length - 1];
+  if (endAt && endAt !== srcDev && ownsIp(net.devices[endAt], arrivedSrc)) return { ok: false, to: dstDev, reason: 'reply: delivered to ' + endAt + ', another device using ' + ipStr(arrivedSrc), forward: fwd, reply: rev };
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : ('reply: ' + rev.reason), forward: fwd, reply: rev };
 }
 
@@ -1394,7 +1415,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

@@ -68,6 +68,10 @@ function ospfNeighbor(net, devId, peerId) {
   const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
+function ldpNeighbor(net, devId, peerId) {
+  const n = M.MPLS.neighbors(net, devId).find(x => x.peer === peerId);
+  return { ok: !!(n && n.up), reason: n && n.up ? `${devId} has an LDP session with ${peerId}` : `${devId} has no LDP session with ${peerId}` + (n ? ' (' + n.reason + ')' : '') };
+}
 function ospfRoute(net, devId, cidrStr) {
   const c = M.cidr(cidrStr);
   const hit = M.ospfLearned(net, devId).some(r => M.networkOf(r.dest, c.prefix) === c.net && r.mask >= c.prefix);
@@ -77,7 +81,7 @@ function ospfRoute(net, devId, cidrStr) {
 // distance: optionally by protocol, OSPF code (O, O IA, O E2, O N2…) and next hop.
 function routeSelected(net, devId, cidrStr, want = {}) {
   const c = M.cidr(cidrStr);
-  const rs = M.allRoutes(net, devId).filter(r => r.dest === c.net && r.mask === c.prefix);
+  const rs = (want.vrf ? M.vrfRoutes(net, devId, want.vrf) : M.allRoutes(net, devId)).filter(r => r.dest === c.net && r.mask === c.prefix);
   const describe = rs.map(r => (r.code || (r.proto === 'bgp' ? 'B' : 'S')) + ' via ' + M.ipStr(r.via)).join(', ') || 'no route';
   const proto = r => r.proto || 'static';
   if (want.absent) {
@@ -86,7 +90,8 @@ function routeSelected(net, devId, cidrStr, want = {}) {
   }
   const ok = rs.some(r => (!want.proto || proto(r) === want.proto) && (!want.code || r.code === want.code) && (want.via == null || r.via === M.ip(want.via)));
   const expected = [want.code || want.proto, want.via && 'via ' + want.via].filter(Boolean).join(' ');
-  return { ok, reason: ok ? `${devId} uses ${cidrStr}: ${describe}` : `${devId} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
+  const where = want.vrf ? devId + ' (VRF ' + want.vrf + ')' : devId;
+  return { ok, reason: ok ? `${where} uses ${cidrStr}: ${describe}` : `${where} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
 }
 function eigrpNeighbor(net, devId, peerId) {
   const ns = M.EIGRP.neighbors(net, devId), hit = ns.some(n => n.id === peerId);
@@ -248,4 +253,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

@@ -37,6 +37,34 @@
     // -----------------------------------------------------------------------
     // CCNP Enterprise (Routing & Switching): 350-401 ENCOR v1.2 + 300-410 ENARSI
     // -----------------------------------------------------------------------
+    // MPLS provider lab: ce1 - pe1 - p - pe2 - ce2 (customer A, RT 65000:1);
+    // customer B (RT 65000:2) hangs off pe2 only. OSPF area 0 in the core.
+    const mplsLab = ({ pLdp = true, pe1Vpn = true } = {}) => {
+      const core = (a, extra = {}) => iface(a, 30, { ospf: '0', ...extra });
+      const lo = a => iface(a, 32, { kind: 'loopback', ospf: '0' });
+      const ospf = loop => ({ processId: 1, passiveInterfaces: [], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }, { address: ip(loop), wildcard: ip('0.0.0.0'), area: '0' }] });
+      const rt = x => ({ import: [x], export: [x] });
+      const bgp = (peer, vpn, vrfAf) => ({ asn: 65000, noDefaultIpv4: true, networks: [], prefixLists: {},
+        neighbors: [{ ip: ip(peer), remoteAs: 65000, updateSource: 'Loopback0', ...(vpn ? { vpnv4: { activate: true, sendCommunity: 'extended' } } : {}) }], ...(vrfAf ? { vrfAf } : {}) });
+      const redist = { redistribute: { connected: {}, static: {} } };
+      const ce = (id, wan, gw, lan) => R(id, 'router', { eth0: iface(wan, 30), eth1: iface(lan, 24) }, [{ dest: 0, mask: 0, via: ip(gw) }]);
+      return {
+        devices: {
+          pe1: { ...R('pe1', 'router', { eth0: core('10.0.13.1', { mpls: true }), eth1: iface('192.168.1.1', 30, { vrf: 'A' }), Loopback0: lo('1.1.1.1') }, [{ vrf: 'A', dest: ip('172.16.1.0'), mask: 24, via: ip('192.168.1.2') }]),
+            ospf: ospf('1.1.1.1'), vrfs: { A: { style: 'definition', rd: '65000:1', ipv4: true, ...(pe1Vpn ? { rt: rt('65000:1') } : {}) } },
+            bgp: bgp('2.2.2.2', pe1Vpn, pe1Vpn ? { A: redist } : null) },
+          p: { ...R('p', 'router', { eth0: core('10.0.13.2', pLdp ? { mpls: true } : {}), eth1: core('10.0.23.1', pLdp ? { mpls: true } : {}), Loopback0: lo('3.3.3.3') }), ospf: ospf('3.3.3.3') },
+          pe2: { ...R('pe2', 'router', { eth0: core('10.0.23.2', { mpls: true }), eth1: iface('192.168.2.1', 30, { vrf: 'A' }), eth2: iface('192.168.3.1', 30, { vrf: 'B' }), Loopback0: lo('2.2.2.2') },
+              [{ vrf: 'A', dest: ip('172.16.2.0'), mask: 24, via: ip('192.168.2.2') }, { vrf: 'B', dest: ip('172.16.3.0'), mask: 24, via: ip('192.168.3.2') }]),
+            ospf: ospf('2.2.2.2'), vrfs: { A: { style: 'definition', rd: '65000:2', ipv4: true, rt: rt('65000:1') }, B: { style: 'definition', rd: '65000:3', ipv4: true, rt: rt('65000:2') } },
+            bgp: bgp('1.1.1.1', true, { A: redist, B: redist }) },
+          ce1: ce('ce1', '192.168.1.2', '192.168.1.1', '172.16.1.1'), ce2: ce('ce2', '192.168.2.2', '192.168.2.1', '172.16.2.1'), ceb: ce('ceb', '192.168.3.2', '192.168.3.1', '172.16.3.1'),
+          h1: H('h1', '172.16.1.10', 24, '172.16.1.1'), h2: H('h2', '172.16.2.10', 24, '172.16.2.1'), hb: H('hb', '172.16.3.10', 24, '172.16.3.1')
+        },
+        links: [L('pe1', 'eth0', 'p', 'eth0'), L('p', 'eth1', 'pe2', 'eth0'), L('pe1', 'eth1', 'ce1', 'eth0'), L('pe2', 'eth1', 'ce2', 'eth0'), L('pe2', 'eth2', 'ceb', 'eth0'),
+          L('h1', 'eth0', 'ce1', 'eth1'), L('h2', 'eth0', 'ce2', 'eth1'), L('hb', 'eth0', 'ceb', 'eth1')]
+      };
+    };
     const ENT_TRACK = 'ccnp-ent';
     const ccnpEnterpriseChapters = [
       {
@@ -2874,6 +2902,94 @@
           ['pe', 'enable'], ['pe', 'configure terminal'], ['pe', 'router ospf 10 vrf A'], ['pe', 'network 10.0.0.0 0.255.255.255 area 0'], ['pe', 'exit'],
           ['pe', 'ip route vrf A 0.0.0.0 0.0.0.0 203.0.113.2 global'], ['pe', 'ip route 10.1.0.0 255.255.255.0 eth0 10.0.1.2'], ['pe', 'end'],
           ['hA1', 'ping web']
+        ]
+      },
+      {
+        id: 'ccnp-ent-mpls-ldp-core',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Bring LDP up across the MPLS core',
+        story: 'Change review: the core router p was replaced last night. Customer A\'s VPNv4 routes are back in both PEs and OSPF is up everywhere, yet the customer\'s two sites still cannot reach each other.',
+        objective: 'Make p label-switch again: run LDP on both of its core links so it has LDP sessions with pe1 and pe2, and h1 reaches h2 through p.',
+        ticket: {
+          id: 'CCNP-ENT-046',
+          from: 'Provider NOC',
+          priority: 'P1',
+          symptom: 'show ip route vrf A on pe1 lists 172.16.2.0/24 via 2.2.2.2, but pings from h1 to h2 fail.'
+        },
+        diagnose: {
+          q: 'p has OSPF routes to both PE loopbacks. Why can it not carry the customer traffic without LDP?',
+          options: [
+            'p has no customer routes; without a label toward 2.2.2.2, pe1 cannot build the label stack, so there is no LSP',
+            'p needs a VRF for customer A',
+            'p must run iBGP with both PEs to learn the VPNv4 routes'
+          ],
+          answer: 0,
+          because: 'The core is BGP-free: only the PEs know the customer routes. pe1 pushes an IGP label for the egress PE plus a VPN label; without LDP on p there is no IGP label, so the VPN traffic cannot cross the core.'
+        },
+        console: 'p',
+        hints: [
+          '`show mpls ldp neighbor` and `show mpls forwarding-table` on pe1, then on p.',
+          '`show mpls interfaces` on p is empty.',
+          'On p: `interface eth0`, `mpls ip`, then the same on eth1 (or `mpls ldp autoconfig` under `router ospf 1`).'
+        ],
+        build: () => mplsLab({ pLdp: false }),
+        success: [
+          { type: 'ldp_neighbor', dev: 'p', peer: 'pe1' },
+          { type: 'ldp_neighbor', dev: 'p', peer: 'pe2' },
+          { type: 'reachable_via', a: 'h1', b: 'h2', via: 'p' }
+        ],
+        solution: [
+          ['p', 'enable'], ['p', 'configure terminal'], ['p', 'interface eth0'], ['p', 'mpls ip'], ['p', 'interface eth1'], ['p', 'mpls ip'], ['p', 'end'],
+          ['p', 'show mpls ldp neighbor'], ['h1', 'ping h2']
+        ]
+      },
+      {
+        id: 'ccnp-ent-mpls-l3vpn-site',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Connect a customer site over MPLS L3VPN',
+        story: 'Onboarding: customer A\'s new site hangs off pe1. The CE link is in VRF A and the static route to the site LAN is in place, but pe1 neither exports the site into VPNv4 nor imports A\'s other site. Customer B on pe2 must stay separate.',
+        objective: 'On pe1, give VRF A route target 65000:1 (import and export), activate the iBGP neighbor 2.2.2.2 for VPNv4, and export VRF A\'s connected and static routes, so h1 reaches h2 over the core while hb (customer B) stays unreachable.',
+        ticket: {
+          id: 'CCNP-ENT-047',
+          from: 'Provider Provisioning',
+          priority: 'P3',
+          symptom: 'show bgp vpnv4 unicast all summary on pe1 shows no VPNv4 neighbor.'
+        },
+        diagnose: {
+          q: 'pe2 has VRF A with RD 65000:2 and pe1 has RD 65000:1. Will the routes still meet?',
+          options: [
+            'Yes: route targets decide which VRF imports a route; the RD only keeps the prefixes unique',
+            'No: both PEs must use the same RD',
+            'No: the RD must equal the route target'
+          ],
+          answer: 0,
+          because: 'The RD turns an IPv4 prefix into a unique VPNv4 prefix; import is decided by the route-target extended communities, which is why per-PE RDs are common.'
+        },
+        console: 'pe1',
+        hints: [
+          '`show running-config` on pe1 and pe2, then `show bgp vpnv4 unicast all summary`.',
+          '`vrf definition A`, `address-family ipv4`, `route-target both 65000:1`.',
+          '`router bgp 65000`, `address-family vpnv4`, `neighbor 2.2.2.2 activate`, `exit-address-family`, `address-family ipv4 vrf A`, `redistribute connected`, `redistribute static`.'
+        ],
+        build: () => mplsLab({ pe1Vpn: false }),
+        success: [
+          { type: 'route_selected', dev: 'pe2', cidr: '172.16.1.0/24', vrf: 'A' },
+          { type: 'reachable_via', a: 'h1', b: 'h2', via: 'p' },
+          { type: 'not_reachable', a: 'h1', b: 'hb' }
+        ],
+        solution: [
+          ['pe1', 'enable'], ['pe1', 'configure terminal'], ['pe1', 'vrf definition A'], ['pe1', 'address-family ipv4'], ['pe1', 'route-target both 65000:1'], ['pe1', 'exit-address-family'], ['pe1', 'exit'],
+          ['pe1', 'router bgp 65000'], ['pe1', 'address-family vpnv4'], ['pe1', 'neighbor 2.2.2.2 activate'], ['pe1', 'exit-address-family'],
+          ['pe1', 'address-family ipv4 vrf A'], ['pe1', 'redistribute connected'], ['pe1', 'redistribute static'], ['pe1', 'end'],
+          ['pe1', 'show ip route vrf A'], ['h1', 'ping h2']
         ]
       }
     ];
