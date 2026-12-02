@@ -35,9 +35,13 @@ const targets = [
     // (net-eigrp.js: composite metric, successors, feasible successors,
     // variance, stub, summaries, redistribution), key chains, the EIGRP IOS
     // commands and show views, and three ENARSI EIGRP missions.
+    // CCNP batch 5 (+7.8 KiB gzip, +6.1 KiB Brotli) adds Layer 3 switching
+    // (ip routing, SVIs with autostate, routed ports), DTP negotiation, BPDU
+    // guard with errdisable recovery, root guard, CDP/LLDP, STP mode, voice
+    // VLAN, storm-control and SPAN, and three switching missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 279 * 1024 + 256,
-    brotliBudget: 221 * 1024
+    gzipBudget: 287 * 1024 + 256,
+    brotliBudget: 227 * 1024
   }
 ];
 

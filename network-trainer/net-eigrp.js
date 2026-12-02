@@ -25,7 +25,7 @@
 function create(H) {
   const { l2Domain, networkOf, sameNet } = H;
   const up = p => p.up !== false;
-  const speaks = dev => !!dev && !!dev.eigrp && dev.eigrp.asn != null && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios'));
+  const speaks = dev => !!dev && !!dev.eigrp && dev.eigrp.asn != null && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios') || (dev.kind === 'switch' && !!dev.ipRouting));
   const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
   const isTunnel = (name, p) => p.kind === 'tunnel';
   const keyOf = r => r.dest + '/' + r.mask;

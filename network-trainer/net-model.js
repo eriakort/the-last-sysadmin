@@ -67,6 +67,7 @@ function neighbor(net, dev, name) {
 function switchAccessVlan(port) { return Number(port.accessVlan ?? port.vlan ?? 1); }
 function switchNativeVlan(port) { return Number(port.nativeVlan ?? 1); }
 function switchPortAllowsVlan(port, vlan) {
+  if (port.routed || port.kind === 'svi' || port.kind === 'loopback') return false;
   if (port.mode === 'trunk') return !Array.isArray(port.allowedVlans) || port.allowedVlans.includes(vlan);
   return switchAccessVlan(port) === vlan;
 }
@@ -138,7 +139,26 @@ function etherChannelStatus(net, devId, group) {
   const memberInfo = members.map(p => ({ port: p, up: ifaceUp(net, devId, p), active: !!active && (() => { const l = linkOf(net, devId, p); return l && linkKey(l) === linkKey(active); })() }));
   return { group, peer, members: memberInfo, up: !!active, bundled: members.length };
 }
+// Root guard: a guarded port that would become a root port (a superior BPDU
+// arrived on it) is put in the root-inconsistent blocking state, and the tree
+// is computed without that link.
 function spanningTree(net, vlan = 1) {
+  const excluded = [];
+  let result = stpCompute(net, vlan, excluded);
+  for (let i = 0; i < 8; i++) {
+    const add = [];
+    for (const [id, sw] of Object.entries(result.switches)) for (const [port, st] of Object.entries(sw.ports)) {
+      const p = net.devices[id].ifaces[port];
+      if (st.role === 'root' && p && p.guardRoot) add.push({ id, port, neighbor: st.neighbor, peerPort: st.peerPort });
+    }
+    if (!add.length) break;
+    excluded.push(...add);
+    result = stpCompute(net, vlan, excluded);
+  }
+  for (const x of excluded) if (result.switches[x.id]) result.switches[x.id].ports[x.port] = { role: 'root-inconsistent', state: 'blocking', neighbor: x.neighbor, peerPort: x.peerPort };
+  return result;
+}
+function stpCompute(net, vlan, excluded) {
   const ids = Object.keys(net.devices).filter(id => net.devices[id].kind === 'switch' && switchVlanExists(net.devices[id], vlan)).sort();
   const edges = [];
   for (const l of net.links || []) {
@@ -146,7 +166,8 @@ function spanningTree(net, vlan = 1) {
     const [a, ap] = l.a, [b, bp] = l.b, da = net.devices[a], db = net.devices[b];
     if (!da || !db || da.kind !== 'switch' || db.kind !== 'switch') continue;
     const pa = da.ifaces[ap], pb = db.ifaces[bp];
-    if (!pa || !pb || pa.up === false || pb.up === false) continue;
+    if (!pa || !pb || pa.up === false || pb.up === false || pa.routed || pb.routed || pa.errDisabled || pb.errDisabled) continue;
+    if (excluded.some(x => (x.id === a && x.port === ap) || (x.id === b && x.port === bp))) continue;
     // LACP: a bundle is one logical edge — only its active member link is an STP
     // edge, so standby members are neither forwarding-duplicated nor blocked.
     if (pa.channelGroup != null && pb.channelGroup != null) {
@@ -241,7 +262,7 @@ function learnMacOnSegment(net, devId, ifaceName) {
         const maximum = Number(security.maximum || 1);
         if (security.secureMacs.length >= maximum) {
           security.violations = Number(security.violations || 0) + 1;
-          if ((security.violation || 'shutdown') === 'shutdown') ingressPort.errDisabled = true;
+          if ((security.violation || 'shutdown') === 'shutdown') { ingressPort.errDisabled = true; ingressPort.errReason = 'psecure-violation'; }
           return false;
         }
         security.secureMacs.push(mac);
@@ -284,29 +305,50 @@ function switchMacTable(net, switchId, vlan) {
   }
   return entries.sort((a,b)=>a.vlan-b.vlan || a.mac.localeCompare(b.mac));
 }
+// A switch virtual interface (interface vlan N) is up only when it is not shut
+// down, its VLAN exists and at least one connected port carries that VLAN
+// (IOS "autostate").
+function sviUp(net, devId, name) {
+  const dev = net.devices[devId], p = dev && dev.ifaces[name];
+  if (!p || p.kind !== 'svi' || p.up === false || !switchVlanExists(dev, p.vlan)) return false;
+  return Object.keys(dev.ifaces).some(n => n !== name && ifaceUp(net, devId, n) && switchPortAllowsVlan(dev.ifaces[n], p.vlan) && !!neighbor(net, devId, n));
+}
+function sviFor(dev, vlan) { const n = 'Vlan' + vlan, p = dev.ifaces && dev.ifaces[n]; return p && p.kind === 'svi' ? n : null; }
 function l2Domain(net, startDev, startIface) {
   const endpoints = [], seen = new Set();
-  const first = neighbor(net, startDev, startIface);
-  if (!first) return endpoints;
-  const [fd, fi] = first, firstDev = net.devices[fd];
-  if (!firstDev || firstDev.kind !== 'switch') return [first];
-  const firstPort = firstDev.ifaces[fi];
-  const firstVlan = firstPort && switchIngressVlan(firstPort, null);
-  if (firstVlan == null || !switchVlanExists(firstDev, firstVlan)) return endpoints;
-  const stack = [[fd, fi, firstVlan]];
+  const sDev = net.devices[startDev], sPort = sDev && sDev.ifaces && sDev.ifaces[startIface];
+  let stack;
+  if (sPort && sPort.kind === 'svi') {
+    if (!sviUp(net, startDev, startIface)) return endpoints;
+    stack = [[startDev, null, sPort.vlan]];
+  } else {
+    const first = neighbor(net, startDev, startIface);
+    if (!first) return endpoints;
+    const [fd, fi] = first, firstDev = net.devices[fd];
+    if (!firstDev || firstDev.kind !== 'switch') return [first];
+    const firstPort = firstDev.ifaces[fi];
+    if (firstPort && firstPort.routed) return [first];
+    const firstVlan = firstPort && switchIngressVlan(firstPort, null);
+    if (firstVlan == null || !switchVlanExists(firstDev, firstVlan)) return endpoints;
+    stack = [[fd, fi, firstVlan]];
+  }
   while (stack.length) {
     const [d, i, vlan] = stack.pop(), key = d + '|' + i + '|' + vlan;
     if (seen.has(key)) continue; seen.add(key);
     const dev = net.devices[d]; if (!dev || dev.kind !== 'switch' || !switchVlanExists(dev, vlan)) continue;
+    const svi = sviFor(dev, vlan);
+    if (svi && !(d === startDev && svi === startIface) && sviUp(net, d, svi) && !endpoints.some(([a, b]) => a === d && b === svi)) endpoints.push([d, svi]);
     const stp = spanningTree(net, vlan).switches[d];
     for (const p in dev.ifaces) {
       const port = dev.ifaces[p];
-      if (p === i || port.up === false || !switchPortAllowsVlan(port, vlan) || (stp && stp.ports[p] && stp.ports[p].state === 'blocking')) continue;
+      if (p === i || port.up === false || port.errDisabled || !switchPortAllowsVlan(port, vlan) || (stp && stp.ports[p] && stp.ports[p].state === 'blocking')) continue;
       if (port.channelGroup != null && !portForwards(net, d, p)) continue;   // LACP: skip standby bundle members
       const nb = neighbor(net, d, p); if (!nb) continue;
       const [nd, ni] = nb, next = net.devices[nd];
       if (!next) continue;
-      if (next.kind === 'switch') {
+      if (next.kind === 'switch' && next.ifaces[ni] && next.ifaces[ni].routed) {
+        if ((port.mode !== 'trunk' || switchNativeVlan(port) === vlan) && !endpoints.some(([a, b]) => a === nd && b === ni)) endpoints.push([nd, ni]);
+      } else if (next.kind === 'switch') {
         const ingress = next.ifaces[ni], nextStp = spanningTree(net, vlan).switches[nd];
         if (nextStp && nextStp.ports[ni] && nextStp.ports[ni].state === 'blocking') continue;
         const wireVlan = port.mode === 'trunk' && vlan !== switchNativeVlan(port) ? vlan : null;
@@ -320,6 +362,64 @@ function l2Domain(net, startDev, startIface) {
   return endpoints;
 }
 
+
+/* ---------- switch control plane: DTP, BPDU guard, errdisable recovery ---------- */
+// The admin mode of a port as DTP sees it.
+function dtpAdmin(port) {
+  if (port.dtp) return port.dtp;                                   // 'auto' | 'desirable'
+  if (port.mode === 'trunk') return port.nonegotiate ? 'trunk-nonegotiate' : 'trunk';
+  return 'access';
+}
+function portfastOn(dev, port) {
+  if (port.portfast === false) return false;
+  return !!port.portfast || (!!(dev.stp && dev.stp.portfastDefault) && port.mode !== 'trunk' && !port.dtp);
+}
+function bpduGuardOn(dev, port) {
+  if (port.bpduGuard != null) return port.bpduGuard;
+  return !!(dev.stp && dev.stp.bpduGuardDefault) && portfastOn(dev, port);
+}
+// Recompute negotiated trunking and err-disable BPDU-guard ports. Idempotent.
+function syncSwitchState(net) {
+  for (const [id, dev] of Object.entries(net.devices)) {
+    if (dev.kind !== 'switch') continue;
+    for (const [pn, p] of Object.entries(dev.ifaces || {})) {
+      if (p.routed || p.kind === 'svi' || p.kind === 'loopback') continue;
+      const link = (net.links || []).find(l => l.up !== false && ((l.a[0] === id && l.a[1] === pn) || (l.b[0] === id && l.b[1] === pn)));
+      const far = link ? (link.a[0] === id && link.a[1] === pn ? link.b : link.a) : null;
+      const fdev = far && net.devices[far[0]], fport = fdev && fdev.ifaces[far[1]];
+      const peerSwitch = !!(fdev && fdev.kind === 'switch' && fport && !fport.routed && fport.up !== false);
+      if (p.dtp) {
+        const peer = peerSwitch ? dtpAdmin(fport) : 'none';
+        const trunk = p.dtp === 'desirable' ? ['trunk', 'desirable', 'auto'].includes(peer) : ['trunk', 'desirable'].includes(peer);
+        p.mode = trunk ? 'trunk' : 'access';
+      }
+      if (p.up !== false && !p.errDisabled && peerSwitch && bpduGuardOn(dev, p)) { p.errDisabled = true; p.errReason = 'bpduguard'; }
+      // errdisable recovery: with the cause enabled, a port whose condition has cleared comes back.
+      const causes = (dev.errdisableRecovery && dev.errdisableRecovery.causes) || [];
+      if (p.errDisabled && p.errReason && (causes.includes(p.errReason) || causes.includes('all'))) {
+        const stillBad = p.errReason === 'bpduguard' ? (peerSwitch && bpduGuardOn(dev, p)) : false;
+        if (!stillBad) { p.errDisabled = false; delete p.errReason; p.recovered = (p.recovered || 0) + 1; }
+      }
+    }
+  }
+}
+// CDP / LLDP neighbors: directly cabled IOS routers and switches with the protocol enabled on both ends.
+function discoveryNeighbors(net, devId, proto) {
+  const dev = net.devices[devId], out = [];
+  const iosGear = d => !!d && (d.kind === 'router' || d.kind === 'switch' || (d.kind === 'firewall' && d.firewallOS === 'ios')) && !d.brand;
+  const on = (d, p) => proto === 'cdp' ? d.cdp !== false && p.cdp !== false : d.lldp === true && p.lldpTransmit !== false && p.lldpReceive !== false;
+  if (!iosGear(dev)) return out;
+  for (const [pn, p] of Object.entries(dev.ifaces || {})) {
+    if (!on(dev, p)) continue;
+    const nb = neighbor(net, devId, pn); if (!nb) continue;
+    const fdev = net.devices[nb[0]], fp = fdev.ifaces[nb[1]];
+    if (!iosGear(fdev) || !on(fdev, fp)) continue;
+    const addr = fp.ip != null ? fp.ip : (Object.values(fdev.ifaces).find(x => x.kind === 'svi' && x.ip != null) || {}).ip;
+    out.push({ local: pn, id: nb[0], hostname: fdev.hostname || nb[0], port: nb[1], kind: fdev.kind, routing: isL3(fdev), ip: addr == null ? null : addr,
+      nativeVlan: fp.mode === 'trunk' ? switchNativeVlan(fp) : null, localNative: p.mode === 'trunk' ? switchNativeVlan(p) : null, holdtime: (fdev.cdpHoldtime || 180) });
+  }
+  return out;
+}
 
 /* ---------- ARP (deterministic Layer 2 resolution) ---------- */
 // Resolves an IPv4 neighbor only when it is reachable in the source interface's
@@ -457,8 +557,12 @@ function adminDistance(r) {
 // The routing table: for each prefix, only the routes with the lowest
 // administrative distance. A static route whose next hop is not on an active
 // connected subnet is withdrawn, so a floating static can take over.
+// Devices that route: routers, firewalls, and switches with `ip routing`.
+function isL3(dev) { return !!dev && (dev.kind === 'router' || dev.kind === 'firewall' || (dev.kind === 'switch' && !!dev.ipRouting)); }
 function allRoutes(net, devId) {
   const dev = net.devices[devId];
+  // A switch without ip routing only uses its ip default-gateway for its own traffic.
+  if (dev.kind === 'switch' && !dev.ipRouting) return dev.defaultGateway != null ? [{ dest: 0, mask: 0, via: dev.defaultGateway, proto: 'static' }] : [];
   const cands = (dev.routes || []).filter(r => r.via == null || directIface(dev, r.via))
     .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
@@ -582,6 +686,7 @@ function applySnat(dev, pkt, eg, ct) {
 // (boundary devices rewrite the packet; opts.ct threads a one-flow conntrack so
 // ping() can reverse the translation on the reply).
 function forward(net, srcDev, pktIn, opts = {}) {
+  syncSwitchState(net);
   const ttl = opts.ttl || 16, path = [];
   const ct = opts.ct, reverse = !!opts.reverse;
   let pkt = { ...pktIn }, cur = srcDev, ingressIface = null;
@@ -594,6 +699,7 @@ function forward(net, srcDev, pktIn, opts = {}) {
     if (dev.nat) pkt = applyNat(dev, pkt, ct, reverse);   // DNAT / reverse-NAT on arrival
     const dst = pkt.dst;
     if (ownsIp(dev, dst) || ownsVirtualIp(net, cur, dst)) return { ok: true, path, reason: 'delivered', pkt };
+    if (hop > 0 && dev.kind === 'switch' && !dev.ipRouting) return { ok: false, path, reason: cur + ' does not route between subnets (ip routing is disabled)', at: cur };
 
     // VPN: an established site-to-site tunnel carries traffic for its remote
     // protected subnet straight to the far endpoint (the underlay is hidden).
@@ -820,6 +926,10 @@ function systemLog(net, devId) {
     else if (f.up === false) out.push({ severity: 3, facility: 'LINK', message: `%LINK-3-UPDOWN: Interface ${n}, changed state to down` });
   }
   const ospfOn = dev.ospf || Object.values(dev.ifaces || {}).some(f => f.ospf != null);
+  for (const n of discoveryNeighbors(net, devId, 'cdp')) if (n.nativeVlan != null && n.localNative != null && n.nativeVlan !== n.localNative)
+    out.push({ severity: 2, facility: 'CDP', message: `%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on ${n.local} (${n.localNative}), with ${n.hostname} ${n.port} (${n.nativeVlan}).` });
+  for (const f of Object.entries(dev.ifaces || {})) if (f[1].errDisabled && f[1].errReason === 'bpduguard')
+    out.push({ severity: 2, facility: 'SPANTREE', message: `%SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port ${f[0]} with BPDU Guard enabled. Disabling port.` });
   for (const p of EIGRP.problems(net, devId)) out.push({ severity: 4, facility: 'EIGRP', message: `EIGRP neighbor problem on ${p.iface} with ${p.peer}: ${p.reason}` });
   if (ospfOn) {
     const problems = OSPF.problems(net, devId);
@@ -1053,7 +1163,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, isL3, sviUp, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

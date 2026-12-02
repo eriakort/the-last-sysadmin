@@ -109,9 +109,9 @@ function ciscoRunConfig(dev) {
   for (const [name, p] of Object.entries(dev.ifaces || {})) {
     lines.push('!', 'interface ' + name);
     if (p.description) lines.push(' description ' + p.description);
-    if (dev.kind === 'switch') {
+    if (dev.kind === 'switch' && !p.routed && !p.kind) {
       lines.push(' switchport');
-      if (p.mode) lines.push(' switchport mode ' + p.mode);
+      if (p.mode && !p.dtp) lines.push(' switchport mode ' + p.mode);
       if (p.mode === 'trunk') {
         lines.push(' switchport trunk native vlan ' + Number(p.nativeVlan ?? 1));
         if (Array.isArray(p.allowedVlans)) lines.push(' switchport trunk allowed vlan ' + p.allowedVlans.join(','));
@@ -125,6 +125,7 @@ function ciscoRunConfig(dev) {
         for (const mac of p.portSecurity.stickyMacs || []) lines.push(' switchport port-security mac-address ' + mac);
       }
     } else if (p.ip != null) lines.push(' ip address ' + M.ipStr(p.ip) + ' ' + ciscoPrefixMask(p.mask));
+    if (dev.kind === 'switch' && !p.kind) lines.push(...IOSCMD.runConfigSwitchPort(p));
     if (p.hsrp) {
       const h = p.hsrp;
       lines.push(' standby ' + h.group + ' ip ' + M.ipStr(h.virtualIp));
@@ -146,6 +147,7 @@ function ciscoRunConfig(dev) {
     lines.push(...IOSCMD.runConfigInterface(dev, name, p));
     lines.push(p.up === false ? ' shutdown' : ' no shutdown');
   }
+  { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
   for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : ''));
@@ -293,8 +295,9 @@ function ciscoShow(cli, words) {
   if (q === 'ip interface brief' || q === 'ip int brief' || q === 'interfaces' || q === 'ip interface') {
     const rows = Object.entries(dev.ifaces || {}).map(([n,p]) => {
       const ip = p.ip == null ? 'unassigned' : M.ipStr(p.ip);
-      const status = p.up === false ? 'administratively down' : 'up';
-      return n.padEnd(24) + ip.padEnd(16) + ' YES manual ' + status.padEnd(12) + (p.up === false ? 'down' : 'up');
+      const status = p.up === false ? 'administratively down' : p.errDisabled ? 'down' : 'up';
+      const proto = p.up === false || p.errDisabled ? 'down' : p.kind === 'svi' ? (M.sviUp(cli.net, cli.cur, n) ? 'up' : 'down') : 'up';
+      return n.padEnd(24) + ip.padEnd(16) + ' YES manual ' + (status.length >= 12 ? status + ' ' : status.padEnd(12)) + proto;
     });
     return ok('Interface               IP-Address      OK? Method Status                Protocol\n' + rows.join('\n'));
   }
@@ -399,9 +402,9 @@ function ciscoShow(cli, words) {
     if (dev.kind !== 'switch') return err('% Spanning tree is available on switches only');
     const id = Number((q.match(/vlan (\d+)/) || [,'1'])[1]), tree = M.spanningTree(cli.net,id), state = tree.switches[cli.cur];
     if (!state) return err('% VLAN ' + id + ' is not active on this switch');
-    const rows = Object.entries(state.ports).map(([p,x])=>p.padEnd(16)+x.role.padEnd(14)+x.state);
-    return ok('VLAN' + id + ' spanning tree\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root +
-      '\nBridge ID  Priority ' + state.priority + ', Address ' + cli.cur + '\nInterface        Role          Sts\n' + rows.join('\n'));
+    const rows = Object.entries(state.ports).filter(([p])=>!dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p,x])=>p.padEnd(16)+(x.role==='root-inconsistent'?'designated':x.role).padEnd(14)+(x.role==='root-inconsistent'?'BKN*':x.state).padEnd(11)+(dev.ifaces[p].errDisabled?'err-disabled':x.role==='root-inconsistent'?'*ROOT_Inc':M.portfastOn(dev,dev.ifaces[p])?'Edge':''));
+    return ok('VLAN' + id + ' spanning tree\n  Spanning tree enabled protocol ' + ((dev.stp && dev.stp.mode) === 'rapid-pvst' ? 'rstp' : 'ieee') + '\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root +
+      '\nBridge ID  Priority ' + state.priority + ', Address ' + cli.cur + '\nInterface        Role          Sts        Type\n' + rows.join('\n'));
   }
   if (q === 'interfaces' || q === 'interface') {
     return ok(Object.entries(dev.ifaces).map(([n,p]) => n + ' is ' + (p.up === false ? 'down' : 'up') +
@@ -1191,6 +1194,12 @@ function runSnort3(cli, line) {
 // sub-mode that command opened). Rejected commands never change state.
 const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key'];
 function runCisco(cli, line) {
+  M.syncSwitchState(cli.net);
+  const r = runCiscoInner(cli, line);
+  M.syncSwitchState(cli.net);
+  return r;
+}
+function runCiscoInner(cli, line) {
   const r = runCiscoMode(cli, line);
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
@@ -1221,7 +1230,7 @@ function runCiscoMode(cli, line) {
   // IOS answers ? and help in every mode without leaving it; show ? lists the show commands.
   if (lower === '?' || lower === 'help') return ok(buildHelp(dev));
   if (lower === 'show ?') {
-    const rows = []; for (const sec of HELP_SECTIONS) for (const [c, d, kinds] of sec.items) if (kinds.includes(helpKind(dev))) for (const part of c.split(' / ')) if (/^show /.test(part)) rows.push('  ' + part.slice(5).padEnd(34) + d);
+    const rows = []; for (const sec of HELP_SECTIONS) for (const [c, d, kinds] of sec.items) if (helpKinds(dev).some(k => kinds.includes(k))) for (const part of c.split(' / ')) if (/^show /.test(part)) rows.push('  ' + part.slice(5).padEnd(34) + d);
     return ok([...new Set(rows)].join('\n'));
   }
   if (lower === 'enable' || lower === 'en') {
@@ -1363,7 +1372,7 @@ function runCiscoMode(cli, line) {
     if (words[0] === 'router' && words[1] === 'ospf' && words.length === 3) {
       const processId = Number(words[2]);
       if (!Number.isInteger(processId) || processId < 1 || processId > 65535) return err('% OSPF process ID must be 1–65535');
-      if (dev.kind !== 'router') return err('% OSPF is available on routers only');
+      if (!M.isL3(dev)) return err(dev.kind === 'switch' ? '% IP routing not enabled' : '% OSPF is available on routers only');
       dev.ospf = dev.ospf || { networks: [], passiveInterfaces: [] };
       dev.ospf.processId = processId; dev.ospf.networks = dev.ospf.networks || []; dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces || [];
       if (dev.ospf && (dev.ospf.networks || []).length) dev.ospf.usesNetworks = true;
@@ -1374,7 +1383,7 @@ function runCiscoMode(cli, line) {
       return err('% OSPF process not found');
     }
     if (words[0] === 'ip' && words[1] === 'route' && (words.length === 5 || (words.length === 6 && /^\d+$/.test(words[5])))) {
-      if (!['router','firewall'].includes(dev.kind)) return err('% Static routes can only be configured on routers/firewalls');
+      if (!M.isL3(dev)) return err(dev.kind === 'switch' ? '% IP routing not enabled' : '% Static routes can only be configured on routers/firewalls');
       const dest = parseIPv4(words[2]), prefix = ciscoMaskPrefix(words[3]), via = parseIPv4(words[4]);
       if (dest == null || prefix == null || via == null) return err('% Invalid static route address or mask');
       const ad = words.length === 6 ? Number(words[5]) : null;
@@ -1546,7 +1555,7 @@ function runCiscoMode(cli, line) {
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'access-group' && words[3] && ['in','out'].includes(words[4])) {
       const groups = p.accessGroups || {}; if (groups[words[4]] === words[3].toUpperCase()) delete groups[words[4]]; return ok('');
     }
-    if (words[0] === 'ip' && words[1] === 'address' && words.length === 4 && dev.kind !== 'switch') {
+    if (words[0] === 'ip' && words[1] === 'address' && words.length === 4 && (dev.kind !== 'switch' || p.routed || p.kind === 'svi' || p.kind === 'loopback')) {
       const address = parseIPv4(words[2]), prefix = ciscoMaskPrefix(words[3]);
       if (address == null || prefix == null) return err('% Invalid IP address or subnet mask');
       for (const [id, other] of Object.entries(cli.net.devices)) for (const [n,f] of Object.entries(other.ifaces || {}))
@@ -1632,10 +1641,26 @@ const HELP_SECTIONS = [
     ['channel-group <id> mode active|passive|on', 'Bundle ports into an EtherChannel', ['switch']],
     ['switchport port-security ...', 'Limit and pin the MAC addresses on a port', ['switch']],
     ['spanning-tree vlan <id> priority <n>', 'Set the bridge priority (global configuration)', ['switch']],
+    ['ip routing / ip default-gateway <ip>', 'Turn on Layer 3 switching, or set the management gateway', ['switch']],
+    ['interface vlan <id> / no switchport', 'Create an SVI, or make a port a routed port', ['switch']],
+    ['switchport mode dynamic auto|desirable / switchport nonegotiate', 'DTP trunk negotiation (interface mode)', ['switch']],
+    ['switchport voice vlan <id>', 'Voice VLAN for an IP phone (interface mode)', ['switch']],
+    ['spanning-tree mode pvst|rapid-pvst', 'Choose the spanning-tree protocol', ['switch']],
+    ['spanning-tree portfast [default] / bpduguard enable', 'Edge ports and BPDU guard', ['switch']],
+    ['spanning-tree guard root', 'Block a port that receives superior BPDUs (interface mode)', ['switch']],
+    ['errdisable recovery cause <cause> / interval <s>', 'Bring err-disabled ports back automatically', ['switch']],
+    ['storm-control broadcast|multicast|unicast level <pct>', 'Storm-control thresholds (interface mode)', ['switch']],
+    ['monitor session <n> source|destination interface <if>', 'SPAN port mirroring', ['switch']],
+    ['cdp run / cdp enable / lldp run', 'Neighbor discovery (global / interface)', ['switch', 'router']],
     ['show vlan brief', 'List VLANs and their access ports', ['switch']],
     ['show interfaces trunk', 'Review trunk ports and allowed VLANs', ['switch']],
     ['show etherchannel summary', 'Show bundles and member state', ['switch']],
     ['show spanning-tree', 'Inspect root bridge and port roles', ['switch']],
+    ['show spanning-tree summary / inconsistentports', 'STP mode, defaults and root-guard blocks', ['switch']],
+    ['show interfaces [<if>] switchport', 'Administrative and operational mode, DTP, voice VLAN', ['switch']],
+    ['show interfaces status err-disabled / show errdisable recovery', 'Err-disabled ports and recovery causes', ['switch']],
+    ['show cdp neighbors [detail] / show lldp neighbors [detail]', 'Directly connected Cisco devices', ['switch', 'router']],
+    ['show storm-control / show monitor session <n>', 'Storm-control and SPAN configuration', ['switch']],
     ['show mac address-table', 'Show learned MAC addresses per port', ['switch']],
     ['show port-security', 'Review port-security state and violations', ['switch']],
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
@@ -1778,7 +1803,8 @@ const HELP_SECTIONS = [
 function renderHelpSections(sections, kind, family, pad) {
   const out = [];
   for (const sec of sections) {
-    const rows = sec.items.filter(it => (!kind || it[2].includes(kind)) && (!it[3] || !family || it[3].includes(family)));
+    const want = Array.isArray(kind) ? kind : kind ? [kind] : null;
+    const rows = sec.items.filter(it => (!want || want.some(k => it[2].includes(k))) && (!it[3] || !family || it[3].includes(family)));
     if (!rows.length) continue;
     out.push(sec.h);
     for (const [cmd, desc] of rows) out.push('  ' + (cmd.length < pad ? cmd.padEnd(pad) : cmd + '  ') + desc);
@@ -1788,6 +1814,8 @@ function renderHelpSections(sections, kind, family, pad) {
 }
 // An IOS firewall is an IOS router in a firewall role: it gets the router command set.
 const helpKind = dev => dev && dev.kind === 'firewall' && deviceDialect(dev) === 'ios' ? 'router' : dev && dev.kind;
+// A switch with ip routing also takes router commands.
+const helpKinds = dev => { const k = helpKind(dev); return k === 'switch' && dev.ipRouting ? ['switch', 'router'] : [k]; };
 function buildHelp(dev) {
   const kind = helpKind(dev);
   const brand = deviceBrand(dev);
@@ -1819,7 +1847,7 @@ function buildHelp(dev) {
   ];
   if (prof.note) out.push(prof.note);
   out.push('');
-  out.push(...renderHelpSections(HELP_SECTIONS, kind, prof.family, 34));
+  out.push(...renderHelpSections(HELP_SECTIONS, dev ? helpKinds(dev) : kind, prof.family, 34));
   out.push('This is an educational network CLI. Only commands implemented in the simulator are available.');
   return out.join('\n');
 }
@@ -1942,9 +1970,11 @@ const COMMANDS = {
         return err('usage: show spanning-tree [vlan <1-4094>]');
       const tree = M.spanningTree(cli.net, vlan), state = tree.switches[cli.cur];
       if (!state) return err('show spanning-tree: VLAN ' + vlan + ' is not active on this switch');
-      const rows = Object.entries(state.ports).sort(([a],[b])=>a.localeCompare(b)).map(([port,p]) =>
-        port + '  ' + p.role + '  ' + p.state + (p.neighbor ? '  to ' + p.neighbor + '/' + p.peerPort : ''));
-      return ok('VLAN ' + vlan + ' spanning tree\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
+      const sw = cli.net.devices[cli.cur];
+      const rows = Object.entries(state.ports).filter(([port]) => !sw.ifaces[port].kind && !sw.ifaces[port].routed).sort(([a],[b])=>a.localeCompare(b)).map(([port,p]) =>
+        port + '  ' + p.role + '  ' + p.state + (p.neighbor ? '  to ' + p.neighbor + '/' + p.peerPort : '') +
+        (p.role === 'root-inconsistent' ? '  *ROOT_Inc' : sw.ifaces[port].errDisabled ? '  err-disabled' : M.portfastOn(sw, sw.ifaces[port]) ? '  Edge' : ''));
+      return ok('VLAN ' + vlan + ' spanning tree (' + ((sw.stp && sw.stp.mode) === 'rapid-pvst' ? 'rstp' : 'ieee') + ')\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
     }
     if (sub === 'vlan' && (!detail || detail === 'brief')) {
       const vlans = [...new Set([1, ...(dev.vlans || []), ...Object.values(dev.ifaces).filter(p => p.mode !== 'trunk').map(p => Number(p.accessVlan ?? p.vlan ?? 1))])].sort((x,y)=>x-y);
