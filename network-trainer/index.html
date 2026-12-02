@@ -13584,29 +13584,29 @@ function saveDrawStyle() { try { localStorage.setItem(DRAW_STYLE_KEY, JSON.strin
 const arrowMarkerId = color => 'topoArrow-' + hexColor(color, DRAW_DEFAULT_COLOR).slice(1);
 function arrowMarkerDefs(colors) {
   return [...new Set([DRAW_DEFAULT_COLOR, ...colors.map(c => hexColor(c, DRAW_DEFAULT_COLOR))])].map(c =>
-    `<marker id="${arrowMarkerId(c)}" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L6,3 z" fill="${c}"/></marker>`).join('');
+    `<marker id="${esc(arrowMarkerId(c))}" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L6,3 z" fill="${esc(c)}"/></marker>`).join('');
 }
 function drawingFillAttrs(d) {
   if (!fillable(d.type)) return 'fill="none"';
   const f = d.fill ? hexColor(d.fill, null) : null;
-  return f ? `fill="${f}" fill-opacity="${clampOpacity(d.fillOpacity)}"` : 'fill="transparent"';
+  return f ? `fill="${esc(f)}" fill-opacity="${Number(clampOpacity(d.fillOpacity))}"` : 'fill="transparent"';
 }
 function drawingMarkup(d, index) {
   const selected = DRAWING_SEL === index ? ' selected' : '';
-  const color = hexColor(d.color, DRAW_DEFAULT_COLOR);
+  const color = esc(hexColor(d.color, DRAW_DEFAULT_COLOR));
   const common = `class="topo-drawing${selected}" data-drawing-index="${index}" role="button" tabindex="0" aria-label="${esc((d.type || 'topology') + ' drawing ' + (index + 1))}" aria-keyshortcuts="Enter Space Shift+F10 Delete" ${drawingFillAttrs(d)} stroke="${color}\" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
   if (d.type === 'freehand') { const points=Array.isArray(d.points)?d.points:[]; return `<path ${common} d="${points.map((p,i)=>(i?'L':'M')+(Number(p[0])||0)+' '+(Number(p[1])||0)).join(' ')}"/>`; }
   const x1=Number(d.x1)||0,y1=Number(d.y1)||0,x2=Number(d.x2)||0,y2=Number(d.y2)||0;
   const handles = selected ? `<circle class="topo-drawing-handle" data-drawing-index="${index}" data-drawing-handle="start" cx="${x1}" cy="${y1}" r="5" fill="#38bdf8" stroke="#eafaff" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="all"/><circle class="topo-drawing-handle" data-drawing-index="${index}" data-drawing-handle="end" cx="${x2}" cy="${y2}" r="5" fill="#38bdf8" stroke="#eafaff" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="all"/>` : '';
   if (d.type === 'rect') return `<g>${`<rect ${common} x="${Math.min(x1,x2)}" y="${Math.min(y1,y2)}" width="${Math.abs(x2-x1)}" height="${Math.abs(y2-y1)}" rx="3"/>`}${handles}</g>`;
   if (d.type === 'ellipse') return `<g>${`<ellipse ${common} cx="${(x1+x2)/2}" cy="${(y1+y2)/2}" rx="${Math.abs(x2-x1)/2}" ry="${Math.abs(y2-y1)/2}"/>`}${handles}</g>`;
-  return `<g>${`<line ${common} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${d.type==='arrow'?'marker-end="url(#'+arrowMarkerId(color)+')"':''}/>`}${handles}</g>`;
+  return `<g>${`<line ${common} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${d.type==='arrow'?'marker-end="url(#'+esc(arrowMarkerId(color))+')"':''}/>`}${handles}</g>`;
 }
 function drawStyleTarget() { const d = DRAWING_SEL != null && RUN && RUN.net && (RUN.net.drawings || [])[DRAWING_SEL]; return d || null; }
 function drawStyleControls() {
-  const d = drawStyleTarget(), color = hexColor(d ? d.color : DRAW_STYLE.color, DRAW_DEFAULT_COLOR);
+  const d = drawStyleTarget(), color = esc(hexColor(d ? d.color : DRAW_STYLE.color, DRAW_DEFAULT_COLOR));
   const canFill = d ? fillable(d.type) : true, filled = d ? !!d.fill : !!DRAW_STYLE.fill;
-  const fillColor = hexColor(d && d.fill ? d.fill : DRAW_STYLE.fillColor, '#38bdf8'), op = Math.round(clampOpacity(d && d.fill ? d.fillOpacity : DRAW_STYLE.fillOpacity) * 100);
+  const fillColor = esc(hexColor(d && d.fill ? d.fill : DRAW_STYLE.fillColor, '#38bdf8')), op = Number(Math.round(clampOpacity(d && d.fill ? d.fillOpacity : DRAW_STYLE.fillOpacity) * 100));
   const what = d ? 'Editing the selected ' + ({ rect: 'rectangle', ellipse: 'ellipse', line: 'line', arrow: 'arrow', freehand: 'freehand drawing' }[d.type] || 'drawing') : 'Style for new drawings';
   return '<div class="pal-row draw-style" role="group" aria-label="Drawing style">' +
     '<span class="draw-style-what dim" id="drawStyleWhat">' + esc(what) + '</span>' +
