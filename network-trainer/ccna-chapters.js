@@ -1790,6 +1790,56 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-portfast-bpdu-guard',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Protect access ports with PortFast and BPDU Guard',
+    story: 'An access switch has a host that is slow to come online. The design requires edge ports to use PortFast with BPDU Guard so that end devices come up quickly and any accidental switch is shut down.',
+    objective: 'Enable PortFast and BPDU Guard on the host access port and verify the host can reach the gateway.',
+    ticket: { id: 'CCNA-048', from: 'Campus switching lab', priority: 'P2', symptom: 'Host takes a long time to get network access; edge ports lack loop protection.' },
+    diagnose: { q: 'Which features should be applied to an access port that only connects to an end host?', options: ['PortFast and BPDU Guard', 'Root Guard', 'Loop Guard'], answer: 0, because: 'PortFast skips the listening/learning delay for end hosts; BPDU Guard err-disables the port if it receives a BPDU.' },
+    console: 'sw1',
+    hints: [
+      'On the access interface use spanning-tree portfast and spanning-tree bpduguard enable.',
+      'Confirm with show spanning-tree interface p1 detail or show running-config interface p1.'
+    ],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.10.10.10', 24, '10.10.10.1'),
+        gw: R('gw', 'router', { eth0: iface('10.10.10.1', 24) }),
+        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }])
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'),
+        L('gw', 'eth0', 'sw1', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'portfast', dev: 'sw1', port: 'p1' },
+      { type: 'bpdu_guard', dev: 'sw1', port: 'p1' },
+      { type: 'reachable', a: 'h1', b: 'gw' }
+    ],
+    solution: [
+      ['sw1', 'enable'],
+      ['sw1', 'configure terminal'],
+      ['sw1', 'vlan 10'],
+      ['sw1', 'exit'],
+      ['sw1', 'interface p1'],
+      ['sw1', 'switchport mode access'],
+      ['sw1', 'switchport access vlan 10'],
+      ['sw1', 'spanning-tree portfast'],
+      ['sw1', 'spanning-tree bpduguard enable'],
+      ['sw1', 'exit'],
+      ['sw1', 'interface p2'],
+      ['sw1', 'switchport mode access'],
+      ['sw1', 'switchport access vlan 10'],
+      ['sw1', 'end'],
+      ['sw1', 'show spanning-tree vlan 10']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
