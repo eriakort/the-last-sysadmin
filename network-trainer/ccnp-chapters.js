@@ -2470,6 +2470,123 @@
           ['r1', 'interface eth3'], ['r1', 'vrf forwarding TENANT-B'], ['r1', 'ip address 10.2.1.1 255.255.255.0'], ['r1', 'end'],
           ['hA', 'ping srvA']
         ]
+      },
+      {
+        id: 'ccnp-ent-ospfv3-router-id',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Bring up OSPFv3 on IPv6-only routers',
+        story: 'Greenfield IPv6 lab: r1 and r2 run IPv6 only, and OSPFv3 is configured on every interface, yet neither router shows a neighbor and the remote LANs are missing.',
+        objective: 'Give r1 router ID 1.1.1.1 and r2 router ID 2.2.2.2 under ipv6 router ospf 1, so the OSPFv3 adjacency forms and h1 reaches h2 over IPv6.',
+        ticket: {
+          id: 'CCNP-ENT-039',
+          from: 'IPv6 Programme',
+          priority: 'P3',
+          symptom: 'show ipv6 ospf on r1 reports %OSPFv3-4-NORTRID.'
+        },
+        diagnose: {
+          q: 'Why does OSPFv3 on an IPv6-only router not start by itself?',
+          options: [
+            'The OSPFv3 router ID is still a 32-bit number; with no IPv4 address to take it from, it must be configured',
+            'OSPFv3 needs IPv4 transport for its hellos',
+            'OSPFv3 only runs on loopback interfaces'
+          ],
+          answer: 0,
+          because: 'OSPFv3 hellos use IPv6 link-local addresses, but the router ID stays a dotted 32-bit value taken from IPv4 addresses when they exist.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ipv6 ospf` and `show ipv6 ospf neighbor` on r1.',
+          'On r1: `ipv6 router ospf 1`, then `router-id 1.1.1.1`.',
+          'On r2: `ipv6 router ospf 1`, then `router-id 2.2.2.2`. Verify with `show ipv6 route ospf`.'
+        ],
+        build: () => {
+          const v6 = (a, area, extra = {}) => ({ ip6: a, mask6: 64, up: true, ospf6: { pid: 1, area }, ...extra });
+          return {
+            devices: {
+              h1: { id: 'h1', kind: 'host', ifaces: { eth0: { ip6: '2001:db8:1::10', mask6: 64, up: true } }, routes: [], routes6: [{ dest: '::', prefix: 0, via: '2001:db8:1::1' }] },
+              h2: { id: 'h2', kind: 'host', ifaces: { eth0: { ip6: '2001:db8:2::10', mask6: 64, up: true } }, routes: [], routes6: [{ dest: '::', prefix: 0, via: '2001:db8:2::1' }] },
+              r1: { ...R('r1', 'router', { eth0: v6('2001:db8:12::1', '0'), eth1: v6('2001:db8:1::1', '0') }), ipv6Routing: true, ospf6: { pid: 1 }, routes6: [] },
+              r2: { ...R('r2', 'router', { eth0: v6('2001:db8:12::2', '0'), eth1: v6('2001:db8:2::1', '0') }), ipv6Routing: true, ospf6: { pid: 1 }, routes6: [] },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('h2', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'reachable6', a: 'h1', b: 'h2' },
+          { type: 'reachable6', a: 'h2', b: 'h1' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ipv6 router ospf 1'], ['r1', 'router-id 1.1.1.1'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'ipv6 router ospf 1'], ['r2', 'router-id 2.2.2.2'], ['r2', 'end'],
+          ['h1', 'ping6 2001:db8:2::10']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-eigrpv6-dual-stack',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Finish an EIGRP for IPv6 dual-stack rollout',
+        story: 'Dual-stack rollout: IPv4 already works end to end, and EIGRP AS 10 for IPv6 was pushed to r1, r2 and r3 by a template. IPv6 from h1 still cannot reach h3, and two leftovers from the template are to blame.',
+        objective: 'Make EIGRP for IPv6 carry h3\'s LAN 2001:db8:3::/64 to r1: enable ipv6 eigrp 10 on r2\'s link to r3 (eth1) and bring the IPv6 EIGRP process on r3 out of shutdown. h1 must reach h3 over IPv6.',
+        ticket: {
+          id: 'CCNP-ENT-040',
+          from: 'IPv6 Programme',
+          priority: 'P2',
+          symptom: 'show ipv6 eigrp neighbors on r2 lists r1 only; show ipv6 route on r1 has no 2001:db8:3::/64.'
+        },
+        diagnose: {
+          q: 'These routers already have IPv4 addresses. Do they need eigrp router-id for EIGRP for IPv6?',
+          options: [
+            'No: the router ID is taken from an IPv4 address when one exists; it only has to be configured on IPv6-only routers',
+            'Yes: EIGRP for IPv6 never picks a router ID by itself',
+            'No: EIGRP for IPv6 does not use router IDs'
+          ],
+          answer: 0,
+          because: 'EIGRP for IPv6 uses a 32-bit router ID chosen from IPv4 addresses like EIGRP for IPv4; dual-stack routers get one automatically.'
+        },
+        console: 'r2',
+        hints: [
+          '`show ipv6 eigrp interfaces` on r2 and `show running-config` on r3.',
+          'On r2: `interface eth1`, then `ipv6 eigrp 10`.',
+          'On r3: `ipv6 router eigrp 10`, then `no shutdown`.'
+        ],
+        build: () => {
+          const ds = (a4, p4, a6, extra = {}) => ({ ip: ip(a4), mask: p4, ip6: a6, mask6: 64, up: true, ...extra });
+          const host = (id, a4, g4, a6, g6) => ({ id, kind: 'host', ifaces: { eth0: { ip: ip(a4), mask: 24, ip6: a6, mask6: 64, up: true } }, routes: [{ dest: 0, mask: 0, via: ip(g4) }], routes6: [{ dest: '::', prefix: 0, via: g6 }] });
+          return {
+            devices: {
+              h1: host('h1', '10.1.0.10', '10.1.0.1', '2001:db8:1::10', '2001:db8:1::1'),
+              h3: host('h3', '10.3.0.10', '10.3.0.1', '2001:db8:3::10', '2001:db8:3::1'),
+              r1: { ...R('r1', 'router', { eth0: ds('10.0.12.1', 30, '2001:db8:12::1', { eigrp6: 10 }), eth1: ds('10.1.0.1', 24, '2001:db8:1::1', { eigrp6: 10 }) },
+                [{ dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.12.2') }]), ipv6Routing: true, eigrp6: { asn: 10 }, routes6: [] },
+              r2: { ...R('r2', 'router', { eth0: ds('10.0.12.2', 30, '2001:db8:12::2', { eigrp6: 10 }), eth1: ds('10.0.23.2', 30, '2001:db8:23::2') },
+                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.12.1') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('10.0.23.3') }]), ipv6Routing: true, eigrp6: { asn: 10 }, routes6: [] },
+              r3: { ...R('r3', 'router', { eth0: ds('10.0.23.3', 30, '2001:db8:23::3', { eigrp6: 10 }), eth1: ds('10.3.0.1', 24, '2001:db8:3::1', { eigrp6: 10 }) },
+                [{ dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.23.2') }]), ipv6Routing: true, eigrp6: { asn: 10, shutdown: true }, routes6: [] },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('h3', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'reachable', a: 'h1', b: 'h3' },
+          { type: 'reachable6', a: 'h1', b: 'h3' },
+          { type: 'reachable6', a: 'h3', b: 'h1' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'interface eth1'], ['r2', 'ipv6 eigrp 10'], ['r2', 'end'],
+          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'ipv6 router eigrp 10'], ['r3', 'no shutdown'], ['r3', 'end'],
+          ['h1', 'ping6 2001:db8:3::10']
+        ]
       }
     ];
 

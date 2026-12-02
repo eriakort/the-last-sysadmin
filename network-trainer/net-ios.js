@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || servicesGlobal(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -275,6 +275,7 @@ function interfaceConfig(c) {
   const { cli, dev, words: w } = c, name = cli.iosIface, p = dev.ifaces[name];
   if (!p) return undefined;
   const neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (routingCapable(dev)) { const r = ipv6Interface(c, p, neg, a); if (r) return r; }
 
   // ip ospf <process-id> area <area-id>
   if (a[0] === 'ip' && a[1] === 'ospf' && a[3] === 'area' && a.length === 5) {
@@ -611,6 +612,7 @@ function show(c, q) {
   if (q === 'ipv6 interface brief' || q === 'ipv6 int brief') {
     return ok(Object.entries(dev.ifaces).map(([n, p]) => n.padEnd(22) + '[' + (p.up === false ? 'administratively down/down' : 'up/up') + ']\n    ' + (p.ip6 != null ? p.ip6 + '/' + p.mask6 : 'unassigned')).join('\n'));
   }
+  if (routingCapable(dev)) { const r = showIpv6Routing(net, cli.cur, dev, q); if (r) return r; }
   if (q === 'ipv6 route') {
     if (!routingCapable(dev)) return undefined;
     const rows = [];
@@ -954,6 +956,157 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- IPv6 routing: OSPFv3 and EIGRP for IPv6 ---------- */
+function ipv6Global(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] === 'ipv6' && a[1] === 'router' && ['ospf', 'eigrp'].includes(a[2]) && a.length === 4) {
+    const key = a[2] === 'ospf' ? 'ospf6' : 'eigrp6', idKey = a[2] === 'ospf' ? 'pid' : 'asn', id = num(a[3], 1, 65535);
+    if (id == null) return err(/^\d+$/.test(a[3]) ? '% Process number must be 1-65535' : '% Named-mode EIGRP is not simulated');
+    if (neg) { if (!dev[key] || dev[key][idKey] !== id) return err('% Process not running'); delete dev[key]; return ok(''); }
+    if (dev.ipv6Routing !== true) return err('% IPv6 routing not enabled');
+    if (dev[key] && dev[key][idKey] !== id) return err('% This simulator runs one ' + (a[2] === 'ospf' ? 'OSPFv3' : 'EIGRP IPv6') + ' process per router');
+    dev[key] = dev[key] || { [idKey]: id };
+    cli.iosMode = a[2] === 'ospf' ? 'router-ospf6' : 'router-eigrp6'; return ok('');
+  }
+  if (a[0] === 'router' && a[1] === 'ospfv3') return err('% OSPFv3 address-family mode is not simulated; use ipv6 router ospf <process-id>');
+  return undefined;
+}
+function ipv6RouterMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  const o = cli.iosMode === 'router-ospf6' ? dev.ospf6 : dev.eigrp6;
+  if (!o) { cli.iosMode = 'config'; return err('% Process removed'); }
+  const isEigrp = cli.iosMode === 'router-eigrp6';
+  if ((a[0] === 'router-id' && !isEigrp) || (isEigrp && a[0] === 'eigrp' && a[1] === 'router-id')) {
+    if (neg) { delete o.routerId; return ok(''); }
+    const id = v4(a[isEigrp ? 2 : 1]); if (id == null || id === 0) return err('% Use ' + (isEigrp ? 'eigrp ' : '') + 'router-id <a.b.c.d>');
+    o.routerId = id; return ok('');
+  }
+  if (a[0] === 'passive-interface' && a.length === 2) {
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.passiveInterfaces = (o.passiveInterfaces || []).filter(x => x !== name); if (!neg) o.passiveInterfaces.push(name); return ok('');
+  }
+  if (a[0] === 'redistribute' && ['connected', 'static'].includes(a[1])) {
+    o.redistribute = o.redistribute || {};
+    if (neg) delete o.redistribute[a[1]]; else o.redistribute[a[1]] = true;
+    if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok('');
+  }
+  if (a[0] === 'shutdown' && a.length === 1) { if (neg) delete o.shutdown; else o.shutdown = true; return ok(''); }
+  if (!isEigrp && a[0] === 'auto-cost' && a[1] === 'reference-bandwidth') {
+    if (neg) { delete o.referenceBandwidth; return ok(''); }
+    const n = num(a[2], 1, 4294967); if (n == null) return err('% Use auto-cost reference-bandwidth <mbps>'); o.referenceBandwidth = n; return ok('');
+  }
+  if (isEigrp && a[0] === 'variance') { if (neg) { delete o.variance; return ok(''); } const v = num(a[1], 1, 128); if (v == null) return err('% Use variance <1-128>'); o.variance = v; return ok(''); }
+  if (isEigrp && a[0] === 'eigrp' && a[1] === 'log-neighbor-changes') return ok('');
+  return err(isEigrp ? '% Use eigrp router-id, passive-interface, redistribute connected|static, variance, shutdown' : '% Use router-id, passive-interface, redistribute connected|static, auto-cost reference-bandwidth, shutdown');
+}
+function ipv6Interface(c, p, neg, a) {
+  if (a[0] === 'ipv6' && a[1] === 'address' && a[3] === 'link-local' && a.length === 4) {
+    const ll = M.ip6(a[2]); if (ll == null || (ll >> 118n) !== 0x3fan) return err('% Link-local addresses must be in fe80::/10');
+    if (neg) delete p.ll6; else p.ll6 = M.ip6Str(ll); return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'enable' && a.length === 2) { if (neg) delete p.ipv6Enable; else p.ipv6Enable = true; return ok(''); }
+  if (a[0] === 'ipv6' && a[1] === 'ospf' && a[3] === 'area') {
+    const pid = num(a[2], 1, 65535), area = c.h.ospfAreaId(a[4]);
+    if (neg) { delete p.ospf6; return ok(''); }
+    if (pid == null || area == null || a.length !== 5) return err('% Use ipv6 ospf <process-id> area <area-id>');
+    if (c.dev.ipv6Routing !== true) return err('% IPv6 routing not enabled');
+    c.dev.ospf6 = c.dev.ospf6 || { pid };
+    if (c.dev.ospf6.pid !== pid) return err('% OSPFv3 process ' + c.dev.ospf6.pid + ' is already running');
+    p.ospf6 = { pid, area }; return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'ospf' && a[2] === 'cost') {
+    if (neg) { delete p.ospf6Cost; return ok(''); }
+    const n = num(a[3], 1, 65535); if (n == null || a.length !== 4) return err('% Use ipv6 ospf cost <1-65535>'); p.ospf6Cost = n; return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'eigrp' && a.length === 3) {
+    if (neg) { delete p.eigrp6; return ok(''); }
+    const asn = num(a[2], 1, 65535); if (asn == null) return err('% Use ipv6 eigrp <as>');
+    if (c.dev.ipv6Routing !== true) return err('% IPv6 routing not enabled');
+    p.eigrp6 = asn; return ok('');
+  }
+  return undefined;
+}
+function showIpv6Routing(net, devId, dev, q) {
+  const V = M.V6R, rid = key => { const r = V.rid(dev, key); return r == null ? null : M.ipStr(r); };
+  const m = /^ipv6 route(?: (ospf|eigrp|static|connected))?$/.exec(q);
+  if (m) {
+    const rows = [], want = m[1];
+    for (const [n, p] of Object.entries(dev.ifaces)) if (p.ip6 != null && p.up !== false && (!want || want === 'connected')) {
+      rows.push({ k: M.ip6(p.ip6), t: 'C   ' + M.ip6Str(M.networkOf6(M.ip6(p.ip6), p.mask6)) + '/' + p.mask6 + ' [0/0]\n     via ' + n + ', directly connected' });
+      rows.push({ k: M.ip6(p.ip6), t: 'L   ' + p.ip6 + '/128 [0/0]\n     via ' + n + ', receive' });
+    }
+    const label = r => r.proto === 'static' ? 'S' : r.proto === 'ospf6' ? r.code : r.code;
+    for (const r of M.allRoutes6(net, devId)) {
+      const kind = r.proto === 'static' ? 'static' : r.proto === 'ospf6' ? 'ospf' : 'eigrp';
+      if (want && want !== kind) continue;
+      rows.push({ k: M.ip6(r.dest), t: label(r).padEnd(4) + (r.prefix === 0 ? '::' : M.ip6Str(M.ip6(r.dest))) + '/' + r.prefix + ' [' + r.ad + '/' + (r.metric || 0) + ']\n     via ' + r.via + (r.iface ? ', ' + r.iface : '') });
+    }
+    return ok('IPv6 Routing Table - default' + (dev.ipv6Routing === false ? ' (ipv6 unicast-routing is disabled)' : '') +
+      '\nCodes: C - Connected, L - Local, S - Static, O - OSPF Intra, OI - OSPF Inter, OE2 - OSPF ext 2\n       D - EIGRP, EX - EIGRP external\n' + (rows.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : 0)).map(r => r.t).join('\n') || '(no IPv6 routes)'));
+  }
+  if (q === 'ipv6 ospf' || q === 'ipv6 ospf neighbor' || q === 'ipv6 ospf interface brief') {
+    if (!dev.ospf6) return ok('');
+    if (rid('ospf6') == null) return ok('%OSPFv3-4-NORTRID: Process OSPFv3-' + dev.ospf6.pid + '-IPv6 could not pick a router-id, please configure manually');
+    if (q === 'ipv6 ospf') return ok(' Routing Process "ospfv3 ' + dev.ospf6.pid + '" with ID ' + rid('ospf6') + (dev.ospf6.shutdown ? '\n Process is shut down' : '') + '\n Reference bandwidth unit is ' + (dev.ospf6.referenceBandwidth || 100) + ' mbps' + (dev.ospf6.redistribute ? '\n It is an autonomous system boundary router' : ''));
+    if (q === 'ipv6 ospf neighbor') return ok('            OSPFv3 Router with ID (' + rid('ospf6') + ') (Process ID ' + dev.ospf6.pid + ')\n\nNeighbor ID     Pri   State           Dead Time   Interface ID    Interface\n' +
+      V.o3Neighbors(net, devId).map(n => M.ipStr(n.rid).padEnd(16) + '  1   ' + (n.state + '/' + n.role).padEnd(16) + '00:00:40    ' + n.ll.padEnd(16) + n.via).join('\n'));
+    return ok('Interface    PID   Area            Intf ID    Cost  State Nbrs F/C\n' + Object.keys(dev.ifaces).filter(n => V.o3If(dev, n) != null).map(n => {
+      const nb = V.o3Neighbors(net, devId).filter(x => x.via === n);
+      return n.padEnd(13) + String(dev.ospf6.pid).padEnd(6) + V.o3If(dev, n).padEnd(16) + String(Object.keys(dev.ifaces).indexOf(n) + 1).padEnd(11) + String(V.o3Cost(dev, n)).padEnd(6) + (nb.length ? 'P2P' : 'DR').padEnd(6) + nb.filter(x => x.state === 'FULL').length + '/' + nb.length;
+    }).join('\n'));
+  }
+  if (q === 'ipv6 eigrp neighbors' || q === 'ipv6 eigrp topology' || q === 'ipv6 eigrp interfaces') {
+    if (!dev.eigrp6) return ok('');
+    const as = 'AS(' + dev.eigrp6.asn + ')';
+    if (rid('eigrp6') == null) return ok('% EIGRP-IPv6 ' + as + ' is not running: no router ID (configure eigrp router-id)');
+    if (q === 'ipv6 eigrp neighbors') return ok('EIGRP-IPv6 Neighbors for ' + as + '\nH   Address                 Interface              Hold\n' + V.e6Neighbors(net, devId).map((n, i) => String(i).padEnd(4) + 'Link-local address:\n    ' + n.ll.padEnd(24) + n.via.padEnd(23) + String(n.hold).padStart(4)).join('\n'));
+    if (q === 'ipv6 eigrp interfaces') return ok('EIGRP-IPv6 Interfaces for ' + as + '\nInterface              Peers\n' + Object.keys(dev.ifaces).filter(n => V.e6If(dev, n)).map(n => n.padEnd(23) + String(V.e6Neighbors(net, devId).filter(x => x.via === n).length).padStart(5)).join('\n'));
+    const lines = [];
+    for (const r of V.e6Topology(net, devId)) {
+      lines.push('P ' + r.dest + '/' + r.prefix + ', ' + (r.local ? 1 : r.paths.filter(p => p.successor).length) + ' successors, FD is ' + r.fd);
+      if (r.local) lines.push('        via ' + r.local);
+      for (const p of r.paths.filter(p => p.successor || p.feasible)) lines.push('        via ' + p.via + ' (' + p.metric + '/' + p.rd + '), ' + p.iface);
+    }
+    return ok('EIGRP-IPv6 Topology Table for ' + as + '/ID(' + rid('eigrp6') + ')\nCodes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,\n       r - reply Status, s - sia Status\n\n' + lines.join('\n'));
+  }
+  if (q === 'ipv6 protocols') {
+    const out = ['IPv6 Routing Protocol is "connected"', 'IPv6 Routing Protocol is "static"'];
+    if (dev.ospf6) out.push('IPv6 Routing Protocol is "ospf ' + dev.ospf6.pid + '"', '  Router ID ' + (rid('ospf6') || 'not set'), '  Interfaces:', ...Object.keys(dev.ifaces).filter(n => V.o3If(dev, n) != null).map(n => '    ' + n + ' (Area ' + V.o3If(dev, n) + ')'), ...(dev.ospf6.redistribute ? ['  Redistribution:', ...Object.keys(dev.ospf6.redistribute).map(x => '    Redistributing protocol ' + x)] : []));
+    if (dev.eigrp6) out.push('IPv6 Routing Protocol is "eigrp ' + dev.eigrp6.asn + '"', '  EIGRP-IPv6 Protocol for AS(' + dev.eigrp6.asn + ')', '    Router-ID: ' + (rid('eigrp6') || 'not set'), '  Interfaces:', ...Object.keys(dev.ifaces).filter(n => V.e6If(dev, n)).map(n => '    ' + n));
+    return ok(out.join('\n'));
+  }
+  return null;
+}
+function runConfigIpv6Routing(dev) {
+  const out = [];
+  if (dev.ospf6) {
+    const o = dev.ospf6; out.push('!', 'ipv6 router ospf ' + o.pid);
+    if (o.routerId != null) out.push(' router-id ' + M.ipStr(o.routerId));
+    if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
+    for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
+    for (const x of Object.keys(o.redistribute || {})) out.push(' redistribute ' + x);
+    if (o.shutdown) out.push(' shutdown');
+  }
+  if (dev.eigrp6) {
+    const e = dev.eigrp6; out.push('!', 'ipv6 router eigrp ' + e.asn);
+    if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
+    for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
+    for (const x of Object.keys(e.redistribute || {})) out.push(' redistribute ' + x);
+    if (e.variance) out.push(' variance ' + e.variance);
+    if (e.shutdown) out.push(' shutdown');
+  }
+  return out;
+}
+function runConfigIpv6Interface(p) {
+  const out = [];
+  if (p.ipv6Enable) out.push(' ipv6 enable');
+  if (p.ll6) out.push(' ipv6 address ' + p.ll6 + ' link-local');
+  if (p.ospf6) out.push(' ipv6 ospf ' + p.ospf6.pid + ' area ' + p.ospf6.area);
+  if (p.ospf6Cost != null) out.push(' ipv6 ospf cost ' + p.ospf6Cost);
+  if (p.eigrp6 != null) out.push(' ipv6 eigrp ' + p.eigrp6);
+  return out;
 }
 
 /* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
@@ -1678,6 +1831,7 @@ function runConfigInterface(dev, name, p) {
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
   }
   if (p.ip6 != null) out.push(' ipv6 address ' + p.ip6 + '/' + p.mask6);
+  out.push(...runConfigIpv6Interface(p));
   if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
   if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
   for (const sm of p.eigrpSummaries || []) out.push(' ip summary-address eigrp ' + sm.asn + ' ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
@@ -1702,6 +1856,7 @@ function runConfigInterface(dev, name, p) {
 function runConfigGlobal(dev) {
   const out = [];
   if (dev.ipv6Routing) out.push('ipv6 unicast-routing');
+  out.push(...runConfigIpv6Routing(dev));
   for (const [peer, key] of Object.entries(dev.isakmpKeys || {})) out.push('crypto isakmp key ' + key + ' address ' + peer);
   for (const [name] of Object.entries(dev.trustpoints || {})) out.push('!', 'crypto pki trustpoint ' + name, ' enrollment terminal');
   if (dev.bgp && dev.bgp.asn != null) {
@@ -1781,4 +1936,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

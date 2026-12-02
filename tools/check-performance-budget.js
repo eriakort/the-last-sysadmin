@@ -42,9 +42,13 @@ const targets = [
     // CCNP batch 6 (+5.7 KiB gzip, +4.5 KiB Brotli) adds IP SLA and object
     // tracking (static routes, HSRP, VRRP), policy-based routing, VRF-lite,
     // their IOS commands and show views, and three ENARSI missions.
+    // CCNP batch 7 (+6.0 KiB gzip, +4.6 KiB Brotli) adds OSPFv3 and EIGRP for
+    // IPv6 (net-ipv6-routing.js: router IDs, EUI-64 link-local next hops,
+    // areas, costs, redistribution), the IPv6 routing table with
+    // administrative distance, their IOS commands and two missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 293 * 1024 + 256,
-    brotliBudget: 232 * 1024
+    gzipBudget: 299 * 1024 + 256,
+    brotliBudget: 236 * 1024
   }
 ];
 
