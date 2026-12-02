@@ -65,13 +65,36 @@ function resolves(net, devId, name, expectIp) {
 
 function ospfNeighbor(net, devId, peerId) {
   const ns = M.ospfNeighbors(net, devId);
-  const hit = ns.some(n => !peerId || n.id === peerId);
+  const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
 function ospfRoute(net, devId, cidrStr) {
   const c = M.cidr(cidrStr);
   const hit = M.ospfLearned(net, devId).some(r => M.networkOf(r.dest, c.prefix) === c.net && r.mask >= c.prefix);
   return { ok: hit, reason: hit ? `${devId} learned ${cidrStr} via OSPF` : `${devId} has not learned ${cidrStr} via OSPF` };
+}
+// The route a router actually uses for an exact prefix, after administrative
+// distance: optionally by protocol, OSPF code (O, O IA, O E2, O N2…) and next hop.
+function routeSelected(net, devId, cidrStr, want = {}) {
+  const c = M.cidr(cidrStr);
+  const rs = M.allRoutes(net, devId).filter(r => r.dest === c.net && r.mask === c.prefix);
+  const describe = rs.map(r => (r.code || (r.proto === 'bgp' ? 'B' : 'S')) + ' via ' + M.ipStr(r.via)).join(', ') || 'no route';
+  const proto = r => r.proto || 'static';
+  if (want.absent) {
+    const hit = rs.filter(r => !want.proto || proto(r) === want.proto);
+    return { ok: !hit.length, reason: hit.length ? `${devId} still has ${cidrStr} (${describe})` : `${devId} has no ${want.proto ? want.proto + ' ' : ''}route for ${cidrStr}` };
+  }
+  const ok = rs.some(r => (!want.proto || proto(r) === want.proto) && (!want.code || r.code === want.code) && (want.via == null || r.via === M.ip(want.via)));
+  const expected = [want.code || want.proto, want.via && 'via ' + want.via].filter(Boolean).join(' ');
+  return { ok, reason: ok ? `${devId} uses ${cidrStr}: ${describe}` : `${devId} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
+}
+// A static route is configured (for example a floating backup with a high distance).
+function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
+  const c = M.cidr(cidrStr), dev = net.devices[devId];
+  const r = (dev.routes || []).find(x => x.dest === c.net && x.mask === c.prefix && (via == null || x.via === M.ip(via)));
+  const ad = r ? (r.ad != null ? r.ad : 1) : null;
+  const ok = !!r && ad >= minAd;
+  return { ok, reason: !r ? `${devId} has no static route ${cidrStr}${via ? ' via ' + via : ''}` : `${devId} static ${cidrStr} has distance ${ad}${ok ? '' : ', needs at least ' + minAd}` };
 }
 function hsrpState(net, devId, ifaceName, expected) {
   const state = M.hsrpStatus(net, devId, ifaceName);
@@ -200,4 +223,4 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { routeSelected, staticConfigured, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

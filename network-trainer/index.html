@@ -3,7 +3,7 @@
 <link rel="icon" href="../icon.svg?v=d3b4de2f14" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icon-192.png?v=3e6f38e88d">
 <title>Networking Trainer — prototype</title><style>:root{--bg:#081318;--panel:#0e1f25;--raise:#152b32;--line:#213c44;--ink:#dcf3f6;--muted:#7ba7ae;--amber:#22d3ee;--good:#6ee7b7;--bad:#fb7185;--host:#38bdf8;--switch:#a78bfa;--router:#22d3ee;--fw:#fb7185}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif}#app{display:flex;flex-direction:column;height:100vh}#top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}.apphdr{display:flex;align-items:center;gap:22px}.brand{display:flex;align-items:center;gap:10px}.brand .name{font-weight:800;letter-spacing:.05em;font-size:17px;line-height:1.15;text-transform:uppercase;white-space:nowrap}.brand .sub{color:var(--muted);font-size:12px;line-height:1.25;letter-spacing:0;text-transform:none;font-weight:400;white-space:nowrap}.mark{width:24px;height:18px;border:1.5px solid var(--muted);border-radius:4px;position:relative;flex:none}.mark::after{content:"";position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--amber)}.apptabs{display:flex;gap:4px}.apptab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;color:var(--muted);font-size:13.5px;font-weight:600;text-decoration:none;border:1px solid transparent}.apptab:hover{color:var(--ink)}.apptab.on{color:var(--ink);border-color:var(--line);border-bottom:2px solid var(--amber)}.apptab svg{width:17px;height:17px}.hud{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted)}.hud b{color:var(--ink);font-size:14px;margin-left:4px}#cols{display:grid;grid-template-columns:320px 1fr 320px;flex:1;min-height:0}aside{background:var(--panel);overflow:auto;padding:16px;border-left:1px solid var(--line);border-right:1px solid var(--line)}#brief{border-left:none}.done{color:var(--good);font-weight:600}main{display:flex;flex-direction:column;min-width:0}#topoWrap{position:relative;flex:1;overflow:auto;padding:16px;display:flex;align-items:center;justify-content:center}svg#topo{max-width:100%;height:auto}.edge{stroke:#44506a;stroke-width:2}.topo-drawing{cursor:pointer;pointer-events:all}.topo-drawing.selected{stroke:#38bdf8;stroke-width:4}.topo-drawing.draft{pointer-events:none}.draw-tool.active{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 18%,var(--raise));color:var(--ink);box-shadow:inset 0 0 0 1px var(--amber)}.edge.down{stroke:var(--bad);stroke-dasharray:5 4}.node{cursor:grab;color:var(--muted);touch-action:none}.node:active{cursor:grabbing}.pal-hint{font-size:11px;margin-top:5px}.node .ico{color:var(--muted)}.node .device-art{overflow:visible;filter:drop-shadow(0 3px 2px rgba(0,0,0,.28))}.node .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.node .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.node .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.palette-device-icon .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.palette-device-icon .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.palette-device-icon .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.device-art .iso-screen{fill:#102a35;stroke:#8bdcf2;stroke-width:.8}.device-art .iso-screen-glint{fill:#8bdcf2;stroke:none;opacity:.78}.device-art .iso-detail,.device-art .iso-port,.device-art .iso-port-side{fill:none;stroke:color-mix(in srgb,currentColor 55%,#e2e8f0);stroke-width:1.05}.device-art .iso-led{fill:#6ee7b7;stroke:#d1fae5;stroke-width:.55}.device-art .iso-antenna{fill:none;stroke:color-mix(in srgb,currentColor 65%,#e2e8f0);stroke-width:1.5}.device-art .iso-brick{fill:color-mix(in srgb,currentColor 22%,#111827);stroke:color-mix(in srgb,currentColor 48%,#e2e8f0);stroke-width:.7}.device-art .iso-shield{fill:#451b27;stroke:#fecdd3;stroke-width:.8}.node:hover .device-art{filter:drop-shadow(0 4px 4px rgba(0,0,0,.42)) brightness(1.12)}.node.sel .device-art{filter:drop-shadow(0 0 5px var(--amber)) drop-shadow(0 3px 2px rgba(0,0,0,.35))}.node.k-host,.node.k-host .ico{color:var(--host)}.node.k-server,.node.k-server .ico{color:var(--host)}.node.k-switch,.node.k-switch .ico{color:var(--switch)}.node.k-router,.node.k-router .ico{color:var(--router)}.node.k-firewall,.node.k-fw,.node.k-firewall .ico,.node.k-fw .ico{color:var(--fw)}.node.sel .ico{color:var(--amber);filter:drop-shadow(0 0 4px var(--amber))}.node .n-id{fill:var(--ink);font-size:12px;font-weight:600}.node .n-sub{fill:var(--muted);font-size:10px}.topo-device-resize,.topo-label-resize{cursor:nwse-resize;touch-action:none}.topo-device-resize:hover,.topo-label-resize:hover{filter:drop-shadow(0 0 3px var(--amber))}.device-label{fill:var(--ink);font-size:12px;font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.device-label.type-label{fill:var(--muted);font-size:10px;font-weight:500}.device-label:focus,.topo-text:focus{outline:none;filter:drop-shadow(0 0 4px var(--amber))}.topo-text{font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.topo-text.insert-ready{cursor:crosshair}.n-id{fill:var(--ink);font-size:13px;font-weight:600}.n-sub{fill:var(--muted);font-size:10.5px;font-family:ui-monospace,monospace}#flows{flex:none;max-height:132px;overflow:auto;border-top:1px solid var(--line);background:#0c161c;font-size:12px}.fl-h{padding:4px 12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:10px}.fl-empty{padding:6px 12px;color:var(--muted)}.fl-row{display:grid;grid-template-columns:70px 1fr 1.4fr 70px;gap:8px;padding:3px 12px;border-top:1px solid var(--line)}.fl-row.ok .fl-st{color:var(--good)}.fl-row.bad .fl-st{color:var(--bad)}.fl-proto{color:var(--amber);font-weight:600}.fl-path{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#term{height:40%;min-height:180px;border-top:1px solid var(--line);background:#0b0f16;display:flex;flex-direction:column}#tout{flex:1;margin:0;padding:12px;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfe}.tline{display:flex;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}.tline span{color:var(--amber);font-family:ui-monospace,monospace}#tin{flex:1;background:transparent;border:none;color:var(--ink);font:13px ui-monospace,monospace;outline:none}h1{font-size:20px;margin:6px 0}.eyebrow{color:var(--amber);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}.story{color:var(--muted)}.label{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:14px 0 4px}.label2{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}.dim{color:var(--muted)}.ticket{background:var(--raise);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;margin:10px 0 4px}.tk-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.tk-id{font-family:ui-monospace,monospace;font-size:11.5px;letter-spacing:.06em;color:var(--muted);font-weight:600}.tk-pri{font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}.tk-pri.tk-p1{color:#26070b;background:var(--bad);border-color:var(--bad)}.tk-pri.tk-p2{color:var(--amber);border-color:var(--amber)}.tk-pri.tk-p3{color:var(--muted)}.tk-from{font-size:11.5px;color:var(--muted);margin-top:4px}.tk-sym{margin-top:6px;font-size:13px;line-height:1.5;color:var(--ink);font-style:italic}.diag-q{font-size:13.5px;line-height:1.5;margin:4px 0 10px}.diag-opts{display:flex;flex-direction:column;gap:6px}.rev-list{display:flex;flex-direction:column;gap:6px;margin:8px 0}.rev-row{display:flex;gap:8px;align-items:flex-start;font-size:13px}.diag-opt{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 11px;cursor:pointer;font:inherit;line-height:1.4;transition:border-color .12s}.diag-opt:hover{border-color:var(--amber)}.diag-opt.wrong{border-color:var(--bad);opacity:.6}.diag-fb{margin-top:8px;font-size:12.5px;min-height:0}.diag-fb.bad{color:#ffbcbc}.diag-tip{font-size:11.5px;margin-top:10px}.diag-done{background:rgba(110,231,183,.08);border:1px solid var(--good);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--ink);margin:10px 0 4px}.builder{border:1px solid var(--amber);border-radius:8px;padding:8px 10px;margin:0 0 12px;background:rgba(34,211,238,.04)}.pal-row{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0;align-items:center}.btn.pal{background:var(--raise)}.wire-on{font-size:11.5px;color:var(--amber)}.wide{width:100%;box-sizing:border-box;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit;margin-top:2px}textarea.wide{resize:vertical;font-family:inherit}.canvas-empty{padding:48px 16px;text-align:center;color:var(--muted);font-size:13px}.topo-context-menu{position:fixed;z-index:1000;min-width:198px;max-width:260px;padding:5px;background:var(--panel);border:1px solid var(--amber);border-radius:9px;box-shadow:0 14px 38px rgba(0,0,0,.48);color:var(--ink)}.topo-context-menu .ctx-heading{padding:6px 9px 5px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.topo-context-menu button{display:block;width:100%;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:12.5px;cursor:pointer}.topo-context-menu button:hover,.topo-context-menu button:focus-visible{outline:none;background:var(--raise);color:var(--amber)}.topo-context-menu button.danger{color:var(--bad)}.topo-context-menu button:disabled{opacity:.4;cursor:not-allowed}.topo-context-menu .ctx-separator{height:1px;margin:4px 2px;background:var(--line)}.cx-body{max-height:60vh;overflow:auto}.rlabel{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:12px 0 6px}.cx-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin:4px 0;font-size:13px}.row{display:flex;gap:8px;margin-top:12px}.btn{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:7px 12px;cursor:pointer;font:inherit}.btn.primary{background:var(--amber);color:#1a1205;border-color:var(--amber);font-weight:600}.btn.sm{padding:4px 8px;font-size:12px}select,input{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 7px;font:inherit}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;padding-bottom:10px;border-bottom:1px solid var(--line)}.brandname{font-weight:700;font-size:13px;color:var(--ink)}.xlink{color:var(--amber);text-decoration:none;font-size:12px;font-weight:600}.xlink:hover{text-decoration:underline}#modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:flex;align-items:center;justify-content:center;z-index:1000}.sheet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(420px,92vw);max-height:85vh;overflow:auto}.sheet h2{margin:0 0 10px}.themes{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tm{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit}.tm.sel{border-color:var(--amber)}table.stats{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}table.stats th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;padding:4px 6px;border-bottom:1px solid var(--line)}table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}.finale{margin-top:8px;padding:8px 10px;border:1px solid var(--good);border-radius:8px;color:var(--ink)}#pick{width:100%;margin-bottom:10px}.ifrow,.rrow,.addrow{display:flex;gap:5px;align-items:center;margin:4px 0;flex-wrap:wrap;font-family:ui-monospace,monospace;font-size:12.5px}.ifrow .ip{width:110px}.ifn{color:var(--amber);width:38px}.up{display:flex;align-items:center;gap:3px;color:var(--muted);font-size:11px}.rrow{color:var(--ink)}.x{background:none;border:none;color:var(--bad);cursor:pointer;font-size:12px}.addrow input{flex:1;min-width:70px}#status{margin-top:12px;padding:10px;border-radius:8px;font-size:13px}#status.ok{background:rgba(125,255,158,.1);border:1px solid var(--good);color:var(--good)}#status.info{background:color-mix(in srgb,var(--host) 12%,transparent);border:1px solid color-mix(in srgb,var(--host) 55%,var(--line));color:var(--ink)}#status.bad{background:rgba(255,128,128,.08);border:1px solid #5a3b3b;color:#ffbcbc}#status ul{margin:6px 0 0;padding-left:18px}:root[data-theme="halcyon"]{--bg:#0f141c;--panel:#161d28;--raise:#1d2634;--line:#2a3545;--ink:#e6ecf5;--muted:#8da1bd;--amber:#f2b04b;--good:#7dff9e;--bad:#ff8080;--host:#3b82f6;--switch:#8b5cf6;--router:#f2b04b;--fw:#ef4444}:root[data-theme="amber"]{--bg:#120d02;--panel:#1a1304;--raise:#241905;--line:#3a2a08;--ink:#ffe8c2;--muted:#b89158;--amber:#ffb224}:root[data-theme="green"]{--bg:#02100a;--panel:#061a10;--raise:#0a2417;--line:#113524;--ink:#c8ffd9;--muted:#6fae86;--amber:#7dff9e}:root[data-theme="tokyo-night"]{--bg:#1a1b26;--panel:#1f2335;--raise:#24283b;--line:#2f334d;--ink:#c0caf5;--muted:#7982a9;--amber:#7aa2f7;--good:#9ece6a;--bad:#f7768e;--host:#7aa2f7;--switch:#bb9af7;--router:#7aa2f7;--fw:#f7768e;--surface-2:#1f2335;--surface-3:#24283b;--focus:#7aa2f7;color-scheme:dark}:root[data-theme="dracula"]{--bg:#282a36;--panel:#2d2f3b;--raise:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#8b93c4;--amber:#bd93f9;--good:#50fa7b;--bad:#ff5555;--host:#8be9fd;--switch:#ff79c6;--router:#bd93f9;--fw:#ff5555;--surface-2:#2d2f3b;--surface-3:#343746;--focus:#bd93f9;color-scheme:dark}:root[data-theme="catppuccin"]{--bg:#181825;--panel:#1e1e2e;--raise:#313244;--line:#45475a;--ink:#cdd6f4;--muted:#9399b2;--amber:#cba6f7;--good:#a6e3a1;--bad:#f38ba8;--host:#89b4fa;--switch:#f5c2e7;--router:#cba6f7;--fw:#f38ba8;--surface-2:#1e1e2e;--surface-3:#313244;--focus:#cba6f7;color-scheme:dark}:root[data-theme="gruvbox"]{--bg:#282828;--panel:#32302f;--raise:#3c3836;--line:#504945;--ink:#ebdbb2;--muted:#a89984;--amber:#fabd2f;--good:#b8bb26;--bad:#fb4934;--host:#83a598;--switch:#d3869b;--router:#fabd2f;--fw:#fb4934;--surface-2:#32302f;--surface-3:#3c3836;--focus:#fabd2f;color-scheme:dark}:root[data-theme="solarized"]{--bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#6d8086;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#073642;--surface-3:#0a4250;--focus:#b58900;color-scheme:dark}:root[data-theme="rose-pine"]{--bg:#191724;--panel:#1f1d2e;--raise:#26233a;--line:#403d52;--ink:#e0def4;--muted:#908caa;--amber:#ebbcba;--good:#31748f;--bad:#eb6f92;--host:#9ccfd8;--switch:#c4a7e7;--router:#ebbcba;--fw:#eb6f92;--surface-2:#1f1d2e;--surface-3:#26233a;--focus:#ebbcba;color-scheme:dark}:root[data-theme="latte"]{--bg:#eff1f5;--panel:#ffffff;--raise:#e6e9ef;--line:#ccd0da;--ink:#4c4f69;--muted:#6c6f85;--amber:#8839ef;--good:#40a02b;--bad:#d20f39;--host:#1e66f5;--switch:#ea76cb;--router:#8839ef;--fw:#d20f39;--surface-2:#ffffff;--surface-3:#e6e9ef;--focus:#8839ef;color-scheme:light}:root[data-theme="solarized-light"]{--bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#839496;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#eee8d5;--surface-3:#e7e0cc;--focus:#b58900;color-scheme:light}#cols{grid-template-columns:minmax(270px,310px) minmax(0,1fr) minmax(280px,320px);gap:0}#brief,#config{background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 92%,var(--bg)));padding:17px 15px}#brief{border-right:1px solid var(--line)}#config{border-left:1px solid var(--line)}.workbench{background-color:var(--bg);background-image:linear-gradient(rgba(80,150,160,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(80,150,160,.045) 1px,transparent 1px);background-size:24px 24px}.deskbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:rgba(8,19,24,.82);flex:none}.deskbar>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.deskbar .eyebrow{font-size:9px}.deskbar strong{font-size:13px;letter-spacing:.04em;text-transform:uppercase}.desk-hint{font-size:11px;color:var(--muted)}.live-indicator{font:10px ui-monospace,monospace;letter-spacing:.1em;color:var(--good);white-space:nowrap}.live-indicator i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;box-shadow:0 0 9px var(--good)}#topoWrap{background-image:radial-gradient(circle at 50% 45%,rgba(34,211,238,.07),transparent 55%);min-height:250px}#topo{filter:drop-shadow(0 8px 22px rgba(0,0,0,.18))}#term{height:38%;min-height:210px;border-top:1px solid var(--line);background:#070d12}.term-head{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid #1b3038;background:#0c171d;color:var(--muted);font:10px ui-monospace,monospace;letter-spacing:.08em}.term-head b{color:var(--amber);font-size:10px}.term-head span{flex:1}#termTarget{color:var(--good);font-weight:700;min-width:90px}.tline{background:#091219}#tin{min-width:0}.help-launch{border-color:var(--amber);color:var(--amber);font-weight:700}.sheet-wide{width:min(880px,94vw)}.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.modal-head h2{margin:2px 0 4px}.modal-head .dim{margin:0 0 10px}.journal-compose{padding:12px;background:var(--raise);border:1px solid var(--line);border-radius:9px;margin:12px 0}.journal-compose label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.journal-list{max-height:48vh;overflow:auto;display:grid;gap:7px}.journal-entry{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(8,19,24,.35)}.journal-meta{display:flex;justify-content:space-between;gap:10px;font-size:12px}.journal-result{font:9px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em}.journal-result.success{color:var(--good)}.journal-result.error{color:var(--bad)}.journal-meta b{color:var(--amber);text-transform:uppercase;letter-spacing:.06em;font-size:10px}.journal-meta time,.journal-context{color:var(--muted);font-size:10.5px}.journal-context{margin:3px 0 6px}.journal-command{display:inline-block;color:var(--good);font:12px ui-monospace,monospace;background:#071016;padding:3px 6px;border-radius:4px}.journal-entry p{margin:6px 0 0;font-size:12.5px}.journal-entry pre{margin:6px 0 0;padding:7px;background:#071016;color:#b9d6dc;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 ui-monospace,monospace;max-height:150px;overflow:auto}.help-sheet{max-height:90vh}.help-key{font:10px ui-monospace,monospace;color:var(--amber);border:1px solid var(--line);border-radius:5px;padding:5px 7px;white-space:nowrap}.help-groups{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px;max-height:48vh;overflow:auto}.help-command{display:grid;grid-template-columns:minmax(170px,.85fr) 1.15fr;gap:9px;align-items:center;text-align:left;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:8px;color:var(--ink);cursor:pointer;font:inherit}.help-command:hover,.help-command:focus-visible{border-color:var(--amber);outline:none}.help-command b{display:block;color:var(--good);font:11.5px ui-monospace,monospace;overflow-wrap:anywhere}.help-command small{display:block;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.08em;margin-top:3px}.help-command>span:last-child{font-size:11px;color:var(--muted);line-height:1.4}.help-note{padding:10px 12px;border-left:3px solid var(--amber);background:rgba(34,211,238,.05);font-size:11.5px;color:var(--muted);margin-top:12px}.help-note b{color:var(--ink)}@media(max-width:1100px){#cols{grid-template-columns:minmax(240px,280px) minmax(0,1fr)}#config{grid-column:1/-1;border-top:1px solid var(--line);border-left:0;max-height:380px}}@media(max-width:760px){#top{flex-direction:column;align-items:stretch;gap:8px}.apphdr{width:100%;gap:8px;flex-wrap:wrap}.hud{justify-content:flex-start;flex-wrap:wrap}#app{height:auto;min-height:100vh}#cols{display:flex;flex-direction:column}#brief{order:1;max-height:none}main{order:2;min-height:650px}#config{order:3;max-height:none}.hud{gap:6px;flex-wrap:wrap;justify-content:flex-end}.hud>span{display:none}.apphdr{gap:8px;flex-wrap:wrap}.apptabs{display:flex;flex-wrap:wrap;gap:4px;width:100%}.apptab{padding:5px 8px;font-size:12px}.deskbar>div{gap:5px}.desk-hint{width:100%}.help-groups{grid-template-columns:1fr}.help-command{grid-template-columns:minmax(135px,.8fr) 1.2fr}.journal-list{max-height:42vh}}.diag-evidence{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:7px;background:var(--raise);color:var(--muted);font-size:12px;line-height:1.45}.queue-launch{border-color:var(--good);color:var(--good);font-weight:700}.queue-launch #queueOpenCount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--good);color:#071318;font:700 10px ui-monospace,monospace}.ticket-desk{max-height:94vh;overflow:auto}.queue-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}.queue-metrics>div{display:flex;align-items:baseline;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--raise)}.queue-metrics b{font-size:22px;color:var(--amber);font-variant-numeric:tabular-nums}.queue-metrics span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.queue-toolbar label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar select{background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px}.queue-toolbar .dim{margin-left:auto}.queue-list{display:grid;gap:8px;max-height:50vh;overflow:auto;padding-right:3px}.queue-ticket{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:rgba(12,27,33,.78)}.queue-ticket[hidden]{display:none}.qt-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.qt-top>b{font:700 11px ui-monospace,monospace;color:var(--amber)}.ticket-state{display:inline-flex;align-items:center;border-radius:20px;padding:2px 8px;background:var(--raise);border:1px solid var(--line);font-size:9px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}.state-new{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.state-acknowledged{color:var(--amber)}.state-investigating{color:var(--host);border-color:color-mix(in srgb,var(--host) 40%,var(--line))}.state-resolved{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,var(--line))}.queue-ticket h3{font-size:14px;margin:7px 0 3px}.queue-ticket p{font-size:12px;color:var(--muted);margin:0 0 8px}.qt-meta{display:flex;gap:6px 14px;flex-wrap:wrap;color:var(--muted);font-size:10px}.qt-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}@media(max-width:650px){.queue-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.queue-ticket{grid-template-columns:1fr}.qt-actions{justify-content:flex-start}.queue-toolbar .dim{width:100%;margin:0}}@media(max-width:900px){#cols{grid-template-columns:1fr}#app{height:auto}aside{max-height:none}}</style><link rel="stylesheet" href="./workstation.css?v=7b4bd828f9"></head>
-<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-interface.js?v=c35a034343"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=8c466c18e0"></script><script src="./ccnp-interface.js?v=c4458bd934"></script><script src="./terminal-console.js?v=caff7b259f"></script><script>
+<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-interface.js?v=c35a034343"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=4371071459"></script><script src="./ccnp-interface.js?v=c4458bd934"></script><script src="./terminal-console.js?v=caff7b259f"></script><script>
 var __mods = {};
 function __def(id, fn){ var m = { exports: {} }; fn(m, m.exports, require); __mods[id] = m; }
 function require(id){ if(!__mods[id]) throw new Error('module not found: '+id); return __mods[id].exports; }
@@ -56,6 +56,462 @@ __def("./src/feedback", function(module, exports, require){
   }
   return Object.freeze({ classifyCommandFailure, classifyOutcome, isNetworkConfigurationCommand, calculateMissionReward });
 });
+
+});
+__def("./net-ospf", function(module, exports, require){
+
+'use strict';
+const BACKBONE = '0';
+function create(H) {
+  const { l2Domain, networkOf, sameNet, directIface } = H;
+  const normArea = a => {
+    if (a == null) return null;
+    const s = String(a);
+    if (/^\d+$/.test(s)) return String(Number(s));
+    const p = s.split('.').map(Number);
+    if (p.length === 4 && p.every(x => Number.isInteger(x) && x >= 0 && x <= 255)) return String(((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3]);
+    return s;
+  };
+  const up = p => p.up !== false;
+  const peerCapable = dev => !!dev && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios'));
+  const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
+  const isTunnel = (name, p) => p.kind === 'tunnel';
+  const areaOf = (dev, name) => { const p = dev.ifaces[name]; return p && p.ospf != null ? normArea(p.ospf) : null; };
+  const active = (dev, name) => { const p = dev.ifaces[name]; return !!p && p.ospf != null && p.ip != null && up(p); };
+  function routerId(dev) {
+    if (dev.ospf && dev.ospf.routerId != null) return dev.ospf.routerId;
+    let loop = null, any = null;
+    for (const [n, p] of Object.entries(dev.ifaces || {})) {
+      if (p.ip == null || !up(p)) continue;
+      if (isLoop(n, p)) { if (loop == null || p.ip > loop) loop = p.ip; }
+      else if (any == null || p.ip > any) any = p.ip;
+    }
+    return loop != null ? loop : any != null ? any : 0;
+  }
+  function bandwidth(name, p) {
+    if (p.bandwidth != null) return p.bandwidth;            // kbit/s
+    if (isLoop(name, p)) return 8000000;
+    if (isTunnel(name, p)) return 100;
+    if (/^fa/i.test(name)) return 100000;
+    if (/^se/i.test(name)) return 1544;
+    if (/^te/i.test(name)) return 10000000;
+    return 1000000;
+  }
+  const refBw = dev => (dev.ospf && dev.ospf.referenceBandwidth) || 100;   // Mbit/s
+  function cost(dev, name) {
+    const p = dev.ifaces[name];
+    if (p.ospfCost != null) return p.ospfCost;
+    return Math.max(1, Math.min(65535, Math.floor(refBw(dev) * 1000 / bandwidth(name, p))));
+  }
+  function netType(dev, name) {
+    const p = dev.ifaces[name];
+    if (p.ospfNetwork) return p.ospfNetwork;
+    if (isLoop(name, p)) return 'loopback';
+    if (isTunnel(name, p)) return 'point-to-point';
+    return 'broadcast';
+  }
+  const multiAccess = t => t === 'broadcast' || t === 'non-broadcast';
+  const hello = p => p.ospfHello || 10;
+  const dead = p => p.ospfDead || 4 * hello(p);
+  const priority = p => p.ospfPriority == null ? 1 : p.ospfPriority;
+  const mtu = p => p.mtu || 1500;
+  const areaCfg = (dev, area) => (dev.ospf && dev.ospf.areas && dev.ospf.areas[area]) || {};
+  const areaType = (dev, area) => area === BACKBONE ? 'normal' : (areaCfg(dev, area).type || 'normal');
+  function authOf(dev, name, area) {
+    const p = dev.ifaces[name];
+    const type = p.ospfAuth || areaCfg(dev, area).auth || 'null';
+    if (type === 'md5') { const k = p.ospfMd5Key; return { type, sig: 'md5:' + (k ? k.id + ':' + k.key : '-') }; }
+    if (type === 'text') return { type, sig: 'text:' + (p.ospfAuthKey || '') };
+    return { type: 'null', sig: 'null' };
+  }
+  function passive(dev, name) {
+    const o = dev.ospf || {};
+    if ((o.passiveInterfaces || []).includes(name)) return true;
+    return !!o.passiveDefault && !(o.activeInterfaces || []).includes(name);
+  }
+  function areasOf(dev) {
+    const s = new Set();
+    for (const name of Object.keys(dev.ifaces || {})) if (active(dev, name)) s.add(areaOf(dev, name));
+    return s;
+  }
+  const isABR = dev => { const a = areasOf(dev); return a.has(BACKBONE) && a.size > 1; };
+  const newMemo = () => ({ seg: new Map(), spf: new Map(), intra: new Map(), sum: new Map(), ext: new Map() });
+  function helloMismatch(a, ai, b, bi) {
+    const pa = a.ifaces[ai], pb = b.ifaces[bi];
+    const aa = areaOf(a, ai), ab = areaOf(b, bi);
+    const sa = authOf(a, ai, aa), sb = authOf(b, bi, ab);
+    if (sa.type !== sb.type) return 'authentication type mismatch';
+    if (sa.sig !== sb.sig) return 'authentication key mismatch';
+    if (aa !== ab) return 'area mismatch (area ' + aa + ' vs area ' + ab + ')';
+    const bothP2p = netType(a, ai) === 'point-to-point' && netType(b, bi) === 'point-to-point';
+    if (!sameNet(pa.ip, pb.ip, Math.min(pa.mask, pb.mask))) return 'different subnets';
+    if (pa.mask !== pb.mask && !bothP2p) return 'subnet mask mismatch';
+    if (hello(pa) !== hello(pb) || dead(pa) !== dead(pb)) return 'hello/dead timer mismatch';
+    if (areaType(a, aa) !== areaType(b, ab)) return 'stub area flag mismatch';
+    if (routerId(a) === routerId(b)) return 'duplicate router ID';
+    return null;
+  }
+  function segment(net, devId, name, memo) {
+    const key = devId + '|' + name;
+    if (memo.seg.has(key)) return memo.seg.get(key);
+    const dev = net.devices[devId], p = dev.ifaces[name], type = netType(dev, name);
+    const res = { devId, iface: name, type, area: areaOf(dev, name), neighbors: [], rejected: [], dr: null, bdr: null, role: 'DOWN', passive: passive(dev, name) };
+    memo.seg.set(key, res);
+    if (!active(dev, name)) return res;
+    if (type === 'loopback') { res.role = 'LOOP'; return res; }
+    const me = { id: devId, iface: name, ip: p.ip, rid: routerId(dev), pri: priority(p) };
+    const seen = [];
+    if (!res.passive) {
+      for (const [nd, ni] of l2Domain(net, devId, name)) {
+        if (nd === devId) continue;
+        const peer = net.devices[nd], q = peer && peer.ifaces[ni];
+        if (!peerCapable(peer) || !q || q.ospf == null || q.ip == null || !up(q) || passive(peer, ni) || netType(peer, ni) === 'loopback') continue;
+        if (seen.some(s => s.id === nd && s.iface === ni)) continue;
+        const why = helloMismatch(dev, name, peer, ni);
+        if (why) { res.rejected.push({ id: nd, iface: ni, ip: q.ip, reason: why }); continue; }
+        seen.push({ id: nd, iface: ni, ip: q.ip, rid: routerId(peer), pri: priority(q), type: netType(peer, ni), mtu: mtu(q), mtuIgnore: !!q.ospfMtuIgnore });
+      }
+    }
+    const same = (x, y) => !!x && !!y && x.id === y.id && x.iface === y.iface;
+    if (multiAccess(type)) {
+      const cands = [me, ...seen.filter(n => multiAccess(n.type))].filter(x => x.pri > 0)
+        .sort((x, y) => y.pri - x.pri || y.rid - x.rid);
+      res.dr = cands[0] || null; res.bdr = cands[1] || null;
+      res.role = same(res.dr, me) ? 'DR' : same(res.bdr, me) ? 'BDR' : 'DROTHER';
+    } else res.role = 'P2P';
+    for (const n of seen) {
+      const lower = mtu(p) === n.mtu ? null : mtu(p) < n.mtu ? 'me' : 'peer';
+      const mtuBlocked = lower === 'me' ? !p.ospfMtuIgnore : lower === 'peer' ? !n.mtuIgnore : false;
+      let state, peerRole = '-';
+      if (multiAccess(type)) {
+        peerRole = same(res.dr, n) ? 'DR' : same(res.bdr, n) ? 'BDR' : 'DROTHER';
+        const adjacent = ['DR', 'BDR'].includes(res.role) || ['DR', 'BDR'].includes(peerRole);
+        state = !adjacent ? '2WAY' : mtuBlocked ? 'EXSTART' : 'FULL';
+      } else state = mtuBlocked ? 'EXSTART' : 'FULL';
+      const full = state === 'FULL';
+      const typeOk = multiAccess(type) === multiAccess(n.type);
+      res.neighbors.push({ id: n.id, iface: n.iface, ip: n.ip, via: name, area: res.area, rid: n.rid, pri: n.pri,
+        role: peerRole, state, display: state + '/' + (peerRole === '-' ? '  -' : peerRole), full, linkOk: full && typeOk,
+        typeMismatch: !typeOk, mtuBlocked, dead: dead(p) });
+    }
+    return res;
+  }
+  function edges(net, node, area, memo) {
+    const out = [];
+    if (node.startsWith('r:')) {
+      const id = node.slice(2), dev = net.devices[id];
+      for (const name of Object.keys(dev.ifaces || {})) {
+        if (!active(dev, name) || areaOf(dev, name) !== area) continue;
+        const seg = segment(net, id, name, memo), c = cost(dev, name);
+        if (seg.type === 'point-to-point') {
+          for (const n of seg.neighbors) if (n.linkOk) out.push({ to: 'r:' + n.id, cost: c, hop: { ip: n.ip, via: name } });
+        } else if (multiAccess(seg.type) && seg.dr) {
+          const attached = seg.role === 'DR' ? seg.neighbors.some(n => n.linkOk) : seg.neighbors.some(n => n.linkOk && n.role === 'DR');
+          if (attached) out.push({ to: 'n:' + seg.dr.id + '|' + seg.dr.iface, cost: c, hop: { ip: null, via: name } });
+        }
+      }
+    } else {
+      const [drId, drIf] = node.slice(2).split('|');
+      const dr = net.devices[drId], seg = segment(net, drId, drIf, memo);
+      out.push({ to: 'r:' + drId, cost: 0, hop: { ip: dr.ifaces[drIf].ip } });
+      for (const n of seg.neighbors) if (n.linkOk) out.push({ to: 'r:' + n.id, cost: 0, hop: { ip: n.ip } });
+    }
+    return out;
+  }
+  function spf(net, rootId, area, memo) {
+    const key = rootId + '|' + area;
+    if (memo.spf.has(key)) return memo.spf.get(key);
+    const root = 'r:' + rootId, dist = new Map([[root, 0]]), hops = new Map([[root, []]]), done = new Set();
+    const queue = [[0, root]];
+    while (queue.length) {
+      queue.sort((a, b) => a[0] - b[0]);
+      const [d, node] = queue.shift();
+      if (done.has(node)) continue;
+      done.add(node);
+      const parent = hops.get(node);
+      for (const e of edges(net, node, area, memo)) {
+        if (e.to === root) continue;
+        let h;
+        if (node === root) h = [{ ip: e.hop.ip, via: e.hop.via }];
+        else if (parent.length && parent[0].ip == null) h = parent.map(ph => ({ ip: e.hop.ip, via: ph.via }));
+        else h = parent;
+        const nd = d + e.cost;
+        if (!dist.has(e.to) || nd < dist.get(e.to)) { dist.set(e.to, nd); hops.set(e.to, h.slice()); queue.push([nd, e.to]); }
+        else if (nd === dist.get(e.to) && !done.has(e.to)) {
+          const cur = hops.get(e.to);
+          for (const x of h) if (!cur.some(y => y.ip === x.ip && y.via === x.via)) cur.push(x);
+        }
+      }
+    }
+    const routers = new Map();
+    for (const [node, d] of dist) if (node.startsWith('r:')) routers.set(node.slice(2), { cost: d, hops: hops.get(node) });
+    memo.spf.set(key, routers);
+    return routers;
+  }
+  const keyOf = r => r.dest + '/' + r.mask;
+  function put(map, r) {
+    const k = keyOf(r), cur = map.get(k);
+    if (!cur || r.cost < cur.cost) { map.set(k, Object.assign({}, r, { hops: (r.hops || []).slice() })); return; }
+    if (r.cost === cur.cost && r.hops) for (const x of r.hops) if (!cur.hops.some(y => y.ip === x.ip && y.via === x.via)) cur.hops.push(x);
+  }
+  function intra(net, rootId, area, memo) {
+    const key = rootId + '|' + area;
+    if (memo.intra.has(key)) return memo.intra.get(key);
+    const routers = spf(net, rootId, area, memo), prefixes = new Map();
+    for (const [X, info] of routers) {
+      const dev = net.devices[X];
+      for (const [name, p] of Object.entries(dev.ifaces || {})) {
+        if (!active(dev, name) || areaOf(dev, name) !== area) continue;
+        const mask = netType(dev, name) === 'loopback' ? 32 : p.mask;
+        put(prefixes, { dest: networkOf(p.ip, mask), mask, cost: info.cost + cost(dev, name), hops: info.hops, from: X });
+      }
+    }
+    const res = { routers, prefixes };
+    memo.intra.set(key, res);
+    return res;
+  }
+  function summariesFrom(net, X, into, memo) {
+    const key = X + '>' + into;
+    if (memo.sum.has(key)) return memo.sum.get(key);
+    const dev = net.devices[X], areas = areasOf(dev), out = new Map();
+    memo.sum.set(key, []);
+    if (!(areas.has(BACKBONE) && areas.size > 1) || !areas.has(into)) return [];
+    const cfg = areaCfg(dev, into), type = areaType(dev, into);
+    const defaultCost = cfg.defaultCost != null ? cfg.defaultCost : 1;
+    if (type === 'stub' || (type === 'nssa' && cfg.noSummary)) put(out, { dest: 0, mask: 0, cost: defaultCost, isDefault: true });
+    if (!((type === 'stub' || type === 'nssa') && cfg.noSummary)) {
+      for (const B of areas) {
+        if (B === into) continue;
+        const ranges = areaCfg(dev, B).ranges || [], hits = new Map();
+        for (const r of intra(net, X, B, memo).prefixes.values()) {
+          const rg = ranges.find(g => r.mask >= g.mask && sameNet(r.dest, g.dest, g.mask));
+          if (rg) { const k = keyOf(rg), prev = hits.get(k); hits.set(k, { rg, cost: Math.max(prev ? prev.cost : 0, r.cost) }); continue; }
+          put(out, { dest: r.dest, mask: r.mask, cost: r.cost });
+        }
+        for (const { rg, cost: c } of hits.values()) if (!rg.notAdvertise) put(out, { dest: rg.dest, mask: rg.mask, cost: c });
+      }
+      if (into !== BACKBONE) for (const r of interFromBackbone(net, X, memo).values()) put(out, { dest: r.dest, mask: r.mask, cost: r.cost });
+    }
+    const list = [...out.values()].map(r => ({ dest: r.dest, mask: r.mask, cost: r.cost, isDefault: !!r.isDefault }));
+    memo.sum.set(key, list);
+    return list;
+  }
+  function intraKeys(net, X, memo) {
+    const keys = new Set();
+    for (const A of areasOf(net.devices[X])) for (const k of intra(net, X, A, memo).prefixes.keys()) keys.add(k);
+    return keys;
+  }
+  function interFromBackbone(net, X, memo) {
+    const out = new Map(), own = intraKeys(net, X, memo);
+    for (const [Y, info] of intra(net, X, BACKBONE, memo).routers) {
+      if (Y === X) continue;
+      for (const s of summariesFrom(net, Y, BACKBONE, memo)) {
+        if (own.has(keyOf(s))) continue;
+        put(out, { dest: s.dest, mask: s.mask, cost: info.cost + s.cost, hops: info.hops, from: Y });
+      }
+    }
+    return out;
+  }
+  function externalsOf(net, X) {
+    const dev = net.devices[X], o = dev.ospf || {}, rd = o.redistribute || {}, out = new Map();
+    const add = (dest, mask, opt, isDefault) => {
+      const k = dest + '/' + mask;
+      if (!out.has(k)) out.set(k, { dest, mask, metric: opt.metric != null ? opt.metric : (isDefault ? 1 : 20), mtype: opt.metricType || 2, isDefault: !!isDefault });
+    };
+    if (rd.static) for (const r of dev.routes || []) {
+      if (r.mask === 0 || r.via == null || !directIface(dev, r.via)) continue;
+      add(r.dest, r.mask, rd.static);
+    }
+    if (rd.connected) for (const [name, p] of Object.entries(dev.ifaces || {})) {
+      if (p.ip == null || !up(p) || p.ospf != null) continue;
+      const mask = isLoop(name, p) ? 32 : p.mask;
+      add(networkOf(p.ip, mask), mask, rd.connected);
+    }
+    if (o.defaultOriginate && (o.defaultOriginate.always || (dev.routes || []).some(r => r.mask === 0 && (r.via == null || directIface(dev, r.via)))))
+      add(0, 0, o.defaultOriginate, true);
+    return [...out.values()];
+  }
+  const isASBR = dev => { const o = dev.ospf || {}; return !!(o.defaultOriginate || (o.redistribute && (o.redistribute.static || o.redistribute.connected))); };
+  const ospfRouters = net => Object.keys(net.devices).filter(id => peerCapable(net.devices[id]) && areasOf(net.devices[id]).size);
+  function type5(net, memo) {
+    if (memo.ext.has('5')) return memo.ext.get('5');
+    const list = [];
+    for (const X of ospfRouters(net)) {
+      const dev = net.devices[X], areas = [...areasOf(dev)];
+      if (isASBR(dev) && areas.some(a => areaType(dev, a) === 'normal'))
+        for (const e of externalsOf(net, X)) list.push(Object.assign({ origin: X }, e));
+      if (isABR(dev)) for (const N of areas) {
+        if (areaType(dev, N) !== 'nssa') continue;
+        for (const e of type7(net, N, X, memo)) if (!e.isDefault && e.origin !== X) list.push(Object.assign({}, e, { origin: X, translatedFrom: e.origin }));
+      }
+    }
+    memo.ext.set('5', list);
+    return list;
+  }
+  function type7(net, N, viewer, memo) {
+    const list = [];
+    for (const [Y] of intra(net, viewer, N, memo).routers) {
+      const dev = net.devices[Y];
+      if (areaType(dev, N) !== 'nssa') continue;
+      if (isASBR(dev)) for (const e of externalsOf(net, Y)) if (!e.isDefault) list.push(Object.assign({ origin: Y }, e));
+      const cfg = areaCfg(dev, N);
+      if (isABR(dev) && cfg.nssaDefault) list.push({ origin: Y, dest: 0, mask: 0, metric: 1, mtype: 2, isDefault: true });
+    }
+    return list;
+  }
+  function toRouter(net, self, T, memo) {
+    let best = null;
+    const offer = (c, hops) => {
+      if (!best || c < best.cost) best = { cost: c, hops: hops.slice() };
+      else if (c === best.cost) for (const x of hops) if (!best.hops.some(y => y.ip === x.ip && y.via === x.via)) best.hops.push(x);
+    };
+    const reachFromAbr = X => {
+      let b = null;
+      const dev = net.devices[X];
+      for (const B of areasOf(dev)) { const r = intra(net, X, B, memo).routers.get(T); if (r && (b == null || r.cost < b)) b = r.cost; }
+      if (areasOf(dev).has(BACKBONE)) for (const [Y, info] of intra(net, X, BACKBONE, memo).routers) {
+        if (Y === X || !isABR(net.devices[Y])) continue;
+        for (const B of areasOf(net.devices[Y])) { const r = intra(net, Y, B, memo).routers.get(T); if (r && (b == null || info.cost + r.cost < b)) b = info.cost + r.cost; }
+      }
+      return b;
+    };
+    const me = net.devices[self];
+    for (const A of areasOf(me)) {
+      const ia = intra(net, self, A, memo);
+      const direct = ia.routers.get(T);
+      if (direct) offer(direct.cost, direct.hops);
+      for (const [X, info] of ia.routers) {
+        if (X === self || X === T || !isABR(net.devices[X])) continue;
+        const r = reachFromAbr(X);
+        if (r != null) offer(info.cost + r, info.hops);
+      }
+    }
+    return best;
+  }
+  function routes(net, devId) {
+    const dev = net.devices[devId];
+    if (!dev || !dev.ifaces) return [];
+    const areas = areasOf(dev);
+    if (!areas.size) return [];
+    const memo = newMemo();
+    const connected = new Set();
+    for (const [name, p] of Object.entries(dev.ifaces)) if (p.ip != null && up(p)) { connected.add(networkOf(p.ip, p.mask) + '/' + p.mask); if (isLoop(name, p)) connected.add(p.ip + '/32'); }
+    const chosen = new Map();
+    const intraMap = new Map();
+    for (const A of areas) for (const r of intra(net, devId, A, memo).prefixes.values()) if (r.from !== devId) put(intraMap, r);
+    for (const [k, r] of intraMap) if (!connected.has(k)) chosen.set(k, Object.assign(r, { code: 'O', metric: r.cost }));
+    const abr = isABR(dev), inter = new Map();
+    for (const A of abr ? [BACKBONE] : [...areas]) {
+      for (const [X, info] of intra(net, devId, A, memo).routers) {
+        if (X === devId) continue;
+        for (const s of summariesFrom(net, X, A, memo)) put(inter, { dest: s.dest, mask: s.mask, cost: info.cost + s.cost, hops: info.hops, from: X });
+      }
+    }
+    for (const [k, r] of inter) if (!chosen.has(k) && !connected.has(k)) chosen.set(k, Object.assign(r, { code: 'O IA', metric: r.cost }));
+    const ext = new Map();
+    const better = (a, b) => {
+      if (a.mtype !== b.mtype) return a.mtype < b.mtype;
+      if (a.mtype === 1) return a.metric + a.fwd < b.metric + b.fwd;
+      return a.metric < b.metric || (a.metric === b.metric && a.fwd < b.fwd);
+    };
+    const offer = (e, fwd, hops, nssa) => {
+      const k = keyOf(e); if (chosen.has(k) || connected.has(k)) return;
+      const cand = { dest: e.dest, mask: e.mask, mtype: e.mtype, metric: e.metric, fwd, hops: hops.slice(), from: e.origin, nssa };
+      const cur = ext.get(k);
+      if (!cur || better(cand, cur)) ext.set(k, cand);
+      else if (!better(cur, cand)) for (const x of hops) if (!cur.hops.some(y => y.ip === x.ip && y.via === x.via)) cur.hops.push(x);
+    };
+    for (const N of areas) {
+      if (areaType(dev, N) !== 'nssa') continue;
+      const ia = intra(net, devId, N, memo);
+      for (const e of type7(net, N, devId, memo)) {
+        if (e.origin === devId) continue;
+        const r = ia.routers.get(e.origin); if (r) offer(e, r.cost, r.hops, true);
+      }
+    }
+    if ([...areas].some(a => areaType(dev, a) === 'normal')) {
+      for (const e of type5(net, memo)) {
+        if (e.origin === devId) continue;
+        const r = toRouter(net, devId, e.origin, memo); if (r) offer(e, r.cost, r.hops, false);
+      }
+    }
+    for (const [k, r] of ext) chosen.set(k, Object.assign(r, { code: 'O ' + (r.nssa ? 'N' : 'E') + r.mtype, cost: r.mtype === 1 ? r.metric + r.fwd : r.metric, metric: r.mtype === 1 ? r.metric + r.fwd : r.metric }));
+    const ad = dev.ospf && dev.ospf.distance != null ? dev.ospf.distance : 110;
+    const out = [];
+    for (const r of chosen.values()) for (const h of r.hops || []) {
+      if (h.ip == null) continue;
+      out.push({ dest: r.dest, mask: r.mask, via: h.ip, iface: h.via, proto: 'ospf', code: r.code, cost: r.cost, metric: r.metric, ad, from: r.from });
+    }
+    return out.sort((a, b) => a.dest - b.dest || a.mask - b.mask);
+  }
+  function neighbors(net, devId) {
+    const dev = net.devices[devId]; if (!dev || !dev.ifaces) return [];
+    const memo = newMemo(), out = [];
+    for (const name of Object.keys(dev.ifaces)) if (active(dev, name)) out.push(...segment(net, devId, name, memo).neighbors);
+    return out;
+  }
+  function interfaceInfo(net, devId, name) {
+    const dev = net.devices[devId], p = dev && dev.ifaces[name];
+    if (!p || p.ospf == null) return null;
+    const memo = newMemo(), seg = segment(net, devId, name, memo), area = areaOf(dev, name);
+    const ridOf = x => x ? routerId(net.devices[x.id]) : null;
+    return { name, area, ip: p.ip, mask: p.mask, up: up(p) && p.ip != null, type: seg.type, cost: cost(dev, name), role: seg.role,
+      priority: priority(p), hello: hello(p), dead: dead(p), passive: seg.passive, auth: authOf(dev, name, area).type,
+      dr: seg.dr ? { rid: ridOf(seg.dr), ip: seg.dr.ip } : null, bdr: seg.bdr ? { rid: ridOf(seg.bdr), ip: seg.bdr.ip } : null,
+      neighbors: seg.neighbors, rejected: seg.rejected, mtu: mtu(p) };
+  }
+  function problems(net, devId) {
+    const dev = net.devices[devId]; if (!dev || !dev.ifaces) return [];
+    const memo = newMemo(), out = [];
+    for (const name of Object.keys(dev.ifaces)) {
+      if (!active(dev, name)) continue;
+      const seg = segment(net, devId, name, memo);
+      for (const r of seg.rejected) if (r.reason !== 'different subnets') out.push({ iface: name, peer: r.id, reason: r.reason });
+      for (const n of seg.neighbors) {
+        if (n.mtuBlocked) out.push({ iface: name, peer: n.id, reason: 'MTU mismatch (stuck in EXSTART)' });
+        if (n.full && n.typeMismatch) out.push({ iface: name, peer: n.id, reason: 'network type mismatch (adjacency FULL, routes not installed)' });
+      }
+      if (multiAccess(seg.type) && !seg.dr && seg.neighbors.length) out.push({ iface: name, peer: null, reason: 'no DR elected (every router has priority 0)' });
+    }
+    return out;
+  }
+  function database(net, devId) {
+    const dev = net.devices[devId]; if (!dev) return { areas: [], external: [] };
+    const memo = newMemo(), areas = [];
+    for (const A of [...areasOf(dev)].sort((a, b) => Number(a) - Number(b))) {
+      const ia = intra(net, devId, A, memo), routersL = [], networks = [], summaries = [];
+      for (const [X] of ia.routers) {
+        const d = net.devices[X]; let links = 0;
+        for (const name of Object.keys(d.ifaces || {})) {
+          if (!active(d, name) || areaOf(d, name) !== A) continue;
+          const seg = segment(net, X, name, memo);
+          if (seg.type === 'point-to-point') links += 1 + seg.neighbors.filter(n => n.linkOk).length;
+          else links += 1;
+          if (multiAccess(seg.type) && seg.role === 'DR' && seg.neighbors.some(n => n.linkOk)) networks.push({ linkId: d.ifaces[name].ip, adv: routerId(d) });
+        }
+        routersL.push({ linkId: routerId(d), adv: routerId(d), links });
+        for (const s of summariesFrom(net, X, A, memo)) summaries.push({ linkId: s.dest, mask: s.mask, adv: routerId(d), cost: s.cost });
+      }
+      const nssa = areaType(dev, A) === 'nssa' ? type7(net, A, devId, memo).map(e => ({ linkId: e.dest, mask: e.mask, adv: routerId(net.devices[e.origin]), metric: e.metric, mtype: e.mtype })) : [];
+      const byId = (x, y) => x.linkId - y.linkId || (x.mask || 0) - (y.mask || 0) || x.adv - y.adv;
+      areas.push({ area: A, type: areaType(dev, A), routers: routersL.sort(byId), networks: networks.sort(byId), summaries: summaries.sort(byId), nssa: nssa.sort(byId) });
+    }
+    const external = [...areasOf(dev)].some(a => areaType(dev, a) === 'normal')
+      ? type5(net, memo).map(e => ({ linkId: e.dest, mask: e.mask, adv: routerId(net.devices[e.origin]), metric: e.metric, mtype: e.mtype })).sort((x, y) => x.linkId - y.linkId || x.adv - y.adv) : [];
+    return { areas, external };
+  }
+  function advertised(dev) {
+    const ads = [];
+    for (const [name, p] of Object.entries(dev.ifaces || {})) {
+      if (!active(dev, name)) continue;
+      const mask = netType(dev, name) === 'loopback' ? 32 : p.mask;
+      ads.push({ dest: networkOf(p.ip, mask), mask, area: areaOf(dev, name), iface: name });
+    }
+    return ads;
+  }
+  return { routes, neighbors, interfaceInfo, problems, database, advertised, routerId, areasOf, areaType, isABR, isASBR, cost, netType, normArea, BACKBONE };
+}
+module.exports = { create };
 
 });
 __def("./net-model", function(module, exports, require){
@@ -454,63 +910,27 @@ function deviceOwning(net, addr) {
   for (const id in net.devices) if (ownsIp(net.devices[id], addr) || ownsVirtualIp(net, id, addr)) return id;
   return null;
 }
-function ospfArea(dev, iface) {
-  const f = dev.ifaces[iface];
-  return f && f.ospf != null ? String(f.ospf) : null;
-}
-function ospfPassive(dev, iface) {
-  return (dev.ospf && dev.ospf.passiveInterfaces || []).includes(iface);
-}
-function ospfNeighbors(net, devId) {
-  const dev = net.devices[devId]; if (!dev) return [];
-  const out = [];
-  for (const ifn in dev.ifaces) {
-    const area = ospfArea(dev, ifn), local = dev.ifaces[ifn];
-    if (area == null || local.up === false || local.ip == null || ospfPassive(dev, ifn)) continue;
-    for (const [nd, ni] of l2Domain(net, devId, ifn)) {
-      if (nd === devId) continue;
-      const peer = net.devices[nd], remote = peer.ifaces[ni];
-      if (peer.kind !== 'router' || ospfArea(peer, ni) !== area || remote.up === false || remote.ip == null || ospfPassive(peer, ni)) continue;
-      if (!sameNet(local.ip, remote.ip, local.mask) || local.mask !== remote.mask) continue;
-      out.push({ id: nd, iface: ni, area, ip: remote.ip, via: ifn, state: 'FULL' });
-    }
-  }
-  return out;
-}
-function ospfAdvertised(dev) {
-  const ads = [];
-  for (const ifn in dev.ifaces) {
-    const f = dev.ifaces[ifn];
-    if (f.ospf == null || f.up === false || f.ip == null) continue;
-    ads.push({ dest: networkOf(f.ip, f.mask), mask: f.mask, area: String(f.ospf), iface: ifn });
-  }
-  return ads;
-}
-function ospfLearned(net, devId) {
-  const learned = [], seen = new Set(), queue = [];
-  for (const n of ospfNeighbors(net, devId)) queue.push({ id: n.id, firstHop: n.ip, area: n.area, depth: 1 });
-  const visited = new Set([devId]);
-  while (queue.length) {
-    const item = queue.shift();
-    if (visited.has(item.id)) continue;
-    visited.add(item.id);
-    const peer = net.devices[item.id];
-    for (const ad of ospfAdvertised(peer)) {
-      if (ad.area !== item.area) continue;
-      const key = ad.dest + '/' + ad.mask;
-      if (seen.has(key) || Object.values(net.devices[devId].ifaces || {}).some(f => f.ip != null && f.up !== false && f.mask === ad.mask && networkOf(f.ip,f.mask) === ad.dest)) continue;
-      seen.add(key);
-      learned.push({ dest: ad.dest, mask: ad.mask, via: item.firstHop, proto: 'ospf', from: item.id, hops: item.depth });
-    }
-    for (const n of ospfNeighbors(net, item.id)) {
-      if (n.area === item.area && !visited.has(n.id)) queue.push({ id: n.id, firstHop: item.firstHop, area: item.area, depth: item.depth + 1 });
-    }
-  }
-  return learned;
+const OSPF = require('./net-ospf').create({ l2Domain, networkOf, sameNet, directIface });
+function ospfNeighbors(net, devId) { return OSPF.neighbors(net, devId); }
+function ospfAdvertised(dev) { return OSPF.advertised(dev); }
+function ospfLearned(net, devId) { return OSPF.routes(net, devId); }
+function adminDistance(r) {
+  if (r.ad != null) return r.ad;
+  if (r.proto === 'ospf') return 110;
+  if (r.proto === 'bgp') return r.ibgp ? 200 : 20;
+  return 1;
 }
 function allRoutes(net, devId) {
   const dev = net.devices[devId];
-  return (dev.routes || []).concat(ospfLearned(net, devId)).concat(bgpLearned(net, devId));
+  const cands = (dev.routes || []).filter(r => r.via == null || directIface(dev, r.via))
+    .concat(ospfLearned(net, devId), bgpLearned(net, devId));
+  const best = new Map();
+  for (const r of cands) {
+    const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k);
+    if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] });
+    else if (ad === cur.ad) cur.list.push(r);
+  }
+  return [...best.values()].flatMap(x => x.list);
 }
 function bgpConfig(dev) { return dev && dev.bgp || null; }
 function bgpPrefixListAllows(dev, name, dest, mask) {
@@ -564,7 +984,7 @@ function bgpLearned(net, devId) {
     const peer = net.devices[s.peer];
     for (const route of bgpAdvertised(net, s.peer, sourceIpToward(net, devId, s.ip))) {
       if (!bgpPrefixListAllows(net.devices[devId], s.localNeighbor.inPrefixList, route.dest, route.mask)) continue;
-      learned.push({ dest: route.dest, mask: route.mask, via: s.ip, proto: 'bgp', from: s.peer, asPath: [peer.bgp.asn] });
+      learned.push({ dest: route.dest, mask: route.mask, via: s.ip, proto: 'bgp', from: s.peer, asPath: [peer.bgp.asn], ibgp: s.type === 'iBGP' });
     }
   }
   return learned;
@@ -833,8 +1253,12 @@ function systemLog(net, devId) {
     else if (f.up === false) out.push({ severity: 3, facility: 'LINK', message: `%LINK-3-UPDOWN: Interface ${n}, changed state to down` });
   }
   const ospfOn = dev.ospf || Object.values(dev.ifaces || {}).some(f => f.ospf != null);
-  if (ospfOn && ospfNeighbors(net, devId).length === 0)
-    out.push({ severity: 5, facility: 'OSPF', message: `%OSPF-5-ADJCHG: no neighbor reached FULL state (check interface areas, subnet and link state)` });
+  if (ospfOn) {
+    const problems = OSPF.problems(net, devId);
+    for (const p of problems) out.push({ severity: 4, facility: 'OSPF', message: `OSPF adjacency problem on ${p.iface}${p.peer ? ' with ' + p.peer : ''}: ${p.reason}` });
+    if (!problems.length && ospfNeighbors(net, devId).length === 0)
+      out.push({ severity: 5, facility: 'OSPF', message: `%OSPF-5-ADJCHG: no neighbor reached FULL state (check interface areas, subnet and link state)` });
+  }
   const bgpNeighbors = (dev.bgp && dev.bgp.neighbors) || [];
   if (bgpNeighbors.length) {
     const upCount = bgpSessions(net, devId).filter(s => s.up).length;
@@ -1021,7 +1445,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
@@ -1078,13 +1502,33 @@ function resolves(net, devId, name, expectIp) {
 }
 function ospfNeighbor(net, devId, peerId) {
   const ns = M.ospfNeighbors(net, devId);
-  const hit = ns.some(n => !peerId || n.id === peerId);
+  const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
 function ospfRoute(net, devId, cidrStr) {
   const c = M.cidr(cidrStr);
   const hit = M.ospfLearned(net, devId).some(r => M.networkOf(r.dest, c.prefix) === c.net && r.mask >= c.prefix);
   return { ok: hit, reason: hit ? `${devId} learned ${cidrStr} via OSPF` : `${devId} has not learned ${cidrStr} via OSPF` };
+}
+function routeSelected(net, devId, cidrStr, want = {}) {
+  const c = M.cidr(cidrStr);
+  const rs = M.allRoutes(net, devId).filter(r => r.dest === c.net && r.mask === c.prefix);
+  const describe = rs.map(r => (r.code || (r.proto === 'bgp' ? 'B' : 'S')) + ' via ' + M.ipStr(r.via)).join(', ') || 'no route';
+  const proto = r => r.proto || 'static';
+  if (want.absent) {
+    const hit = rs.filter(r => !want.proto || proto(r) === want.proto);
+    return { ok: !hit.length, reason: hit.length ? `${devId} still has ${cidrStr} (${describe})` : `${devId} has no ${want.proto ? want.proto + ' ' : ''}route for ${cidrStr}` };
+  }
+  const ok = rs.some(r => (!want.proto || proto(r) === want.proto) && (!want.code || r.code === want.code) && (want.via == null || r.via === M.ip(want.via)));
+  const expected = [want.code || want.proto, want.via && 'via ' + want.via].filter(Boolean).join(' ');
+  return { ok, reason: ok ? `${devId} uses ${cidrStr}: ${describe}` : `${devId} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
+}
+function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
+  const c = M.cidr(cidrStr), dev = net.devices[devId];
+  const r = (dev.routes || []).find(x => x.dest === c.net && x.mask === c.prefix && (via == null || x.via === M.ip(via)));
+  const ad = r ? (r.ad != null ? r.ad : 1) : null;
+  const ok = !!r && ad >= minAd;
+  return { ok, reason: !r ? `${devId} has no static route ${cidrStr}${via ? ' via ' + via : ''}` : `${devId} static ${cidrStr} has distance ${ad}${ok ? '' : ', needs at least ' + minAd}` };
 }
 function hsrpState(net, devId, ifaceName, expected) {
   const state = M.hsrpStatus(net, devId, ifaceName);
@@ -1204,7 +1648,7 @@ function stpBlocked(net, switchId, port, vlan) {
   const ok = !!(p && p.state === 'blocking');
   return { ok, reason: ok ? switchId + '/' + port + ' is blocking in VLAN ' + vlan : switchId + '/' + port + ' is not blocking in VLAN ' + vlan };
 }
-module.exports = { primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { routeSelected, staticConfigured, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -1237,6 +1681,7 @@ function cidr4(text) {
 }
 const asnOk = n => Number.isInteger(n) && n >= 1 && n <= 4294967295;
 const routingCapable = dev => dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
+const loopbackName = token => { const m = /^lo(?:opback)?\s*(\d{1,10})$/i.exec(String(token || '')); return m ? 'Loopback' + Number(m[1]) : null; };
 const tunnelName = token => { const m = /^tu(?:nnel)?\s*(\d{1,5})$/i.exec(String(token || '')); return m ? 'Tunnel' + Number(m[1]) : null; };
 function syncNat(dev) {
   const cfg = dev.iosNat || { statics: [], lists: [] };
@@ -1354,6 +1799,17 @@ function globalConfig(c) {
     }
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
+  if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
+    if (!routingCapable(dev)) return undefined;
+    const name = loopbackName(w.slice(1).join(''));
+    if (!dev.ifaces[name]) dev.ifaces[name] = { kind: 'loopback', up: true, ios: true };
+    cli.iosIface = name; cli.iosMode = 'interface'; return ok('');
+  }
+  if (w[0] === 'no' && w[1] === 'interface' && loopbackName(w.slice(2).join(''))) {
+    const name = loopbackName(w.slice(2).join(''));
+    if (!dev.ifaces[name] || dev.ifaces[name].kind !== 'loopback') return err('% Interface ' + name + ' not found');
+    delete dev.ifaces[name]; c.h.applyOspfNetworks(dev); return ok('');
+  }
   if (w[0] === 'interface' && tunnelName(w.slice(1).join(''))) {
     if (!routingCapable(dev)) return undefined;
     const name = tunnelName(w.slice(1).join(''));
@@ -1436,6 +1892,22 @@ function interfaceConfig(c) {
     dev.ospf = dev.ospf || { processId: pid, networks: [], passiveInterfaces: [] };
     if (dev.ospf.processId == null) dev.ospf.processId = pid;
     p.ospfIface = { pid, area }; c.h.applyOspfNetworks(dev); return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'ospf' && a[2] && !/^\d+$/.test(a[2])) {
+    if (!routingCapable(dev)) return undefined;
+    return ospfInterface(c, p, neg, a);
+  }
+  if (a[0] === 'bandwidth') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.bandwidth; return ok(''); }
+    const n = num(a[1], 1, 10000000); if (n == null || a.length !== 2) return err('% Use bandwidth <1-10000000> (kbit/s)');
+    p.bandwidth = n; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'mtu') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.mtu; return ok(''); }
+    const n = num(a[2], 68, 9216); if (n == null || a.length !== 3) return err('% Use ip mtu <68-9216>');
+    p.mtu = n; return ok('');
   }
   if (a[0] === 'ipv6' && a[1] === 'address') {
     if (neg) { if (p.ip6 == null) return err('% No IPv6 address on ' + name); delete p.ip6; delete p.mask6; return ok(''); }
@@ -1523,6 +1995,7 @@ function pkiTrustpoint(c) {
 }
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
+  if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
     const rows = (dev.nat || []).map(r => r.kind === 'dnat'
@@ -1576,6 +2049,295 @@ function show(c, q) {
   }
   return undefined;
 }
+function num(v, lo, hi) { const n = Number(v); return /^\d+$/.test(String(v == null ? '' : v)) && n >= lo && n <= hi ? n : null; }
+function ospfInterface(c, p, neg, a) {
+  const raw = c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);   // keys keep their case
+  const setNum = (field, lo, hi, usage) => {
+    if (neg) { delete p[field]; return ok(''); }
+    const n = num(a[3], lo, hi); if (n == null || a.length !== 4) return err('% Use ' + usage);
+    p[field] = n; return ok('');
+  };
+  switch (a[2]) {
+    case 'cost': return setNum('ospfCost', 1, 65535, 'ip ospf cost <1-65535>');
+    case 'priority': return setNum('ospfPriority', 0, 255, 'ip ospf priority <0-255>');
+    case 'hello-interval': return setNum('ospfHello', 1, 65535, 'ip ospf hello-interval <1-65535>');
+    case 'dead-interval': return setNum('ospfDead', 1, 65535, 'ip ospf dead-interval <1-65535>');
+    case 'network':
+      if (neg) { delete p.ospfNetwork; return ok(''); }
+      if (a.length !== 4 || !['point-to-point', 'broadcast'].includes(a[3])) return err('% Use ip ospf network point-to-point | broadcast');
+      p.ospfNetwork = a[3]; return ok('');
+    case 'authentication':
+      if (neg) { delete p.ospfAuth; return ok(''); }
+      if (a.length === 3) p.ospfAuth = 'text';
+      else if (a.length === 4 && a[3] === 'message-digest') p.ospfAuth = 'md5';
+      else if (a.length === 4 && a[3] === 'null') p.ospfAuth = 'null';
+      else return err('% Use ip ospf authentication [message-digest | null]');
+      return ok('');
+    case 'authentication-key':
+      if (neg) { delete p.ospfAuthKey; return ok(''); }
+      if (a.length !== 4) return err('% Use ip ospf authentication-key <key>');
+      p.ospfAuthKey = raw[3].slice(0, 8); return ok('');   // IOS keeps the first 8 characters
+    case 'message-digest-key': {
+      const id = num(a[3], 1, 255);
+      if (neg) { if (id == null || !p.ospfMd5Key || p.ospfMd5Key.id !== id) return err('% Key ' + a[3] + ' is not configured'); delete p.ospfMd5Key; return ok(''); }
+      if (id == null || a[4] !== 'md5' || a.length !== 6) return err('% Use ip ospf message-digest-key <1-255> md5 <key>');
+      p.ospfMd5Key = { id, key: raw[5] }; return ok('');
+    }
+    case 'mtu-ignore':
+      if (a.length !== 3) return err('% Use ip ospf mtu-ignore');
+      if (neg) delete p.ospfMtuIgnore; else p.ospfMtuIgnore = true; return ok('');
+  }
+  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore');
+}
+function externalOptions(words, allowed) {
+  const cfg = {};
+  for (let i = 0; i < words.length; i++) {
+    const x = words[i];
+    if (x === 'always' && allowed.includes('always')) cfg.always = true;
+    else if (x === 'subnets' && allowed.includes('subnets')) cfg.subnets = true;
+    else if (x === 'metric') { const n = num(words[++i], 0, 16777214); if (n == null) return null; cfg.metric = n; }
+    else if (x === 'metric-type') { const n = num(words[++i], 1, 2); if (n == null) return null; cfg.metricType = n; }
+    else return null;
+  }
+  return cfg;
+}
+function routerOspf(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.ospf;
+  if (a[0] === 'area' && a.length >= 3) {
+    const id = c.h.ospfAreaId(a[1]); if (id == null) return err('% Invalid area ID');
+    o.areas = o.areas || {};
+    const A = o.areas[id] = o.areas[id] || {};
+    const done = r => { if (!Object.keys(A).length) delete o.areas[id]; return r; };
+    const rest = a.slice(2);
+    if (rest[0] === 'stub' || rest[0] === 'nssa') {
+      const allowed = rest[0] === 'stub' ? ['no-summary'] : ['no-summary', 'default-information-originate'];
+      const opts = rest.slice(1);
+      if (opts.some(x => !allowed.includes(x))) return done(err('% Use area <id> ' + rest[0] + ' [' + allowed.join('] [') + ']'));
+      if (id === '0') return done(err('% OSPF: Backbone can not be configured as ' + rest[0] + ' area'));
+      if (neg) {
+        if (A.type !== rest[0]) return done(err('% Area ' + a[1] + ' is not a ' + rest[0] + ' area'));
+        if (opts.includes('no-summary')) delete A.noSummary;
+        if (opts.includes('default-information-originate')) delete A.nssaDefault;
+        if (!opts.length) { delete A.type; delete A.noSummary; delete A.nssaDefault; }
+        return done(ok(''));
+      }
+      if (A.type !== rest[0]) { delete A.noSummary; delete A.nssaDefault; }
+      A.type = rest[0];
+      if (opts.includes('no-summary')) A.noSummary = true;
+      if (opts.includes('default-information-originate')) A.nssaDefault = true;
+      return done(ok(''));
+    }
+    if (rest[0] === 'range') {
+      const dest = v4(rest[1]), prefix = maskPrefix(rest[2]);
+      if (dest == null || prefix == null || rest.length > 4 || (rest[3] && rest[3] !== 'not-advertise')) return done(err('% Use area <id> range <address> <mask> [not-advertise]'));
+      const net = M.networkOf(dest, prefix);
+      A.ranges = (A.ranges || []).filter(r => !(r.dest === net && r.mask === prefix));
+      if (!neg) A.ranges.push({ dest: net, mask: prefix, notAdvertise: rest[3] === 'not-advertise' });
+      if (!A.ranges.length) delete A.ranges;
+      return done(ok(''));
+    }
+    if (rest[0] === 'authentication') {
+      if (rest.length > 2 || (rest[1] && rest[1] !== 'message-digest')) return done(err('% Use area <id> authentication [message-digest]'));
+      if (neg) delete A.auth; else A.auth = rest[1] ? 'md5' : 'text';
+      return done(ok(''));
+    }
+    if (rest[0] === 'default-cost') {
+      if (neg) { delete A.defaultCost; return done(ok('')); }
+      const n = num(rest[1], 0, 16777215); if (n == null || rest.length !== 2) return done(err('% Use area <id> default-cost <0-16777215>'));
+      A.defaultCost = n; return done(ok(''));
+    }
+    return done(err('% Use area <id> stub | nssa | range | authentication | default-cost'));
+  }
+  if (a[0] === 'default-information' && a[1] === 'originate') {
+    if (neg) { delete o.defaultOriginate; return ok(''); }
+    const cfg = externalOptions(a.slice(2), ['always']);
+    if (!cfg) return err('% Use default-information originate [always] [metric <n>] [metric-type 1|2]');
+    o.defaultOriginate = cfg; return ok('');
+  }
+  if (a[0] === 'redistribute') {
+    if (!['static', 'connected'].includes(a[1])) return err('% Redistribution into OSPF covers static and connected routes here: redistribute static | connected [subnets] [metric <n>] [metric-type 1|2]');
+    o.redistribute = o.redistribute || {};
+    if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
+    const cfg = externalOptions(a.slice(2), ['subnets']);
+    if (!cfg) return err('% Use redistribute ' + a[1] + ' [subnets] [metric <n>] [metric-type 1|2]');
+    o.redistribute[a[1]] = cfg; return ok('');
+  }
+  if (a[0] === 'auto-cost' && a[1] === 'reference-bandwidth') {
+    if (neg) { delete o.referenceBandwidth; return ok(''); }
+    const n = num(a[2], 1, 4294967); if (n == null || a.length !== 3) return err('% Use auto-cost reference-bandwidth <1-4294967> (Mbit/s)');
+    o.referenceBandwidth = n;
+    return ok('% OSPF: Reference bandwidth is changed.\n        Please ensure reference bandwidth is consistent across all routers.');
+  }
+  if (a[0] === 'distance') {
+    if (neg) { delete o.distance; return ok(''); }
+    const n = num(a[1], 1, 255); if (n == null || a.length !== 2) return err('% Use distance <1-255>');
+    o.distance = n; return ok('');
+  }
+  if (a[0] === 'passive-interface' && a.length === 2) {
+    o.passiveInterfaces = o.passiveInterfaces || [];
+    if (a[1] === 'default') {
+      if (neg) delete o.passiveDefault; else { o.passiveDefault = true; o.passiveInterfaces = []; }
+      o.activeInterfaces = []; return ok('');
+    }
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.activeInterfaces = (o.activeInterfaces || []).filter(x => x !== name);
+    o.passiveInterfaces = o.passiveInterfaces.filter(x => x !== name);
+    if (neg && o.passiveDefault) o.activeInterfaces.push(name);
+    if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
+    return ok('');
+  }
+  return undefined;
+}
+function runConfigOspf(dev) {
+  const o = dev.ospf, out = [];
+  if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
+  else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
+  if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
+  for (const [id, A] of Object.entries(o.areas || {})) {
+    if (A.auth) out.push(' area ' + id + ' authentication' + (A.auth === 'md5' ? ' message-digest' : ''));
+    if (A.type) out.push(' area ' + id + ' ' + A.type + (A.noSummary ? ' no-summary' : '') + (A.nssaDefault ? ' default-information-originate' : ''));
+    if (A.defaultCost != null) out.push(' area ' + id + ' default-cost ' + A.defaultCost);
+    for (const r of A.ranges || []) out.push(' area ' + id + ' range ' + M.ipStr(r.dest) + ' ' + prefixMask(r.mask) + (r.notAdvertise ? ' not-advertise' : ''));
+  }
+  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '');
+  for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.subnets ? ' subnets' : '') + ext(cfg));
+  if (o.defaultOriginate) out.push(' default-information originate' + (o.defaultOriginate.always ? ' always' : '') + ext(o.defaultOriginate));
+  if (o.distance != null) out.push(' distance ' + o.distance);
+  return out;
+}
+const NET_TYPE_LABEL = { broadcast: 'BROADCAST', 'point-to-point': 'POINT_TO_POINT', loopback: 'LOOPBACK', 'non-broadcast': 'NON_BROADCAST' };
+const hms = sec => [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(x => String(x).padStart(2, '0')).join(':');
+const areaName = a => a === '0' ? 'BACKBONE(0)' : a;
+function routeTable(net, devId, dev, filter) {
+  const rows = [];
+  for (const [name, p] of Object.entries(dev.ifaces || {})) {
+    if (p.ip == null || p.up === false) continue;
+    rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, code: 'C', text: ' is directly connected, ' + name });
+    if (p.mask < 32) rows.push({ dest: p.ip, mask: 32, code: 'L', text: ' is directly connected, ' + name });
+  }
+  for (const [name, p] of Object.entries(dev.ifaces || {})) if (p.kind === 'tunnel' && p.remote) rows.push({ dest: p.remote.net, mask: p.remote.prefix, code: 'S', text: ' is directly connected, ' + name });
+  const groups = new Map();
+  for (const r of M.allRoutes(net, devId)) { const k = r.dest + '/' + r.mask; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  for (const list of groups.values()) {
+    const r = list[0], ad = M.adminDistance(r);
+    const code = r.proto === 'ospf' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
+    const metric = r.proto === 'ospf' ? r.metric : 0;
+    const vias = list.map(x => '[' + ad + '/' + metric + '] via ' + M.ipStr(x.via) + (x.iface ? ', ' + x.iface : ''));
+    rows.push({ dest: r.dest, mask: r.mask, code, text: ' ' + vias[0], more: vias.slice(1) });
+  }
+  const shown = rows.filter(r => !filter || filter(r)).sort((a, b) => a.dest - b.dest || a.mask - b.mask || (a.code === 'C' ? -1 : 1));
+  const lines = shown.map(r => {
+    const code = r.mask === 0 ? r.code.replace(/^([A-Z])\s?/, '$1*') : r.code;
+    const head = code.padEnd(9) + M.ipStr(r.dest) + '/' + r.mask;
+    return [head + r.text, ...(r.more || []).map(m => ' '.repeat(head.length) + ' ' + m)].join('\n');
+  });
+  return lines;
+}
+function showRouting(net, devId, dev, q, ifaceOf) {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected') {
+    const def = M.allRoutes(net, devId).find(r => r.mask === 0);
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const lines = routeTable(net, devId, dev, filter);
+    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
+      (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
+  }
+  const O = M.OSPF, o = dev.ospf;
+  const ospfIfaces = () => Object.keys(dev.ifaces || {}).filter(n => dev.ifaces[n].ospf != null);
+  if (q === 'ip protocols') {
+    const out = [];
+    if (o && o.processId != null) {
+      const areas = [...O.areasOf(dev)], kinds = t => areas.filter(a => O.areaType(dev, a) === t).length;
+      out.push('Routing Protocol is "ospf ' + o.processId + '"', '  Router ID ' + M.ipStr(O.routerId(dev)));
+      if (O.isABR(dev)) out.push('  It is an area border router');
+      if (O.isASBR(dev)) out.push('  It is an autonomous system boundary router');
+      out.push('  Number of areas in this router is ' + areas.length + '. ' + kinds('normal') + ' normal ' + kinds('stub') + ' stub ' + kinds('nssa') + ' nssa', '  Maximum path: 4', '  Routing for Networks:');
+      for (const n of o.networks || []) out.push('    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
+      const explicit = ospfIfaces().filter(n => dev.ifaces[n].ospfIface);
+      if (explicit.length) out.push('  Routing on Interfaces Configured Explicitly:', ...explicit.map(n => '    ' + n + ' (area ' + dev.ifaces[n].ospfIface.area + ')'));
+      const passive = ospfIfaces().filter(n => O.interfaceInfo(net, devId, n).passive);
+      if (passive.length) out.push('  Passive Interface(s):', ...passive.map(n => '    ' + n));
+      out.push('  Distance: (default is 110)' + (o.distance != null ? ', configured ' + o.distance : ''));
+    }
+    if (dev.bgp && dev.bgp.asn != null) {
+      out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
+    }
+    return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
+  }
+  if (!/^ip ospf\b/.test(q)) return undefined;
+  if (!o || o.processId == null) return ok('');   // IOS prints nothing when no OSPF process runs
+  const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + o.processId + ')\n';
+  const ridOf = id => M.ipStr(O.routerId(net.devices[id]));
+  if (q === 'ip ospf neighbor' || q === 'ip ospf neighbor brief') {
+    const rows = M.ospfNeighbors(net, devId).map(n => ridOf(n.id).padEnd(16) + String(n.pri).padStart(3) + '   ' + n.display.padEnd(16) + hms(n.dead).padEnd(12) + M.ipStr(n.ip).padEnd(16) + n.via);
+    return ok('Neighbor ID     Pri   State           Dead Time   Address         Interface\n' + rows.join('\n'));
+  }
+  if (q === 'ip ospf interface brief') {
+    const rows = ospfIfaces().map(n => O.interfaceInfo(net, devId, n)).map(i => i.name.padEnd(13) + String(o.processId).padEnd(6) + String(i.area).padEnd(16) +
+      ((i.ip != null ? M.ipStr(i.ip) : 'unassigned') + '/' + (i.type === 'loopback' ? 32 : i.mask)).padEnd(19) + String(i.cost).padEnd(6) +
+      (i.up ? i.role : 'DOWN').padEnd(6) + i.neighbors.filter(x => x.full).length + '/' + i.neighbors.length);
+    return ok('Interface    PID   Area            IP Address/Mask    Cost  State Nbrs F/C\n' + rows.join('\n'));
+  }
+  if (q === 'ip ospf interface' || q.startsWith('ip ospf interface ')) {
+    const want = q.slice('ip ospf interface'.length).trim();
+    const names = want ? [ifaceOf(dev, want)].filter(Boolean) : ospfIfaces();
+    if (want && !names.length) return err('% Invalid interface ' + want);
+    const blocks = names.map(n => {
+      const i = O.interfaceInfo(net, devId, n);
+      if (!i) return n + ' is up, line protocol is up\n  OSPF not enabled on this interface';
+      const lines = [n + (i.up ? ' is up, line protocol is up' : ' is administratively down, line protocol is down'),
+        '  Internet Address ' + (i.ip != null ? M.ipStr(i.ip) : 'unassigned') + '/' + (i.type === 'loopback' ? 32 : i.mask) + ', Area ' + i.area,
+        '  Process ID ' + o.processId + ', Router ID ' + rid + ', Network Type ' + NET_TYPE_LABEL[i.type] + ', Cost: ' + i.cost];
+      if (i.type === 'loopback') { lines.push('  Loopback interface is treated as a stub Host'); return lines.join('\n'); }
+      lines.push('  Transmit Delay is 1 sec, State ' + i.role + (i.type === 'point-to-point' ? '' : ', Priority ' + i.priority));
+      if (i.type !== 'point-to-point') {
+        lines.push(i.dr ? '  Designated Router (ID) ' + M.ipStr(i.dr.rid) + ', Interface address ' + M.ipStr(i.dr.ip) : '  No designated router on this network');
+        if (i.bdr) lines.push('  Backup Designated router (ID) ' + M.ipStr(i.bdr.rid) + ', Interface address ' + M.ipStr(i.bdr.ip));
+      }
+      lines.push('  Timer intervals configured, Hello ' + i.hello + ', Dead ' + i.dead + ', Wait ' + i.dead + ', Retransmit 5');
+      if (i.passive) lines.push('    No Hellos (Passive interface)');
+      lines.push('  Neighbor Count is ' + i.neighbors.length + ', Adjacent neighbor count is ' + i.neighbors.filter(x => x.full).length);
+      for (const x of i.neighbors.filter(x => x.full)) lines.push('    Adjacent with neighbor ' + ridOf(x.id) + (x.role === 'DR' ? '  (Designated Router)' : x.role === 'BDR' ? '  (Backup Designated Router)' : ''));
+      if (i.auth === 'md5') lines.push('  Cryptographic authentication enabled' + (dev.ifaces[n].ospfMd5Key ? '\n    Youngest key id is ' + dev.ifaces[n].ospfMd5Key.id : ''));
+      else if (i.auth === 'text') lines.push('  Simple password authentication enabled');
+      return lines.join('\n');
+    });
+    return ok(blocks.join('\n'));
+  }
+  if (q === 'ip ospf') {
+    const areas = [...O.areasOf(dev)].sort((x, y) => Number(x) - Number(y)), kinds = t => areas.filter(a => O.areaType(dev, a) === t).length;
+    const lines = [' Routing Process "ospf ' + o.processId + '" with ID ' + rid];
+    if (O.isABR(dev)) lines.push(' It is an area border router');
+    if (O.isASBR(dev)) {
+      lines.push(' It is an autonomous system boundary router', ' Redistributing External Routes from,');
+      for (const [src, cfg] of Object.entries(o.redistribute || {})) lines.push('    ' + src + (cfg.subnets ? ', includes subnets in redistribution' : ''));
+    }
+    lines.push(' Reference bandwidth unit is ' + (o.referenceBandwidth || 100) + ' mbps', ' Number of areas in this router is ' + areas.length + '. ' + kinds('normal') + ' normal ' + kinds('stub') + ' stub ' + kinds('nssa') + ' nssa');
+    for (const a of areas) {
+      const A = (o.areas || {})[a] || {}, t = O.areaType(dev, a);
+      lines.push('    Area ' + areaName(a), '        Number of interfaces in this area is ' + ospfIfaces().filter(n => O.normArea(dev.ifaces[n].ospf) === a).length);
+      if (t === 'stub') lines.push('        It is a stub area' + (A.noSummary ? ', no summary LSA in this area' : ''));
+      if (t === 'nssa') lines.push('        It is a NSSA area' + (A.noSummary ? ', no summary LSA in this area' : ''));
+      if (O.isABR(dev) && (t === 'stub' || (t === 'nssa' && A.noSummary))) lines.push('        Generates stub default route with cost ' + (A.defaultCost != null ? A.defaultCost : 1));
+      lines.push('        Area has ' + (A.auth === 'md5' ? 'message digest authentication' : A.auth === 'text' ? 'simple password authentication' : 'no authentication'));
+      for (const r of A.ranges || []) lines.push('        Area ranges are', '           ' + M.ipStr(r.dest) + '/' + r.mask + ' ' + (r.notAdvertise ? 'DoNotAdvertise' : 'Passive Advertise'));
+    }
+    return ok(lines.join('\n'));
+  }
+  if (q === 'ip ospf database') {
+    const db = O.database(net, devId), out = [header];
+    const sec = (title, cols, rows) => { out.push('                ' + title + '\n', cols, ...rows, ''); };
+    for (const A of db.areas) {
+      sec('Router Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Link count', A.routers.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + r.links));
+      if (A.networks.length) sec('Net Link States (Area ' + A.area + ')', 'Link ID         ADV Router', A.networks.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv)));
+      if (A.summaries.length) sec('Summary Net Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Metric', A.summaries.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + r.cost));
+      if (A.nssa.length) sec('Type-7 AS External Link States (Area ' + A.area + ')', 'Link ID         ADV Router      Metric   Type', A.nssa.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + String(r.metric).padEnd(9) + 'N' + r.mtype));
+    }
+    if (db.external.length) sec('Type-5 AS External Link States', 'Link ID         ADV Router      Metric   Type', db.external.map(r => M.ipStr(r.linkId).padEnd(16) + M.ipStr(r.adv).padEnd(16) + String(r.metric).padEnd(9) + 'E' + r.mtype));
+    out.push('(Simplified: the Age, Seq# and Checksum columns are not simulated.)');
+    return ok(out.join('\n'));
+  }
+  return undefined;
+}
 function runConfigInterface(dev, name, p) {
   const out = [];
   if (p.kind === 'tunnel') {
@@ -1583,7 +2345,18 @@ function runConfigInterface(dev, name, p) {
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
   }
   if (p.ip6 != null) out.push(' ipv6 address ' + p.ip6 + '/' + p.mask6);
+  if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
+  if (p.mtu != null) out.push(' ip mtu ' + p.mtu);
   if (p.ospfIface) out.push(' ip ospf ' + p.ospfIface.pid + ' area ' + p.ospfIface.area);
+  if (p.ospfNetwork) out.push(' ip ospf network ' + p.ospfNetwork);
+  if (p.ospfCost != null) out.push(' ip ospf cost ' + p.ospfCost);
+  if (p.ospfPriority != null) out.push(' ip ospf priority ' + p.ospfPriority);
+  if (p.ospfHello != null) out.push(' ip ospf hello-interval ' + p.ospfHello);
+  if (p.ospfDead != null) out.push(' ip ospf dead-interval ' + p.ospfDead);
+  if (p.ospfAuth) out.push(' ip ospf authentication' + (p.ospfAuth === 'md5' ? ' message-digest' : p.ospfAuth === 'null' ? ' null' : ''));
+  if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
+  if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
+  if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
 }
@@ -1613,7 +2386,7 @@ function runConfigGlobal(dev) {
   for (const r of dev.routes6 || []) out.push('ipv6 route ' + (r.prefix === 0 ? '::' : r.dest) + '/' + r.prefix + ' ' + r.via);
   return out;
 }
-module.exports = { globalConfig, interfaceConfig, routerBgp, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
 
 });
 __def("./net-cli", function(module, exports, require){
@@ -1746,12 +2519,12 @@ function ciscoRunConfig(dev) {
   }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
-  for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via));
+  for (const r of dev.routes || []) lines.push('ip route ' + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : ''));
   if (dev.ospf && dev.ospf.processId != null) {
     lines.push('!', 'router ospf ' + dev.ospf.processId);
     if (dev.ospf.routerId != null) lines.push(' router-id ' + M.ipStr(dev.ospf.routerId));
     for (const n of dev.ospf.networks || []) lines.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
-    for (const name of dev.ospf.passiveInterfaces || []) lines.push(' passive-interface ' + name);
+    lines.push(...IOSCMD.runConfigOspf(dev));
   }
   lines.push(...IOSCMD.runConfigGlobal(dev));
   if (dev.dhcp && dev.dhcp.name) {
@@ -1900,7 +2673,7 @@ function ciscoShow(cli, words) {
     const connected = Object.entries(dev.ifaces || {}).filter(([,p]) => p.ip != null && p.up !== false)
       .map(([n,p]) => 'C    ' + M.ipStr(M.networkOf(p.ip,p.mask)) + '/' + p.mask + ' is directly connected, ' + n);
     const statics = (dev.routes || []).map(r => 'S    ' + (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' [1/0] via ' + M.ipStr(r.via));
-    const ospf = M.ospfLearned(cli.net, cli.cur).map(r => 'O    ' + M.ipStr(r.dest) + '/' + r.mask + ' [110/' + (r.hops || 1) + '] via ' + M.ipStr(r.via) + ', OSPF');
+    const ospf = M.ospfLearned(cli.net, cli.cur).map(r => 'O    ' + M.ipStr(r.dest) + '/' + r.mask + ' [110/' + r.metric + '] via ' + M.ipStr(r.via) + ', OSPF');
     const bgp = M.bgpLearned(cli.net, cli.cur).map(r => 'B    ' + M.ipStr(r.dest) + '/' + r.mask + ' [20/0] via ' + M.ipStr(r.via) + ', BGP');
     return ok('Codes: C - connected, S - static, O - OSPF, B - BGP\n' + (connected.concat(statics, ospf, bgp).join('\n') || '% No routes'));
   }
@@ -2908,15 +3681,19 @@ function runCiscoMode(cli, line) {
       if (dev.ospf && dev.ospf.processId === Number(words[3])) { delete dev.ospf; applyOspfNetworks(dev); return ok(''); }
       return err('% OSPF process not found');
     }
-    if (words[0] === 'ip' && words[1] === 'route' && words.length === 5) {
+    if (words[0] === 'ip' && words[1] === 'route' && (words.length === 5 || (words.length === 6 && /^\d+$/.test(words[5])))) {
       if (!['router','firewall'].includes(dev.kind)) return err('% Static routes can only be configured on routers/firewalls');
       const dest = parseIPv4(words[2]), prefix = ciscoMaskPrefix(words[3]), via = parseIPv4(words[4]);
       if (dest == null || prefix == null || via == null) return err('% Invalid static route address or mask');
+      const ad = words.length === 6 ? Number(words[5]) : null;
+      if (ad != null && (ad < 1 || ad > 255)) return err('% Administrative distance must be 1-255');
       const gwIf = M.directIface(dev,via);
       if (!gwIf || dev.ifaces[gwIf].up === false || Object.values(dev.ifaces).some(p=>p.ip===via)) return err('% Next hop must be another address on an active connected subnet');
       const network = M.networkOf(dest,prefix);
       dev.routes = dev.routes || [];
-      if (!dev.routes.some(r => r.dest === network && r.mask === prefix && r.via === via)) dev.routes.push({dest:network,mask:prefix,via});
+      const existing = dev.routes.find(r => r.dest === network && r.mask === prefix && r.via === via);
+      if (existing) { if (ad == null) delete existing.ad; else existing.ad = ad; }
+      else dev.routes.push(ad == null ? {dest:network,mask:prefix,via} : {dest:network,mask:prefix,via,ad});
       return ok('');
     }
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'route' && (words.length === 5 || words.length === 6)) {
@@ -2931,6 +3708,7 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'router-ospf') {
     dev.ospf = dev.ospf || { processId: cli.iosOspf, networks: [], passiveInterfaces: [] };
     dev.ospf.networks = dev.ospf.networks || []; dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces || [];
+    { const r = IOSCMD.routerOspf(ctx); if (r) return r; }
     if (words[0] === 'router-id' && words.length === 2) {
       const id = parseIPv4(words[1]); if (id == null || id === 0) return err('% Invalid OSPF router ID');
       dev.ospf.routerId = id; return ok('');
@@ -2947,15 +3725,7 @@ function runCiscoMode(cli, line) {
       dev.ospf.networks = dev.ospf.networks.filter(n => !(n.address === address && n.wildcard === wildcard && n.area === area));
       applyOspfNetworks(dev); return ok('');
     }
-    if (words[0] === 'passive-interface' && words.length === 2) {
-      const name = ciscoIface(dev, words[1]); if (!name) return err('% Invalid interface');
-      if (!dev.ospf.passiveInterfaces.includes(name)) dev.ospf.passiveInterfaces.push(name); return ok('');
-    }
-    if (words[0] === 'no' && words[1] === 'passive-interface' && words.length === 3) {
-      const name = ciscoIface(dev, words[2]); if (!name) return err('% Invalid interface');
-      dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces.filter(x => x !== name); return ok('');
-    }
-    return err('% Use router-id, network <address> <wildcard> area <area-id>, or passive-interface <interface>');
+    return err('% Use router-id, network, passive-interface, area, redistribute, default-information originate, auto-cost reference-bandwidth or distance');
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
@@ -3152,11 +3922,28 @@ const HELP_SECTIONS = [
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
   ]},
   { h: 'ROUTING', items: [
-    ['ip route <net> <mask> <next-hop>', 'Add a static route (0.0.0.0 0.0.0.0 for default)', ['router']],
+    ['ip route <net> <mask> <next-hop> [distance]', 'Add a static route; a distance above 110 makes it a floating backup', ['router']],
     ['router ospf <process-id>', 'Enter OSPF configuration', ['router']],
     ['network <net> <wildcard> area <id>', 'Enable OSPF on matching interfaces', ['router']],
     ['ip ospf <process-id> area <id>', 'Enable OSPF on this interface (interface mode)', ['router']],
-    ['router-id <id> / passive-interface <if>', 'Set the OSPF router ID or silence an interface', ['router']],
+    ['router-id <id> / passive-interface <if>|default', 'Set the OSPF router ID or silence interfaces', ['router']],
+    ['interface loopback <n>', 'Create a loopback interface (router ID, stable /32)', ['router']],
+    ['area <id> stub [no-summary]', 'Stub or totally stubby area (router ospf)', ['router']],
+    ['area <id> nssa [no-summary] [default-information-originate]', 'Not-so-stubby area (router ospf)', ['router']],
+    ['area <id> range <net> <mask> [not-advertise]', 'Summarise an area at the ABR (router ospf)', ['router']],
+    ['area <id> authentication [message-digest]', 'Require authentication in an area (router ospf)', ['router']],
+    ['area <id> default-cost <n>', 'Cost of the default route an ABR sends into a stub area', ['router']],
+    ['redistribute static|connected [subnets] [metric <n>] [metric-type 1|2]', 'Inject external routes into OSPF', ['router']],
+    ['default-information originate [always] [metric <n>] [metric-type 1|2]', 'Advertise a default route into OSPF', ['router']],
+    ['auto-cost reference-bandwidth <mbps>', 'Change the bandwidth OSPF costs are derived from', ['router']],
+    ['distance <1-255>', 'Change the OSPF administrative distance (router ospf)', ['router']],
+    ['ip ospf cost <n> / bandwidth <kbps>', 'Set an interface cost directly or through bandwidth', ['router']],
+    ['ip ospf network point-to-point|broadcast', 'Set the OSPF network type (interface mode)', ['router']],
+    ['ip ospf priority <0-255>', 'DR election priority; 0 never becomes DR (interface mode)', ['router']],
+    ['ip ospf hello-interval <s> / dead-interval <s>', 'OSPF timers; both sides must match (interface mode)', ['router']],
+    ['ip ospf authentication [message-digest|null]', 'Interface authentication type (interface mode)', ['router']],
+    ['ip ospf message-digest-key <id> md5 <key>', 'MD5 key; must match the neighbor (interface mode)', ['router']],
+    ['ip mtu <bytes> / ip ospf mtu-ignore', 'Interface MTU and the OSPF MTU check (interface mode)', ['router']],
     ['router bgp <asn>', 'Enter BGP configuration', ['router']],
     ['neighbor <ip> remote-as <asn>', 'Define a BGP peer', ['router']],
     ['network <net> mask <mask>', 'Advertise a prefix into BGP', ['router']],
@@ -3164,7 +3951,11 @@ const HELP_SECTIONS = [
     ['ip prefix-list <name> seq <n> permit|deny <net>/<len>', 'Define a prefix-list (ge/le optional)', ['router']],
     ['show ip route', 'Display the routing table', ['router']],
     ['show ip protocols', 'Review active routing protocols', ['router']],
-    ['show ip ospf neighbor', 'Check OSPF adjacencies', ['router']],
+    ['show ip ospf neighbor', 'Check OSPF adjacencies, states and DR/BDR roles', ['router']],
+    ['show ip ospf interface [brief] [<if>]', 'OSPF cost, network type, timers, DR and authentication per interface', ['router']],
+    ['show ip ospf', 'OSPF process: router ID, ABR/ASBR role, area types', ['router']],
+    ['show ip ospf database', 'Router, network, summary and external LSAs', ['router']],
+    ['show ip route ospf|static|connected', 'Routing table filtered by source', ['router']],
     ['show ip bgp / show ip bgp summary', 'Review BGP routes and peers', ['router']],
     ['show ip prefix-list', 'List prefix-list entries', ['router']],
     ['ip route', 'Display the routing table', ['host', 'server', 'firewall']],
@@ -3860,13 +4651,13 @@ function routeLabel(net, cur, r) {
 }
 const IOS_ONLY_MAN = ['access-list', 'spanning-tree', 'vlan', 'mac'];
 const IOS_MAN = {
-  ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>>   static route (0.0.0.0 0.0.0.0 for default)\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)',
-  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>\n  Verify with show ip protocols, show ip ospf neighbor, show ip bgp summary, show ip route.',
-  interface: 'interface <name> — configure a port, SVI or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
+  ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>> [distance]   static route; distance > 110 = floating backup\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)\n  ip ospf cost|priority|network|hello-interval|dead-interval|authentication|message-digest-key|mtu-ignore (interface)\n  ip mtu <bytes> (interface)',
+  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface <if>|default,\n                        area <id> stub|nssa|range|authentication|default-cost,\n                        redistribute static|connected, default-information originate,\n                        auto-cost reference-bandwidth <mbps>, distance <n>\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>\n  Verify with show ip protocols, show ip ospf [neighbor|interface|database], show ip bgp summary, show ip route.',
+  interface: 'interface <name> — configure a port, SVI, Loopback<n> or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
   crypto: 'crypto — VPN authentication (configure terminal).\n  crypto isakmp key <key> address <peer>     pre-shared key for a tunnel peer\n  crypto pki trustpoint <ca>                 define a CA (then enrollment terminal, exit)\n  crypto pki authenticate <ca>               trust that CA\'s certificate\n  Verify with show crypto isakmp sa and show crypto pki trustpoints.',
   ipv6: 'ipv6 — IPv6 on IOS.\n  ipv6 unicast-routing                       let the router forward IPv6\n  ipv6 address <addr>/<len>                  (interface mode)\n  ipv6 route <prefix>/<len> <next-hop>       static IPv6 route\n  Verify with show ipv6 interface brief and show ipv6 route.',
   'access-list': 'access-list — numbered ACLs (configure terminal).\n  access-list <1-99> permit|deny <net> <wildcard>|host <ip>|any        standard (sources; used by NAT)\n  access-list <100-199> permit|deny <proto> <src> <dst> [eq <port>]   extended\n  ip access-list extended <name> for named ACLs; apply with ip access-group <acl> in|out.',
-  show: 'show — IOS verification commands, e.g. show ip interface brief, show ip route, show ip protocols,\n  show ip ospf neighbor, show ip bgp summary, show ip nat translations, show ipv6 route,\n  show crypto isakmp sa, show vlan brief, show interfaces trunk, show spanning-tree, show running-config.',
+  show: 'show — IOS verification commands, e.g. show ip interface brief, show ip route, show ip protocols,\n  show ip ospf [neighbor|interface [brief]|database], show ip route ospf, show ip bgp summary, show ip nat translations, show ipv6 route,\n  show crypto isakmp sa, show vlan brief, show interfaces trunk, show spanning-tree, show running-config.',
   'spanning-tree': 'spanning-tree vlan <id> priority <0-61440, step 4096> — set the bridge priority (configure terminal).\n  The lowest bridge ID becomes root. Verify with show spanning-tree vlan <id>.',
   vlan: 'vlan <id> — create a VLAN (configure terminal), then name <text>.\n  Assign ports with interface <port>, switchport mode access, switchport access vlan <id>.'
 };
@@ -3947,6 +4738,8 @@ function evalCheck(net, s) {
     case 'resolves':       return C.resolves(net, s.dev, s.name, s.ip);
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
+    case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent });
+    case 'static_configured': return C.staticConfigured(net, s.dev, s.cidr, s.via, s.minAd);
     case 'hsrp_state':    return C.hsrpState(net, s.dev, s.iface, s.state);
     case 'vrrp_state':    return C.vrrpState(net, s.dev, s.iface, s.state);
     case 'etherchannel_up':return C.etherchannelUp(net, s.dev, s.group);
@@ -10215,7 +11008,7 @@ function renderAdvancedProtocolLab(kind) {
     title = 'OSPF · neighbor and route learning'; intro = 'Enable matching area 0 on the transit link, then advertise the branch LAN through the same OSPF process.';
     facts = '<div class="protocol-facts"><div><small>Router</small><b>r1 · 10.0.12.1</b></div><div><small>Adjacency</small><b>' + (neighbors.some(n => n.id === 'r2') ? 'FULL · r2' : 'No neighbor') + '</b></div><div><small>Learned prefix</small><b>' + (route ? '10.0.8.0/24 · OSPF' : 'Not learned') + '</b></div><div><small>End-to-end</small><b>' + (reach.ok ? 'HQ → branch reachable' : 'Not reachable') + '</b></div></div>';
     rows = [['r1 eth1','Area 0 enabled','Transit adjacency'],['r2 eth0','Area 0 enabled','Matching area forms the neighbor relationship'],['r2 eth1','Area 0 enabled','Branch LAN is included in advertisements']];
-    note = 'Observed from ospfNeighbors(), ospfLearned() and ping(). This teaching model uses a bounded single-area view; it does not simulate every OSPF packet or election.';
+    note = 'Observed from ospfNeighbors(), ospfLearned() and ping(). The model runs per-area SPF with costs, DR/BDR election, ABR summaries and externals; it does not simulate individual packets, LSA ageing or virtual links.';
     completed = !!(route && reach.ok && neighbors.some(n => n.id === 'r2'));
   } else if (kind === 'bgp') {
     const net = chapters.find(c => c.id === 'bgp-neighbor').build();

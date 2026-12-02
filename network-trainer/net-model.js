@@ -441,67 +441,33 @@ function deviceOwning(net, addr) {
 }
 
 
-/* ---------- OSPF (minimal: interface areas, neighbors, connected-route learning) ---------- */
-function ospfArea(dev, iface) {
-  const f = dev.ifaces[iface];
-  return f && f.ospf != null ? String(f.ospf) : null;
+/* ---------- OSPF: link-state model in net-ospf.js ---------- */
+const OSPF = require('./net-ospf').create({ l2Domain, networkOf, sameNet, directIface });
+function ospfNeighbors(net, devId) { return OSPF.neighbors(net, devId); }
+function ospfAdvertised(dev) { return OSPF.advertised(dev); }
+function ospfLearned(net, devId) { return OSPF.routes(net, devId); }
+// Administrative distance: connected 0, static 1 (or its configured distance),
+// eBGP 20, OSPF 110 (or `distance`), iBGP 200.
+function adminDistance(r) {
+  if (r.ad != null) return r.ad;
+  if (r.proto === 'ospf') return 110;
+  if (r.proto === 'bgp') return r.ibgp ? 200 : 20;
+  return 1;
 }
-function ospfPassive(dev, iface) {
-  return (dev.ospf && dev.ospf.passiveInterfaces || []).includes(iface);
-}
-function ospfNeighbors(net, devId) {
-  const dev = net.devices[devId]; if (!dev) return [];
-  const out = [];
-  for (const ifn in dev.ifaces) {
-    const area = ospfArea(dev, ifn), local = dev.ifaces[ifn];
-    if (area == null || local.up === false || local.ip == null || ospfPassive(dev, ifn)) continue;
-    for (const [nd, ni] of l2Domain(net, devId, ifn)) {
-      if (nd === devId) continue;
-      const peer = net.devices[nd], remote = peer.ifaces[ni];
-      if (peer.kind !== 'router' || ospfArea(peer, ni) !== area || remote.up === false || remote.ip == null || ospfPassive(peer, ni)) continue;
-      if (!sameNet(local.ip, remote.ip, local.mask) || local.mask !== remote.mask) continue;
-      out.push({ id: nd, iface: ni, area, ip: remote.ip, via: ifn, state: 'FULL' });
-    }
-  }
-  return out;
-}
-// Connected subnets enabled for OSPF are advertised, including passive LANs.
-function ospfAdvertised(dev) {
-  const ads = [];
-  for (const ifn in dev.ifaces) {
-    const f = dev.ifaces[ifn];
-    if (f.ospf == null || f.up === false || f.ip == null) continue;
-    ads.push({ dest: networkOf(f.ip, f.mask), mask: f.mask, area: String(f.ospf), iface: ifn });
-  }
-  return ads;
-}
-// Flood the single-area link-state view through adjacent routers. Routes retain
-// the first-hop neighbor as their next hop; no dynamic cost/DR election is modeled.
-function ospfLearned(net, devId) {
-  const learned = [], seen = new Set(), queue = [];
-  for (const n of ospfNeighbors(net, devId)) queue.push({ id: n.id, firstHop: n.ip, area: n.area, depth: 1 });
-  const visited = new Set([devId]);
-  while (queue.length) {
-    const item = queue.shift();
-    if (visited.has(item.id)) continue;
-    visited.add(item.id);
-    const peer = net.devices[item.id];
-    for (const ad of ospfAdvertised(peer)) {
-      if (ad.area !== item.area) continue;
-      const key = ad.dest + '/' + ad.mask;
-      if (seen.has(key) || Object.values(net.devices[devId].ifaces || {}).some(f => f.ip != null && f.up !== false && f.mask === ad.mask && networkOf(f.ip,f.mask) === ad.dest)) continue;
-      seen.add(key);
-      learned.push({ dest: ad.dest, mask: ad.mask, via: item.firstHop, proto: 'ospf', from: item.id, hops: item.depth });
-    }
-    for (const n of ospfNeighbors(net, item.id)) {
-      if (n.area === item.area && !visited.has(n.id)) queue.push({ id: n.id, firstHop: item.firstHop, area: item.area, depth: item.depth + 1 });
-    }
-  }
-  return learned;
-}
+// The routing table: for each prefix, only the routes with the lowest
+// administrative distance. A static route whose next hop is not on an active
+// connected subnet is withdrawn, so a floating static can take over.
 function allRoutes(net, devId) {
   const dev = net.devices[devId];
-  return (dev.routes || []).concat(ospfLearned(net, devId)).concat(bgpLearned(net, devId));
+  const cands = (dev.routes || []).filter(r => r.via == null || directIface(dev, r.via))
+    .concat(ospfLearned(net, devId), bgpLearned(net, devId));
+  const best = new Map();
+  for (const r of cands) {
+    const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k);
+    if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] });
+    else if (ad === cur.ad) cur.list.push(r);
+  }
+  return [...best.values()].flatMap(x => x.list);
 }
 
 
@@ -558,7 +524,7 @@ function bgpLearned(net, devId) {
     const peer = net.devices[s.peer];
     for (const route of bgpAdvertised(net, s.peer, sourceIpToward(net, devId, s.ip))) {
       if (!bgpPrefixListAllows(net.devices[devId], s.localNeighbor.inPrefixList, route.dest, route.mask)) continue;
-      learned.push({ dest: route.dest, mask: route.mask, via: s.ip, proto: 'bgp', from: s.peer, asPath: [peer.bgp.asn] });
+      learned.push({ dest: route.dest, mask: route.mask, via: s.ip, proto: 'bgp', from: s.peer, asPath: [peer.bgp.asn], ibgp: s.type === 'iBGP' });
     }
   }
   return learned;
@@ -880,8 +846,12 @@ function systemLog(net, devId) {
     else if (f.up === false) out.push({ severity: 3, facility: 'LINK', message: `%LINK-3-UPDOWN: Interface ${n}, changed state to down` });
   }
   const ospfOn = dev.ospf || Object.values(dev.ifaces || {}).some(f => f.ospf != null);
-  if (ospfOn && ospfNeighbors(net, devId).length === 0)
-    out.push({ severity: 5, facility: 'OSPF', message: `%OSPF-5-ADJCHG: no neighbor reached FULL state (check interface areas, subnet and link state)` });
+  if (ospfOn) {
+    const problems = OSPF.problems(net, devId);
+    for (const p of problems) out.push({ severity: 4, facility: 'OSPF', message: `OSPF adjacency problem on ${p.iface}${p.peer ? ' with ' + p.peer : ''}: ${p.reason}` });
+    if (!problems.length && ospfNeighbors(net, devId).length === 0)
+      out.push({ severity: 5, facility: 'OSPF', message: `%OSPF-5-ADJCHG: no neighbor reached FULL state (check interface areas, subnet and link state)` });
+  }
   const bgpNeighbors = (dev.bgp && dev.bgp.neighbors) || [];
   if (bgpNeighbors.length) {
     const upCount = bgpSessions(net, devId).filter(s => s.up).length;
@@ -1108,7 +1078,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

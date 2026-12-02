@@ -23,9 +23,13 @@ const targets = [
     // raises this by what it adds. The device-scope surfaces (+1.5 KiB gzip,
     // +0.7 KiB Brotli) add the per-OS side-panel vocabulary, the device-scoped
     // Command help dialog and the OS filter in the command library.
+    // CCNP batch 2 (+12.9 KiB gzip, +10.4 KiB Brotli) adds the OSPF link-state
+    // model (net-ospf.js: SPF costs, ABR/ASBR, stub/NSSA, DR election, adjacency
+    // checks), administrative-distance route selection, the OSPF IOS commands
+    // and show views, and five ENARSI OSPF/route-selection missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 248 * 1024 + 256,
-    brotliBudget: 196 * 1024
+    gzipBudget: 262 * 1024 + 256,
+    brotliBudget: 207 * 1024
   }
 ];
 

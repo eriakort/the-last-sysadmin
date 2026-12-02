@@ -590,7 +590,7 @@ test('IOS OSPF forms neighbors, floods multi-hop routes and forwards end to end'
   eq(M.ospfNeighbors(net,'r2').length,2,'R2 forms two adjacencies');
   eq(M.ospfNeighbors(net,'r3').length,1,'R3 forms one adjacency');
   eq(C.ospfRoute(net,'r1','10.3.3.0/24').ok,true,'R1 learns remote LAN over two hops');
-  has(r1.run('show ip route').out,'O    10.3.3.0/24','OSPF route appears in route table');
+  has(r1.run('show ip route').out,'O        10.3.3.0/24','OSPF route appears in route table');
   has(r1.run('show ip ospf neighbor').out,'2.2.2.2','neighbor router ID displayed');
   has(r1.run('show ip ospf interface brief').out,'eth0','passive LAN remains advertised');
   eq(C.reachable(net,'h1','h3').ok,true,'end-to-end traffic uses OSPF routes');
@@ -650,7 +650,7 @@ test('BGP prefix-lists filter advertisements and received routes per neighbor di
   eq(C.bgpRoute(net,'customer','192.0.2.0/24').ok,true,'permitted provider route received');
   has(edge.run('show ip bgp summary').out,'Established','summary reports session state');
   has(edge.run('show ip bgp advertised-routes 203.0.113.1').out,'198.51.100.0/24','advertised route view');
-  has(edge.run('show ip route').out,'B    192.0.2.0/24','BGP route in routing table');
+  has(edge.run('show ip route').out,'B        192.0.2.0/24','BGP route in routing table');
   edge.run('write memory');
   has(net.devices.customer.startupConfig,'ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24','prefix-list persisted');
   has(net.devices.customer.startupConfig,' neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out','neighbor policy persisted under router bgp');
