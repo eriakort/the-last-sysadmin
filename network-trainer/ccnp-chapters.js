@@ -3141,6 +3141,114 @@
           ['r1', 'flow monitor WAN'], ['r1', 'record APP'], ['r1', 'exporter NMS'], ['r1', 'exit'], ['r1', 'interface eth0'], ['r1', 'ip flow monitor WAN input'], ['r1', 'end'],
           ['r1', 'show flow monitor WAN cache format table']
         ]
+      },
+      {
+        id: 'ccnp-ent-mst-region',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        exams: ['350-401 ENCOR'],
+        title: 'Load-balance VLANs with one MST region',
+        story: 'Change: the campus moved from Rapid PVST+ to MST. The design maps VLAN 10 to instance 1, rooted at dsw1, and VLAN 20 to instance 2, rooted at dsw2, so each uplink carries one VLAN. Today the access switch asw is root for everything.',
+        objective: 'Make dsw1 the root of MST instance 1 and dsw2 the root of instance 2, and put all three switches in the same region (name CAMPUS, revision 1, instance 1 vlan 10, instance 2 vlan 20).',
+        ticket: {
+          id: 'CCNP-ENT-051',
+          from: 'Campus team',
+          priority: 'P3',
+          symptom: 'show spanning-tree vlan 20 on asw: the root bridge is asw.'
+        },
+        diagnose: {
+          q: 'Which MST setting, if it differs on one switch, makes it a separate region?',
+          options: [
+            'Any of the region name, the revision number or the VLAN-to-instance map',
+            'Only the bridge priority',
+            'The spanning-tree port cost'
+          ],
+          answer: 0,
+          because: 'Switches form one region only when name, revision and the full VLAN map match. Between regions only the CIST runs, so per-instance roots stop working.'
+        },
+        console: 'asw',
+        hints: [
+          '`show spanning-tree mst configuration` on each switch; compare name, revision and mapping.',
+          'On asw: `spanning-tree mst configuration`, `revision 1`, `exit` (changes apply when you leave the mode).',
+          '`spanning-tree mst 1 root primary` on dsw1, `spanning-tree mst 2 root primary` on dsw2.'
+        ],
+        build: () => {
+          const region = rev => ({ stp: { mode: 'mst' }, vlans: [1, 10, 20], mst: { name: 'CAMPUS', revision: rev, instances: { 1: [10], 2: [20] }, priorities: {} } });
+          const trunk = [{ n: 'p1', mode: 'trunk' }, { n: 'p2', mode: 'trunk' }];
+          return {
+            devices: { dsw1: SW('dsw1', trunk, region(1)), dsw2: SW('dsw2', trunk, region(1)), asw: SW('asw', trunk, region(2)) },
+            links: [L('dsw1', 'p1', 'dsw2', 'p1'), L('dsw2', 'p2', 'asw', 'p1'), L('asw', 'p2', 'dsw1', 'p2')]
+          };
+        },
+        success: [
+          { type: 'stp_root', dev: 'asw', vlan: 10, root: 'dsw1' },
+          { type: 'stp_root', dev: 'asw', vlan: 20, root: 'dsw2' }
+        ],
+        solution: [
+          ['dsw1', 'enable'], ['dsw1', 'configure terminal'], ['dsw1', 'spanning-tree mst 1 root primary'], ['dsw1', 'end'],
+          ['dsw2', 'enable'], ['dsw2', 'configure terminal'], ['dsw2', 'spanning-tree mst 2 root primary'], ['dsw2', 'end'],
+          ['asw', 'enable'], ['asw', 'configure terminal'], ['asw', 'spanning-tree mst configuration'], ['asw', 'revision 1'], ['asw', 'exit'], ['asw', 'end'],
+          ['asw', 'show spanning-tree mst 2']
+        ]
+      },
+      {
+        id: 'ccnp-ent-pim-sm-iptv',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        exams: ['350-401 ENCOR'],
+        title: 'Deliver an IPTV stream with PIM sparse mode',
+        story: 'Incident: the training channel 239.1.1.1 from the encoder enc no longer reaches the screens tv1 (behind r3) and tv2 (behind r2) after last night\'s change. PIM sparse mode runs with a static RP on r2 (Loopback0, 2.2.2.2).',
+        objective: 'Restore the stream to tv1 and tv2: every router must use the RP 2.2.2.2, and PIM must run on every interface the trees use.',
+        ticket: {
+          id: 'CCNP-ENT-052',
+          from: 'Facilities',
+          priority: 'P2',
+          symptom: 'show ip mroute 239.1.1.1 on r2 shows no (S,G) entry for the encoder.'
+        },
+        diagnose: {
+          q: 'Why must r1, the encoder\'s first-hop router, know the RP even though no receiver is behind it?',
+          options: [
+            'The first-hop router registers the source with the RP; without an RP it cannot announce the source to the shared tree',
+            'r1 is the RP',
+            'Only receivers\' routers need the RP in sparse mode'
+          ],
+          answer: 0,
+          because: 'In PIM-SM receivers join the shared tree toward the RP and sources are registered at the RP by their first-hop router; both sides must agree on the RP for the trees to meet.'
+        },
+        console: 'r3',
+        hints: [
+          '`show ip pim neighbor` and `show ip mroute` on each router; `show ip pim rp mapping` on r1.',
+          'r3 has no PIM neighbor toward r2: check `show ip pim interface`.',
+          'On r3: `interface eth0`, `ip pim sparse-mode`. On r1: `ip pim rp-address 2.2.2.2`.'
+        ],
+        build: () => {
+          const pimIf = (a, p, extra = {}) => iface(a, p, { pim: 'sparse', ...extra });
+          const mrt = (id, ifs, routes, extra = {}) => ({ ...R(id, 'router', ifs, routes), multicastRouting: true, ...extra });
+          return {
+            devices: {
+              enc: H('enc', '10.1.0.10', 24, '10.1.0.1'),
+              tv1: { ...H('tv1', '10.3.0.10', 24, '10.3.0.1'), mcastJoins: [{ group: '239.1.1.1' }] },
+              tv2: { ...H('tv2', '10.2.0.10', 24, '10.2.0.1'), mcastJoins: [{ group: '239.1.1.1' }] },
+              r1: mrt('r1', { eth0: pimIf('10.1.0.1', 24), eth1: pimIf('10.0.12.1', 30) }, [{ dest: 0, mask: 0, via: ip('10.0.12.2') }]),
+              r2: mrt('r2', { eth0: pimIf('10.0.12.2', 30), eth1: pimIf('10.0.23.1', 30), eth2: pimIf('10.2.0.1', 24), Loopback0: pimIf('2.2.2.2', 32, { kind: 'loopback' }) },
+                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.12.1') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('10.0.23.2') }], { pimRp: ip('2.2.2.2') }),
+              r3: mrt('r3', { eth0: iface('10.0.23.2', 30), eth1: pimIf('10.3.0.1', 24) }, [{ dest: 0, mask: 0, via: ip('10.0.23.1') }], { pimRp: ip('2.2.2.2') })
+            },
+            links: [L('enc', 'eth0', 'r1', 'eth0'), L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('tv1', 'eth0', 'r3', 'eth1'), L('tv2', 'eth0', 'r2', 'eth2')],
+            mcastSources: [{ dev: 'enc', group: '239.1.1.1' }]
+          };
+        },
+        success: [
+          { type: 'mcast_delivered', source: 'enc', group: '239.1.1.1', receiver: 'tv1' },
+          { type: 'mcast_delivered', source: 'enc', group: '239.1.1.1', receiver: 'tv2' }
+        ],
+        solution: [
+          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'interface eth0'], ['r3', 'ip pim sparse-mode'], ['r3', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip pim rp-address 2.2.2.2'], ['r1', 'end'],
+          ['r3', 'show ip mroute 239.1.1.1']
+        ]
       }
     ];
 
