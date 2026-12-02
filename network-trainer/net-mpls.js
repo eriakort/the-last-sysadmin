@@ -20,8 +20,10 @@
 //     and imports VPN routes whose route targets match its import list,
 //     including routes exported by another VRF on the same router
 //
+// PE-CE BGP: neighbors in address-family ipv4 vrf (see net-bgp.js); CE routes
+// enter VPNv4 with their AS path, and imported routes go back to the CEs.
 // Not modelled: label switching for plain IP traffic (it is forwarded the
-// same way with or without labels), PE-CE BGP, inter-AS VPN, RSVP-TE,
+// same way with or without labels), inter-AS VPN, RSVP-TE,
 // LDP authentication, label ranges, per-VRF label mode and EXP/TTL.
 'use strict';
 
@@ -145,7 +147,7 @@ function create(H) {
     for (const [v, af] of Object.entries(dev.bgp.vrfAf || {})) {
       const vrf = (dev.vrfs || {})[v];
       if (!vrf || !vrf.rd) continue;
-      const seen = new Set(), add = (dest, mask, origin, metric) => { const k = dest + '/' + mask; if (!seen.has(k)) { seen.add(k); out.push({ vrf: v, rd: vrf.rd, rts: rtList(vrf, 'export'), dest, mask, origin, metric: metric || 0 }); } };
+      const seen = new Set(), add = (dest, mask, origin, metric, asPath) => { const k = dest + '/' + mask; if (seen.has(k)) return null; seen.add(k); const x = { vrf: v, rd: vrf.rd, rts: rtList(vrf, 'export'), dest, mask, origin, metric: metric || 0, asPath: asPath || [] }; out.push(x); return x; };
       const conn = Object.entries(dev.ifaces).filter(([, p]) => p.vrf === v && p.ip != null && up(p)).map(([n, p]) => { const m = isLoop(n, p) ? 32 : p.mask; return { dest: networkOf(p.ip, m), mask: m }; });
       const statics = (dev.routes || []).filter(r => r.vrf === v && r.mask !== 0 && (r.track == null || H.trackUp(net, devId, r.track)));
       const ospf = dev.ospfVrf && dev.ospfVrf[v] ? H.vrfOspfRoutes(net, devId, v) : [];
@@ -153,6 +155,8 @@ function create(H) {
         const [a, l] = t.split('/'), dest = H.ip(a), mask = Number(l);
         if (conn.concat(statics, ospf).some(r => r.dest === dest && r.mask === mask)) add(dest, mask, 'i', 0);
       }
+      // Routes learned from CEs over BGP in this VRF are already BGP routes: they go to VPNv4 as they are.
+      if (H.bgpVrfRoutes) for (const r of H.bgpVrfRoutes(net, devId + '@' + v)) if (!r.ibgp) { const x = add(r.dest, r.mask, r.origin || 'i', r.metric, r.asPath); if (x) x.ceNextHop = r.nextHop; }
       const rd = af.redistribute || {};
       if (rd.connected) for (const c of conn) add(c.dest, c.mask, '?', 0);
       if (rd.static) for (const r of statics) add(r.dest, r.mask, '?', 0);
@@ -228,7 +232,7 @@ function create(H) {
   // Routes a VRF installs from VPNv4 (iBGP, distance 200).
   function vrfImports(net, devId, vrf) {
     return (state(net).imports.get(devId + '@' + vrf) || []).map(p => ({ dest: p.dest, mask: p.mask, proto: 'bgp', ibgp: true, ad: 200, metric: p.metric || 0,
-      via: p.nextHop, nextHop: p.nextHop, vpn: { pe: p.pe, vrf: p.vrf, label: p.label, nh: p.nextHop, local: p.src === 'local', rd: p.rd } }));
+      via: p.nextHop, nextHop: p.nextHop, asPath: p.asPath || [], origin: p.origin, vpn: { pe: p.pe, vrf: p.vrf, label: p.label, nh: p.nextHop, local: p.src === 'local', rd: p.rd } }));
   }
   // The VPNv4 table one PE holds (its exports plus what it received).
   function vpnTable(net, devId) {

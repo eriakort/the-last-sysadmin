@@ -3298,6 +3298,117 @@
           ['asw', 'enable'], ['asw', 'configure terminal'], ['asw', 'interface p1'], ['asw', 'no spanning-tree cost'], ['asw', 'spanning-tree vlan 20 cost 19'], ['asw', 'end'],
           ['asw', 'show spanning-tree vlan 20']
         ]
+      },
+      {
+        id: 'ccnp-ent-pece-as-override',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Run BGP to CEs that share one AS',
+        story: 'Migration: customer A\'s two sites, ce1 and ce2, now run eBGP to their PEs instead of static routes. Both sites use AS 65100. Site 2 sees site 1, but ce1 has no route to site 2.',
+        objective: 'Without changing the customer routers, make ce1 learn 172.16.2.0/24 over BGP so h1 reaches h2 across the MPLS core, while customer B stays separate.',
+        ticket: {
+          id: 'CCNP-ENT-054',
+          from: 'Provider Operations',
+          priority: 'P2',
+          symptom: 'show ip bgp on ce1 lists only 172.16.1.0/24.'
+        },
+        diagnose: {
+          q: 'pe1 advertises 172.16.2.0/24 to ce1 with AS path 65000 65100. Why does ce1 drop it?',
+          options: [
+            'eBGP loop prevention: ce1 sees its own AS 65100 in the path',
+            'The route has no next hop',
+            'ce1 only accepts routes from iBGP neighbors'
+          ],
+          answer: 0,
+          because: 'A router drops an eBGP route whose AS path already contains its own AS. On the PE, as-override replaces the customer AS with the provider AS; allowas-in on the CE is the customer-side alternative.'
+        },
+        console: 'pe1',
+        hints: [
+          '`show ip bgp vpnv4 vrf A` on pe1: the route is there; compare with pe2\'s `show running-config`.',
+          'pe2 already uses `neighbor 192.168.2.2 as-override` in `address-family ipv4 vrf A`.',
+          'On pe1: `router bgp 65000`, `address-family ipv4 vrf A`, `neighbor 192.168.1.2 as-override`.'
+        ],
+        build: () => {
+          const net = mplsLab();
+          const d = net.devices, nb = (a, as, over) => [{ ip: ip(a), remoteAs: as, ...(over ? { asOverride: true } : {}) }];
+          for (const [pe, n, over] of [['pe1', 1, false], ['pe2', 2, true]]) {
+            d[pe].routes = d[pe].routes.filter(r => !(r.vrf === 'A' && r.dest === ip('172.16.' + n + '.0')));
+            d[pe].bgp.vrfAf.A = { redistribute: { connected: {} }, neighbors: nb('192.168.' + n + '.2', 65100, over) };
+          }
+          for (const [ce, n] of [['ce1', 1], ['ce2', 2]]) Object.assign(d[ce], { routes: [], bgp: { asn: 65100, neighbors: nb('192.168.' + n + '.1', 65000), networks: ['172.16.' + n + '.0/24'], prefixLists: {} } });
+          return net;
+        },
+        success: [
+          { type: 'route_selected', dev: 'ce1', cidr: '172.16.2.0/24', proto: 'bgp' },
+          { type: 'reachable_via', a: 'h1', b: 'h2', via: 'p' },
+          { type: 'not_reachable', a: 'h1', b: 'hb' }
+        ],
+        solution: [
+          ['pe1', 'enable'], ['pe1', 'configure terminal'], ['pe1', 'router bgp 65000'], ['pe1', 'address-family ipv4 vrf A'], ['pe1', 'neighbor 192.168.1.2 as-override'], ['pe1', 'end'],
+          ['ce1', 'enable'], ['ce1', 'show ip bgp'], ['h1', 'ping h2']
+        ]
+      },
+      {
+        id: 'ccnp-ent-autorp-listener',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        exams: ['350-401 ENCOR'],
+        title: 'Make Auto-RP work in a sparse-mode network',
+        story: 'Change: the static RP was replaced with Auto-RP. r1 is now candidate RP and mapping agent (Loopback0, 1.1.1.1), and every interface runs PIM sparse mode. The encoder\'s channel 239.1.1.1 no longer reaches tv1 or tv2.',
+        objective: 'Get the Auto-RP announcements and discovery messages through the sparse-mode network so every router learns RP 1.1.1.1 and both screens receive the stream. Keep the interfaces in sparse mode.',
+        ticket: {
+          id: 'CCNP-ENT-055',
+          from: 'Facilities',
+          priority: 'P2',
+          symptom: 'show ip pim rp mapping on r3: no RP.'
+        },
+        diagnose: {
+          q: 'Why do routers in a pure sparse-mode network never learn the Auto-RP mapping?',
+          options: [
+            'Auto-RP uses groups 224.0.1.39 and 224.0.1.40, which are flooded in dense mode; without an RP, sparse interfaces will not forward them',
+            'Auto-RP needs a static RP for 224.0.1.40 on every router',
+            'Auto-RP only works with IGMPv3'
+          ],
+          answer: 0,
+          because: 'It is a chicken-and-egg problem: the RP is unknown until the messages arrive. ip pim autorp listener lets sparse interfaces flood the two Auto-RP groups in dense mode; sparse-dense-mode or BSR are the alternatives.'
+        },
+        console: 'r2',
+        hints: [
+          '`show ip pim autorp` and `show ip pim rp mapping` on r2 and r3.',
+          'Routers that must forward the Auto-RP groups over sparse interfaces need `ip pim autorp listener`.',
+          'Configure `ip pim autorp listener` on r1 and r2 (global configuration).'
+        ],
+        build: () => {
+          const pimIf = (a, p, extra = {}) => iface(a, p, { pim: 'sparse', ...extra });
+          const mrt = (id, ifs, routes, extra = {}) => ({ ...R(id, 'router', ifs, routes), multicastRouting: true, ...extra });
+          return {
+            devices: {
+              enc: H('enc', '10.1.0.10', 24, '10.1.0.1'),
+              tv1: { ...H('tv1', '10.3.0.10', 24, '10.3.0.1'), mcastJoins: [{ group: '239.1.1.1' }] },
+              tv2: { ...H('tv2', '10.2.0.10', 24, '10.2.0.1'), mcastJoins: [{ group: '239.1.1.1' }] },
+              r1: mrt('r1', { eth0: pimIf('10.1.0.1', 24), eth1: pimIf('10.0.12.1', 30), Loopback0: pimIf('1.1.1.1', 32, { kind: 'loopback' }) }, [{ dest: 0, mask: 0, via: ip('10.0.12.2') }],
+                { autoRpAnnounce: { iface: 'Loopback0', scope: 16 }, autoRpDiscovery: { iface: 'Loopback0', scope: 16 } }),
+              r2: mrt('r2', { eth0: pimIf('10.0.12.2', 30), eth1: pimIf('10.0.23.1', 30), eth2: pimIf('10.2.0.1', 24) },
+                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.12.1') }, { dest: ip('1.1.1.1'), mask: 32, via: ip('10.0.12.1') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('10.0.23.2') }]),
+              r3: mrt('r3', { eth0: pimIf('10.0.23.2', 30), eth1: pimIf('10.3.0.1', 24) }, [{ dest: 0, mask: 0, via: ip('10.0.23.1') }])
+            },
+            links: [L('enc', 'eth0', 'r1', 'eth0'), L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('tv1', 'eth0', 'r3', 'eth1'), L('tv2', 'eth0', 'r2', 'eth2')],
+            mcastSources: [{ dev: 'enc', group: '239.1.1.1' }]
+          };
+        },
+        success: [
+          { type: 'mcast_delivered', source: 'enc', group: '239.1.1.1', receiver: 'tv1' },
+          { type: 'mcast_delivered', source: 'enc', group: '239.1.1.1', receiver: 'tv2' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip pim autorp listener'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'ip pim autorp listener'], ['r2', 'end'],
+          ['r3', 'enable'], ['r3', 'show ip pim rp mapping']
+        ]
       }
     ];
 

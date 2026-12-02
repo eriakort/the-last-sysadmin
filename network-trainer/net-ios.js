@@ -442,6 +442,34 @@ function routerBgp(c) {
   }
   return err('% Use bgp router-id, bgp default local-preference, neighbor <ip> ..., network <net> mask <mask>, redistribute, aggregate-address');
 }
+function bgpNeighborLines(list, ind) {
+  const out = [];
+  for (const n of list) {
+    out.push(ind + 'neighbor ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs);
+    if (n.description) out.push(ind + 'neighbor ' + M.ipStr(n.ip) + ' description ' + n.description);
+    if (n.inPrefixList) out.push(ind + 'neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.inPrefixList + ' in');
+    if (n.outPrefixList) out.push(ind + 'neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.outPrefixList + ' out');
+    const nb = ind + 'neighbor ' + M.ipStr(n.ip);
+    if (n.password) out.push(nb + ' password ' + n.password);
+    if (n.ebgpMultihop) out.push(nb + ' ebgp-multihop ' + n.ebgpMultihop);
+    if (n.disableConnectedCheck) out.push(nb + ' disable-connected-check');
+    if (n.updateSource) out.push(nb + ' update-source ' + n.updateSource);
+    if (n.shutdown) out.push(nb + ' shutdown');
+    if (n.routeReflectorClient) out.push(nb + ' route-reflector-client');
+    if (n.nextHopSelf) out.push(nb + ' next-hop-self');
+    if (n.sendCommunity) out.push(nb + ' send-community' + (n.sendCommunity === 'standard' ? '' : ' ' + n.sendCommunity));
+    if (n.defaultOriginate) out.push(nb + ' default-originate');
+    if (n.softReconfig) out.push(nb + ' soft-reconfiguration inbound');
+    if (n.weight != null) out.push(nb + ' weight ' + n.weight);
+    if (n.inRouteMap) out.push(nb + ' route-map ' + n.inRouteMap + ' in');
+    if (n.outRouteMap) out.push(nb + ' route-map ' + n.outRouteMap + ' out');
+    if (n.inFilterList) out.push(nb + ' filter-list ' + n.inFilterList + ' in');
+    if (n.outFilterList) out.push(nb + ' filter-list ' + n.outFilterList + ' out');
+    if (n.asOverride) out.push(nb + ' as-override');
+    if (n.allowasIn) out.push(nb + ' allowas-in' + (n.allowasIn !== 3 ? ' ' + n.allowasIn : ''));
+  }
+  return out;
+}
 const rawWords = (c, neg) => c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);
 function bgpNeighborOption(c, n, neg, a) {
   const raw = rawWords(c, neg), flag = (key, len) => {
@@ -463,6 +491,12 @@ function bgpNeighborOption(c, n, neg, a) {
     case 'next-hop-self': return flag('nextHopSelf', 3) || err('% Use neighbor <ip> next-hop-self');
     case 'route-reflector-client': return flag('routeReflectorClient', 3) || err('% Use neighbor <ip> route-reflector-client');
     case 'default-originate': return flag('defaultOriginate', 3) || err('% Use neighbor <ip> default-originate');
+    case 'as-override': return c.vrfAf ? (flag('asOverride', 3) || err('% Use neighbor <ip> as-override')) : err('% as-override is configured under address-family ipv4 vrf on the PE');
+    case 'allowas-in': {
+      if (neg) { delete n.allowasIn; return ok(''); }
+      const k = a.length === 3 ? 3 : num(a[3], 1, 10); if (k == null || a.length > 4) return err('% Use neighbor <ip> allowas-in [<1-10>]');
+      n.allowasIn = k; return ok('');
+    }
     case 'send-community':
       if (a.length > 4 || (a[3] && !['standard', 'both', 'extended'].includes(a[3]))) return err('% Use neighbor <ip> send-community [standard | extended | both]');
       if (neg) delete n.sendCommunity; else n.sendCommunity = a[3] || 'standard';
@@ -1359,14 +1393,38 @@ function mcastGlobal(c) {
   if (a[0] === 'ip' && a[1] === 'multicast-routing' && (a.length === 2 || (a[2] === 'distributed' && a.length === 3))) { if (neg) delete dev.multicastRouting; else dev.multicastRouting = true; return ok(''); }
   if (a[0] !== 'ip' || a[1] !== 'pim') return undefined;
   if (a[2] === 'rp-address') {
-    if (neg) { delete dev.pimRp; return ok(''); }
-    const rp = v4(a[3]); if (rp == null) return err('% Use ip pim rp-address <address>');
-    if (a.length > 4 && a[4] !== 'override') return err('% Group-list ACLs on the RP are not simulated; one static RP serves all groups');
-    dev.pimRp = rp; return ok('');
+    if (neg) { delete dev.pimRp; delete dev.pimRpOverride; return ok(''); }
+    const rp = v4(a[3]); if (rp == null) return err('% Use ip pim rp-address <address> [override]');
+    if (a.length > 5 || (a.length === 5 && a[4] !== 'override')) return err('% Group-list ACLs on the RP are not simulated; use ip pim rp-address <address> [override]');
+    dev.pimRp = rp; if (a[4] === 'override') dev.pimRpOverride = true; else delete dev.pimRpOverride; return ok('');
   }
   if (a[2] === 'ssm') { if (neg) { delete dev.pimSsm; return ok(''); } if (a[3] !== 'default' || a.length !== 4) return err('% Simulated: ip pim ssm default (232.0.0.0/8)'); dev.pimSsm = true; return ok(''); }
   if (a[2] === 'spt-threshold') { if (neg) { delete dev.pimSptInfinity; return ok(''); } if (a[3] !== 'infinity' || a.length !== 4) return err('% Simulated: ip pim spt-threshold infinity (the default switches to the SPT at once)'); dev.pimSptInfinity = true; return ok(''); }
-  if (['bsr-candidate', 'rp-candidate', 'send-rp-announce', 'send-rp-discovery', 'autorp', 'bidir-enable'].includes(a[2])) return err('% ' + a[2] + ' is not simulated; use a static RP (ip pim rp-address)');
+  const ifArg = x => x && c.h.iface(dev, x);
+  if (a[2] === 'bsr-candidate') {
+    if (neg) { delete dev.pimBsr; return ok(''); }
+    const n = ifArg(a[3]), hash = a[4] != null ? num(a[4], 0, 32) : 0, pri = a[5] != null ? num(a[5], 0, 255) : 0;
+    if (!n || hash == null || pri == null || a.length > 6) return err('% Use ip pim bsr-candidate <interface> [hash-mask-length] [priority]');
+    dev.pimBsr = { iface: n, hash: a[4] != null ? hash : undefined, priority: pri }; return ok('');
+  }
+  if (a[2] === 'rp-candidate') {
+    if (neg) { delete dev.pimCrp; return ok(''); }
+    const n = ifArg(a[3]); let pri = 0;
+    if (!n) return err('% Use ip pim rp-candidate <interface> [priority <0-255>]');
+    if (a[4] === 'group-list') return err('% Group lists for candidate RPs are not simulated; the RP serves 224.0.0.0/4');
+    if (a[4] === 'priority') { pri = num(a[5], 0, 255); if (pri == null || a.length !== 6) return err('% Use ip pim rp-candidate <interface> [priority <0-255>]'); }
+    else if (a.length !== 4) return err('% Use ip pim rp-candidate <interface> [priority <0-255>]');
+    dev.pimCrp = { iface: n, priority: pri }; return ok('');
+  }
+  if (a[2] === 'send-rp-announce' || a[2] === 'send-rp-discovery') {
+    const key = a[2] === 'send-rp-announce' ? 'autoRpAnnounce' : 'autoRpDiscovery';
+    if (neg) { delete dev[key]; return ok(''); }
+    const hasIf = a[3] !== 'scope', n = hasIf ? ifArg(a[3]) : null, at = hasIf ? 4 : 3, scope = a[at] === 'scope' ? num(a[at + 1], 1, 255) : null;
+    if ((hasIf && !n) || scope == null || (a.length !== at + 2) || (key === 'autoRpAnnounce' && !hasIf)) return err('% Use ip pim ' + a[2] + (key === 'autoRpAnnounce' ? ' <interface>' : ' [<interface>]') + ' scope <1-255>');
+    dev[key] = { iface: n || Object.keys(dev.ifaces).find(x => dev.ifaces[x].ip != null && dev.ifaces[x].pim), scope }; return ok('');
+  }
+  if (a[2] === 'autorp' && a[3] === 'listener' && a.length === 4) { if (neg) delete dev.autoRpListener; else dev.autoRpListener = true; return ok(''); }
+  if (a[2] === 'bidir-enable') return err('% Bidirectional PIM is not simulated');
   return err('% Use ip pim rp-address <ip> | ssm default | spt-threshold infinity');
 }
 function mcastInterface(c, p, neg, a) {
@@ -1378,7 +1436,7 @@ function mcastInterface(c, p, neg, a) {
       p.pim = a[2] === 'sparse-mode' ? 'sparse' : 'dense';
       return ok(dev.multicastRouting ? '' : 'WARNING: "ip multicast-routing" is not configured,\n         IP Multicast packets will not be forwarded');
     }
-    if (a[2] === 'sparse-dense-mode') return err('% sparse-dense-mode needs Auto-RP, which is not simulated; use sparse-mode or dense-mode');
+    if (a[2] === 'sparse-dense-mode' && a.length === 3) { if (neg) delete p.pim; else p.pim = 'sparse-dense'; return ok(dev.multicastRouting || neg ? '' : 'WARNING: "ip multicast-routing" is not configured,\n         IP Multicast packets will not be forwarded'); }
     return err('% Simulated: ip pim sparse-mode | dense-mode (DR priority, timers and BFD are not)');
   }
   if (a[2] === 'version') { if (neg) { delete p.igmpVersion; return ok(''); } const v = num(a[3], 1, 3); if (v == null || v === 1 || a.length !== 4) return err('% Use ip igmp version 2 | 3'); p.igmpVersion = v; return ok(''); }
@@ -1396,7 +1454,12 @@ function mcastInterface(c, p, neg, a) {
 function runConfigMcastGlobal(dev) {
   const out = [];
   if (dev.multicastRouting) out.push('ip multicast-routing');
-  if (dev.pimRp != null) out.push('ip pim rp-address ' + M.ipStr(dev.pimRp));
+  if (dev.pimRp != null) out.push('ip pim rp-address ' + M.ipStr(dev.pimRp) + (dev.pimRpOverride ? ' override' : ''));
+  if (dev.pimBsr) out.push('ip pim bsr-candidate ' + dev.pimBsr.iface + (dev.pimBsr.hash != null || dev.pimBsr.priority ? ' ' + (dev.pimBsr.hash || 0) : '') + (dev.pimBsr.priority ? ' ' + dev.pimBsr.priority : ''));
+  if (dev.pimCrp) out.push('ip pim rp-candidate ' + dev.pimCrp.iface + (dev.pimCrp.priority ? ' priority ' + dev.pimCrp.priority : ''));
+  if (dev.autoRpAnnounce) out.push('ip pim send-rp-announce ' + dev.autoRpAnnounce.iface + ' scope ' + dev.autoRpAnnounce.scope);
+  if (dev.autoRpDiscovery) out.push('ip pim send-rp-discovery ' + dev.autoRpDiscovery.iface + ' scope ' + dev.autoRpDiscovery.scope);
+  if (dev.autoRpListener) out.push('ip pim autorp listener');
   if (dev.pimSsm) out.push('ip pim ssm default');
   if (dev.pimSptInfinity) out.push('ip pim spt-threshold infinity');
   return out;
@@ -1426,11 +1489,29 @@ function showMcast(net, devId, dev, q) {
   if (q === 'ip pim interface') {
     return ok('Address          Interface                Ver/   Nbr    DR\n                                          Mode   Count  \n' + Object.entries(dev.ifaces).filter(([n]) => MC.pimOn(dev, n) || (dev.ifaces[n].pim && dev.ifaces[n].ip != null)).map(([n, p]) => {
       const nb = MC.neighbors(net, devId).filter(x => x.iface === n), drIp = MC.isDr(net, devId, n) ? p.ip : (nb.find(x => x.dr) || {}).ip;
-      return M.ipStr(p.ip).padEnd(17) + n.padEnd(25) + ('v2/' + (p.pim === 'sparse' ? 'S' : 'D')).padEnd(7) + String(nb.length).padEnd(7) + (drIp != null ? M.ipStr(drIp) : '0.0.0.0'); }).join('\n'));
+      return M.ipStr(p.ip).padEnd(17) + n.padEnd(25) + ('v2/' + ({ sparse: 'S', dense: 'D', 'sparse-dense': 'SD' })[p.pim]).padEnd(7) + String(nb.length).padEnd(7) + (drIp != null ? M.ipStr(drIp) : '0.0.0.0'); }).join('\n'));
   }
   if (q === 'ip pim rp mapping' || q === 'ip pim rp') {
-    if (dev.pimRp == null) return ok('PIM Group-to-RP Mappings\n');
-    return ok('PIM Group-to-RP Mappings\n\nGroup(s): 224.0.0.0/4, Static\n    RP: ' + M.ipStr(dev.pimRp) + ' (?)' + (dev.pimSsm ? '\n\n(SSM range 232.0.0.0/8 uses no RP)' : ''));
+    const info = MC.rpInfo(net, devId), st = MC.rpStates(net), lines = ['PIM Group-to-RP Mappings'];
+    if (dev.autoRpDiscovery && st.auto && st.auto.ma === devId) lines.push('This system is an RP-mapping agent');
+    if (dev.pimCrp || dev.autoRpAnnounce) lines.push('This system is a candidate RP');
+    if (st.auto && st.auto.reached.has(devId) && st.auto.rp) lines.push('', 'Group(s) 224.0.0.0/4', '  RP ' + M.ipStr(st.auto.rp.ip) + ' (?), v2v1', '    Info source: ' + M.ipStr(st.auto.maIp) + ' (?), elected via Auto-RP');
+    if (st.bsr && st.bsr.reached.has(devId) && st.bsr.rp) lines.push('', 'Group(s) 224.0.0.0/4', '  RP ' + M.ipStr(st.bsr.rp.ip) + ' (?), v2', '    Info source: ' + M.ipStr(st.bsr.bsrIp) + ' (?), via bootstrap, priority ' + st.bsr.rp.priority);
+    if (dev.pimRp != null) lines.push('', 'Group(s): 224.0.0.0/4, Static' + (dev.pimRpOverride ? '-Override' : ''), '    RP: ' + M.ipStr(dev.pimRp) + ' (?)');
+    lines.push('', 'RP in use: ' + (info.rp != null ? M.ipStr(info.rp) + ' (' + info.source + ')' : info.reason || 'none'));
+    if (dev.pimSsm) lines.push('(SSM range 232.0.0.0/8 uses no RP)');
+    return ok(lines.join('\n'));
+  }
+  if (q === 'ip pim bsr-router' || q === 'ip pim bsr') {
+    const st = MC.rpStates(net).bsr;
+    if (!st || !st.reached.has(devId)) return ok('PIMv2 Bootstrap information\n  No BSR learned');
+    return ok('PIMv2 Bootstrap information\n' + (st.bsr === devId ? 'This system is the Bootstrap Router (BSR)\n' : '') + '  BSR address: ' + M.ipStr(st.bsrIp) + ' (?)\n  BSR Priority: ' + (net.devices[st.bsr].pimBsr.priority || 0) +
+      (dev.pimCrp ? '\n  Candidate RP: ' + M.ipStr(dev.ifaces[dev.pimCrp.iface].ip) + '(' + dev.pimCrp.iface + ')' + (st.crps.some(x => x.id === devId) ? '' : '  (not received by the BSR)') : '') + '\n(timers are not simulated)');
+  }
+  if (q === 'ip pim autorp') {
+    const st = MC.rpStates(net).auto;
+    return ok('AutoRP Information:\n  AutoRP is enabled.\n  RP Discovery packet MTU is 0.\n' + (st ? '  Mapping agent: ' + M.ipStr(st.maIp) + (st.reached.has(devId) ? ' (discovery received)' : ' (no discovery received: Auto-RP needs dense flooding; use sparse-dense-mode or ip pim autorp listener)') +
+      '\n  Candidate RPs heard by the mapping agent: ' + (st.heard.map(x => M.ipStr(x.ip)).join(', ') || 'none') : '  No mapping agent configured'));
   }
   if (q === 'ip igmp groups') {
     const rows = Object.keys(dev.ifaces).flatMap(n => MC.members(net, devId, n).map(m => M.ipStr(m.group).padEnd(16) + n.padEnd(19) + (m.local ? 'self (join-group)' : m.who) + (m.source != null ? '  source ' + M.ipStr(m.source) + (m.v3ok ? '' : '  (ignored: IGMPv2)') : '')));
@@ -1648,7 +1729,23 @@ function qosMode(c) {
         if (ch.classes.some(x => (x.actions || {}).child)) return err('% Only two levels of policy-map are simulated');
         A.child = name; return ok('');
       }
-      case 'random-detect': return err('% WRED (random-detect) is not simulated');
+      case 'random-detect': {
+        if (neg && a.length === 1) { delete A.wred; return ok(''); }
+        if (a.length === 1) { A.wred = { mode: 'precedence' }; return ok(''); }
+        if ((a[1] === 'dscp-based' || a[1] === 'precedence-based') && a.length === 2) { A.wred = Object.assign(A.wred || {}, { mode: a[1] === 'dscp-based' ? 'dscp' : 'precedence' }); return ok(''); }
+        if (a[1] === 'dscp' || a[1] === 'precedence') {
+          const key = a[1], v = key === 'dscp' ? Q.dscpValue(a[2]) : num(a[2], 0, 7);
+          if (!A.wred || A.wred.mode !== key) return err('% Configure random-detect ' + key + '-based first');
+          if (v == null) return err('% Invalid ' + key + ' value');
+          A.wred[key] = A.wred[key] || {};
+          if (neg) { delete A.wred[key][v]; return ok(''); }
+          const mn = num(a[3], 1, 4096), mx = num(a[4], 1, 4096), den = a[5] != null ? num(a[5], 1, 65535) : 10;
+          if (mn == null || mx == null || den == null || mn > mx || a.length > 6) return err('% Use random-detect ' + key + ' <value> <min-threshold> <max-threshold> [<mark-prob-denominator>]');
+          A.wred[key][v] = { min: mn, max: mx, den }; return ok('');
+        }
+        if (['ecn', 'exponential-weighting-constant'].includes(a[1])) return err('% random-detect ' + a[1] + ' is not simulated');
+        return err('% Use random-detect [dscp-based | precedence-based], or random-detect dscp|precedence <value> <min> <max> [<denominator>]');
+      }
       case 'queue-limit': return err('% Queue limits are not simulated');
     }
     return err('% Use set dscp, police, priority, bandwidth, shape average, fair-queue, service-policy, or exit');
@@ -1701,6 +1798,10 @@ function actionLines(A, ind) {
   if (A.bandwidth) out.push(ind + 'bandwidth ' + (A.bandwidth.kbps != null ? A.bandwidth.kbps : A.bandwidth.remaining != null ? 'remaining percent ' + A.bandwidth.remaining : 'percent ' + A.bandwidth.percent));
   if (A.shape) out.push(ind + 'shape average ' + A.shape.bps);
   if (A.fairQueue) out.push(ind + 'fair-queue');
+  if (A.wred) {
+    out.push(ind + 'random-detect' + (A.wred.mode === 'dscp' ? ' dscp-based' : ''));
+    for (const [k, t] of Object.entries(A.wred[A.wred.mode] || {})) out.push(ind + 'random-detect ' + A.wred.mode + ' ' + (A.wred.mode === 'dscp' ? Q.dscpName(Number(k)) : k) + ' ' + t.min + ' ' + t.max + ' ' + t.den);
+  }
   if (A.child) out.push(ind + 'service-policy ' + A.child);
   return out;
 }
@@ -1773,6 +1874,11 @@ function showQos(net, devId, dev, q, ifn) {
           if (A.bandwidth) lines.push(ind + '  Queueing', ind + '  bandwidth ' + (A.bandwidth.kbps != null ? A.bandwidth.kbps + ' (kbps)' : A.bandwidth.remaining != null ? 'remaining ' + A.bandwidth.remaining + '%' : A.bandwidth.percent + '%'));
           if (A.fairQueue) lines.push(ind + '  Queueing', ind + '  Flow Based Fair Queueing');
           if (A.shape) lines.push(ind + '  Queueing', ind + '  shape (average) cir ' + A.shape.bps);
+          if (A.wred) {
+            const w = stats.filter(s => s.iface === n && s.dir === dir && s.cls === x.name && s.policy === pmx.name && s.wred).reduce((acc, s) => { for (const [k, v] of Object.entries(s.wred)) { acc[k] = acc[k] || { tx: 0, drop: 0 }; acc[k].tx += v.tx; acc[k].drop += v.drop; } return acc; }, {});
+            lines.push(ind + '  Exp-weight-constant: 4 (1/16)', ind + '  ' + (A.wred.mode === 'dscp' ? 'dscp' : 'class') + '       Transmitted      Random drop      Minimum thresh');
+            for (const k of Object.keys(w).map(Number).sort((p2, q2) => p2 - q2)) lines.push(ind + '  ' + String(A.wred.mode === 'dscp' ? Q.dscpName(k) : k >> 3).padEnd(10) + (kbpsText(w[k].tx) + ' bps').padEnd(17) + (kbpsText(w[k].drop) + ' bps').padEnd(17) + Q.wredMin(A.wred, k));
+          }
           if (A.child && dev.policyMaps[A.child]) lines.push('', ind + '  Service-policy : ' + A.child, '', ...render(dev.policyMaps[A.child], level + 1));
           return lines.concat('');
         });
@@ -1954,7 +2060,15 @@ function bgpAfMode(c) {
     if (!neg) vaf.networks.push(text);
     return ok('');
   }
-  if (a[0] === 'neighbor') return err('% PE-CE BGP is not simulated; route to the CE with static routes or OSPF in the VRF');
+  if (a[0] === 'neighbor' && a[1]) {                     // PE-CE BGP: neighbors of the VRF's own BGP speaker
+    if (a[2] === 'activate' && a.length === 3) { const ipn = v4(a[1]); return (vaf.neighbors || []).some(x => x.ip === ipn) ? ok('') : err('% Specify remote-as or peer-group commands first'); }
+    if (['update-source', 'ebgp-multihop', 'route-reflector-client', 'next-hop-self'].includes(a[2])) return err('% neighbor ' + a[2] + ' is not simulated inside a VRF');
+    const proxy = { asn: cfg.asn, neighbors: vaf.neighbors || [], networks: [], prefixLists: cfg.prefixLists };
+    const pdev = Object.assign(Object.create(dev), { bgp: proxy });
+    const r = routerBgp(Object.assign({}, c, { dev: pdev, vrfAf: vrf }));
+    vaf.neighbors = proxy.neighbors;
+    return r;
+  }
   return err('% Use redistribute connected | static | ospf <pid>, network <net> mask <mask>, or exit-address-family');
 }
 function runConfigBgpAf(dev) {
@@ -1973,6 +2087,8 @@ function runConfigBgpAf(dev) {
   }
   for (const [v, af] of Object.entries(b.vrfAf || {})) {
     out.push(' !', ' address-family ipv4 vrf ' + v);
+    out.push(...bgpNeighborLines(af.neighbors || [], '  '));
+    for (const n of af.neighbors || []) out.push('  neighbor ' + M.ipStr(n.ip) + ' activate');
     for (const t of af.networks || []) { const n = cidr4(t); out.push('  network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
     for (const [src, o] of Object.entries(af.redistribute || {})) out.push('  redistribute ' + src + (o.pid != null ? ' ' + o.pid : ''));
     out.push(' exit-address-family');
@@ -2027,6 +2143,13 @@ function showMpls(net, devId, dev, q) {
   if (vp) {
     if (!dev.bgp || dev.bgp.asn == null) return ok('% BGP not active');
     const brid = M.ipStr(M.BGP.routerId(dev));
+    if (vp[3] && vp[2]) {                                 // CE neighbors of one VRF
+      const vname2 = Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === vp[2]);
+      if (!vname2) return err('% VRF ' + vp[2] + ' not configured');
+      const ss = M.BGP.sessions(net, devId + '@' + vname2), got = ip2 => M.BGP.table(net, devId + '@' + vname2).filter(p => p.fromIp === ip2).length;
+      return ok('BGP router identifier ' + brid + ', local AS number ' + dev.bgp.asn + '\nBGP table for VRF ' + vname2 + '\n\nNeighbor        V           AS  State/PfxRcd\n' +
+        ss.map(x => M.ipStr(x.ip).padEnd(16) + '4' + String(x.remoteAs).padStart(13) + '  ' + (x.up ? String(got(x.ip)) : x.reason)).join('\n'));
+    }
     if (vp[3]) {
       const ss = MP.vpnSessions(net, devId);
       return ok('BGP router identifier ' + brid + ', local AS number ' + dev.bgp.asn + '\n\nNeighbor        V           AS  State/PfxRcd\n' +
@@ -2039,7 +2162,7 @@ function showMpls(net, devId, dev, q) {
     // Imported routes are listed under the RD of the VRF that imports them.
     for (const [v, vr] of Object.entries(dev.vrfs || {})) {
       if (!vr.rd) continue;
-      const imp = MP.vrfImports(net, devId, v).map(r => ({ dest: r.dest, mask: r.mask, nextHop: r.nextHop, src: r.vpn.local ? 'local' : 'ibgp', imported: true, metric: r.metric }));
+      const imp = MP.vrfImports(net, devId, v).map(r => ({ dest: r.dest, mask: r.mask, nextHop: r.nextHop, src: r.vpn.local ? 'local' : 'ibgp', imported: true, metric: r.metric, asPath: r.asPath, origin: r.origin }));
       const own = (byRd.get(vr.rd) || []).filter(p => p.src === 'local' && p.vrf === v);
       byRd.set(vr.rd, own.concat(imp, (byRd.get(vr.rd) || []).filter(p => p.src !== 'local')).filter((p, i, l) => l.findIndex(x => x.dest === p.dest && x.mask === p.mask && x.src === p.src) === i));
     }
@@ -2048,7 +2171,8 @@ function showMpls(net, devId, dev, q) {
       if (vname && v !== vname) continue;
       rows.push('Route Distinguisher: ' + rd + (v ? ' (default for vrf ' + v + ')' : ''));
       for (const p of list.sort((x, y) => x.dest - y.dest || x.mask - y.mask))
-        rows.push(' *>' + (p.src === 'ibgp' ? 'i ' : '  ') + pfx(p.dest, p.mask).padEnd(17) + (p.nextHop != null && p.src !== 'local' ? M.ipStr(p.nextHop) : '0.0.0.0').padEnd(20) + String(p.metric || 0).padStart(6) + (p.src === 'ibgp' ? '    100' : '       ') + (p.src === 'local' ? '  32768 ?' : '      0 ?'));
+        rows.push(' *>' + (p.src === 'ibgp' ? 'i ' : '  ') + pfx(p.dest, p.mask).padEnd(17) + (p.nextHop != null && p.src !== 'local' ? M.ipStr(p.nextHop) : p.ceNextHop != null ? M.ipStr(p.ceNextHop) : '0.0.0.0').padEnd(20) + String(p.metric || 0).padStart(6) + (p.src === 'ibgp' ? '    100' : '       ') +
+          (p.src === 'local' && p.ceNextHop == null ? '  32768 ' : '      0 ') + ((p.asPath || []).length ? p.asPath.join(' ') + ' ' : '') + (p.origin === 'i' ? 'i' : '?'));
     }
     return ok('BGP table version is 1, local router ID is ' + brid + '\nStatus codes: * valid, > best, i - internal\nOrigin codes: i - IGP, e - EGP, ? - incomplete\n\n     Network          Next Hop            Metric LocPrf Weight Path\n' + rows.join('\n'));
   }
@@ -3010,28 +3134,7 @@ function runConfigGlobal(dev) {
     out.push('!', 'router bgp ' + dev.bgp.asn);
     if (dev.bgp.routerId != null) out.push(' bgp router-id ' + M.ipStr(dev.bgp.routerId));
     if (dev.bgp.noDefaultIpv4) out.push(' no bgp default ipv4-unicast');
-    for (const n of dev.bgp.neighbors || []) {
-      out.push(' neighbor ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs);
-      if (n.description) out.push(' neighbor ' + M.ipStr(n.ip) + ' description ' + n.description);
-      if (n.inPrefixList) out.push(' neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.inPrefixList + ' in');
-      if (n.outPrefixList) out.push(' neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.outPrefixList + ' out');
-      const nb = ' neighbor ' + M.ipStr(n.ip);
-      if (n.password) out.push(nb + ' password ' + n.password);
-      if (n.ebgpMultihop) out.push(nb + ' ebgp-multihop ' + n.ebgpMultihop);
-      if (n.disableConnectedCheck) out.push(nb + ' disable-connected-check');
-      if (n.updateSource) out.push(nb + ' update-source ' + n.updateSource);
-      if (n.shutdown) out.push(nb + ' shutdown');
-      if (n.routeReflectorClient) out.push(nb + ' route-reflector-client');
-      if (n.nextHopSelf) out.push(nb + ' next-hop-self');
-      if (n.sendCommunity) out.push(nb + ' send-community' + (n.sendCommunity === 'standard' ? '' : ' ' + n.sendCommunity));
-      if (n.defaultOriginate) out.push(nb + ' default-originate');
-      if (n.softReconfig) out.push(nb + ' soft-reconfiguration inbound');
-      if (n.weight != null) out.push(nb + ' weight ' + n.weight);
-      if (n.inRouteMap) out.push(nb + ' route-map ' + n.inRouteMap + ' in');
-      if (n.outRouteMap) out.push(nb + ' route-map ' + n.outRouteMap + ' out');
-      if (n.inFilterList) out.push(nb + ' filter-list ' + n.inFilterList + ' in');
-      if (n.outFilterList) out.push(nb + ' filter-list ' + n.outFilterList + ' out');
-    }
+    out.push(...bgpNeighborLines(dev.bgp.neighbors || [], ' '));
     if (dev.bgp.defaultLocalPref != null) out.push(' bgp default local-preference ' + dev.bgp.defaultLocalPref);
     for (const text of dev.bgp.networks || []) { const n = cidr4(text); if (n) out.push(' network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
     for (const ag of dev.bgp.aggregates || []) out.push(' aggregate-address ' + M.ipStr(ag.dest) + ' ' + prefixMask(ag.mask) + (ag.asSet ? ' as-set' : '') + (ag.summaryOnly ? ' summary-only' : ''));

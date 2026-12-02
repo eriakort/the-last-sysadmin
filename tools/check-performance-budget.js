@@ -73,9 +73,12 @@ const targets = [
     // CCNP batch 14 (+2.0 KiB gzip, +1.6 KiB Brotli) adds spanning-tree
     // path costs and port priority (802.1D election, speed-based short/long
     // costs, per-VLAN and per-MST costs) and one mission.
+    // CCNP batch 15 (+4.9 KiB gzip, +4.2 KiB Brotli) adds BGP between PE
+    // and CE inside VRFs (as-override, allowas-in), Auto-RP and BSR, WRED,
+    // and two missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 346 * 1024 + 256,
-    brotliBudget: 273 * 1024 + 512
+    gzipBudget: 351 * 1024 + 256,
+    brotliBudget: 277 * 1024 + 512
   }
 ];
 

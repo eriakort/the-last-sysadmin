@@ -14,6 +14,8 @@
 //     iBGP split horizon, route reflection (client / non-client rules,
 //     originator check), next-hop-self, well-known communities no-export and
 //     no-advertise, send-community, MED not passed between ASes
+//   - BGP inside a VRF (PE-CE): address-family ipv4 vrf neighbors, as-override
+//     on the PE, allowas-in on the CE
 //   - address families: no bgp default ipv4-unicast, neighbor activate under
 //     address-family ipv4 (VPNv4 lives in net-mpls.js)
 //   - policy: prefix-lists, route-maps (match prefix-list / as-path /
@@ -197,6 +199,9 @@ function create(H) {
       const r = igp.find(x => x.dest === dest && x.mask === mask);
       if (conn || r) add(basePath(dest, mask, { med: r && r.proto === 'ospf' ? r.metric || 0 : 0, network: true }));
     }
+    // A VRF speaker (pe@A) carries the VPNv4 routes its VRF imports, with their AS path.
+    if (cfg.vrfOf && !memo.base && H.vpnPaths && net.orig)
+      for (const v of H.vpnPaths(net.orig, cfg.vrfOf.dev, cfg.vrfOf.vrf)) add(basePath(v.dest, v.mask, { asPath: (v.asPath || []).slice(), origin: v.origin || '?', med: v.metric || 0, vpn: true }));
     const rd = cfg.redistribute || {};
     const redist = (list, opt) => {
       for (const c of list) {
@@ -233,8 +238,8 @@ function create(H) {
   }
 
   /* ---------- the fixpoint ---------- */
-  function compute(net) {
-    const memo = { igp: new Map(), sess: new Map() };
+  function compute(net, base) {
+    const memo = { igp: new Map(), sess: new Map(), base };
     const speakers = Object.keys(net.devices).filter(id => speaks(net.devices[id]));
     const origins = new Map(speakers.map(id => [id, originated(net, id, memo)]));
     let adjIn = new Map(speakers.map(id => [id, []]));
@@ -305,7 +310,8 @@ function create(H) {
             const adv = { dest: q.dest, mask: q.mask, origin: q.origin, communities: q.communities, atomic: q.atomic,
               med: q.med || 0 };
             if (toEbgp) {
-              adv.asPath = [scfg.asn, ...(q.prepend || []), ...q.asPath];
+              const own = n.asOverride ? q.asPath.map(x => x === pdev.bgp.asn ? scfg.asn : x) : q.asPath;   // neighbor as-override (PE toward CE)
+              adv.asPath = [scfg.asn, ...(q.prepend || []), ...own];
               adv.nextHop = s.localIp; adv.localPref = 100;
             } else {
               adv.asPath = (q.prepend || []).concat(q.asPath);
@@ -315,7 +321,7 @@ function create(H) {
             }
             sent.push(adv);
             // Receiver side.
-            if (toEbgp && asPathFlat(adv).includes(pdev.bgp.asn)) continue;
+            if (toEbgp && asPathFlat(adv).filter(x => x === pdev.bgp.asn).length > (pn.allowasIn || 0)) continue;     // AS-path loop check (allowas-in)
             if (!toEbgp && adv.originator === routerId(pdev)) continue;
             if (pn.inPrefixList && !prefixListAllows(pdev, pn.inPrefixList, adv.dest, adv.mask)) continue;
             if (pn.inFilterList && !asPathListAllows(pdev, pn.inFilterList, adv)) continue;
@@ -334,33 +340,41 @@ function create(H) {
     return { rib, advertised, sessions: memo.sess, memo };
   }
 
-  // One BGP computation per network state.
-  const cache = new WeakMap();
-  function state(net) {
-    const fp = H.fingerprint(net);
-    const hit = cache.get(net);
+  // One BGP computation per network state, over the VRF view of the network
+  // (each address-family ipv4 vrf is a speaker of its own, e.g. pe@A). The
+  // base state leaves out the VPNv4 routes a PE injects into its VRFs; the
+  // MPLS model reads it, which breaks the VPNv4 <-> VRF dependency loop.
+  const vn = net => (H.vrfNet ? H.vrfNet(net) : net);
+  const cache = new WeakMap(), computing = new Set();
+  function state(net, base) {
+    const V = vn(net), fp = H.fingerprint(V) + (base ? '|base' : '');
+    if (!base && computing.has(V)) return state(net, true);
+    const hit = (cache.get(V) || {})[base ? 'base' : 'full'];
     if (hit && hit.fp === fp) return hit.res;
-    const res = compute(net);
-    cache.set(net, { fp, res });
-    return res;
+    if (!base) computing.add(V);
+    try {
+      const res = compute(V, !!base);
+      const slot = cache.get(V) || {}; slot[base ? 'base' : 'full'] = { fp, res }; cache.set(V, slot);
+      return res;
+    } finally { if (!base) computing.delete(V); }
   }
 
-  function sessionsOf(net, devId) {
-    const st = state(net);
-    if (!st.sessions.has(devId)) sessions(net, devId, st.memo);
+  function sessionsOf(net, devId, base) {
+    const st = state(net, base), V = vn(net);
+    if (!st.sessions.has(devId)) sessions(V, devId, st.memo);
     return st.sessions.get(devId) || [];
   }
   // Routes BGP installs into the routing table (best non-local paths).
-  function routes(net, devId) {
-    const st = state(net), r = st.rib.get(devId);
+  function routes(net, devId, base) {
+    const st = state(net, base), r = st.rib.get(devId), V = vn(net);
     if (!r) return [];
     const out = [];
     for (const p of r.best.values()) {
       if (p.src === 'local') continue;
-      const lk = igpLookup(net, devId, p.nextHop, st.memo);
+      const lk = igpLookup(V, devId, p.nextHop, st.memo);
       if (!lk) continue;
       out.push({ dest: p.dest, mask: p.mask, via: lk.nh != null ? lk.nh : p.nextHop, iface: lk.iface, nextHop: p.nextHop, proto: 'bgp',
-        ibgp: p.src === 'ibgp', from: p.from, asPath: asPathFlat(p), metric: p.med || 0 });
+        ibgp: p.src === 'ibgp', from: p.from, asPath: asPathFlat(p), metric: p.med || 0, origin: p.origin });
     }
     return out;
   }
@@ -381,8 +395,10 @@ function create(H) {
   }
   // eBGP-learned best routes, for redistribution into OSPF.
   function ebgpRoutes(net, devId) { return routes(net, devId).filter(r => !r.ibgp); }
+  const routesBase = (net, devId) => routes(net, devId, true);
+  const sessionsBase = (net, devId) => sessionsOf(net, devId, true);
 
-  return { routes, table, sessions: sessionsOf, advertisedTo, receivedFrom, ebgpRoutes, routerId, asPathText, applyRouteMap, ciscoRegex };
+  return { routes, routesBase, sessionsBase, table, sessions: sessionsOf, advertisedTo, receivedFrom, ebgpRoutes, routerId, asPathText, applyRouteMap, ciscoRegex };
 }
 
 module.exports = { create };

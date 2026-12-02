@@ -745,7 +745,7 @@ function vrfNet(net) {
   if (hit && hit.fp === fp) return hit.net;
   const devices = {}, owner = new Map();
   for (const [id, d] of Object.entries(net.devices)) {
-    devices[id] = d;
+    devices[id] = hasVrfs(d) ? globalView(d) : d;          // the router itself keeps only its global interfaces
     if (!hasVrfs(d)) continue;
     for (const v of new Set(Object.values(d.ifaces).map(p => p.vrf).filter(Boolean))) {
       const vid = id + '@' + v, proc = (d.ospfVrf || {})[v], ifaces = {};
@@ -755,7 +755,11 @@ function vrfNet(net) {
         ifaces[n] = Object.assign({}, p, { vrf: undefined, ospf: area != null ? area : undefined });
         owner.set(id + '|' + n, vid);
       }
-      devices[vid] = Object.assign({}, d, { id: vid, ifaces, ospf: proc, routes: (d.routes || []).filter(r => r.vrf === v).map(r => Object.assign({}, r, { vrf: undefined })), eigrp: undefined, bgp: undefined, ospfVrf: undefined });
+      // BGP inside the VRF (address-family ipv4 vrf): its own speaker with the router's AS and router ID.
+      const vaf = d.bgp && d.bgp.asn != null && (d.bgp.vrfAf || {})[v];
+      const vbgp = vaf ? { asn: d.bgp.asn, routerId: d.bgp.routerId != null ? d.bgp.routerId : BGP.routerId(globalView(d)), neighbors: vaf.neighbors || [], networks: vaf.networks || [],
+        redistribute: vaf.redistribute || {}, prefixLists: d.bgp.prefixLists, vrfOf: { dev: id, vrf: v } } : undefined;
+      devices[vid] = Object.assign({}, d, { id: vid, ifaces, ospf: proc, routes: (d.routes || []).filter(r => r.vrf === v).map(r => Object.assign({}, r, { vrf: undefined })), eigrp: undefined, bgp: vbgp, ospfVrf: undefined });
     }
   }
   const at = e => [owner.get(e[0] + '|' + e[1]) || e[0], e[1]];
@@ -778,7 +782,8 @@ const globalView = dev => hasVrfs(dev) ? vrfView(dev, null) : dev;
 function vrfRoutes(net, devId, vrf) {
   const dev = net.devices[devId];
   const cands = (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
-    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : [], MPLS.vrfImports(net, devId, vrf));
+    .concat(dev.ospfVrf && dev.ospfVrf[vrf] ? OSPF_CORE.routes(vrfNet(net), devId + '@' + vrf) : [], MPLS.vrfImports(net, devId, vrf),
+      dev.bgp && (dev.bgp.vrfAf || {})[vrf] ? BGP.routes(net, devId + '@' + vrf).map(r => Object.assign({}, r, { ad: 20 })) : []);
   const best = new Map();
   for (const r of cands) { const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k); if (!cur || ad < cur.ad) best.set(k, { ad, list: [r] }); else if (ad === cur.ad) cur.list.push(r); }
   return [...best.values()].flatMap(x => x.list);
@@ -859,7 +864,8 @@ function netFingerprint(net) {
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
-const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
+const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
+  vpnPaths: (n, id, v) => MPLS.vrfImports(n, id, v) });
 // Redistribute bgp into a VRF's OSPF process takes the VRF's VPNv4 routes.
 OSPF_CORE.setBgpSource((net, devId) => {
   const at = String(devId).indexOf('@');
@@ -868,7 +874,7 @@ OSPF_CORE.setBgpSource((net, devId) => {
 });
 const MPLS = require('./net-mpls').create({ networkOf, sameNet, l2Domain, ownsIp, directIface, ip, ipStr, fingerprint: netFingerprint,
   globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a), allRoutes: (n, id) => allRoutes(n, id),
-  trackUp: (n, id, t) => trackUp(n, id, t), bgpSessions: (n, id) => BGP.sessions(n, id), bgpRouterId: d => BGP.routerId(d),
+  trackUp: (n, id, t) => trackUp(n, id, t), bgpSessions: (n, id) => BGP.sessionsBase(n, id), bgpRouterId: d => BGP.routerId(d), bgpVrfRoutes: (n, id) => BGP.routesBase(n, id),
   vrfOspfRoutes: (n, id, v) => OSPF_CORE.routes(vrfNet(n), id + '@' + v, { noBgp: true }) });
 function bgpPrefixListAllows(dev, name, dest, mask) {
   if (!name) return true;
@@ -1373,7 +1379,7 @@ function routeLookup6(dev, dst) { const d = ip6(dst); let best = null; for (cons
 // IPv6 routing table: static routes plus OSPFv3 and EIGRP for IPv6, the lowest
 // administrative distance winning for each prefix.
 const V6R = require('./net-ipv6-routing').create({ l2Domain, ip6, ip6Str, networkOf6, stableMac, fingerprint: netFingerprint });
-const MCAST = require('./net-mcast').create({ ip, ipStr, l2Domain, ownsIp, directIface, sameNet, networkOf, globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a),
+const MCAST = require('./net-mcast').create({ ip, ipStr, fingerprint: netFingerprint, l2Domain, ownsIp, directIface, sameNet, networkOf, globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a),
   deviceOwning: (n, a) => deviceOwning(n, a), ping: (n, d, dst, b) => ping(n, d, dst, b),
   primaryIp: (n, id) => { const d = n.devices[id]; const f = d && Object.values(d.ifaces || {}).find(x => x.ip != null && x.up !== false && x.kind !== 'loopback'); return f ? f.ip : null; } });
 const QOS = require('./net-qos').create({ ipStr, fingerprint: netFingerprint, forward: (n, d, pkt, o) => forward(n, d, pkt, o), faceToward: (n, a, b) => faceToward(n, a, b),
