@@ -73,7 +73,7 @@ const chapters = [
     ticket: { id: 'INC-1075', from: 'Site lead · Branch office', priority: 'P1', symptom: "We just stood up the new branch and nobody at HQ can reach us, or us them. The point-to-point link to HQ is up — I can ping the HQ router — but traffic to the HQ workstations goes nowhere." },
     diagnose: { q: 'From r1, `ping h3` fails with "no route to 10.0.3.0". The link to r2 is up and r2 already knows the way back. What\'s the gap?', options: ['r1 has no route to the branch network 10.0.3.0/24', 'the branch host h3 has the wrong gateway', 'the link between the routers is down'], answer: 0, because: 'Routing is per-direction. r2 knows how to reach HQ, but r1 was never told that 10.0.3.0/24 lives via r2. Add that static route on r1.' },
     console: 'r1',
-    hints: ['r1 can reach r2 directly over 10.0.12.0/30; r2\'s address there is 10.0.12.2.', 'r1 needs to know that 10.0.3.0/24 is reachable via r2.', 'Run `ip route add 10.0.3.0/24 via 10.0.12.2`.'],
+    hints: ["r1 can reach r2 directly over 10.0.12.0/30; r2's address there is 10.0.12.2.", "r1 needs to know that 10.0.3.0/24 is reachable via r2.", "In configure terminal, run `ip route 10.0.3.0 255.255.255.0 10.0.12.2`."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), h3: H('h3', '10.0.3.10', 24, '10.0.3.1'),
@@ -84,7 +84,12 @@ const chapters = [
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('h3', 'eth0', 'sw3', 'p1'), L('r2', 'eth1', 'sw3', 'p2')]
     }),
     success: [{ type: 'route_exists', dev: 'r1', cidr: '10.0.3.0/24' }, { type: 'reachable', a: 'h1', b: 'h3' }],
-    solution: [['r1', 'ip route add 10.0.3.0/24 via 10.0.12.2']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ip route 10.0.3.0 255.255.255.0 10.0.12.2"],
+      ['r1', "end"]
+    ]
   },
 
   { id: 'lock-the-door', chapter: 'Firewalls',
@@ -183,7 +188,7 @@ const chapters = [
     ticket: { id: 'INC-1121', from: 'Network ops · change follow-up', priority: 'P2', symptom: "After the r2 cutover, neither branch network (10.0.3.0/24 and 10.0.4.0/24) is reachable from HQ. The r2 side came up fine and can reach HQ; it's the HQ core r1 that can't find either branch." },
     diagnose: { q: 'From r1, `ping h3` and `ping h4` both fail with "no route". r2 reaches both branches and knows the way back to HQ. What does r1 need?', options: ['a static route to each branch network — two routes, both via r2', 'a single default route is enough for both', 'a new gateway on each branch host'], answer: 0, because: 'Each branch is its own /24 and neither is directly connected to r1. r1 needs an explicit route per branch network, both pointing at r2 across the link.' },
     console: 'r1',
-    hints: ['r1 reaches r2 directly over 10.0.12.0/30; r2 is 10.0.12.2.', 'You need TWO routes on r1 — one per branch network — both via 10.0.12.2.', 'Run `ip route add 10.0.3.0/24 via 10.0.12.2` and `ip route add 10.0.4.0/24 via 10.0.12.2`.'],
+    hints: ["r1 reaches r2 directly over 10.0.12.0/30; r2 is 10.0.12.2.", "You need TWO routes on r1 — one per branch network — both via 10.0.12.2.", "In configure terminal: `ip route 10.0.3.0 255.255.255.0 10.0.12.2` and `ip route 10.0.4.0 255.255.255.0 10.0.12.2`."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), h3: H('h3', '10.0.3.10', 24, '10.0.3.1'), h4: H('h4', '10.0.4.10', 24, '10.0.4.1'),
@@ -198,7 +203,13 @@ const chapters = [
       { type: 'route_exists', dev: 'r1', cidr: '10.0.3.0/24' }, { type: 'route_exists', dev: 'r1', cidr: '10.0.4.0/24' },
       { type: 'reachable', a: 'h1', b: 'h3' }, { type: 'reachable', a: 'h1', b: 'h4' }
     ],
-    solution: [['r1', 'ip route add 10.0.3.0/24 via 10.0.12.2'], ['r1', 'ip route add 10.0.4.0/24 via 10.0.12.2']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ip route 10.0.3.0 255.255.255.0 10.0.12.2"],
+      ['r1', "ip route 10.0.4.0 255.255.255.0 10.0.12.2"],
+      ['r1', "end"]
+    ]
   },
 
   { id: 'stop-the-pivot', chapter: 'Network security',
@@ -423,7 +434,7 @@ const chapters = [
     ticket: { id: 'INC-2228', from: 'Site lead · Site B', priority: 'P1', symptom: "HQ can ping our router, but nobody can reach the new workstations. The link between the routers is up." },
     diagnose: { q: 'From HQ, ping to r2 (10.0.12.2) works, ping to a host in 10.0.8.0/24 fails at r1. What is missing?', options: ['r1 has no route for 10.0.8.0/24', 'the new site has no switch', 'HQ hosts have no IP'], answer: 0, because: 'Reaching the far router proves the link. r1 simply does not know where 10.0.8.0/24 lives.' },
     console: 'r1',
-    hints: ['`ip route` on r1 — is 10.0.8.0/24 listed?', 'The next hop is r2 at 10.0.12.2.', 'Run `ip route add 10.0.8.0/24 via 10.0.12.2`.'],
+    hints: ["`show ip route` on r1 — is 10.0.8.0/24 listed?", "The next hop is r2 at 10.0.12.2.", "In configure terminal, run `ip route 10.0.8.0 255.255.255.0 10.0.12.2`."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -436,7 +447,12 @@ const chapters = [
       links: [L('hq', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('site', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
     }),
     success: [{ type: 'route_exists', dev: 'r1', cidr: '10.0.8.0/24' }, { type: 'reachable', a: 'hq', b: 'site' }],
-    solution: [['r1', 'ip route add 10.0.8.0/24 via 10.0.12.2']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ip route 10.0.8.0 255.255.255.0 10.0.12.2"],
+      ['r1', "end"]
+    ]
   },
 
   { id: 'review-exposed', chapter: 'Design review',
@@ -513,7 +529,7 @@ const chapters = [
     ticket: { id: 'INC-2301', from: 'NOC · link alarm', priority: 'P1', symptom: "Primary circuit to the branch is dark. Users at HQ can't reach 10.0.8.10. The backup router is up — we just aren't using it." },
     diagnose: { q: 'Ping from HQ to the branch fails, and the direct link r1–r2 is down. The backup router r3 is reachable. What has to change?', options: ['r1 needs a route for the branch via the backup next hop', 'the branch server lost its IP', 'HQ has no address'], answer: 0, because: 'The primary next hop is dead. A second path exists; r1 must be told to use it.' },
     console: 'r1',
-    hints: ['The r1–r2 link is down. Do not try to bring it up.', '`ip route` on r1 — is there a path via 10.0.13.2?', 'Run `ip route add 10.0.8.0/24 via 10.0.13.2`.'],
+    hints: ["The r1–r2 link is down. Do not try to bring it up.", "`show ip route` on r1 — is there a path via 10.0.13.2?", "In configure terminal, run `ip route 10.0.8.0 255.255.255.0 10.0.13.2`."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -535,7 +551,12 @@ const chapters = [
       ]
     }),
     success: [{ type: 'reachable', a: 'hq', b: 'br' }],
-    solution: [['r1', 'ip route add 10.0.8.0/24 via 10.0.13.2']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ip route 10.0.8.0 255.255.255.0 10.0.13.2"],
+      ['r1', "end"]
+    ]
   }
 ,
 
@@ -544,9 +565,9 @@ const chapters = [
     story: 'r1 and r2 share the 10.0.12.0/24 link, but neither is running OSPF. HQ cannot reach the branch at 10.0.8.10 because r1 has no route for it. Enable OSPF so they become neighbors and the branch network is learned.',
     objective: 'Enable OSPF area 0 on the shared link (and on r2 toward the branch) so r1 learns 10.0.8.0/24 and HQ can reach br.',
     ticket: { id: 'INC-2401', from: 'NOC', priority: 'P2', symptom: "The new branch router is cabled and addressed, but HQ still can't reach 10.0.8.10. Nobody added a static route — this was supposed to come up with OSPF." },
-    diagnose: { q: '`ospf neighbor` on r1 shows nothing, and there is no static route to 10.0.8.0/24. What is missing?', options: ['OSPF is not enabled on the shared interfaces, so no adjacency and no learned route', 'the branch server is down', 'HQ has the wrong IP'], answer: 0, because: 'The link and addresses are fine. Without OSPF on both ends of the link, there is no neighbor and nothing is advertised.' },
+    diagnose: { q: '`show ip ospf neighbor` on r1 shows nothing, and there is no static route to 10.0.8.0/24. What is missing?', options: ['OSPF is not enabled on the shared interfaces, so no adjacency and no learned route', 'the branch server is down', 'HQ has the wrong IP'], answer: 0, because: 'The link and addresses are fine. Without OSPF on both ends of the link, there is no neighbor and nothing is advertised.' },
     console: 'r1',
-    hints: ['`ospf neighbor` — empty means no adjacency.', 'Enable OSPF on r1 eth1 and on r2 eth0 (the shared link), area 0.', 'Also enable it on r2 eth1 so 10.0.8.0/24 is advertised. Then check `ospf neighbor`.'],
+    hints: ["`show ip ospf neighbor` — empty means no adjacency.", "On r1 eth1 and r2 eth0 (the shared link), enter the interface and run `ip ospf 1 area 0`.", "Also enable it on r2 eth1 so 10.0.8.0/24 is advertised, and on r1 eth0 so the HQ LAN is advertised back. Then check `show ip ospf neighbor`."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -563,7 +584,26 @@ const chapters = [
       { type: 'ospf_route', dev: 'r1', cidr: '10.0.8.0/24' },
       { type: 'reachable', a: 'hq', b: 'br' }
     ],
-    solution: [['r1', 'ospf eth1 area 0'], ['r2', 'ospf eth0 area 0'], ['r2', 'ospf eth1 area 0'], ['r1', 'ospf eth0 area 0']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface eth1"],
+      ['r1', "ip ospf 1 area 0"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "interface eth0"],
+      ['r2', "ip ospf 1 area 0"],
+      ['r2', "interface eth1"],
+      ['r2', "ip ospf 1 area 0"],
+      ['r2', "end"],
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface eth0"],
+      ['r1', "ip ospf 1 area 0"],
+      ['r1', "end"],
+      ['r1', "show ip ospf neighbor"]
+    ]
   }
 ,
 
@@ -572,9 +612,9 @@ const chapters = [
     story: 'The branch is a separate autonomous system. r1 (AS 65001) and r2 (AS 65002) can already ping each other over 10.0.12.0/24, but no BGP session exists, so HQ cannot reach 10.0.8.10.',
     objective: 'Configure BGP on both routers, advertise the branch network, and get the session to Established so HQ can reach br.',
     ticket: { id: 'INC-2501', from: 'NOC · peering', priority: 'P2', symptom: "The branch circuit is up — I can ping their router — but none of their networks show up here. BGP was never turned on." },
-    diagnose: { q: 'r1 can ping r2, but `bgp summary` shows no neighbors. What is missing?', options: ['a BGP session: ASN, a neighbor statement on both sides, and a network advertisement', 'the physical link', 'HQ has the wrong IP'], answer: 0, because: 'Reachability of the peer is necessary but not sufficient. BGP needs an ASN, a mutual neighbor, and something to advertise.' },
+    diagnose: { q: 'r1 can ping r2, but `show ip bgp summary` shows no neighbors. What is missing?', options: ['a BGP session: ASN, a neighbor statement on both sides, and a network advertisement', 'the physical link', 'HQ has the wrong IP'], answer: 0, because: 'Reachability of the peer is necessary but not sufficient. BGP needs an ASN, a mutual neighbor, and something to advertise.' },
     console: 'r1',
-    hints: ['`bgp summary` — no neighbors yet.', 'On r1: `bgp asn 65001` then `bgp neighbor 10.0.12.2 remote-as 65002`.', 'On r2: ASN 65002, neighbor 10.0.12.1 remote-as 65001, and `bgp network 10.0.8.0/24`.'],
+    hints: ["`show ip bgp summary` — no neighbors yet.", "On r1: `router bgp 65001`, then `neighbor 10.0.12.2 remote-as 65002`.", "On r2: `router bgp 65002`, `neighbor 10.0.12.1 remote-as 65001`, and `network 10.0.8.0 mask 255.255.255.0`."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -592,8 +632,19 @@ const chapters = [
       { type: 'reachable', a: 'hq', b: 'br' }
     ],
     solution: [
-      ['r1', 'bgp asn 65001'], ['r1', 'bgp neighbor 10.0.12.2 remote-as 65002'], ['r1', 'bgp network 10.0.1.0/24'],
-      ['r2', 'bgp asn 65002'], ['r2', 'bgp neighbor 10.0.12.1 remote-as 65001'], ['r2', 'bgp network 10.0.8.0/24']
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "router bgp 65001"],
+      ['r1', "neighbor 10.0.12.2 remote-as 65002"],
+      ['r1', "network 10.0.1.0 mask 255.255.255.0"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "router bgp 65002"],
+      ['r2', "neighbor 10.0.12.1 remote-as 65001"],
+      ['r2', "network 10.0.8.0 mask 255.255.255.0"],
+      ['r2', "end"],
+      ['r1', "show ip bgp summary"]
     ]
   }
 ,
@@ -605,7 +656,7 @@ const chapters = [
     ticket: { id: 'INC-1168', from: 'Product owner', priority: 'P1', symptom: "We launched the site but customers say it just times out. Internally everyone can open it fine on 10.0.1.10. From outside — nothing. The public IP is 203.0.113.10." },
     diagnose: { q: 'Outside hosts hit the public address but never reach the web server, whose 10.0.1.10 address has no route on the internet. What lets outside traffic in to it?', options: ['a destination-NAT (port-forward) mapping the public IP’s tcp/80 to the internal server', 'a default route on the web server', 'opening tcp/80 in the firewall'], answer: 0, because: 'A private 10.x address is unreachable from the internet. A port-forward (DNAT) on the edge rewrites inbound traffic for 203.0.113.10:80 to 10.0.1.10, so the public IP fronts the internal server.' },
     console: 'edge',
-    hints: ['The server’s private address can’t be reached from outside directly — traffic must come in via the public IP.', 'Port-forward tcp/80 arriving on the outside interface (eth1) to the internal server.', 'Run `iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 80 -j DNAT --to-destination 10.0.1.10`.'],
+    hints: ["The server’s private address can’t be reached from outside directly — traffic must come in via the public IP.", "Mark eth0 `ip nat inside` and eth1 `ip nat outside`, then publish tcp/80 on the outside interface.", "In configure terminal: `ip nat inside source static tcp 10.0.1.10 80 interface eth1 80`."],
     build: () => ({
       devices: {
         wan: H('wan', '203.0.113.9', 24),
@@ -616,7 +667,18 @@ const chapters = [
       links: [L('web', 'eth0', 'sw1', 'p1'), L('edge', 'eth0', 'sw1', 'p2'), L('wan', 'eth0', 'sw2', 'p1'), L('edge', 'eth1', 'sw2', 'p2')]
     }),
     success: [{ type: 'port_forward', from: 'wan', public: '203.0.113.10', dport: 80, server: 'web', proto: 'tcp' }],
-    solution: [['edge', 'iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 80 -j DNAT --to-destination 10.0.1.10']]
+    solution: [
+      ['edge', "enable"],
+      ['edge', "configure terminal"],
+      ['edge', "interface eth0"],
+      ['edge', "ip nat inside"],
+      ['edge', "interface eth1"],
+      ['edge', "ip nat outside"],
+      ['edge', "exit"],
+      ['edge', "ip nat inside source static tcp 10.0.1.10 80 interface eth1 80"],
+      ['edge', "end"],
+      ['edge', "show ip nat translations"]
+    ]
   }
 ,
 
@@ -627,7 +689,7 @@ const chapters = [
     ticket: { id: 'INC-1177', from: 'Office manager', priority: 'P2', symptom: "Nobody in the office can get online today. It's not just one site — everything external is dead. Internal stuff works fine. We have one public IP from the ISP." },
     diagnose: { q: 'The office PCs’ packets reach the internet server, but replies never come back. Their 10.x source addresses aren’t routable on the internet. What fixes the return path?', options: ['source-NAT (masquerade) so the office shares the edge’s public address', 'a static route to 10.0.1.0/24 on the internet server', 'a second DNS server'], answer: 0, because: 'Replies to a private 10.x source can’t be routed back from the internet. Masquerade rewrites the office’s source to the edge’s public IP; the edge tracks the flow and translates replies back to the right PC.' },
     console: 'edge',
-    hints: ['The request reaches the server; it’s the reply that dies — the internet can’t route back to a 10.x address.', 'Masquerade traffic from the office network as it leaves the outside interface (eth1).', 'Run `iptables -t nat -A POSTROUTING -o eth1 -s 10.0.1.0/24 -j MASQUERADE`.'],
+    hints: ["The request reaches the server; it’s the reply that dies — the internet can’t route back to a 10.x address.", "Match the office with `access-list 1 permit 10.0.1.0 0.0.0.255`, and mark eth0 `ip nat inside` and eth1 `ip nat outside`.", "Then overload the outside address: `ip nat inside source list 1 interface eth1 overload`."],
     build: () => ({
       devices: {
         pc: H('pc', '10.0.1.10', 24, '10.0.1.1'),
@@ -638,7 +700,18 @@ const chapters = [
       links: [L('pc', 'eth0', 'sw1', 'p1'), L('edge', 'eth0', 'sw1', 'p2'), L('site', 'eth0', 'sw2', 'p1'), L('edge', 'eth1', 'sw2', 'p2')]
     }),
     success: [{ type: 'reachable', a: 'pc', b: 'site' }],
-    solution: [['edge', 'iptables -t nat -A POSTROUTING -o eth1 -s 10.0.1.0/24 -j MASQUERADE']]
+    solution: [
+      ['edge', "enable"],
+      ['edge', "configure terminal"],
+      ['edge', "access-list 1 permit 10.0.1.0 0.0.0.255"],
+      ['edge', "interface eth0"],
+      ['edge', "ip nat inside"],
+      ['edge', "interface eth1"],
+      ['edge', "ip nat outside"],
+      ['edge', "exit"],
+      ['edge', "ip nat inside source list 1 interface eth1 overload"],
+      ['edge', "end"]
+    ]
   },
 
   { id: 'access-vlan-repair', chapter: 'Switching · VLANs',
@@ -654,7 +727,21 @@ const chapters = [
       sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 20 }])
     }, links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')] }),
     success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['sw1', 'vlan 10'], ['sw1', 'vlan 20'], ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 20'], ['sw1', 'exit'], ['sw1', 'interface p2'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 20'], ['sw1', 'exit']]
+    solution: [
+      ['sw1', "enable"],
+      ['sw1', "configure terminal"],
+      ['sw1', "vlan 10"],
+      ['sw1', "vlan 20"],
+      ['sw1', "exit"],
+      ['sw1', "interface p1"],
+      ['sw1', "switchport mode access"],
+      ['sw1', "switchport access vlan 20"],
+      ['sw1', "exit"],
+      ['sw1', "interface p2"],
+      ['sw1', "switchport mode access"],
+      ['sw1', "switchport access vlan 20"],
+      ['sw1', "end"]
+    ]
   },
 
   { id: 'trunk-allowed-vlan', chapter: 'Switching · VLANs',
@@ -677,7 +764,20 @@ const chapters = [
       }, links: [L('h1', 'eth0', 'sw1', 'p1'), L('sw1', 'p2', 'sw2', 'p1'), L('srv', 'eth0', 'sw2', 'p2')] };
     },
     success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['sw1', 'interface p2'], ['sw1', 'switchport mode trunk'], ['sw1', 'switchport trunk allowed vlan 10,20'], ['sw1', 'exit'], ['sw2', 'interface p1'], ['sw2', 'switchport mode trunk'], ['sw2', 'switchport trunk allowed vlan 10,20'], ['sw2', 'exit']]
+    solution: [
+      ['sw1', "enable"],
+      ['sw1', "configure terminal"],
+      ['sw1', "interface p2"],
+      ['sw1', "switchport mode trunk"],
+      ['sw1', "switchport trunk allowed vlan 10,20"],
+      ['sw1', "end"],
+      ['sw2', "enable"],
+      ['sw2', "configure terminal"],
+      ['sw2', "interface p1"],
+      ['sw2', "switchport mode trunk"],
+      ['sw2', "switchport trunk allowed vlan 10,20"],
+      ['sw2', "end"]
+    ]
   }
 
 ,
@@ -688,7 +788,7 @@ const chapters = [
     ticket: { id: 'INC-3201', from: 'NOC · Campus switching', priority: 'P1', symptom: 'Broadcast traffic spikes whenever both uplinks are connected. Users report intermittent access, but disconnecting either uplink makes the network stable.' },
     diagnose: { q: 'Three switches form a triangle. What prevents a Layer 2 loop while preserving a redundant path?', options: ['Spanning Tree Protocol elects a root and blocks one redundant path', 'Change the hosts to different IP subnets', 'Allow every VLAN on every access port'], answer: 0, because: 'STP builds a loop-free forwarding tree. It keeps the physical backup link available but places one port in an alternate/blocking role until the topology changes.' },
     console: 'sw3',
-    hints: ['Run show spanning-tree vlan 10 on each switch and compare the root bridge.', 'Lower bridge priority wins the root election. Use spanning-tree vlan 10 priority 4096 on sw3.', 'Verify sw2/p1 is alternate/blocking, then inspect show mac address-table dynamic on sw1.'],
+    hints: ["Run show spanning-tree vlan 10 on each switch and compare the root bridge.", "Lower bridge priority wins the root election. On sw3, in configure terminal, run spanning-tree vlan 10 priority 4096.", "Verify sw2/p1 is alternate/blocking, then inspect show mac address-table dynamic on sw1."],
     build: () => {
       const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }, { n: 'p3' }]);
       const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2' }]);
@@ -712,7 +812,15 @@ const chapters = [
       { type: 'mac_entry', dev: 'sw1', vlan: 10, device: 'srv', port: 'p3' },
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
-    solution: [['sw3', 'spanning-tree vlan 10 priority 4096'], ['h1', 'ping srv'], ['sw1', 'show spanning-tree vlan 10'], ['sw1', 'show mac address-table dynamic']]
+    solution: [
+      ['sw3', "enable"],
+      ['sw3', "configure terminal"],
+      ['sw3', "spanning-tree vlan 10 priority 4096"],
+      ['sw3', "end"],
+      ['h1', "ping srv"],
+      ['sw1', "show spanning-tree vlan 10"],
+      ['sw1', "show mac address-table dynamic"]
+    ]
   }
 
   ,
@@ -800,7 +908,7 @@ const chapters = [
     ticket: { id: 'INC-3428', from: 'Network operations · branch office', priority: 'P1', symptom: 'The branch help desk reports that new laptops show no network address. The portal works by IP but not by name. Security also says event timestamps do not line up and the collector has stopped receiving router changes.' },
     diagnose: { q: 'Which approach best isolates this multi-service outage without masking the root causes?', options: ['Validate DHCP allocation and relay first, then test DNS, NTP and syslog transport independently', 'Replace the router and server immediately', 'Set static addresses on every laptop and ignore the monitoring alerts'], answer: 0, because: 'The symptoms span separate services. Establish the client lease and gateway first, then test name resolution, time synchronization and log delivery as independent dependencies.' },
     console: 'r1',
-    hints: ['On srv, create an IOS DHCP pool for 10.0.1.0/24. Exclude the gateway and infrastructure range, then set default-router 10.0.1.1 and dns-server 10.0.2.10.', 'On r1 eth0, configure ip helper-address 10.0.2.10. Set ip name-server 10.0.2.10 and verify the router can reach srv.', 'Configure ntp server 10.0.2.10 and logging host 10.0.2.10 on r1. Use show ntp status, show ntp associations and show logging; then obtain a lease on h1 and test its portal name lookup.'],
+    hints: ["srv is a Linux server. Start its DHCP service: `sudo dnsmasq --dhcp-range=10.0.1.21,10.0.1.254,255.255.255.0,7d --dhcp-option=option:router,10.0.1.1 --dhcp-option=option:dns-server,10.0.2.10 --domain=branch.local`.", "On r1 eth0, configure ip helper-address 10.0.2.10. Set ip name-server 10.0.2.10 and verify the router can reach srv.", "Configure ntp server 10.0.2.10 and logging host 10.0.2.10 on r1. Use show ntp status, show ntp associations and show logging; then obtain a lease on h1 and test its portal name lookup."],
     build: () => ({
       devices: {
         h1: H('h1'),
@@ -822,11 +930,7 @@ const chapters = [
       { type: 'syslog_received', collector: 'srv', source: 'r1' }
     ],
     solution: [
-      ['srv','enable'], ['srv','configure terminal'],
-      ['srv','ip dhcp excluded-address 10.0.1.1 10.0.1.20'],
-      ['srv','ip dhcp pool BRANCH-USERS'], ['srv','network 10.0.1.0 255.255.255.0'],
-      ['srv','default-router 10.0.1.1'], ['srv','dns-server 10.0.2.10'],
-      ['srv','domain-name branch.local'], ['srv','lease 7'], ['srv','exit'], ['srv','end'],
+      ['srv','sudo dnsmasq --dhcp-range=10.0.1.21,10.0.1.254,255.255.255.0,7d --dhcp-option=option:router,10.0.1.1 --dhcp-option=option:dns-server,10.0.2.10 --domain=branch.local'],
       ['r1','enable'], ['r1','configure terminal'], ['r1','interface eth0'],
       ['r1','ip helper-address 10.0.2.10'], ['r1','exit'],
       ['r1','ip name-server 10.0.2.10'], ['r1','ntp server 10.0.2.10'],
@@ -927,7 +1031,7 @@ const chapters = [
     ticket: { id: 'INC-3520', from: 'NOC · ISP peering', priority: 'P1', symptom: 'Our provider says they are receiving 10.10.10.0/24 from our edge router. That is an internal office subnet and must never leave our AS. The public DMZ and internet access must remain online while we correct the advertisements.' },
     diagnose: { q: 'The BGP session is Established and the ISP has learned both 10.10.10.0/24 and 198.51.100.0/24. What is the safest correction?', options: ['Apply an outbound prefix-list to the customer neighbor that permits the public DMZ prefix and denies the private office prefix', 'Shut down the BGP session and remove every network statement', 'Change the office subnet to a public address'], answer: 0, because: 'The peering session is healthy; the fault is route policy. Filter advertisements per neighbor so the required public prefix remains available while the private prefix is withdrawn. A broad session shutdown would cause an avoidable outage.' },
     console: 'edge',
-    hints: ['Run show ip bgp summary on edge and isp, then show ip bgp on the ISP. Separate a healthy session from an incorrect advertised prefix.', 'Build CUSTOMER-OUT on edge. Permit 198.51.100.0/24; explicitly deny 10.10.10.0/24. Attach it outbound to neighbor 203.0.113.1.', 'Build PROVIDER-IN on isp to permit the customer DMZ prefix 198.51.100.0/24 and attach it inbound to 203.0.113.2. Verify the ISP no longer learns 10.10.10.0/24, still learns the DMZ, and hq can ping remote.'],
+    hints: ["Run show ip bgp summary on edge and isp, then show ip bgp on the ISP. Separate a healthy session from an incorrect advertised prefix.", "On edge: `ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24` and `seq 10 deny 10.10.10.0/24`, then under `router bgp 65010` apply `neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out`.", "On isp: permit 198.51.100.0/24 in PROVIDER-IN and, under `router bgp 64500`, apply it inbound to 203.0.113.2. Verify the ISP no longer learns 10.10.10.0/24, still learns the DMZ, and hq can ping remote."],
     build: () => ({
       devices: {
         hq: H('hq','10.10.10.10',24,'10.10.10.1'),
@@ -951,16 +1055,27 @@ const chapters = [
       {type:'reachable',a:'hq',b:'remote'}
     ],
     solution:[
-      ['edge','enable'],
-      ['edge','bgp prefix-list CUSTOMER-OUT permit 198.51.100.0/24'],
-      ['edge','bgp prefix-list CUSTOMER-OUT deny 10.10.10.0/24'],
-      ['edge','bgp neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out'],
-      ['isp','enable'],
-      ['isp','bgp prefix-list PROVIDER-IN permit 198.51.100.0/24'],
-      ['isp','bgp neighbor 203.0.113.2 prefix-list PROVIDER-IN in'],
-      ['edge','show ip bgp summary'],['edge','show ip bgp advertised-routes 203.0.113.1'],
-      ['isp','show ip bgp'],['isp','show ip route'],['hq','ping remote'],
-      ['edge','enable'],['edge','write memory'],['isp','enable'],['isp','write memory']
+      ['edge', "show ip bgp summary"],
+      ['isp', "show ip bgp"],
+      ['edge', "enable"],
+      ['edge', "configure terminal"],
+      ['edge', "ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24"],
+      ['edge', "ip prefix-list CUSTOMER-OUT seq 10 deny 10.10.10.0/24"],
+      ['edge', "router bgp 65010"],
+      ['edge', "neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out"],
+      ['edge', "end"],
+      ['edge', "show ip bgp advertised-routes 203.0.113.1"],
+      ['edge', "write memory"],
+      ['isp', "enable"],
+      ['isp', "configure terminal"],
+      ['isp', "ip prefix-list PROVIDER-IN seq 5 permit 198.51.100.0/24"],
+      ['isp', "router bgp 64500"],
+      ['isp', "neighbor 203.0.113.2 prefix-list PROVIDER-IN in"],
+      ['isp', "end"],
+      ['isp', "show ip bgp"],
+      ['isp', "show ip route"],
+      ['isp', "write memory"],
+      ['hq', "ping remote"]
     ]
   },
   { id: 'wan-gateway-failover', chapter: 'Enterprise WAN · gateway redundancy',
@@ -1013,7 +1128,7 @@ const chapters = [
     ticket: { id: 'INC-XD-2041', from: 'Priya · Service Desk', priority: 'P1', symptom: 'The Halcyon portal is unavailable to staff. The application team is restoring the server; please validate and repair client-side network access.' },
     diagnose: { q: 'A direct ping to 10.60.0.20 succeeds, but portal.halcyon.local resolves to 10.60.0.99. What is the most likely network-side fault?', options: ['The workstation has a stale local host record', 'The web server interface is down', 'The switch has lost power'], answer: 0, because: 'Direct IP reachability works, while the name points to a different address. Correct the workstation name record before changing routes or interfaces.' },
     console: 'workstation',
-    hints: ['Use show hosts to inspect the local name table before changing it.', 'Enter privileged mode, then configuration mode. Add the correct mapping with ip host portal.halcyon.local 10.60.0.20.', 'Return to privileged mode, then verify with ping portal.halcyon.local and Check.'],
+    hints: ["Use cat /etc/hosts to inspect the local name table before changing it.", "The workstation is a Linux host. Add the correct mapping with echo \"10.60.0.20 portal.halcyon.local\" | sudo tee -a /etc/hosts.", "Verify with ping portal.halcyon.local and Check."],
     build: () => ({
       devices: {
         workstation: { id: 'workstation', kind: 'host', ifaces: { eth0: { ip: ip('10.60.0.10'), mask: 24, up: true } }, hosts: { 'portal.halcyon.local': ip('10.60.0.99') } },
@@ -1027,7 +1142,11 @@ const chapters = [
       { type: 'reachable', a: 'workstation', b: 'web01' },
       { type: 'service_up', dev: 'web01', port: 8080 }
     ],
-    solution: [['workstation', 'enable'], ['workstation', 'configure terminal'], ['workstation', 'ip host portal.halcyon.local 10.60.0.20'], ['workstation', 'end']]
+    solution: [
+      ['workstation', "cat /etc/hosts"],
+      ['workstation', "echo \"10.60.0.20 portal.halcyon.local\" | sudo tee -a /etc/hosts"],
+      ['workstation', "ping portal.halcyon.local"]
+    ]
   },
 
   {
@@ -1178,8 +1297,8 @@ const chapters = [
       B.addDevice(s.net, 'router', 'r1');
       B.addLink(s.net, 'h1', 'r1');     // h1.eth0 <-> r1.eth0 (10.0.1.0/24 side)
       B.addLink(s.net, 'srv', 'r1');    // srv.eth0 <-> r1.eth1 (10.0.2.0/24 side)
-      s.on('r1').run('ip addr add 10.0.1.1/24 dev eth0');
-      s.on('r1').run('ip addr add 10.0.2.1/24 dev eth1');
+      for (const c of ['enable', 'configure terminal', 'interface eth0', 'ip address 10.0.1.1 255.255.255.0', 'no shutdown',
+        'interface eth1', 'ip address 10.0.2.1 255.255.255.0', 'no shutdown', 'end']) s.on('r1').run(c);
     }
   },
 
@@ -1219,7 +1338,7 @@ const chapters = [
     objective: 'Restore reachability from h1 to h3 by repairing the route on r1, then post a status update at the correct severity and audience.',
     ticket: { id: 'INC-2301', from: 'NOC · Major incident', priority: 'P1', symptom: 'Branch users cannot reach the application server. Started right after the 2am core change window. The inter-router link is up — we can ping the core router — but application traffic goes nowhere.' },
     console: 'r1',
-    hints: ['Routing is per-direction: r2 knows the way back, but r1 may be missing its route to 10.0.3.0/24.', 'Restore the route with `ip route add 10.0.3.0/24 via 10.0.12.2`, then confirm h1 can reach h3.', 'A confirmed P1 needs a timely, accurate status update to all stakeholders — not a quiet fix and not silence until fully resolved.'],
+    hints: ['Routing is per-direction: r2 knows the way back, but r1 may be missing its route to 10.0.3.0/24.', 'Restore the route with `ip route 10.0.3.0 255.255.255.0 10.0.12.2` (configure terminal), then confirm h1 can reach h3.', 'A confirmed P1 needs a timely, accurate status update to all stakeholders — not a quiet fix and not silence until fully resolved.'],
     incident: {
       stages: ['Confirm the scope: which networks are unreachable', 'Restore the route to the data-center network on r1', 'Verify end-to-end reachability from the branch', 'Post a status update to stakeholders at the correct severity'],
       comms: { prompt: 'The outage is confirmed P1 with a known fix in progress. Which status update do you send?',
@@ -1239,7 +1358,7 @@ const chapters = [
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'), L('h3', 'eth0', 'sw3', 'p1'), L('r2', 'eth1', 'sw3', 'p2')]
     }),
     success: [{ type: 'route_exists', dev: 'r1', cidr: '10.0.3.0/24' }, { type: 'reachable', a: 'h1', b: 'h3' }],
-    solution: (s) => { s.on('r1').run('ip route add 10.0.3.0/24 via 10.0.12.2'); s.sendComms('p1all'); }
+    solution: (s) => { for (const c of ['enable', 'configure terminal', 'ip route 10.0.3.0 255.255.255.0 10.0.12.2', 'end']) s.on('r1').run(c); s.sendComms('p1all'); }
   },
 
   // Breadth · VPN tunnels — bring up a site-to-site tunnel over the internet
@@ -1251,19 +1370,30 @@ const chapters = [
     ticket: { id: 'INC-2440', from: 'Branch engineer · Riverside', priority: 'P2', symptom: 'Our side of the VPN is up and waiting. HQ can ping our public address, but nothing from the HQ LAN can reach our 10.0.2.0/24 servers. We agreed the key Branch-VPN-7f3a. Can you finish the HQ side?' },
     diagnose: { q: 'h1 can reach the ISP and the branch’s public endpoint 198.51.100.1, but not the branch LAN 10.0.2.0/24. The branch already has its tunnel up. What is missing on r1?', options: ['r1 has no VPN tunnel to the branch (and no route steering 10.0.2.0/24 into it)', 'the ISP link is down', 'h1 has the wrong default gateway'], answer: 0, because: 'The underlay works — you can reach the branch’s public address. What is missing is the overlay: a GRE tunnel on r1 to the branch endpoint, matching authentication, and a route that steers 10.0.2.0/24 into the tunnel.' },
     console: 'r1',
-    hints: ['Create the tunnel: `ip tunnel add tun0 mode gre local 203.0.113.1 remote 198.51.100.1`.', 'Authenticate it with the agreed key: `ip tunnel key tun0 Branch-VPN-7f3a`.', 'Steer the branch LAN into the tunnel: `ip route add 10.0.2.0/24 dev tun0`. Check status with `ip tunnel`.'],
+    hints: ["Create the tunnel: `interface Tunnel0`, `tunnel source eth1`, `tunnel destination 198.51.100.1`.", "Authenticate the branch peer with the agreed key: `crypto isakmp key Branch-VPN-7f3a address 198.51.100.1`.", "Steer the branch LAN into the tunnel: `ip route 10.0.2.0 255.255.255.0 Tunnel0`. Check status with `show crypto isakmp sa`."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
         r1: R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30) }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
-        r2: R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'Branch-VPN-7f3a', remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
+        r2: R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'Branch-VPN-7f3a', remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
         isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
         sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')]
     }),
-    success: [{ type: 'vpn_up', dev: 'r1', iface: 'tun0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip tunnel add tun0 mode gre local 203.0.113.1 remote 198.51.100.1'], ['r1', 'ip tunnel key tun0 Branch-VPN-7f3a'], ['r1', 'ip route add 10.0.2.0/24 dev tun0']]
+    success: [{ type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface Tunnel0"],
+      ['r1', "tunnel source eth1"],
+      ['r1', "tunnel destination 198.51.100.1"],
+      ['r1', "exit"],
+      ['r1', "crypto isakmp key Branch-VPN-7f3a address 198.51.100.1"],
+      ['r1', "ip route 10.0.2.0 255.255.255.0 Tunnel0"],
+      ['r1', "end"],
+      ['r1', "show crypto isakmp sa"]
+    ]
   },
 
   // Breadth · PKI basics — the tunnel is built on both ends and the certificates
@@ -1271,24 +1401,33 @@ const chapters = [
   // IKE authentication fails. Establish the trust anchor to bring the VPN up.
   { id: 'vpn-pki-trust', chapter: 'VPN & PKI', mode: 'diagnose',
     title: 'The VPN that won’t authenticate',
-    story: 'The HQ–branch VPN was migrated from a pre-shared key to certificate authentication. Both routers present valid certificates issued by CorpRoot-CA, and both tunnels are configured, but the tunnel stays DOWN. On r1, `ip tunnel` shows the tunnel is pki but not established.',
+    story: 'The HQ–branch VPN was migrated from a pre-shared key to certificate authentication. Both routers present valid certificates issued by CorpRoot-CA, and both tunnels are configured, but the tunnel stays DOWN. On r1, `show crypto isakmp sa` shows the certificate-authenticated tunnel is not established.',
     objective: 'Diagnose why certificate authentication is failing and establish the missing trust anchor on r1 so the VPN comes up and h1 can reach srv.',
     ticket: { id: 'INC-2461', from: 'Security engineering', priority: 'P2', symptom: 'We moved the site-to-site VPN to certificate auth. The branch brought up their side and trusts our root CA. Our side still shows the tunnel DOWN even though both certs are valid. Nothing reaches the branch LAN.' },
     diagnose: { q: 'Both endpoints have tunnels and valid certificates from CorpRoot-CA, yet the tunnel will not authenticate. The branch already trusts CorpRoot-CA. What is wrong on r1?', options: ['r1 does not trust the CA (CorpRoot-CA) that issued the branch certificate', 'the pre-shared keys do not match', 'the branch server is powered off'], answer: 0, because: 'Mutual certificate authentication requires each end to trust the CA that signed the other’s certificate. The branch trusts CorpRoot-CA, but r1 has no trust anchor for it, so it rejects the branch certificate.' },
     console: 'r1',
-    hints: ['Mutual PKI auth needs BOTH ends to trust the other’s issuer — not just one.', 'The branch certificate is issued by CorpRoot-CA. Check what r1 trusts.', 'Add the trust anchor on r1: `ip tunnel trust CorpRoot-CA`, then re-check with `ip tunnel`.'],
+    hints: ["Mutual PKI auth needs BOTH ends to trust the other’s issuer — not just one.", "The branch certificate is issued by CorpRoot-CA. Check `show crypto pki trustpoints` on r1.", "Add the trust anchor on r1: `crypto pki trustpoint CorpRoot-CA`, `exit`, then `crypto pki authenticate CorpRoot-CA`; re-check with `show crypto isakmp sa`."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
-        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
-        r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
+        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
+        r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
         isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
         sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')]
     }),
-    success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'tun0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip tunnel trust CorpRoot-CA']]
+    success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "crypto pki trustpoint CorpRoot-CA"],
+      ['r1', "enrollment terminal"],
+      ['r1', "exit"],
+      ['r1', "crypto pki authenticate CorpRoot-CA"],
+      ['r1', "end"],
+      ['r1', "show crypto isakmp sa"]
+    ]
   },
 
   // Breadth · First-hop redundancy (VRRP) — present one virtual gateway from two
@@ -1329,7 +1468,7 @@ const chapters = [
     ticket: { id: 'INC-2577', from: 'Network engineering', priority: 'P3', symptom: 'We cabled a second link between the distribution switches expecting double the throughput, but monitoring shows one link sits idle and spanning tree reports it blocked. We want both links active as one bundle.' },
     diagnose: { q: 'Two links join sw1 and sw2, but spanning tree blocks one to prevent a loop, so only one is used. How do you make both links forward as a single logical link?', options: ['Bundle the two links into an EtherChannel (channel-group) on all four member ports, so STP treats them as one link', 'Put each link in a different VLAN', 'Lower the spanning-tree priority on sw1'], answer: 0, because: 'Link aggregation bonds parallel links into one logical interface. Spanning tree then sees a single link — no member is blocked — and the bundle load-shares and survives the loss of any member.' },
     console: 'sw1',
-    hints: ['On each switch, add both member ports to the same channel-group: `interface p3`, `channel-group 1 mode active`, then the same for p4.', 'Both ends must bundle the same links — configure group 1 on p3 and p4 of sw1 AND sw2.', 'Verify with `show etherchannel summary` (Po1 should be U/up) and `show spanning-tree` (no blocked member).'],
+    hints: ["On each switch, in configure terminal, add both member ports to the same channel-group: `interface p3`, `channel-group 1 mode active`, then the same for p4.", "Both ends must bundle the same links — configure group 1 on p3 and p4 of sw1 AND sw2.", "Verify with `show etherchannel summary` (Po1 should be U/up) and `show spanning-tree` (no blocked member)."],
     build: () => ({
       devices: {
         h1: H('h1', '10.40.0.10', 24), srv: SRV('srv', '10.40.0.20', 24, null, { 445: 'smb' }),
@@ -1340,8 +1479,20 @@ const chapters = [
     }),
     success: [{ type: 'etherchannel_up', dev: 'sw1', group: 1 }, { type: 'etherchannel_up', dev: 'sw2', group: 1 }, { type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
-      ['sw1', 'interface p3'], ['sw1', 'channel-group 1 mode active'], ['sw1', 'interface p4'], ['sw1', 'channel-group 1 mode active'],
-      ['sw2', 'interface p3'], ['sw2', 'channel-group 1 mode active'], ['sw2', 'interface p4'], ['sw2', 'channel-group 1 mode active']
+      ['sw1', "enable"],
+      ['sw1', "configure terminal"],
+      ['sw1', "interface p3"],
+      ['sw1', "channel-group 1 mode active"],
+      ['sw1', "interface p4"],
+      ['sw1', "channel-group 1 mode active"],
+      ['sw1', "end"],
+      ['sw2', "enable"],
+      ['sw2', "configure terminal"],
+      ['sw2', "interface p3"],
+      ['sw2', "channel-group 1 mode active"],
+      ['sw2', "interface p4"],
+      ['sw2', "channel-group 1 mode active"],
+      ['sw2', "end"]
     ]
   },
 
@@ -1355,18 +1506,29 @@ const chapters = [
     ticket: { id: 'INC-2602', from: 'Platform engineering', priority: 'P3', symptom: 'We rolled out IPv6 addressing to the hosts for the dual-stack migration, but IPv6 traffic between subnets goes nowhere. IPv4 is unaffected. ping6 to the other subnet just says no route.' },
     diagnose: { q: 'The hosts have IPv6 addresses and IPv6 default routes, IPv4 routing works, but h1 cannot ping6 srv across the subnets. What is missing?', options: ['r1 has no IPv6 addresses, so it is not an IPv6 router and the hosts’ v6 gateway does not exist', 'the hosts need their IPv4 removed first', 'IPv6 requires a separate physical cable'], answer: 0, because: 'Dual-stack runs IPv4 and IPv6 independently on the same interfaces. The hosts point their IPv6 default route at r1, but r1 has no IPv6 address — so the gateway is unreachable and r1 cannot forward v6. Add the v6 gateway addresses to r1.' },
     console: 'r1',
-    hints: ['IPv4 and IPv6 are independent — adding v6 does not disturb the working v4. Add a second address with `ip addr add`.', 'On r1: `ip addr add 2001:db8:1::1/64 dev eth0` and `ip addr add 2001:db8:2::1/64 dev eth1`.', 'These are the gateway addresses the hosts already point to. Verify with `ip addr`, then `ping6 2001:db8:2::10` from h1.'],
+    hints: ["IPv4 and IPv6 are independent — adding v6 does not disturb the working v4. A router also needs `ipv6 unicast-routing` before it forwards IPv6.", "On r1: `ipv6 unicast-routing`, then `ipv6 address 2001:db8:1::1/64` on eth0 and `ipv6 address 2001:db8:2::1/64` on eth1.", "These are the gateway addresses the hosts already point to. Verify with `show ipv6 interface brief`, then `ping6 2001:db8:2::10` from h1."],
     build: () => ({
       devices: {
         h1: { id: 'h1', kind: 'host', ifaces: { eth0: { ip: ip('10.0.1.10'), mask: 24, up: true, ip6: '2001:db8:1::10', mask6: 64 } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.1.1') }], routes6: [{ dest: '::', prefix: 0, via: '2001:db8:1::1' }] },
         srv: { id: 'srv', kind: 'host', services: { 443: 'https' }, ifaces: { eth0: { ip: ip('10.0.2.10'), mask: 24, up: true, ip6: '2001:db8:2::10', mask6: 64 } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.2.1') }], routes6: [{ dest: '::', prefix: 0, via: '2001:db8:2::1' }] },
-        r1: R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.2.1', 24) }),
+        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.2.1', 24) }), ipv6Routing: false },
         sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }]), sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }])
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
     }),
     success: [{ type: 'reachable6', a: 'h1', b: 'srv' }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip addr add 2001:db8:1::1/64 dev eth0'], ['r1', 'ip addr add 2001:db8:2::1/64 dev eth1']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ipv6 unicast-routing"],
+      ['r1', "interface eth0"],
+      ['r1', "ipv6 address 2001:db8:1::1/64"],
+      ['r1', "interface eth1"],
+      ['r1', "ipv6 address 2001:db8:2::1/64"],
+      ['r1', "end"],
+      ['r1', "show ipv6 interface brief"],
+      ['h1', "ping6 2001:db8:2::10"]
+    ]
   },
 
   // Breadth · Observability — read the evidence. The fault is invisible from the
@@ -1379,7 +1541,7 @@ const chapters = [
     ticket: { id: 'INC-2631', from: 'Service desk', priority: 'P2', symptom: 'The app server is unreachable from the office. The server team says their host is up and the switch shows link lights. We cannot see an obvious cause — can you check the router?' },
     diagnose: { q: 'On r1, `show logging` surfaces a current system event and `ping` from h1 drops at r1. What is the evidence pointing to?', options: ['r1’s interface toward the server subnet (eth1) is down — the log shows a LINK-3-UPDOWN event', 'the application server is powered off', 'the office DNS server is misconfigured'], answer: 0, because: 'The system log is state-derived evidence: it reports eth1 changed state to down, and the dropped-traffic counter on r1 confirms packets die there. Bring the interface back up.' },
     console: 'r1',
-    hints: ['Run `show logging` on r1 and read the "System events (current state)" section.', 'Send traffic (ping the server from h1) and check `show counters` on r1 — the dropped counter marks where packets die.', 'The log shows eth1 is down. Bring it up with `ip link set eth1 up`, then re-test from h1.'],
+    hints: ["Run `show logging` on r1 and read the \"System events (current state)\" section.", "Send traffic (ping the server from h1) and check `show counters` on r1 — the dropped counter marks where packets die.", "The log shows eth1 is down. Enter `interface eth1` and run `no shutdown`, then re-test from h1."],
     build: () => ({
       devices: {
         h1: H('h1', '10.50.0.10', 24, '10.50.0.1'), srv: SRV('srv', '10.50.9.10', 24, '10.50.9.1', { 443: 'https' }),
@@ -1389,7 +1551,15 @@ const chapters = [
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw9', 'p1'), L('r1', 'eth1', 'sw9', 'p2')]
     }),
     success: [{ type: 'log_event', dev: 'r1', pattern: 'eth1, changed state to down', present: false }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip link set eth1 up']]
+    solution: [
+      ['r1', "show logging"],
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface eth1"],
+      ['r1', "no shutdown"],
+      ['r1', "end"],
+      ['h1', "ping srv"]
+    ]
   },
 
   // Breadth · Observability — read the connection log. The border router's policy
@@ -1466,7 +1636,7 @@ const chapters = [
     console: 'r1',
     hints: ['On srv, inspect show ip dhcp pool and show ip dhcp server statistics. The pool and DHCP service are already ready.', 'On r1, enter interface eth0 (the 10.0.1.0/24 client VLAN) and configure ip helper-address 10.0.2.10.', 'Run dhclient eth0 on h1. Confirm it receives a 10.0.1.0/24 lease with gateway 10.0.1.1, then ping portal.'],
     build: () => {
-      const srv = SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 67: 'dhcp' });
+      const srv = { ...R('srv', 'router', { eth0: iface('10.0.2.10', 24) }, [{ dest: 0, mask: 0, via: ip('10.0.2.1') }]), services: { 67: 'dhcp' } };
       srv.dhcp = {
         name: 'BRANCH-USERS',
         network: { net: ip('10.0.1.0'), prefix: 24 },

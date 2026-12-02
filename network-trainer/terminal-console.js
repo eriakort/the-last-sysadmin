@@ -6,7 +6,8 @@
 
   const IOS_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#', vlan: '(config-vlan)#',
-    acl: '(config-ext-nacl)#', 'dhcp-pool': '(dhcp-config)#', 'router-ospf': '(config-router)#'
+    acl: '(config-ext-nacl)#', 'dhcp-pool': '(dhcp-config)#', 'router-ospf': '(config-router)#',
+    'router-bgp': '(config-router)#', pki: '(ca-trustpoint)#'
   };
   const ASA_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#',
@@ -20,7 +21,7 @@
   function prompt(state) {
     const s = state || {}, host = s.host || 'Router', active = !!s.active;
     const ios = active && s.iosMode || 'user', asa = active && s.asaMode || 'user', cfg = active && !!s.cfgMode;
-    const endpoint = s.kind === 'host' || s.kind === 'server';
+    const endpoint = s.kind === 'host' || s.kind === 'server' || s.kind === 'firewall';
     switch (s.family) {
       case 'asa': return { text: host + (ASA_SUFFIX[asa] || '>'), sep: '' };
       case 'junos': return { text: 'admin@' + host + (cfg ? '#' : '>'), sep: ' ' };
@@ -28,9 +29,9 @@
       case 'snort3': return { text: 'admin@' + host + ':~$', sep: ' ' };
       case 'ios': return { text: host + (IOS_SUFFIX[ios] || '>'), sep: '' };
       default:
-        // Generic devices accept both dialects: endpoints are Linux shells unless
-        // the learner has entered an IOS mode; network gear presents IOS.
-        if (endpoint && ios === 'user') return { text: 'admin@' + host + ':~$', sep: ' ' };
+        // Generic devices: hosts, servers and Linux firewalls are Linux shells;
+        // routers and switches run IOS.
+        if (endpoint) return { text: 'admin@' + host + ':~$', sep: ' ' };
         return { text: host + (IOS_SUFFIX[ios] || '>'), sep: '' };
     }
   }

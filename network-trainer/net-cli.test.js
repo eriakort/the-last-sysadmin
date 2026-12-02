@@ -19,7 +19,7 @@ function world() {
     devices: {
       h1: { id: 'h1', kind: 'host', ifaces: { eth0: { up: true } }, routes: [] },        // blank
       h2: { id: 'h2', kind: 'host', ifaces: { eth0: { ip: ip('10.0.2.10'), mask: 24, up: true } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.2.1') }], services: { 22: 'ssh', 80: 'http' } },
-      r1: { id: 'r1', kind: 'firewall', ifaces: { eth0: { ip: ip('10.0.1.1'), mask: 24, up: true }, eth1: { ip: ip('10.0.2.1'), mask: 24, up: true } }, routes: [], acls: [] },
+      r1: { id: 'r1', kind: 'router', ifaces: { eth0: { ip: ip('10.0.1.1'), mask: 24, up: true }, eth1: { ip: ip('10.0.2.1'), mask: 24, up: true } }, routes: [], acls: [] },
       sw1: sw('sw1', ['p1', 'p2']), sw2: sw('sw2', ['p1', 'p2'])
     },
     links: [link('h1', 'eth0', 'sw1', 'p1'), link('r1', 'eth0', 'sw1', 'p2'),
@@ -62,7 +62,7 @@ test('traceroute lists the hops', () => {
 });
 
 test('iptables on the firewall blocks telnet but not web', () => {
-  const net = world(); const h = makeCLI(net, 'h1');
+  const net = world(); net.devices.r1.kind = 'firewall'; const h = makeCLI(net, 'h1');
   h.run('ip addr add 10.0.1.10/24 dev eth0'); h.run('ip route add default via 10.0.1.1');
   const fw = makeCLI(net, 'r1');
   eq(fw.run('iptables -A INPUT -i eth0 -p tcp --dport 23 -j DROP').code, 0, 'add rule');
@@ -154,7 +154,7 @@ test('an unknown name returns NXDOMAIN', () => {
 });
 
 test('iptables -t nat installs DNAT and MASQUERADE rules that take effect', () => {
-  const edge = { id: 'edge', kind: 'router', ifaces: { eth0: { ip: ip('10.0.1.1'), mask: 24, up: true }, eth1: { ip: ip('203.0.113.10'), mask: 24, up: true } }, routes: [], acls: [] };
+  const edge = { id: 'edge', kind: 'firewall', ifaces: { eth0: { ip: ip('10.0.1.1'), mask: 24, up: true }, eth1: { ip: ip('203.0.113.10'), mask: 24, up: true } }, routes: [], acls: [] };
   const net = {
     devices: {
       web: { id: 'web', kind: 'host', ifaces: { eth0: { ip: ip('10.0.1.20'), mask: 24, up: true } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.1.1') }], services: { 80: 'http' } },
@@ -460,7 +460,7 @@ test('IOS DHCP relay allocates an excluded-range-aware lease and delivers DNS op
   const net = {
     devices: {
       h1: { id: 'h1', kind: 'host', ifaces: { eth0: { up: true } }, routes: [] },
-      srv: { id: 'srv', kind: 'host', ifaces: { eth0: { ip: ip('10.0.2.10'), mask: 24, up: true } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.2.1') }], services: { 53: 'dns', 67: 'dhcp', 123: 'ntp', 514: 'syslog' }, dns: { 'portal.branch.local': ip('10.0.2.20') }, ntp: { master: true, stratum: 3 }, syslogCollector: true },
+      srv: { id: 'srv', kind: 'router', ifaces: { eth0: { ip: ip('10.0.2.10'), mask: 24, up: true } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.2.1') }], services: { 53: 'dns', 67: 'dhcp', 123: 'ntp', 514: 'syslog' }, dns: { 'portal.branch.local': ip('10.0.2.20') }, ntp: { master: true, stratum: 3 }, syslogCollector: true },
       portal: { id: 'portal', kind: 'host', ifaces: { eth0: { ip: ip('10.0.2.20'), mask: 24, up: true } }, routes: [{ dest: 0, mask: 0, via: ip('10.0.2.1') }] },
       r1: { id: 'r1', kind: 'router', ifaces: { eth0: { ip: ip('10.0.1.1'), mask: 24, up: true }, eth1: { ip: ip('10.0.2.1'), mask: 24, up: true } }, routes: [] },
       sw1: sw('sw1', ['p1','p2']), sw2: sw('sw2', ['p1','p2','p3'])
@@ -516,7 +516,7 @@ test('IOS syslog forwards configuration events to a reachable collector and appl
   eq(cli.run('logging source-interface eth0').code,0,'configure source interface');
   eq(cli.run('hostname BRANCH-R1').code,0,'generate config event');
   has(cli.run('show logging').out,'Forwarded messages: 4','forwarding count');
-  const collector=makeCLI(net,'log1').run('show logging').out;
+  const collector=makeCLI(net,'log1').run('tail -n 20 /var/log/syslog').out;
   has(collector,'BRANCH-R1','collector sees sender');
   has(collector,'CONFIG: hostname BRANCH-R1','collector sees configuration change');
   has(collector,'10.0.2.1','configured source-interface address is used');
@@ -532,8 +532,8 @@ test('IOS local DNS host entries resolve without an upstream resolver', () => {
   eq(cli.run('ip host portal.branch.local 10.0.2.20').code,0,'configure local host');
   has(cli.run('show hosts').out,'portal.branch.local','host table entry');
   cli.run('end');
-  const resolved=cli.run('dig portal.branch.local');
-  eq(resolved.code,0,'local name resolves without resolver'); has(resolved.out,'10.0.2.20','local address');
+  const resolved=cli.run('ping portal.branch.local');
+  has(resolved.out,'portal.branch.local (10.0.2.20)','local name resolves without resolver');
   has(cli.run('show running-config').out,'ip host portal.branch.local 10.0.2.20','local host persists');
 });
 
@@ -554,7 +554,7 @@ test('IOS removes an incorrect DHCP excluded-address range', () => {
 });
 
 test('incomplete DHCP pools fail cleanly and report server statistics', () => {
-  const net={devices:{srv:{id:'srv',kind:'host',ifaces:{eth0:{ip:ip('10.0.1.1'),mask:24,up:true}},routes:[]},h1:{id:'h1',kind:'host',ifaces:{eth0:{up:true}},routes:[]}},links:[link('srv','eth0','h1','eth0')]};
+  const net={devices:{srv:{id:'srv',kind:'router',ifaces:{eth0:{ip:ip('10.0.1.1'),mask:24,up:true}},routes:[]},h1:{id:'h1',kind:'host',ifaces:{eth0:{up:true}},routes:[]}},links:[link('srv','eth0','h1','eth0')]};
   const server=makeCLI(net,'srv');server.run('enable');server.run('configure terminal');server.run('ip dhcp pool EMPTY');server.run('exit');
   const client=makeCLI(net,'h1');
   const lease=client.run('dhclient eth0');eq(lease.code,1,'incomplete pool rejected');has(lease.out,'no network statement','clear failure reason');
@@ -634,35 +634,41 @@ test('BGP prefix-lists filter advertisements and received routes per neighbor di
   const edge=makeCLI(net,'customer'), isp=makeCLI(net,'provider');
   eq(M.bgpSessions(net,'customer')[0].up,true,'eBGP session established');
   eq(C.bgpRoute(net,'provider','10.10.10.0/24').ok,true,'unfiltered private route is initially leaked');
-  eq(edge.run('bgp prefix-list CUSTOMER-OUT permit 198.51.100.0/24').code,0,'permit customer public DMZ');
-  eq(edge.run('bgp prefix-list CUSTOMER-OUT deny 10.10.10.0/24').code,0,'deny customer private LAN');
-  eq(edge.run('bgp neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out').code,0,'attach outbound policy');
+  edge.run('enable'); edge.run('configure terminal');
+  eq(edge.run('ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24').code,0,'permit customer public DMZ');
+  eq(edge.run('ip prefix-list CUSTOMER-OUT seq 10 deny 10.10.10.0/24').code,0,'deny customer private LAN');
+  edge.run('router bgp 65010');
+  eq(edge.run('neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out').code,0,'attach outbound policy');
+  edge.run('end');
   eq(C.bgpRoute(net,'provider','198.51.100.0/24').ok,true,'public route remains advertised');
   eq(C.bgpRouteAbsent(net,'provider','10.10.10.0/24').ok,true,'private route withdrawn');
-  eq(isp.run('bgp prefix-list PROVIDER-IN permit 198.51.100.0/24').code,0,'permit provider service prefix');
-  eq(isp.run('bgp neighbor 203.0.113.2 prefix-list PROVIDER-IN in').code,0,'attach inbound policy');
+  isp.run('enable'); isp.run('configure terminal');
+  eq(isp.run('ip prefix-list PROVIDER-IN seq 5 permit 198.51.100.0/24').code,0,'permit provider service prefix');
+  isp.run('router bgp 64500');
+  eq(isp.run('neighbor 203.0.113.2 prefix-list PROVIDER-IN in').code,0,'attach inbound policy');
+  isp.run('end');
   eq(C.bgpRoute(net,'customer','192.0.2.0/24').ok,true,'permitted provider route received');
   has(edge.run('show ip bgp summary').out,'Established','summary reports session state');
   has(edge.run('show ip bgp advertised-routes 203.0.113.1').out,'198.51.100.0/24','advertised route view');
   has(edge.run('show ip route').out,'B    192.0.2.0/24','BGP route in routing table');
-  edge.run('enable'); edge.run('write memory');
-  has(net.devices.customer.startupConfig,'bgp prefix-list CUSTOMER-OUT','prefix-list persisted');
-  has(net.devices.customer.startupConfig,'prefix-list CUSTOMER-OUT out','neighbor policy persisted');
+  edge.run('write memory');
+  has(net.devices.customer.startupConfig,'ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24','prefix-list persisted');
+  has(net.devices.customer.startupConfig,' neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out','neighbor policy persisted under router bgp');
 });
 
 test('BGP prefix-list sequence order, ge/le matching, implicit deny and invalid input are deterministic', () => {
   const net={devices:{
     a:{id:'a',kind:'router',ifaces:{wan:{ip:ip('203.0.113.1'),mask:30,up:true}},routes:[],bgp:{asn:65001,neighbors:[],networks:[],prefixLists:{}}},
   },links:[]};
-  const cli=makeCLI(net,'a');
-  eq(cli.run('bgp prefix-list FILTER seq 20 deny 10.0.0.0/8').code,0,'add deny sequence');
-  eq(cli.run('bgp prefix-list FILTER seq 10 permit 10.0.0.0/8 ge 16 le 24').code,0,'add earlier more-specific permit');
-  eq(cli.run('bgp prefix-list FILTER seq 10 permit 10.0.0.0/8').code,1,'duplicate sequence rejected');
-  eq(cli.run('bgp prefix-list BAD permit 10.0.0.0/33').code,1,'invalid prefix rejected');
+  const cli=makeCLI(net,'a'); cli.run('enable'); cli.run('configure terminal');
+  eq(cli.run('ip prefix-list FILTER seq 20 deny 10.0.0.0/8').code,0,'add deny sequence');
+  eq(cli.run('ip prefix-list FILTER seq 10 permit 10.0.0.0/8 ge 16 le 24').code,0,'add earlier more-specific permit');
+  eq(cli.run('ip prefix-list BAD permit 10.0.0.0/33').code,1,'invalid prefix rejected');
+  eq(cli.run('ip prefix-list BAD permit 10.0.0.0/8 ge 8').code,1,'ge must exceed the prefix length');
   eq(M.bgpPrefixListAllows(net.devices.a,'FILTER',ip('10.1.0.0'),16),true,'ge/le permits /16');
   eq(M.bgpPrefixListAllows(net.devices.a,'FILTER',ip('10.1.0.0'),25),false,'/25 denied by later broader deny');
   eq(M.bgpPrefixListAllows(net.devices.a,'FILTER',ip('172.16.0.0'),16),false,'implicit deny applies');
-  eq(cli.run('bgp no prefix-list FILTER seq 10').code,0,'remove one sequence');
+  eq(cli.run('no ip prefix-list FILTER seq 10').code,0,'remove one sequence');
   eq(M.bgpPrefixListAllows(net.devices.a,'FILTER',ip('10.1.0.0'),16),false,'remaining deny now matches');
 });
 
@@ -723,15 +729,14 @@ test('help presents network commands in readable groups with short descriptions'
   const cli = makeCLI(net, 'r1');
   const help = cli.run('help');
   eq(help.code, 0, 'help succeeds');
-  has(help.out, 'DEVICE AND INTERFACE', 'interface group');
-  has(help.out, 'IP ROUTING', 'routing group');
-  has(help.out, 'CONNECTIVITY AND DIAGNOSTICS', 'diagnostics group');
-  has(help.out, 'NETWORK SERVICES', 'services group');
-  has(help.out, 'SECURITY AND FIREWALL', 'security group');
+  for (const group of ['DEVICE AND INTERFACES', 'ROUTING', 'IPV6', 'FIRST-HOP REDUNDANCY', 'NETWORK SERVICES', 'SECURITY AND NAT', 'VPN', 'DIAGNOSTICS', 'CONFIGURATION AND HELP'])
+    has(help.out, group, group + ' group');
   has(help.out, 'ping <host|ip>', 'ping usage');
   has(help.out, 'Test whether a destination is reachable', 'ping explanation');
   has(help.out, 'ip helper-address <ip>', 'DHCP relay usage');
-  has(help.out, 'Relay DHCP requests to another subnet', 'DHCP relay explanation');
+  has(help.out, 'Relay DHCP requests (interface mode)', 'DHCP relay explanation');
+  has(help.out, 'router bgp <asn>', 'IOS BGP configuration');
+  has(help.out, 'Cisco IOS', 'generic routers are presented as Cisco IOS');
   eq(help.out.includes('commands: ip,'), false, 'old compressed command list removed');
   eq(help.out.includes('\\n'), false, 'reference contains real line breaks, not literal escape sequences');
   eq(help.out.split('\n').length > 35, true, 'reference is presented as separate lines');
@@ -761,7 +766,7 @@ test('help is scoped to the selected device kind', () => {
   const no = (s, sub, m) => { if (String(s).includes(sub)) throw new Error(`${m}: help should not list "${sub}"`); };
 
   const host = cli.run('help').out;
-  has(host, '(host)', 'host header names the kind');
+  has(host, '(host · Linux)', 'host header names the kind and shell');
   has(host, 'ping <host|ip>', 'host keeps diagnostics');
   has(host, 'iptables -L', 'host keeps host firewall');
   no(host, 'vlan <id>', 'host');
@@ -781,11 +786,15 @@ test('help is scoped to the selected device kind', () => {
   no(r, 'switchport', 'router');
   no(r, 'vlan <id>', 'router');
 
-  const fw = cli.on('fw1').run('help').out;
-  has(fw, 'packet-tracer input ...', 'firewall keeps packet-tracer');
-  has(fw, 'access-list ...', 'firewall keeps ACLs');
+  const fw = cli.on('fw1').run('help').out;     // a generic firewall is a Linux iptables box
+  has(fw, 'iptables -L', 'Linux firewall keeps iptables');
+  has(fw, 'iptables -t nat -A ...', 'Linux firewall keeps NAT rules');
   no(fw, 'vlan <id>', 'firewall');
   no(fw, 'router ospf', 'firewall');
+  no(fw, 'access-list <', 'firewall');
+  no(sw, 'ip addr add', 'switch');
+  no(r, 'ip addr add', 'router');
+  no(host, 'show ip', 'host');
 
   has(cli.on('r1').run('?').out, 'router ospf <process-id>', '? is a scoped alias for help');
 });
@@ -814,10 +823,10 @@ test('a cisco-ios device presents an IOS-only command surface', () => {
   eq(cli.run('ip addr').code, 1, 'Linux ip addr rejected on cisco-ios');
   eq(cli.run('show ip interface brief').code, 0, 'IOS show still works');
 
-  // A generic device is unchanged (the 38 existing missions rely on this).
+  // A generic router is Cisco IOS too: it rejects Linux tools just the same.
   cli.on('r1');
-  eq(cli.run('ip addr').code, 0, 'generic device keeps Linux ip addr');
-  has(cli.run('help').out, 'ip addr ', 'generic help still lists Linux tools');
+  eq(cli.run('ip addr').code, 1, 'generic router rejects Linux ip addr');
+  no(cli.run('help').out, 'ip addr ', 'generic router help lists no Linux tools');
 });
 
 test('brand registry: EOS is IOS-family, Junos/PAN-OS have vendor cards, ASA routes to its engine', () => {

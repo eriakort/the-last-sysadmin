@@ -3,6 +3,7 @@
 // device" (the console you're on). run(line) returns { out, code } and may
 // mutate the model. The terminal UI is a later layer; this is the brain.
 const M = require('./net-model');
+const IOSCMD = require('./net-ios');
 
 const primaryIp = dev => { for (const n in dev.ifaces) { const f = dev.ifaces[n]; if (f.up !== false && f.ip != null) return f.ip; } return null; };
 // Validate all user-entered IPv4 values before the permissive model converter.
@@ -75,12 +76,21 @@ function ospfAreaId(value) {
   if (/^\d+$/.test(String(value))) { const n = Number(value); return n >= 0 && n <= 4294967295 ? String(n) : null; }
   const n = parseIPv4(value); return n == null ? null : String(n);
 }
+// Network statements derive interface areas; `ip ospf <pid> area <a>` on the
+// interface takes precedence, and areas set by a scenario are left untouched.
 function applyOspfNetworks(dev) {
-  for (const p of Object.values(dev.ifaces || {})) delete p.ospf;
+  // Once a device uses network statements, areas a scenario preset on its
+  // interfaces are treated as network-derived (they came from those statements).
+  if (dev.ospf && (dev.ospf.networks || []).length) dev.ospf.usesNetworks = true;
+  const usesNetworks = !!(dev.ospf && dev.ospf.usesNetworks);
+  for (const p of Object.values(dev.ifaces || {}))
+    if (p.ospfFromNetwork || p.ospfFromIface || (usesNetworks && !p.ospfIface)) { delete p.ospf; delete p.ospfFromNetwork; delete p.ospfFromIface; }
   for (const n of dev.ospf && dev.ospf.networks || []) {
     const mask = (~n.wildcard) >>> 0;
-    for (const p of Object.values(dev.ifaces || {})) if (p.ip != null && ((p.ip & mask) >>> 0) === ((n.address & mask) >>> 0)) p.ospf = n.area;
+    for (const p of Object.values(dev.ifaces || {}))
+      if (p.ip != null && ((p.ip & mask) >>> 0) === ((n.address & mask) >>> 0) && (p.ospf == null || p.ospfFromNetwork)) { p.ospf = n.area; p.ospfFromNetwork = true; }
   }
+  for (const p of Object.values(dev.ifaces || {})) if (p.ospfIface) { p.ospf = p.ospfIface.area; p.ospfFromIface = true; delete p.ospfFromNetwork; }
 }
 function ciscoIface(dev, token) {
   if (!token) return null;
@@ -133,6 +143,7 @@ function ciscoRunConfig(dev) {
       const acl = p.accessGroups && p.accessGroups[dir];
       if (acl) lines.push(' ip access-group ' + acl + ' ' + dir);
     }
+    lines.push(...IOSCMD.runConfigInterface(dev, name, p));
     lines.push(p.up === false ? ' shutdown' : ' no shutdown');
   }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
@@ -144,19 +155,7 @@ function ciscoRunConfig(dev) {
     for (const n of dev.ospf.networks || []) lines.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard) + ' area ' + n.area);
     for (const name of dev.ospf.passiveInterfaces || []) lines.push(' passive-interface ' + name);
   }
-  if (dev.bgp && dev.bgp.asn != null) {
-    lines.push('!', 'bgp asn ' + dev.bgp.asn);
-    for (const n of dev.bgp.networks || []) lines.push('bgp network ' + n);
-    for (const [name, entries] of Object.entries(dev.bgp.prefixLists || {}))
-      for (const entry of entries.slice().sort((a,b) => a.seq - b.seq))
-        lines.push('bgp prefix-list ' + name + ' seq ' + entry.seq + ' ' + entry.action + ' ' +
-          M.ipStr(entry.dest) + '/' + entry.mask + (entry.ge == null ? '' : ' ge ' + entry.ge) + (entry.le == null ? '' : ' le ' + entry.le));
-    for (const n of dev.bgp.neighbors || []) {
-      lines.push('bgp neighbor ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs);
-      if (n.inPrefixList) lines.push('bgp neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.inPrefixList + ' in');
-      if (n.outPrefixList) lines.push('bgp neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.outPrefixList + ' out');
-    }
-  }
+  lines.push(...IOSCMD.runConfigGlobal(dev));
   if (dev.dhcp && dev.dhcp.name) {
     for (const x of dev.dhcp.excluded || []) lines.push('ip dhcp excluded-address ' + M.ipStr(x.start) + (x.end != null && x.end !== x.start ? ' ' + M.ipStr(x.end) : ''));
     lines.push('!', 'ip dhcp pool ' + dev.dhcp.name);
@@ -251,7 +250,7 @@ function ciscoShow(cli, words) {
     const wanted=q.startsWith('port-security interface ')?ciscoIface(dev,words[2]):null;
     if(q.startsWith('port-security interface ')&&!wanted)return err('% Invalid interface');
     const rows=Object.entries(dev.ifaces).filter(([n,p])=>(!wanted||n===wanted)&&p.portSecurity&&p.portSecurity.enabled).map(([n,p])=>{const x=p.portSecurity;return n+'  '+(p.errDisabled?'err-disabled':'secure-up')+'  max '+Number(x.maximum||1)+'  current '+(x.secureMacs||[]).length+'  violation '+(x.violation||'shutdown')+'  count '+Number(x.violations||0)+'  MACs '+((x.secureMacs||[]).join(', ')||'(none)');});
-    return ok('Port                 Status        Max  Current  Violation  Count  Secure MACs\\n'+(rows.join('\\n')||'(no port-security configuration)'));
+    return ok('Port                 Status        Max  Current  Violation  Count  Secure MACs\n'+(rows.join('\n')||'(no port-security configuration)'));
   }
   if (q === 'hosts') {
     const rows = Object.entries(dev.hosts || {}).map(([n,a]) => n.padEnd(22) + M.ipStr(a).padEnd(16) + 'static');
@@ -305,7 +304,7 @@ function ciscoShow(cli, words) {
     const statics = (dev.routes || []).map(r => 'S    ' + (r.mask === 0 ? '0.0.0.0/0' : M.ipStr(r.dest) + '/' + r.mask) + ' [1/0] via ' + M.ipStr(r.via));
     const ospf = M.ospfLearned(cli.net, cli.cur).map(r => 'O    ' + M.ipStr(r.dest) + '/' + r.mask + ' [110/' + (r.hops || 1) + '] via ' + M.ipStr(r.via) + ', OSPF');
     const bgp = M.bgpLearned(cli.net, cli.cur).map(r => 'B    ' + M.ipStr(r.dest) + '/' + r.mask + ' [20/0] via ' + M.ipStr(r.via) + ', BGP');
-    return ok('Codes: C - connected, S - static, O - OSPF, B - BGP\\n' + (connected.concat(statics, ospf, bgp).join('\\n') || '% No routes'));
+    return ok('Codes: C - connected, S - static, O - OSPF, B - BGP\n' + (connected.concat(statics, ospf, bgp).join('\n') || '% No routes'));
   }
   if (q === 'standby brief' || q === 'standby') {
     const rows = [];
@@ -339,37 +338,37 @@ function ciscoShow(cli, words) {
     const sessions = M.bgpSessions(cli.net, cli.cur);
     return ok('BGP router identifier ' + (dev.bgp && dev.bgp.routerId != null ? M.ipStr(dev.bgp.routerId) : 'not set') +
       ', local AS number ' + (dev.bgp && dev.bgp.asn != null ? dev.bgp.asn : 'not configured') +
-      '\\nNeighbor        V    AS       State/PfxRcd\\n' +
+      '\nNeighbor        V    AS       State/PfxRcd\n' +
       (sessions.map(s => M.ipStr(s.ip).padEnd(16) + '4    ' + String(s.remoteAs).padEnd(9) +
-        (s.up ? 'Established / ' + M.bgpLearned(cli.net,cli.cur).filter(r=>r.via===s.ip).length + ' prefixes' : s.reason)).join('\\n') || '(no BGP neighbors configured)'));
+        (s.up ? 'Established / ' + M.bgpLearned(cli.net,cli.cur).filter(r=>r.via===s.ip).length + ' prefixes' : s.reason)).join('\n') || '(no BGP neighbors configured)'));
   }
   if (q === 'ip bgp' || q === 'ip bgp ipv4 unicast') {
     const rows = M.bgpLearned(cli.net, cli.cur).map(r => M.ipStr(r.dest) + '/' + r.mask + '     ' + M.ipStr(r.via) + '     ' + (r.asPath || []).join(' '));
-    return ok('Network              Next Hop        Path\\n' + (rows.join('\\n') || '(no BGP routes received)'));
+    return ok('Network              Next Hop        Path\n' + (rows.join('\n') || '(no BGP routes received)'));
   }
   if (q === 'ip bgp neighbors') {
     const sessions = M.bgpSessions(cli.net, cli.cur);
     return ok(sessions.map(s => 'Neighbor ' + M.ipStr(s.ip) + ' remote AS ' + s.remoteAs +
-      '\\n  Type: ' + s.type + '\\n  State: ' + (s.up ? 'Established' : s.reason) +
-      '\\n  Inbound prefix-list: ' + (s.localNeighbor.inPrefixList || 'none') +
-      '\\n  Outbound prefix-list: ' + (s.localNeighbor.outPrefixList || 'none')).join('\\n\\n') || '(no BGP neighbors configured)');
+      '\n  Type: ' + s.type + '\n  State: ' + (s.up ? 'Established' : s.reason) +
+      '\n  Inbound prefix-list: ' + (s.localNeighbor.inPrefixList || 'none') +
+      '\n  Outbound prefix-list: ' + (s.localNeighbor.outPrefixList || 'none')).join('\n\n') || '(no BGP neighbors configured)');
   }
   if (q.startsWith('ip bgp advertised-routes')) {
     const peerIp = words[3] ? parseIPv4(words[3]) : null;
     const rows = M.bgpAdvertised(cli.net, cli.cur, peerIp).map(r => M.ipStr(r.dest) + '/' + r.mask);
-    return ok('Advertised prefixes' + (peerIp == null ? '' : ' to ' + M.ipStr(peerIp)) + ':\\n' + (rows.join('\\n') || '(none)'));
+    return ok('Advertised prefixes' + (peerIp == null ? '' : ' to ' + M.ipStr(peerIp)) + ':\n' + (rows.join('\n') || '(none)'));
   }
   if (q === 'ip ospf neighbor') {
     const ns = M.ospfNeighbors(cli.net, cli.cur);
-    return ok('Neighbor ID       State   Address         Interface\\n' + (ns.map(n => String((cli.net.devices[n.id].ospf && cli.net.devices[n.id].ospf.routerId != null) ? M.ipStr(cli.net.devices[n.id].ospf.routerId) : n.id).padEnd(18) + String(n.state || 'FULL').padEnd(8) + M.ipStr(n.ip).padEnd(16) + n.via).join('\\n') || '(no OSPF neighbors)'));
+    return ok('Neighbor ID       State   Address         Interface\n' + (ns.map(n => String((cli.net.devices[n.id].ospf && cli.net.devices[n.id].ospf.routerId != null) ? M.ipStr(cli.net.devices[n.id].ospf.routerId) : n.id).padEnd(18) + String(n.state || 'FULL').padEnd(8) + M.ipStr(n.ip).padEnd(16) + n.via).join('\n') || '(no OSPF neighbors)'));
   }
   if (q === 'ip ospf interface brief') {
     const rows = Object.entries(dev.ifaces || {}).filter(([,p]) => p.ospf != null).map(([name,p]) => name.padEnd(18) + String(p.ospf).padEnd(10) + (p.up === false ? 'down' : 'up') + (dev.ospf && (dev.ospf.passiveInterfaces || []).includes(name) ? ' passive' : ''));
-    return ok('Interface         Area      State\\n' + (rows.join('\\n') || '(no OSPF-enabled interfaces)'));
+    return ok('Interface         Area      State\n' + (rows.join('\n') || '(no OSPF-enabled interfaces)'));
   }
   if (q === 'ip protocols') {
     const cfg = dev.ospf;
-    return ok('Routing Protocol is ' + (cfg ? 'ospf ' + cfg.processId : 'not configured') + (cfg && cfg.routerId != null ? '\\nRouter ID: ' + M.ipStr(cfg.routerId) : '') + '\\nOSPF neighbors: ' + M.ospfNeighbors(cli.net, cli.cur).length + '\\nOSPF learned routes: ' + M.ospfLearned(cli.net, cli.cur).length);
+    return ok('Routing Protocol is ' + (cfg ? 'ospf ' + cfg.processId : 'not configured') + (cfg && cfg.routerId != null ? '\nRouter ID: ' + M.ipStr(cfg.routerId) : '') + '\nOSPF neighbors: ' + M.ospfNeighbors(cli.net, cli.cur).length + '\nOSPF learned routes: ' + M.ospfLearned(cli.net, cli.cur).length);
   }
   if (q === 'vlan brief' || q === 'vlan') {
     if (dev.kind !== 'switch') return err('% VLAN database is available on switches only');
@@ -763,7 +762,7 @@ function runASA(cli, line) {
  * Default is 'generic' so the existing missions (which set no brand) are
  * unaffected. `note` is shown under the help header. */
 const BRANDS = {
-  'generic':        { label: 'Generic (Linux)',   kinds: ['host', 'server', 'switch', 'router', 'firewall'], family: 'linux' },
+  'generic':        { label: 'Generic',           kinds: ['host', 'server', 'switch', 'router', 'firewall'], family: 'linux' },
   'cisco-ios':      { label: 'Cisco IOS',          kinds: ['switch', 'router', 'firewall'], family: 'ios' },
   'arista-eos':     { label: 'Arista EOS',         kinds: ['switch', 'router'], family: 'ios', note: 'Arista EOS uses Cisco-style syntax; the IOS commands below apply.' },
   'cisco-asa':      { label: 'Cisco ASA',          kinds: ['firewall'], family: 'asa' },
@@ -775,9 +774,91 @@ function deviceBrand(dev) { const b = dev && dev.brand; return BRANDS[b] ? b : '
 function brandProfile(dev) { return BRANDS[deviceBrand(dev)]; }
 function brandsForKind(kind) { return Object.keys(BRANDS).filter(id => BRANDS[id].kinds.includes(kind)); }
 function isLinuxDialect(words) {
-  if (['iptables', 'ip6tables', 'dhclient', 'resolvectl', 'ifconfig', 'tcpdump', 'nmap', 'dig'].includes(words[0])) return true;
-  if (words[0] === 'ip' && ['addr', 'a', 'link', 'l', 'tunnel', 'tun'].includes(words[1])) return true;   // Linux `ip addr` / `ip link` / `ip tunnel`
+  if (['iptables', 'ip6tables', 'dhclient', 'resolvectl', 'ifconfig', 'tcpdump', 'nmap', 'dig', 'ping6', 'arp', 'echo', 'cat', 'sudo', 'bgp', 'ospf'].includes(words[0])) return true;
+  if (words[0] === 'ip' && ['addr', 'a', 'link', 'l', 'tunnel', 'tun', 'neigh', 'n', '-6'].includes(words[1])) return true;   // Linux `ip addr` / `ip link` / `ip tunnel`
+  if (words[0] === 'ip' && words[1] === 'route' && (words.length === 2 || ['add', 'del', 'delete', 'replace', 'show', 'list', 'get'].includes(words[2]))) return true;
   return false;
+}
+// The command language a device speaks. Generic network gear (routers and
+// switches) runs Cisco IOS; generic endpoints and Linux firewalls run a Linux
+// shell (unless a scenario declares firewallOS 'ios' or 'asa'). Vendor brands
+// (ASA, Junos, PAN-OS, Snort) keep their own CLIs.
+function deviceDialect(dev) {
+  if (dev.firewallOS === 'ios') return 'ios';           // a Cisco IOS router deployed as a firewall
+  const fam = brandProfile(dev).family;
+  if (fam !== 'linux') return fam;
+  return dev.kind === 'router' || dev.kind === 'switch' ? 'ios' : 'linux';
+}
+const LINUX_TOOLS = ['dnsmasq', 'ip', 'ping', 'ping6', 'traceroute', 'dig', 'dhclient', 'resolvectl', 'nmap', 'iptables', 'tcpdump', 'arp', 'fault', 'review', 'help', '?', 'man'];
+// /etc/hosts edits the way a Linux admin makes them: append with sudo tee.
+function linuxEtcHosts(dev, raw) {
+  if (/^cat\s+\/etc\/hosts$/i.test(raw)) {
+    const rows = Object.entries(dev.hosts || {}).map(([n, a]) => M.ipStr(a) + '\t' + n);
+    return ok(['127.0.0.1\tlocalhost', ...rows].join('\n'));
+  }
+  const m = /^echo\s+(["']?)(\S+)\s+(\S+)\1\s*(>>\s*\/etc\/hosts|\|\s*(sudo\s+)?tee\s+-a\s+\/etc\/hosts)\s*$/i.exec(raw);
+  if (!m) return null;
+  if (/^>>/.test(m[4])) return err('bash: /etc/hosts: Permission denied\n(hint: echo "<ip> <name>" | sudo tee -a /etc/hosts)');
+  if (!m[5]) return err('tee: /etc/hosts: Permission denied\n(hint: echo "<ip> <name>" | sudo tee -a /etc/hosts)');
+  const address = parseIPv4(m[2]); if (address == null) return err('hosts: ' + m[2] + ' is not a valid IPv4 address');
+  dev.hosts = dev.hosts || {}; dev.hosts[m[3].toLowerCase()] = address;
+  return ok(m[2] + ' ' + m[3]);
+}
+// dnsmasq as a DHCP server, configured the way it is on the command line:
+//   sudo dnsmasq --dhcp-range=<first>,<last>,<netmask>,<lease> \
+//     --dhcp-option=option:router,<ip> --dhcp-option=option:dns-server,<ip> --domain=<name>
+// The range becomes the same pool model the IOS `ip dhcp pool` commands build.
+function linuxDnsmasq(dev, args, privileged) {
+  if (!privileged) return err('dnsmasq: failed to create listening socket for port 67: Permission denied\n(hint: run it with sudo)');
+  if (dev.kind !== 'server' && dev.kind !== 'host') return err('dnsmasq: command not found');
+  const opt = {}, options = [];
+  for (const a of args) {
+    const m = /^--([a-z-]+)(?:=(.*))?$/.exec(a);
+    if (!m) return err('dnsmasq: bad command line option ' + a);
+    if (m[1] === 'dhcp-option') options.push(m[2] || ''); else opt[m[1]] = m[2] == null ? true : m[2];
+  }
+  const known = ['dhcp-range', 'domain', 'interface', 'bind-interfaces', 'port', 'no-daemon', 'keep-in-foreground', 'log-dhcp'];
+  const unknown = Object.keys(opt).find(k => !known.includes(k)); if (unknown) return err('dnsmasq: unsupported option --' + unknown);
+  if (!opt['dhcp-range']) return err('dnsmasq: --dhcp-range=<first>,<last>,<netmask>,<lease> is required to serve DHCP');
+  const [first, last, maskOrLease, leaseArg] = String(opt['dhcp-range']).split(',');
+  const start = parseIPv4(first), end = parseIPv4(last);
+  const prefix = maskOrLease && parseIPv4(maskOrLease) != null ? ciscoMaskPrefix(maskOrLease) : null;
+  const lease = prefix != null ? leaseArg : maskOrLease;
+  if (start == null || end == null || start > end) return err('dnsmasq: bad dhcp-range');
+  let pfx = prefix;
+  if (pfx == null) { const local = Object.values(dev.ifaces).find(f => f.ip != null && M.sameNet(f.ip, start, f.mask)); if (!local) return err('dnsmasq: dhcp-range ' + first + ' is not on a local subnet; add its netmask for relayed requests'); pfx = local.mask; }
+  if (!M.sameNet(start, end, pfx)) return err('dnsmasq: inconsistent DHCP range');
+  const lm = /^(\d+)([mhdw]?)$/.exec(lease || '1h'); if (!lm && lease !== 'infinite') return err('dnsmasq: bad lease time ' + lease);
+  const leaseDays = lease === 'infinite' ? 365 : Number(lm[1]) * ({ m: 1 / 1440, h: 1 / 24, d: 1, w: 7, '': 1 / 86400 })[lm[2]];
+  const net = M.networkOf(start, pfx), bcast = (net + 2 ** (32 - pfx) - 1) >>> 0, pool = { name: 'dnsmasq', network: { net, prefix: pfx }, prefix: pfx, excluded: [], leaseDays, bindings: (dev.dhcp && dev.dhcp.bindings) || {} };
+  if (start > net + 1) pool.excluded.push({ start: net + 1, end: start - 1 });
+  if (end < bcast - 1) pool.excluded.push({ start: end + 1, end: bcast - 1 });
+  for (const o of options) {
+    const [k, v] = o.split(','); const address = parseIPv4(v);
+    if (address == null) return err('dnsmasq: bad dhcp-option ' + o);
+    if (k === 'option:router' || k === '3') { if (!M.sameNet(address, net, pfx)) return err('dnsmasq: the router option must be inside the DHCP range subnet'); pool.defaultRouter = address; }
+    else if (k === 'option:dns-server' || k === '6') pool.dnsServer = address;
+    else return err('dnsmasq: unsupported dhcp-option ' + k);
+  }
+  if (typeof opt.domain === 'string') pool.domainName = opt.domain;
+  dev.dhcp = pool;
+  return ok('dnsmasq: started, version 2.90 (DNS disabled)\ndnsmasq-dhcp: DHCP, IP range ' + first + ' -- ' + last + ', lease time ' + (lease || '1h'));
+}
+// rsyslog on a Linux collector writes received messages to /var/log/syslog.
+function linuxSyslogFile(dev, raw) {
+  const m = /^(?:cat|tail(?:\s+-n\s*(\d+))?)\s+\/var\/log\/syslog$/i.exec(raw); if (!m) return null;
+  const events = dev.syslogEvents || [], n = raw.startsWith('cat') ? events.length : Number(m[1] || 10);
+  return ok(events.slice(-n).map(x => x.timestamp + ' ' + x.device + ' ' + x.message + (x.sourceIp ? ' (from ' + x.sourceIp + ')' : '')).join('\n'));
+}
+function runLinux(cli, raw, words, dev) {
+  const etc = linuxEtcHosts(dev, raw) || linuxSyslogFile(dev, raw.trim().replace(/^sudo\s+/, '')); if (etc) return etc;
+  const sudo = words[0] === 'sudo', args = raw.trim().split(/\s+/).slice(sudo ? 1 : 0);
+  if ((args[0] || '').toLowerCase() === 'dnsmasq') return linuxDnsmasq(dev, args.slice(1), sudo);
+  if (sudo) return args.length ? runLinux(cli, args.join(' '), words.slice(1), dev) : err('usage: sudo <command>');
+  if (words[0] === 'show' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);   // simulator connection log
+  if (words[0] === 'clear' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);
+  if (!LINUX_TOOLS.includes(words[0])) return err(raw.split(/\s+/)[0] + ': command not found');
+  return dispatch(cli, raw);
 }
 
 /* Accurate, publicly-documented command references for brands the engine does
@@ -1104,7 +1185,24 @@ function runSnort3(cli, line) {
   return err('unknown Snort command — type help');
 }
 
+// IOS sub-modes (interface, vlan, router, pool, ACL, trustpoint): a command the
+// sub-mode does not know is tried as a global configuration command, exactly as
+// IOS does; on success the CLI stays in global configuration (or the new
+// sub-mode that command opened). Rejected commands never change state.
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki'];
 function runCisco(cli, line) {
+  const r = runCiscoMode(cli, line);
+  if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
+  const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
+  if (!dev || deviceDialect(dev) !== 'ios') return r;
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint };
+  cli.iosMode = 'config';
+  const g = runCiscoMode(cli, line);
+  if (!g.code) return g;
+  Object.assign(cli, saved);
+  return r;
+}
+function runCiscoMode(cli, line) {
   if (!line) return ok('');
   const raw = line.trim(), lower = raw.toLowerCase(), words = lower.split(/\s+/), dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev) return dispatch(cli, raw);
@@ -1113,10 +1211,13 @@ function runCisco(cli, line) {
   if (brandFamily === 'asa' || dev.firewallOS === 'asa') return runASA(cli, raw);
   if (brandFamily === 'junos') return runJunos(cli, raw);
   if (brandFamily === 'panos') return runPanos(cli, raw);
-  // An IOS-family device (Cisco IOS, Arista EOS) only exposes IOS commands;
-  // steer Linux-dialect tools to the IOS way.
-  if (brandFamily === 'ios' && isLinuxDialect(words))
-    return err('% Invalid input — ' + (dev.hostname || dev.id) + ' runs ' + brandProfile(dev).label + '. Use IOS-style commands (e.g. "show ip interface brief", "configure terminal" then "interface <port>"). Type "help" for the command set.');
+  // Each device speaks exactly one command language. Linux endpoints never see
+  // IOS commands; IOS gear (Cisco IOS, Arista EOS, generic routers and switches)
+  // never accepts Linux tools.
+  if (deviceDialect(dev) === 'linux') return runLinux(cli, raw, words, dev);
+  if (cli.iosMode !== 'router-bgp' && isLinuxDialect(words))
+    return err('% Invalid input — ' + (dev.hostname || dev.id) + ' runs ' + (brandFamily === 'linux' ? 'Cisco IOS' : brandProfile(dev).label) + '. Use IOS commands (e.g. "show ip interface brief", "configure terminal" then "interface <port>"). Type "?" for the command set.');
+  const ctx = { cli, dev, words, raw, lower, h: { iface: ciscoIface, ospfAreaId, applyOspfNetworks } };
   if (lower === 'enable' || lower === 'en') {
     if (cli.iosMode === 'user') { cli.iosMode = 'privileged'; return ok(''); }
     return ok('% Already in privileged EXEC mode');
@@ -1128,11 +1229,12 @@ function runCisco(cli, line) {
   }
   if (lower === 'end' || lower === 'end\n') { cli.iosMode = 'privileged'; cli.iosIface = null; cli.contextIface = null; return ok(''); }
   if (lower === 'exit') {
-    if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; return ok(''); }
+    if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
     if (cli.iosMode === 'config') { cli.iosMode = 'privileged'; return ok(''); }
     if (cli.iosMode === 'privileged') { cli.iosMode = 'user'; return ok(''); }
   }
+  if (words[0] === 'show') { const shown = IOSCMD.show(ctx, words.slice(1).join(' ')); if (shown) return shown; }
   if (words[0] === 'show') {
     const query = words.slice(1).join(' ');
     const iosOnly = ['port-security','version','running-config','run','startup-config','start','ip interface brief','ip int brief','ip route','route','ip bgp','ip bgp ipv4 unicast','ip bgp summary','ip bgp neighbors','ip bgp advertised-routes','ip ospf neighbor','ip ospf interface brief','standby brief','standby','vrrp','vrrp brief','etherchannel summary','etherchannel','etherchannel brief','counters','interface counters','traffic counters','flows','connections','conn','ip protocols','interfaces status','int status','access-lists','hosts','ntp status','ntp associations','logging','ip dhcp pool','ip dhcp binding','ip dhcp server statistics'];
@@ -1149,6 +1251,11 @@ function runCisco(cli, line) {
     return err('% Restore is not available in this simulator profile; use the scenario reset to return to the baseline');
   }
   if (cli.iosMode === 'config') {
+    { const r = IOSCMD.globalConfig(ctx); if (r) return r; }
+    if (words[0] === 'spanning-tree' && words[1] === 'vlan' && dev.kind === 'switch') {
+      const r = COMMANDS['spanning-tree'](cli, words.slice(1));
+      return r.code ? err('% ' + r.out.replace(/^(usage|spanning-tree): /, '')) : ok('');
+    }
     if (words[0] === 'hostname' && words[1]) { dev.hostname = raw.split(/\s+/).slice(1).join(' '); return ok(''); }
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'dhcp' && words[3] === 'excluded-address' && (words.length === 5 || words.length === 6)) {
       const first = parseIPv4(words[4]), last = words[5] ? parseIPv4(words[5]) : first;
@@ -1218,8 +1325,10 @@ function runCisco(cli, line) {
     }
     if (lower === 'no logging on') { if (dev.syslog) dev.syslog.enabled = false; return ok(''); }
     if (words[0] === 'interface' && words[1]) {
-      const name = ciscoIface(dev, raw.split(/\s+/)[1]);
-      if (!name) return err('% Invalid interface — use show ip interface brief');
+      // IOS accepts "interface Gi0/1" and "interface GigabitEthernet 0/1", nothing more.
+      const parts = raw.split(/\s+/).slice(1);
+      const name = parts.length === 1 ? ciscoIface(dev, parts[0]) : parts.length === 2 ? ciscoIface(dev, parts.join('')) : null;
+      if (!name) return err(parts.length > 2 ? '% Invalid input detected at \'^\' marker.' : '% Invalid interface — use show ip interface brief');
       cli.iosIface = name; cli.iosMode = 'interface'; return ok('Enter interface configuration commands.');
     }
     if (words[0] === 'ip' && words[1] === 'access-list' && words[2] === 'extended' && words[3] && ['router','firewall'].includes(dev.kind)) {
@@ -1249,6 +1358,7 @@ function runCisco(cli, line) {
       if (dev.kind !== 'router') return err('% OSPF is available on routers only');
       dev.ospf = dev.ospf || { networks: [], passiveInterfaces: [] };
       dev.ospf.processId = processId; dev.ospf.networks = dev.ospf.networks || []; dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces || [];
+      if (dev.ospf && (dev.ospf.networks || []).length) dev.ospf.usesNetworks = true;
       cli.iosOspf = processId; cli.iosMode = 'router-ospf'; return ok('OSPF router configuration mode');
     }
     if (words[0] === 'no' && words[1] === 'router' && words[2] === 'ospf' && words.length === 4) {
@@ -1262,9 +1372,18 @@ function runCisco(cli, line) {
       const gwIf = M.directIface(dev,via);
       if (!gwIf || dev.ifaces[gwIf].up === false || Object.values(dev.ifaces).some(p=>p.ip===via)) return err('% Next hop must be another address on an active connected subnet');
       const network = M.networkOf(dest,prefix);
-      dev.routes = (dev.routes || []).filter(r=>!(r.dest===network && r.mask===prefix));
-      dev.routes.push({dest:network,mask:prefix,via});
+      // IOS keeps every next hop for a prefix (equal-cost paths); a wrong route
+      // must be removed explicitly with `no ip route`.
+      dev.routes = dev.routes || [];
+      if (!dev.routes.some(r => r.dest === network && r.mask === prefix && r.via === via)) dev.routes.push({dest:network,mask:prefix,via});
       return ok('');
+    }
+    if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'route' && (words.length === 5 || words.length === 6)) {
+      const dest = parseIPv4(words[3]), prefix = ciscoMaskPrefix(words[4]), via = words[5] ? parseIPv4(words[5]) : null;
+      if (dest == null || prefix == null || (words[5] && via == null)) return err('% Invalid static route address or mask');
+      const network = M.networkOf(dest, prefix), before = (dev.routes || []).length;
+      dev.routes = (dev.routes || []).filter(r => !(r.dest === network && r.mask === prefix && (via == null || r.via === via)));
+      return before === dev.routes.length ? err('%No matching route to delete') : ok('');
     }
     return err('% Invalid input in global configuration mode');
   }
@@ -1297,6 +1416,8 @@ function runCisco(cli, line) {
     }
     return err('% Use router-id, network <address> <wildcard> area <area-id>, or passive-interface <interface>');
   }
+  if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
+  if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'dhcp-pool') {
     dev.dhcp = dev.dhcp || { excluded: [], bindings: {} };
     if (words[0] === 'network' && words.length === 3) {
@@ -1334,6 +1455,7 @@ function runCisco(cli, line) {
     dev.acls.push(rule); return ok('');
   }
   if (cli.iosMode === 'interface') {
+    { const r = IOSCMD.interfaceConfig(ctx); if (r) return r; }
     const p = dev.ifaces[cli.iosIface];
     if (!p) return err('% Interface context no longer exists');
     if (lower === 'shutdown') { p.up = false; return ok(''); }
@@ -1454,13 +1576,10 @@ function runCisco(cli, line) {
     if (words[0] === 'name' && words[1]) { dev.vlanNames = dev.vlanNames || {}; dev.vlanNames[cli.iosVlan] = raw.split(/\s+/).slice(1).join(' '); return ok(''); }
     return err('% Invalid input in VLAN configuration mode');
   }
-  // User EXEC and privileged EXEC keep the original Linux-like operational
-  // commands available for the existing missions while IOS coverage grows.
-  if (cli.iosMode === 'user' && ['ping','traceroute','arp','tcpdump','iptables','nmap','dig','dhclient','resolvectl','ip','vlan','interface','switchport','spanning-tree','clear','bgp','ospf','fault','review','help','man'].includes(words[0]))
-    return dispatch(cli, raw);
-  if (cli.iosMode === 'privileged' && ['ping','traceroute','arp','tcpdump','iptables','nmap','dig','dhclient','resolvectl','ip','vlan','interface','switchport','spanning-tree','clear','bgp','ospf','fault','review','help','man'].includes(words[0]))
-    return dispatch(cli, raw);
-  return dispatch(cli, raw);
+  // User and privileged EXEC: IOS operational commands only.
+  if (['ping', 'traceroute', 'clear', 'fault', 'review', 'help', '?', 'man'].includes(words[0])) return dispatch(cli, raw);
+  return err('% Invalid input detected at \'^\' marker — "' + raw + '" is not an IOS ' + (cli.iosMode === 'user' ? 'user' : 'privileged') + ' EXEC command' +
+    (['interface', 'vlan', 'switchport', 'spanning-tree', 'router', 'hostname', 'channel-group'].includes(words[0]) ? ' (enter configure terminal first)' : '') + '. Type ? for the command list.');
 }
 
 /* ---------------- device-scoped help ----------------
@@ -1471,88 +1590,125 @@ function runCisco(cli, line) {
  * An optional 4th element limits an entry to certain brands (e.g. ['generic']
  * for Linux-dialect tools, ['cisco-ios'] for IOS-only hints); omit it for both. */
 const ALL_KINDS = ['host', 'server', 'switch', 'router', 'firewall'];
-// 4th-element filters are by execution FAMILY: GENERIC = linux-family only
-// (hidden on IOS devices), IOS = ios-family only. Untagged entries show on both.
-const GENERIC = ['linux'], IOS = ['ios'];
 const HELP_SECTIONS = [
-  { h: 'DEVICE AND INTERFACE', items: [
-    ['show ip interface brief', 'Summarise interface addresses and status', ['switch', 'router', 'firewall']],
-    ['ip addr', 'List or configure IP addresses', ['host', 'server', 'router', 'firewall'], GENERIC],
-    ['ip link', 'View or change interface state', ['host', 'server', 'router', 'firewall'], GENERIC],
-    ['configure terminal → interface <port>', 'Configure an interface, then ip address <ip> <mask>', ['switch', 'router', 'firewall'], IOS],
-    ['interface <port>', 'Select a switch port for configuration', ['switch']],
-    ['shutdown / no shutdown', 'Disable or re-enable an interface', ['switch']],
-    ['vlan <id>', 'Create a VLAN on a switch', ['switch']],
-    ['switchport mode access|trunk', 'Set a switch port mode', ['switch']],
-    ['channel-group <id> mode active', 'Bundle a port into an EtherChannel (LACP)', ['switch']],
-    ['show etherchannel summary', 'Show link-aggregation bundles and member state', ['switch']],
+  // Each entry is [command, description, kinds]. Kinds decide the command
+  // language: switches and routers speak Cisco IOS; hosts, servers and Linux
+  // firewalls speak a Linux shell. Vendor brands have their own reference cards.
+  { h: 'DEVICE AND INTERFACES', items: [
+    ['show ip interface brief', 'Summarise interface addresses and status', ['switch', 'router']],
+    ['show interfaces', 'Show interface details and counters', ['switch', 'router']],
+    ['interface <port>', 'Configure an interface (from configure terminal)', ['switch', 'router']],
+    ['ip address <ip> <mask>', 'Assign an IPv4 address (interface mode)', ['router']],
+    ['shutdown / no shutdown', 'Disable or re-enable an interface', ['switch', 'router']],
+    ['description <text>', 'Label an interface', ['switch', 'router']],
+    ['hostname <name>', 'Set the device name (global configuration)', ['switch', 'router']],
+    ['ip addr', 'List interfaces and addresses', ['host', 'server', 'firewall']],
+    ['ip addr add <ip>/<len> dev <if>', 'Assign an IPv4 or IPv6 address', ['host', 'server', 'firewall']],
+    ['ip link set <if> up|down', 'Bring an interface up or down', ['host', 'server', 'firewall']],
+  ]},
+  { h: 'SWITCHING', items: [
+    ['vlan <id>', 'Create a VLAN, then name <text>', ['switch']],
+    ['switchport mode access|trunk', 'Set the port mode (interface mode)', ['switch']],
     ['switchport access vlan <id>', 'Assign an access port to a VLAN', ['switch']],
-    ['switchport trunk allowed vlan ...', 'Choose VLANs carried by a trunk', ['switch']],
-    ['show vlan brief', 'List VLANs configured on a switch', ['switch']],
-    ['show interfaces trunk', 'Review active trunk ports', ['switch']],
-    ['show spanning-tree', 'Inspect spanning-tree state', ['switch']],
+    ['switchport trunk allowed vlan <list>', 'Choose the VLANs a trunk carries', ['switch']],
+    ['switchport trunk native vlan <id>', 'Set the untagged VLAN on a trunk', ['switch']],
+    ['channel-group <id> mode active|passive|on', 'Bundle ports into an EtherChannel', ['switch']],
+    ['switchport port-security ...', 'Limit and pin the MAC addresses on a port', ['switch']],
+    ['spanning-tree vlan <id> priority <n>', 'Set the bridge priority (global configuration)', ['switch']],
+    ['show vlan brief', 'List VLANs and their access ports', ['switch']],
+    ['show interfaces trunk', 'Review trunk ports and allowed VLANs', ['switch']],
+    ['show etherchannel summary', 'Show bundles and member state', ['switch']],
+    ['show spanning-tree', 'Inspect root bridge and port roles', ['switch']],
+    ['show mac address-table', 'Show learned MAC addresses per port', ['switch']],
+    ['show port-security', 'Review port-security state and violations', ['switch']],
+    ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
   ]},
-  { h: 'IP ROUTING', items: [
-    ['ip route', 'Display the routing table', ['router', 'firewall']],
-    ['ip route add ... via <ip>', 'Add a route through a next-hop router', ['router', 'firewall']],
-    ['ip route del ...', 'Remove a configured route', ['router', 'firewall']],
-    ['ip tunnel add <n> mode gre local <ip> remote <ip>', 'Create a site-to-site VPN tunnel', ['router', 'firewall']],
-    ['ip tunnel key <tunnel> <shared-key>', 'Authenticate a VPN tunnel with a pre-shared key', ['router', 'firewall']],
-    ['ip tunnel trust <CA>', 'Trust a certificate authority for VPN PKI auth', ['router', 'firewall']],
-    ['ip route add <cidr> dev <tunnel>', 'Steer a protected subnet into a VPN tunnel', ['router', 'firewall']],
-    ['ip tunnel', 'Show VPN tunnels and their established state', ['router', 'firewall']],
-    ['router ospf <process-id>', 'Enter OSPF routing configuration', ['router']],
-    ['network <address> <wildcard> ...', 'Advertise a network into OSPF', ['router']],
-    ['show ip ospf neighbor', 'Check OSPF neighbour relationships', ['router']],
-    ['standby <group> ip <virtual-ip>', 'Configure HSRP first-hop redundancy', ['router']],
-    ['vrrp <group> ip <virtual-ip>', 'Configure VRRP first-hop redundancy (vendor-neutral)', ['router']],
-    ['vrrp <group> priority / preempt / track', 'Tune VRRP election and uplink tracking', ['router']],
-    ['show vrrp', 'Show VRRP groups, priority and master/backup state', ['router']],
+  { h: 'ROUTING', items: [
+    ['ip route <net> <mask> <next-hop>', 'Add a static route (0.0.0.0 0.0.0.0 for default)', ['router']],
+    ['router ospf <process-id>', 'Enter OSPF configuration', ['router']],
+    ['network <net> <wildcard> area <id>', 'Enable OSPF on matching interfaces', ['router']],
+    ['ip ospf <process-id> area <id>', 'Enable OSPF on this interface (interface mode)', ['router']],
+    ['router-id <id> / passive-interface <if>', 'Set the OSPF router ID or silence an interface', ['router']],
+    ['router bgp <asn>', 'Enter BGP configuration', ['router']],
+    ['neighbor <ip> remote-as <asn>', 'Define a BGP peer', ['router']],
+    ['network <net> mask <mask>', 'Advertise a prefix into BGP', ['router']],
+    ['neighbor <ip> prefix-list <name> in|out', 'Filter what a BGP peer sends or receives', ['router']],
+    ['ip prefix-list <name> seq <n> permit|deny <net>/<len>', 'Define a prefix-list (ge/le optional)', ['router']],
+    ['show ip route', 'Display the routing table', ['router']],
     ['show ip protocols', 'Review active routing protocols', ['router']],
-    ['bgp summary / bgp neighbor', 'Inspect BGP peers and session state', ['router']],
-    ['show ip bgp', 'Review routes learned through BGP', ['router']],
+    ['show ip ospf neighbor', 'Check OSPF adjacencies', ['router']],
+    ['show ip bgp / show ip bgp summary', 'Review BGP routes and peers', ['router']],
+    ['show ip prefix-list', 'List prefix-list entries', ['router']],
+    ['ip route', 'Display the routing table', ['host', 'server', 'firewall']],
+    ['ip route add <cidr>|default via <gw>', 'Add a route through a gateway', ['host', 'server', 'firewall']],
   ]},
-  { h: 'CONNECTIVITY AND DIAGNOSTICS', items: [
-    ['ping <host|ip>', 'Test whether a destination is reachable', ALL_KINDS],
-    ['traceroute <host|ip>', 'Show the network path to a destination', ALL_KINDS],
-    ['arp', 'Display the local IP-to-MAC address cache', ALL_KINDS],
-    ['tcpdump', 'Capture and inspect network packets', ALL_KINDS, GENERIC],
-    ['show flows', 'Review this device\'s connection log (per-flow action + interfaces)', ALL_KINDS],
-    ['clear flows', 'Clear this device\'s connection log', ALL_KINDS],
-    ['nmap <host|ip>', 'Discover reachable hosts and open ports', ALL_KINDS, GENERIC],
-    ['dig <name>', 'Query DNS records for a hostname', ALL_KINDS, GENERIC],
-    ['dhclient <interface>', 'Request an IP address using DHCP', ['host', 'server'], GENERIC],
-    ['resolvectl status', 'Inspect DNS resolver configuration', ['host', 'server', 'router', 'firewall'], GENERIC],
+  { h: 'IPV6', items: [
+    ['ipv6 unicast-routing', 'Let the router forward IPv6', ['router']],
+    ['ipv6 address <addr>/<len>', 'Assign an IPv6 address (interface mode)', ['router']],
+    ['ipv6 route <prefix>/<len> <next-hop>', 'Add a static IPv6 route', ['router']],
+    ['show ipv6 interface brief', 'Summarise IPv6 addresses', ['router']],
+    ['show ipv6 route', 'Display the IPv6 routing table', ['router']],
+    ['ping6 <host|ip>', 'Test IPv6 reachability', ['host', 'server', 'firewall']],
+  ]},
+  { h: 'FIRST-HOP REDUNDANCY', items: [
+    ['standby <group> ip <virtual-ip>', 'Configure HSRP (priority / preempt / track)', ['router']],
+    ['vrrp <group> ip <virtual-ip>', 'Configure VRRP (priority / preempt / track)', ['router']],
+    ['show standby brief / show vrrp', 'Show the active or master router', ['router']],
   ]},
   { h: 'NETWORK SERVICES', items: [
-    ['ip dhcp pool <name>', 'Create a DHCP address pool', ['router']],
-    ['ip helper-address <ip>', 'Relay DHCP requests to another subnet', ['router']],
-    ['ip name-server <ip>', 'Configure the DNS server used by a device', ['router', 'firewall']],
-    ['ip host <name> <ip>', 'Add a static hostname mapping', ['router', 'firewall']],
-    ['ntp server <ip>', 'Synchronise time with an NTP server', ['router', 'firewall']],
-    ['logging host <ip>', 'Send device logs to a remote collector', ['router', 'firewall']],
-    ['show ip dhcp binding', 'List DHCP leases assigned to clients', ['router']],
-    ['show ntp status', 'Check time synchronisation', ['router', 'firewall']],
-    ['show logging', 'Review recent device log messages', ['router', 'firewall']],
+    ['ip dhcp excluded-address <first> [last]', 'Reserve addresses from DHCP', ['router']],
+    ['ip dhcp pool <name>', 'Create a DHCP pool (network / default-router / dns-server / lease)', ['router']],
+    ['ip helper-address <ip>', 'Relay DHCP requests (interface mode)', ['router']],
+    ['ip name-server <ip> / ip host <name> <ip>', 'Configure name resolution', ['router']],
+    ['ntp server <ip> / ntp master <stratum>', 'Synchronise or serve time', ['router']],
+    ['logging host <ip> / logging trap <level>', 'Send logs to a collector', ['router']],
+    ['show ip dhcp binding', 'List DHCP leases', ['router']],
+    ['show ntp status', 'Check time synchronisation', ['router']],
+    ['show logging', 'Review device log messages', ['router']],
+    ['dhclient <if>', 'Request an address with DHCP', ['host', 'server']],
+    ['dig <name> / resolvectl status', 'Query DNS or inspect the resolver', ['host', 'server', 'firewall']],
+    ['echo "<ip> <name>" | sudo tee -a /etc/hosts', 'Add a static hostname mapping', ['host', 'server', 'firewall']],
+    ['cat /etc/hosts', 'List static hostname mappings', ['host', 'server', 'firewall']],
   ]},
-  { h: 'SECURITY AND FIREWALL', items: [
-    ['iptables -L', 'List firewall filtering rules', ['host', 'server', 'firewall'], GENERIC],
-    ['iptables -A ...', 'Add a packet-filtering rule', ['host', 'server', 'firewall'], GENERIC],
-    ['access-list ...', 'Define traffic to permit or deny', ['router', 'firewall']],
-    ['access-group ...', 'Apply an access list to an interface', ['router', 'firewall']],
-    ['ip nat inside/outside ...', 'Translate addresses at the border', ['router', 'firewall']],
-    ['packet-tracer input ...', 'Simulate how a firewall handles a packet', ['firewall']],
+  { h: 'SECURITY AND NAT', items: [
+    ['access-list <100-199> permit|deny ...', 'Define a numbered extended ACL', ['router']],
+    ['ip access-list extended <name>', 'Define a named extended ACL', ['router']],
+    ['ip access-group <acl> in|out', 'Apply an ACL (interface mode)', ['router']],
+    ['access-list <1-99> permit <net> <wildcard>', 'Define a standard ACL (matches sources, e.g. for NAT)', ['router']],
+    ['ip nat inside / ip nat outside', 'Mark NAT interfaces (interface mode)', ['router']],
+    ['ip nat inside source list <acl> interface <if> overload', 'PAT inside hosts behind the outside address', ['router']],
+    ['ip nat inside source static tcp <local> <port> interface <if> <port>', 'Publish an inside server port', ['router']],
+    ['show access-lists / show ip nat translations', 'Review ACL hits and NAT rules', ['router']],
+    ['iptables -L', 'List firewall filtering rules', ['host', 'server', 'firewall']],
+    ['iptables -A ...', 'Add a packet-filtering rule', ['host', 'server', 'firewall']],
+    ['iptables -t nat -A ...', 'Add a NAT rule (DNAT / MASQUERADE)', ['firewall']],
+  ]},
+  { h: 'VPN', items: [
+    ['interface Tunnel<n>', 'Create a GRE tunnel interface', ['router']],
+    ['tunnel source <if> / tunnel destination <ip>', 'Set the tunnel endpoints (interface mode)', ['router']],
+    ['crypto isakmp key <key> address <peer>', 'Authenticate the peer with a pre-shared key', ['router']],
+    ['ip route <net> <mask> Tunnel<n>', 'Send a protected subnet through the tunnel', ['router']],
+    ['crypto pki trustpoint <ca> / crypto pki authenticate <ca>', 'Trust a certificate authority', ['router']],
+    ['show crypto isakmp sa / show interfaces tunnel <n>', 'Check tunnel state', ['router']],
+  ]},
+  { h: 'DIAGNOSTICS', items: [
+    ['ping <host|ip>', 'Test whether a destination is reachable', ALL_KINDS],
+    ['traceroute <host|ip>', 'Show the path to a destination', ALL_KINDS],
+    ['arp', 'Show the IP-to-MAC neighbour cache', ['host', 'server', 'firewall']],
+    ['tcpdump', 'Inspect the packets from your last ping', ['host', 'server', 'firewall']],
+    ['nmap <host|ip>', 'Discover hosts and open ports', ['host', 'server', 'firewall']],
+    ['show flows / clear flows', 'Simulator connection log for this device', ALL_KINDS],
   ]},
   { h: 'CONFIGURATION AND HELP', items: [
-    ['show running-config', 'Display the active device configuration', ALL_KINDS],
-    ['show startup-config', 'Display the saved startup configuration', ['switch', 'router', 'firewall']],
-    ['write memory', 'Save the current configuration', ['switch', 'router', 'firewall']],
-    ['enable', 'Enter privileged device mode', ['switch', 'router', 'firewall']],
-    ['configure terminal', 'Enter global configuration mode', ['switch', 'router', 'firewall']],
-    ['exit / end', 'Leave the current configuration mode', ['switch', 'router', 'firewall']],
-    ['man <command>', 'Read command-specific usage notes', ALL_KINDS],
+    ['enable', 'Enter privileged EXEC mode', ['switch', 'router']],
+    ['configure terminal', 'Enter global configuration mode', ['switch', 'router']],
+    ['exit / end', 'Leave the current mode', ['switch', 'router']],
+    ['show running-config', 'Display the active configuration', ['switch', 'router']],
+    ['show startup-config', 'Display the saved configuration', ['switch', 'router']],
+    ['write memory', 'Save the configuration', ['switch', 'router']],
+    ['man <command>', 'Read usage notes for a command', ALL_KINDS],
     ['help or ?', 'Display this command reference', ALL_KINDS],
-  ]},
+  ]}
 ];
 function renderHelpSections(sections, kind, family, pad) {
   const out = [];
@@ -1565,12 +1721,14 @@ function renderHelpSections(sections, kind, family, pad) {
   }
   return out;
 }
+// An IOS firewall is an IOS router in a firewall role: it gets the router command set.
+const helpKind = dev => dev && dev.kind === 'firewall' && deviceDialect(dev) === 'ios' ? 'router' : dev && dev.kind;
 function buildHelp(dev) {
-  const kind = dev && dev.kind;
+  const kind = helpKind(dev);
   const brand = deviceBrand(dev);
   const prof = BRANDS[brand];
   const label = dev ? (dev.hostname || dev.id) : '';
-  const titleBrand = brand === 'generic' ? '' : ' · ' + prof.label;
+  const titleBrand = brand === 'generic' ? (dev && deviceDialect(dev) === 'ios' ? ' · Cisco IOS' : ' · Linux') : ' · ' + prof.label;
 
   // Vendor-CLI brands (Juniper Junos, Palo Alto PAN-OS): show the vendor command
   // card. Configuration is applied with commit; a core subset actually executes.
@@ -1834,16 +1992,16 @@ const COMMANDS = {
     if (a[0] === 'advertised') {
       const peer = a[1] ? parseIPv4(a[1]) : null;
       if (a[1] && peer == null) return err('bgp: invalid neighbor address');
-      return ok('Advertised prefixes:\\n' + (M.bgpAdvertised(cli.net,cli.cur,peer).map(r=>M.ipStr(r.dest)+'/'+r.mask).join('\\n') || '(none)'));
+      return ok('Advertised prefixes:\n' + (M.bgpAdvertised(cli.net,cli.cur,peer).map(r=>M.ipStr(r.dest)+'/'+r.mask).join('\n') || '(none)'));
     }
     if (a[0] === 'received') {
       const rows=M.bgpLearned(cli.net,cli.cur).map(r=>M.ipStr(r.dest)+'/'+r.mask+' via '+M.ipStr(r.via)+' AS path '+(r.asPath||[]).join(' '));
-      return ok('Received prefixes:\\n'+(rows.join('\\n')||'(none)'));
+      return ok('Received prefixes:\n'+(rows.join('\n')||'(none)'));
     }
     if (a[0] === 'summary' || a[0] === 'neighbor' && !a[1]) {
       const ss = M.bgpSessions(cli.net, cli.cur);
       if (!ss.length) return ok('BGP: no neighbors configured');
-      return ok('BGP sessions:\\n' + ss.map(s => '  ' + M.ipStr(s.ip) + '  AS' + s.remoteAs + '  ' + s.type + '  ' + (s.up ? 'Established' : s.reason) + '  prefixes ' + M.bgpLearned(cli.net,cli.cur).filter(r=>r.via===s.ip).length).join('\\n'));
+      return ok('BGP sessions:\n' + ss.map(s => '  ' + M.ipStr(s.ip) + '  AS' + s.remoteAs + '  ' + s.type + '  ' + (s.up ? 'Established' : s.reason) + '  prefixes ' + M.bgpLearned(cli.net,cli.cur).filter(r=>r.via===s.ip).length).join('\n'));
     }
     return err('usage: bgp asn <n> | bgp neighbor <ip> remote-as <n> | bgp neighbor <ip> prefix-list <name> in|out | bgp network <cidr> | bgp prefix-list <name> permit|deny <cidr> | bgp summary|advertised|received');
   },
@@ -1864,7 +2022,11 @@ const COMMANDS = {
   help: (cli) => ok(buildHelp(cli.net.devices[cli.cur])),
   '?': (cli) => ok(buildHelp(cli.net.devices[cli.cur])),
 
-  man: (cli, a) => ok(MAN[a[0]] || `no manual entry for ${a[0] || ''}`),
+  man: (cli, a) => {
+    const dev = cli.net.devices[cli.cur], topic = a[0] || '';
+    if (deviceDialect(dev) === 'ios') return IOS_MAN[topic] ? ok(IOS_MAN[topic]) : err('% No IOS manual entry for "' + topic + '". Try: ' + Object.keys(IOS_MAN).join(', ') + ' — or type ? for the command list.');
+    return MAN[topic] && !IOS_ONLY_MAN.includes(topic) ? ok(MAN[topic]) : err(`no manual entry for ${topic}`);
+  },
 
   ip: (cli, a) => {
     const dev = cli.net.devices[cli.cur];
@@ -2192,6 +2354,19 @@ function routeLabel(net, cur, r) {
   return `${dest} via ${M.ipStr(r.via)}${di ? ' dev ' + di : ''}`;
 }
 
+// Manual pages for IOS gear. Linux devices use MAN below; each dialect sees only its own.
+const IOS_ONLY_MAN = ['access-list', 'spanning-tree', 'vlan', 'mac'];
+const IOS_MAN = {
+  ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>>   static route (0.0.0.0 0.0.0.0 for default)\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)',
+  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>\n  Verify with show ip protocols, show ip ospf neighbor, show ip bgp summary, show ip route.',
+  interface: 'interface <name> — configure a port, SVI or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
+  crypto: 'crypto — VPN authentication (configure terminal).\n  crypto isakmp key <key> address <peer>     pre-shared key for a tunnel peer\n  crypto pki trustpoint <ca>                 define a CA (then enrollment terminal, exit)\n  crypto pki authenticate <ca>               trust that CA\'s certificate\n  Verify with show crypto isakmp sa and show crypto pki trustpoints.',
+  ipv6: 'ipv6 — IPv6 on IOS.\n  ipv6 unicast-routing                       let the router forward IPv6\n  ipv6 address <addr>/<len>                  (interface mode)\n  ipv6 route <prefix>/<len> <next-hop>       static IPv6 route\n  Verify with show ipv6 interface brief and show ipv6 route.',
+  'access-list': 'access-list — numbered ACLs (configure terminal).\n  access-list <1-99> permit|deny <net> <wildcard>|host <ip>|any        standard (sources; used by NAT)\n  access-list <100-199> permit|deny <proto> <src> <dst> [eq <port>]   extended\n  ip access-list extended <name> for named ACLs; apply with ip access-group <acl> in|out.',
+  show: 'show — IOS verification commands, e.g. show ip interface brief, show ip route, show ip protocols,\n  show ip ospf neighbor, show ip bgp summary, show ip nat translations, show ipv6 route,\n  show crypto isakmp sa, show vlan brief, show interfaces trunk, show spanning-tree, show running-config.',
+  'spanning-tree': 'spanning-tree vlan <id> priority <0-61440, step 4096> — set the bridge priority (configure terminal).\n  The lowest bridge ID becomes root. Verify with show spanning-tree vlan <id>.',
+  vlan: 'vlan <id> — create a VLAN (configure terminal), then name <text>.\n  Assign ports with interface <port>, switchport mode access, switchport access vlan <id>.'
+};
 const MAN = {
   ip: 'ip — show / configure addresses and routes.\n  ip addr                     list interfaces and addresses\n  ip addr add A/p dev IF      assign a validated address to an existing interface\n  ip addr del A/p dev IF      remove the matching address\n  ip link set IF up|down      change interface state\n  ip route                    show the routing table\n  ip route add default via G  set or replace the default gateway\n  ip route add CIDR via G     add or replace a static route\n  ip route del default|CIDR   remove a matching route\n  ip tunnel add N mode gre local L remote R   create a site-to-site VPN tunnel\n  ip tunnel key N KEY         authenticate a tunnel with a pre-shared key\n  ip tunnel trust CA          trust a certificate authority (PKI auth)\n  ip route add CIDR dev N     steer a protected subnet into a tunnel\n  ip tunnel                   show tunnels and their established state\n  Address and gateway input is validated; gateways must be on an active connected subnet.',
   ping: 'ping HOST — send an echo and wait for the reply. Reports the path and, on failure, where the packet died.',
@@ -2221,7 +2396,7 @@ const ASA_PHRASES = ['enable', 'disable', 'configure terminal', 'interface <phys
 function tokenizeTemplate(phrase) { return phrase.trim().split(/\s+/).map(t => ({ t, ph: /[<>|/.]/.test(t) || t === '...' })); }
 function commandTemplates(cli) {
   const dev = cli.net.devices[cli.cur]; if (!dev) return [];
-  const kind = dev.kind, brand = deviceBrand(dev), prof = BRANDS[brand] || BRANDS.generic, fam = prof.family;
+  const kind = helpKind(dev), brand = deviceBrand(dev), prof = BRANDS[brand] || BRANDS.generic, fam = prof.family;
   const phrases = [];
   if (REFERENCE_CARDS[brand]) { for (const sec of REFERENCE_CARDS[brand].sections) for (const it of sec.items) if (!kind || it[2].includes(kind)) phrases.push(String(it[0])); }
   else if (fam === 'asa' || dev.firewallOS === 'asa') phrases.push(...ASA_PHRASES);

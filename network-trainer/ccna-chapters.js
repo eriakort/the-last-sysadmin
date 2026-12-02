@@ -122,8 +122,18 @@ const ccnaChapters = [
     },
     success: [{ type: 'reachable', a: 'h1', b: 'srv' }],
     solution: [
-      ['sw1', 'interface p2'], ['sw1', 'switchport mode trunk'], ['sw1', 'switchport trunk allowed vlan 10,20'], ['sw1', 'exit'],
-      ['sw2', 'interface p1'], ['sw2', 'switchport mode trunk'], ['sw2', 'switchport trunk allowed vlan 10,20'], ['sw2', 'exit']
+      ['sw1', "enable"],
+      ['sw1', "configure terminal"],
+      ['sw1', "interface p2"],
+      ['sw1', "switchport mode trunk"],
+      ['sw1', "switchport trunk allowed vlan 10,20"],
+      ['sw1', "end"],
+      ['sw2', "enable"],
+      ['sw2', "configure terminal"],
+      ['sw2', "interface p1"],
+      ['sw2', "switchport mode trunk"],
+      ['sw2', "switchport trunk allowed vlan 10,20"],
+      ['sw2', "end"]
     ]
   },
 
@@ -137,7 +147,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-005', from: 'Campus switching lab', priority: 'P1', symptom: 'The wrong switch is root for VLAN 10 and a redundant path is not in the expected state.' },
     diagnose: { q: 'Which STP setting determines the preferred root bridge when switches exchange bridge information?', options: ['The lowest bridge priority, with bridge ID breaking ties', 'The highest interface speed', 'The switch with the most access ports'], answer: 0, because: 'STP elects the lowest bridge ID. Lowering the intended root bridge priority makes its role deterministic.' },
     console: 'sw3',
-    hints: ['Run show spanning-tree vlan 10 on the switches and identify the current root.', 'A lower bridge priority wins the election.', 'Set sw3 to priority 4096 with spanning-tree vlan 10 priority 4096, then verify the root and blocked port.'],
+    hints: ["Run show spanning-tree vlan 10 on the switches and identify the current root.", "A lower bridge priority wins the election.", "On sw3, in configure terminal, run spanning-tree vlan 10 priority 4096, then verify the root and blocked port."],
     build: () => {
       const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }, { n: 'p3' }]);
       const sw2 = SW2('sw2');
@@ -161,8 +171,13 @@ const ccnaChapters = [
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
     solution: [
-      ['sw3', 'spanning-tree vlan 10 priority 4096'], ['h1', 'ping srv'],
-      ['sw1', 'show spanning-tree vlan 10'], ['sw1', 'show mac address-table dynamic']
+      ['sw3', "enable"],
+      ['sw3', "configure terminal"],
+      ['sw3', "spanning-tree vlan 10 priority 4096"],
+      ['sw3', "end"],
+      ['h1', "ping srv"],
+      ['sw1', "show spanning-tree vlan 10"],
+      ['sw1', "show mac address-table dynamic"]
     ]
   },
 
@@ -191,8 +206,20 @@ const ccnaChapters = [
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
     solution: [
-      ['sw1', 'interface p3'], ['sw1', 'channel-group 1 mode active'], ['sw1', 'interface p4'], ['sw1', 'channel-group 1 mode active'],
-      ['sw2', 'interface p3'], ['sw2', 'channel-group 1 mode active'], ['sw2', 'interface p4'], ['sw2', 'channel-group 1 mode active']
+      ['sw1', "enable"],
+      ['sw1', "configure terminal"],
+      ['sw1', "interface p3"],
+      ['sw1', "channel-group 1 mode active"],
+      ['sw1', "interface p4"],
+      ['sw1', "channel-group 1 mode active"],
+      ['sw1', "end"],
+      ['sw2', "enable"],
+      ['sw2', "configure terminal"],
+      ['sw2', "interface p3"],
+      ['sw2', "channel-group 1 mode active"],
+      ['sw2', "interface p4"],
+      ['sw2', "channel-group 1 mode active"],
+      ['sw2', "end"]
     ]
   }
 
@@ -208,7 +235,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-007', from: 'Routing lab', priority: 'P1', symptom: 'The branch link is up, but HQ has no route to the branch LAN and users cannot reach its application server.' },
     diagnose: { q: 'The routers can ping each other on 10.0.12.0/24, but r1 has no route to 10.0.50.0/24. What must be configured?', options: ['Enable OSPF in area 0 on the transit link and advertise the branch LAN', 'Add the branch LAN as a VLAN on the access switch', 'Change the transit link to a trunk'], answer: 0, because: 'IP reachability to the neighbor is already present. OSPF must run on both ends of the transit link, and r2 must include its branch-facing interface in area 0 so the LAN is advertised.' },
     console: 'r1',
-    hints: ['Check ospf neighbor on r1 before making changes.', 'Enable area 0 on r1 eth1 and r2 eth0 to form the adjacency.', 'Enable area 0 on r2 eth1 to advertise 10.0.50.0/24, then verify show ip route and ping the server.'],
+    hints: ["Check show ip ospf neighbor on r1 before making changes.", "Enable area 0 on r1 eth1 and r2 eth0 with `ip ospf 1 area 0` in interface mode to form the adjacency.", "Enable area 0 on r2 eth1 to advertise 10.0.50.0/24 and on r1 eth0 to advertise the HQ LAN, then verify show ip route and ping the server."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -230,10 +257,25 @@ const ccnaChapters = [
       { type: 'reachable', a: 'hq', b: 'app' }
     ],
     solution: [
-      ['r1', 'ospf eth1 area 0'],
-      ['r2', 'ospf eth0 area 0'],
-      ['r2', 'ospf eth1 area 0'],
-      ['r1', 'ospf eth0 area 0']
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface eth1"],
+      ['r1', "ip ospf 1 area 0"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "interface eth0"],
+      ['r2', "ip ospf 1 area 0"],
+      ['r2', "interface eth1"],
+      ['r2', "ip ospf 1 area 0"],
+      ['r2', "end"],
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "interface eth0"],
+      ['r1', "ip ospf 1 area 0"],
+      ['r1', "end"],
+      ['r1', "show ip ospf neighbor"],
+      ['r1', "show ip route"]
     ]
   }
 
@@ -373,7 +415,7 @@ const ccnaChapters = [
     build: () => ({
       devices: {
         h1: H('h1'),
-        srv: Object.assign(SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' }), { dhcp: { name: '', network: null, defaultRouter: null, dnsServer: null, excluded: [], lease: 7 } }),
+        srv: Object.assign({ ...R('srv', 'router', { eth0: iface('10.10.20.10', 24) }, [{ dest: 0, mask: 0, via: ip('10.10.20.1') }]), services: { 67: 'dhcp' } }, { dhcp: { name: '', network: null, defaultRouter: null, dnsServer: null, excluded: [], lease: 7 } }),
         r1: R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) }),
         sw1: SW2('sw1'), sw2: SW2('sw2')
       },
@@ -401,7 +443,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-012', from: 'Enterprise routing lab', priority: 'P1', symptom: 'The WAN handoff is up, but neither edge router learns the remote site prefix.' },
     diagnose: { q: 'The WAN interfaces can ping each other, but no remote LAN route is present. Which BGP settings must match?', options: ['Each neighbor address and the peer\'s remote AS number', 'The LAN VLAN number on both routers', 'The router hostnames and interface descriptions'], answer: 0, because: 'An eBGP session requires reciprocal neighbor statements, reachable peer addresses, and each side configured with the other router\'s AS number.' },
     console: 'r1',
-    hints: ['Inspect show ip bgp summary on both routers.', 'Use bgp asn, bgp neighbor <peer-ip> remote-as <peer-as>, and bgp network <connected-prefix>.', 'Verify the session is Established and the remote LAN appears in show ip route.'],
+    hints: ["Inspect show ip bgp summary on both routers.", "Use router bgp <asn>, neighbor <peer-ip> remote-as <peer-as>, and network <prefix> mask <mask>.", "Verify the session is Established and the remote LAN appears in show ip route."],
     build: () => ({
       devices: {
         hq: H('hq', '10.10.10.10', 24, '10.10.10.1'),
@@ -423,9 +465,20 @@ const ccnaChapters = [
       { type: 'reachable', a: 'hq', b: 'app' }
     ],
     solution: [
-      ['r1', 'bgp asn 65010'], ['r1', 'bgp neighbor 10.255.0.2 remote-as 65020'], ['r1', 'bgp network 10.10.10.0/24'],
-      ['r2', 'bgp asn 65020'], ['r2', 'bgp neighbor 10.255.0.1 remote-as 65010'], ['r2', 'bgp network 10.20.20.0/24'],
-      ['r1', 'show ip bgp summary'], ['r1', 'show ip route']
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "router bgp 65010"],
+      ['r1', "neighbor 10.255.0.2 remote-as 65020"],
+      ['r1', "network 10.10.10.0 mask 255.255.255.0"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "router bgp 65020"],
+      ['r2', "neighbor 10.255.0.1 remote-as 65010"],
+      ['r2', "network 10.20.20.0 mask 255.255.255.0"],
+      ['r2', "end"],
+      ['r1', "show ip bgp summary"],
+      ['r1', "show ip route"]
     ]
   }
 
@@ -567,19 +620,28 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-017', from: 'Security engineering', priority: 'P2', symptom: 'Certificate VPN is down despite valid certificates; the branch trusts our CA, but HQ cannot reach the branch LAN.' },
     diagnose: { q: 'Both certificates are valid and the branch trusts CorpRoot-CA. What is missing on r1?', options: ['r1 does not trust CorpRoot-CA, the branch certificate issuer', 'The pre-shared keys differ', 'The branch server is offline'], answer: 0, because: "Each peer must trust the other's issuing CA. The branch trusts CorpRoot-CA; r1 does not, so it rejects the certificate." },
     console: 'r1',
-    hints: ["Both peers must trust the other's certificate issuer.", 'Check which CAs r1 trusts; the branch uses CorpRoot-CA.', 'Run `ip tunnel trust CorpRoot-CA` on r1, then verify `ip tunnel`.'],
+    hints: ["Both peers must trust the other's certificate issuer.", "Check `show crypto pki trustpoints` on r1; the branch uses CorpRoot-CA.", "On r1: `crypto pki trustpoint CorpRoot-CA`, `exit`, `crypto pki authenticate CorpRoot-CA`, then verify `show crypto isakmp sa`."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.1.10', 24, '10.0.1.1'), srv: SRV('srv', '10.0.2.10', 24, '10.0.2.1', { 445: 'smb' }),
-        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
-        r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
+        r1: { ...R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('203.0.113.1', 30), Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.0.2.0'), prefix: 24 } } }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: [] },
+        r2: { ...R('r2', 'router', { eth0: iface('10.0.2.1', 24), eth1: iface('198.51.100.1', 30), Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), remote: { net: ip('10.0.1.0'), prefix: 24 } } }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]), cert: { issuer: 'CorpRoot-CA', valid: true }, trustedCAs: ['CorpRoot-CA'] },
         isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
         sw1: SW2('sw1'), sw2: SW2('sw2')
       },
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'isp', 'eth0'), L('r2', 'eth1', 'isp', 'eth1')]
     }),
-    success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'tun0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip tunnel trust CorpRoot-CA']]
+    success: [{ type: 'cert_valid', dev: 'r2', peer: 'r1' }, { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' }, { type: 'reachable', a: 'h1', b: 'srv' }],
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "crypto pki trustpoint CorpRoot-CA"],
+      ['r1', "enrollment terminal"],
+      ['r1', "exit"],
+      ['r1', "crypto pki authenticate CorpRoot-CA"],
+      ['r1', "end"],
+      ['r1', "show crypto isakmp sa"]
+    ]
   },
   { id: 'ccna-bgp-prefix-filtering', chapter: C3, track: T, domain: D3,
     title: 'Stop leaking the office network to the ISP',
@@ -588,7 +650,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-018', from: 'NOC · ISP peering', priority: 'P1', symptom: 'The ISP receives private 10.10.10.0/24 from our AS. Withdraw it while preserving the public DMZ and internet access.' },
     diagnose: { q: 'BGP is Established, but the ISP learns both private and public prefixes. What should you change?', options: ['Apply an outbound prefix-list permitting the public DMZ and denying the private office prefix', 'Shut down BGP and remove all network statements', 'Renumber the office with public addresses'], answer: 0, because: 'The session is healthy; correct per-neighbor route policy. Keep the public DMZ route and withdraw the private prefix without disrupting peering.' },
     console: 'edge',
-    hints: ['Check `show ip bgp summary` and the ISP BGP table; confirm the session is healthy and identify the leaked route.', 'On edge, permit 198.51.100.0/24 and deny 10.10.10.0/24 in CUSTOMER-OUT; apply outbound to 203.0.113.1.', 'On isp, apply PROVIDER-IN inbound to 203.0.113.2, permitting the DMZ. Verify the private route is absent and hq can ping remote.'],
+    hints: ["Check `show ip bgp summary` and the ISP BGP table; confirm the session is healthy and identify the leaked route.", "On edge, build CUSTOMER-OUT with `ip prefix-list` (permit 198.51.100.0/24, deny 10.10.10.0/24), then under `router bgp 65010` apply it outbound to 203.0.113.1.", "On isp, permit the DMZ in PROVIDER-IN and, under `router bgp 64500`, apply it inbound to 203.0.113.2. Verify the private route is absent and hq can ping remote."],
     build: () => ({
       devices: {
         hq: H('hq','10.10.10.10',24,'10.10.10.1'),
@@ -612,16 +674,27 @@ const ccnaChapters = [
       {type:'reachable',a:'hq',b:'remote'}
     ],
     solution:[
-      ['edge','enable'],
-      ['edge','bgp prefix-list CUSTOMER-OUT permit 198.51.100.0/24'],
-      ['edge','bgp prefix-list CUSTOMER-OUT deny 10.10.10.0/24'],
-      ['edge','bgp neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out'],
-      ['isp','enable'],
-      ['isp','bgp prefix-list PROVIDER-IN permit 198.51.100.0/24'],
-      ['isp','bgp neighbor 203.0.113.2 prefix-list PROVIDER-IN in'],
-      ['edge','show ip bgp summary'],['edge','show ip bgp advertised-routes 203.0.113.1'],
-      ['isp','show ip bgp'],['isp','show ip route'],['hq','ping remote'],
-      ['edge','enable'],['edge','write memory'],['isp','enable'],['isp','write memory']
+      ['edge', "show ip bgp summary"],
+      ['isp', "show ip bgp"],
+      ['edge', "enable"],
+      ['edge', "configure terminal"],
+      ['edge', "ip prefix-list CUSTOMER-OUT seq 5 permit 198.51.100.0/24"],
+      ['edge', "ip prefix-list CUSTOMER-OUT seq 10 deny 10.10.10.0/24"],
+      ['edge', "router bgp 65010"],
+      ['edge', "neighbor 203.0.113.1 prefix-list CUSTOMER-OUT out"],
+      ['edge', "end"],
+      ['edge', "show ip bgp advertised-routes 203.0.113.1"],
+      ['edge', "write memory"],
+      ['isp', "enable"],
+      ['isp', "configure terminal"],
+      ['isp', "ip prefix-list PROVIDER-IN seq 5 permit 198.51.100.0/24"],
+      ['isp', "router bgp 64500"],
+      ['isp', "neighbor 203.0.113.2 prefix-list PROVIDER-IN in"],
+      ['isp', "end"],
+      ['isp', "show ip bgp"],
+      ['isp', "show ip route"],
+      ['isp', "write memory"],
+      ['hq', "ping remote"]
     ]
   },
   { id: 'ccna-port-security-recovery', chapter: C2, track: T, domain: D2,
@@ -735,7 +808,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-022', from: 'IPv6 lab', priority: 'P2', symptom: 'ping6 from h1 to 2001:db8:20::10 fails with no route.' },
     diagnose: { q: 'r2 has the return route to 2001:db8:10::/64. What is missing on r1?', options: ['A static route for 2001:db8:20::/64 via 2001:db8:12::2', 'An IPv4 default gateway on h1', 'A trunk between sw1 and sw2'], answer: 0, because: 'Each router needs a forward route to remote IPv6 prefixes.' },
     console: 'r1',
-    hints: ['Check `ip addr` on r1 to verify the transit link.', 'Run `ip route add 2001:db8:20::/64 via 2001:db8:12::2`, then `ping6 2001:db8:20::10` from h1.'],
+    hints: ["Check `show ipv6 interface brief` on r1 to verify the transit link.", "In configure terminal, run `ipv6 route 2001:db8:20::/64 2001:db8:12::2`, then `ping6 2001:db8:20::10` from h1."],
     build: () => {
       const i6 = (a) => ({ ip6: a, mask6: 64, up: true });
       return {
@@ -750,7 +823,14 @@ const ccnaChapters = [
       };
     },
     success: [{ type: 'reachable6', a: 'h1', b: 'srv' }],
-    solution: [['r1', 'ip route add 2001:db8:20::/64 via 2001:db8:12::2'], ['h1', 'ping6 2001:db8:20::10']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "ipv6 route 2001:db8:20::/64 2001:db8:12::2"],
+      ['r1', "end"],
+      ['r1', "show ipv6 route"],
+      ['h1', "ping6 2001:db8:20::10"]
+    ]
   },
 
   {
@@ -761,7 +841,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-023', from: 'Edge lab', priority: 'P1', symptom: 'Internal hosts fail to receive replies from ext.' },
     diagnose: { q: 'Why do replies from ext never reach h1?', options: ['Private 10.10.0.0/24 sources need outbound source NAT/PAT at r1', 'Switches drop ICMP replies', 'h1 needs a second VLAN'], answer: 0, because: 'PAT rewrites private source IPs to r1\'s public eth1 IP so return traffic routes back.' },
     console: 'r1',
-    hints: ['Translate 10.10.0.0/24 leaving eth1.', 'Run `iptables -t nat -A POSTROUTING -o eth1 -s 10.10.0.0/24 -j MASQUERADE`, then `ping ext` from h1.'],
+    hints: ["Translate 10.10.0.0/24 as it leaves eth1: match it with `access-list 1 permit 10.10.0.0 0.0.0.255`, and mark eth0 `ip nat inside`, eth1 `ip nat outside`.", "Then `ip nat inside source list 1 interface eth1 overload`, and `ping ext` from h1."],
     build: () => ({
       devices: {
         h1: H('h1', '10.10.0.10', 24, '10.10.0.1'), ext: SRV('ext', '203.0.113.50', 24, null, { 443: 'https' }),
@@ -771,7 +851,19 @@ const ccnaChapters = [
       links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('ext', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
     }),
     success: [{ type: 'reachable', a: 'h1', b: 'ext' }],
-    solution: [['r1', 'iptables -t nat -A POSTROUTING -o eth1 -s 10.10.0.0/24 -j MASQUERADE'], ['h1', 'ping ext']]
+    solution: [
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "access-list 1 permit 10.10.0.0 0.0.0.255"],
+      ['r1', "interface eth0"],
+      ['r1', "ip nat inside"],
+      ['r1', "interface eth1"],
+      ['r1', "ip nat outside"],
+      ['r1', "exit"],
+      ['r1', "ip nat inside source list 1 interface eth1 overload"],
+      ['r1', "end"],
+      ['h1', "ping ext"]
+    ]
   },
 
   {
@@ -873,7 +965,7 @@ const ccnaChapters = [
     console: 'r1',
     hints: ['Check show running-config for the helper on eth0.', 'Set the helper to 10.10.20.10.', 'Run dhclient eth0; check bindings and ping the server.'],
     build: () => {
-      const srv = SRV('srv', '10.10.20.10', 24, '10.10.20.1', { 67: 'dhcp' });
+      const srv = { ...R('srv', 'router', { eth0: iface('10.10.20.10', 24) }, [{ dest: 0, mask: 0, via: ip('10.10.20.1') }]), services: { 67: 'dhcp' } };
       srv.dhcp = { name: 'BRANCH-CLIENTS', network: { net: ip('10.10.10.0'), prefix: 24 }, prefix: 24, defaultRouter: ip('10.10.10.1'), dnsServer: ip('10.10.20.10'), excluded: [], bindings: {}, leaseDays: 7 };
       const r1 = R('r1', 'router', { eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24) });
       r1.ifaces.eth0.helperAddress = ip('10.10.20.11');
@@ -1134,12 +1226,12 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-035', from: 'Network operations · Static routing incident', priority: 'P1', symptom: 'The application subnet has a static route, but users cannot reach the application because traffic is forwarded to the wrong next-hop router.' },
     diagnose: { q: 'The route to 10.0.50.0/24 is present, but its next hop is the transit-only router. Which repair restores the intended path?', options: ['Replace the route next hop with 10.1.1.2, the application-side router', 'Add a second default route to the same transit-only router', 'Change the workstation subnet mask'], answer: 0, because: 'A static route can exist and still point to the wrong directly connected neighbor. The next hop must be the router that can forward toward the destination network.' },
     console: 'r1',
-    hints: ['Run show ip route on r1 and inspect the next hop for 10.0.50.0/24.', '10.1.1.3 is the transit-only router; r2 at 10.1.1.2 owns the application subnet.', 'Replace the route using ip route replace 10.0.50.0/24 via 10.1.1.2, then ping srv from h1.'],
+    hints: ["Run show ip route on r1 and inspect the next hop for 10.0.50.0/24.", "10.1.1.3 is the transit-only router; r2 at 10.1.1.2 owns the application subnet.", "Remove the wrong route with no ip route 10.0.50.0 255.255.255.0 10.1.1.3, add ip route 10.0.50.0 255.255.255.0 10.1.1.2, then ping srv from h1."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
         srv: SRV('srv', '10.0.50.10', 24, '10.0.50.1', { 443: 'https' }),
-        r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.1.1.1', 29) }),
+        r1: R('r1', 'router', { eth0: iface('10.0.10.1', 24), eth1: iface('10.1.1.1', 29) }, [{ dest: ip('10.0.50.0'), mask: 24, via: ip('10.1.1.3') }]),
         r2: R('r2', 'router', { eth0: iface('10.1.1.2', 29), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.10.0'), mask: 24, via: ip('10.1.1.1') }]),
         r3: R('r3', 'router', { eth0: iface('10.1.1.3', 29) }),
         sw1: SW2('sw1'),
@@ -1156,9 +1248,14 @@ const ccnaChapters = [
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
     solution: [
-      ['r1', 'enable'], ['r1', 'show ip route'],
-      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'],
-      ['r1', 'show ip route'], ['h1', 'ping srv']
+      ['r1', "enable"],
+      ['r1', "show ip route"],
+      ['r1', "configure terminal"],
+      ['r1', "no ip route 10.0.50.0 255.255.255.0 10.1.1.3"],
+      ['r1', "ip route 10.0.50.0 255.255.255.0 10.1.1.2"],
+      ['r1', "end"],
+      ['r1', "show ip route"],
+      ['h1', "ping srv"]
     ]
   }
 
@@ -1173,7 +1270,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-036', from: 'Network operations · Branch connectivity incident', priority: 'P1', symptom: 'Branch users can reach local resources but cannot reach services on remote networks.' },
     diagnose: { q: 'The branch router has its LAN and transit interfaces up, but no specific route or default route for the remote application subnet. What is the correct repair?', options: ['Install a default route through the directly connected upstream router', 'Change the branch host subnet mask', 'Add the remote server subnet to the local switch VLAN database'], answer: 0, because: 'A default route provides a next hop for destinations that do not match a more specific route. It must point to the directly connected upstream router.' },
     console: 'r1',
-    hints: ['Run show ip route on r1 and confirm there is no 0.0.0.0/0 route.', 'The upstream router r2 is directly reachable at 10.1.1.2 on the transit network.', 'Add the default route with ip route add default via 10.1.1.2, then verify the route and ping srv from h1.'],
+    hints: ["Run show ip route on r1 and confirm there is no 0.0.0.0/0 route.", "The upstream router r2 is directly reachable at 10.1.1.2 on the transit network.", "Add the default route with ip route 0.0.0.0 0.0.0.0 10.1.1.2, then verify the route and ping srv from h1."],
     build: () => ({
       devices: {
         h1: H('h1', '10.10.10.10', 24, '10.10.10.1'),
@@ -1194,9 +1291,13 @@ const ccnaChapters = [
       { type: 'reachable', a: 'h1', b: 'srv' }
     ],
     solution: [
-      ['r1', 'enable'], ['r1', 'show ip route'],
-      ['r1', 'ip route add default via 10.1.1.2'],
-      ['r1', 'show ip route'], ['h1', 'ping srv']
+      ['r1', "enable"],
+      ['r1', "show ip route"],
+      ['r1', "configure terminal"],
+      ['r1', "ip route 0.0.0.0 0.0.0.0 10.1.1.2"],
+      ['r1', "end"],
+      ['r1', "show ip route"],
+      ['h1', "ping srv"]
     ]
   }
 
@@ -1259,7 +1360,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-038', from: 'Network operations · OSPF adjacency incident', priority: 'P1', symptom: 'OSPF neighbor is down and the branch route is missing after an area configuration change.' },
     diagnose: { q: 'Both transit interfaces are addressed and can ping each other, but OSPF does not form a neighbor. What is the likely cause?', options: ['The transit interfaces are assigned to different OSPF areas', 'The branch switch has the wrong access VLAN', 'The application server is missing a DNS record'], answer: 0, because: 'OSPF neighbors on a shared link must agree on the area. Correcting the area on the misconfigured transit interface restores adjacency and route exchange.' },
     console: 'r2',
-    hints: ['Check show ip ospf neighbor and show ip protocols on both routers.', 'Compare the OSPF area configured on r1 eth1 and r2 eth0; r2 is incorrectly in area 1.', 'Set r2 eth0 to area 0, then verify the neighbor, learned route, and HQ-to-app ping.'],
+    hints: ["Check show ip ospf neighbor and show ip protocols on both routers.", "Compare the OSPF area configured on r1 eth1 and r2 eth0; r2 is incorrectly in area 1.", "On r2, enter interface eth0 and run ip ospf 10 area 0, then verify the neighbor, learned route, and HQ-to-app ping."],
     build: () => {
       const r1 = R('r1', 'router', { eth0: iface('10.0.1.1', 24), eth1: iface('10.0.12.1', 24) });
       const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 24), eth1: iface('10.0.50.1', 24) }, [{ dest: ip('10.0.1.0'), mask: 24, via: ip('10.0.12.1') }]);
@@ -1288,7 +1389,14 @@ const ccnaChapters = [
       { type: 'ospf_route', dev: 'r1', cidr: '10.0.50.0/24' },
       { type: 'reachable', a: 'hq', b: 'app' }
     ],
-    solution: [['r2', 'ospf eth0 area 0']]
+    solution: [
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "interface eth0"],
+      ['r2', "ip ospf 10 area 0"],
+      ['r2', "end"],
+      ['r2', "show ip ospf neighbor"]
+    ]
   }
 
   ,{
@@ -1300,7 +1408,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-039', from: 'Network operations · BGP peering incident', priority: 'P1', symptom: 'The eBGP peer is reachable at Layer 3, but the BGP session is not Established and the remote application route is missing.' },
     diagnose: { q: 'The peer IP responds to ping, but BGP reports an ASN mismatch. Which setting must match the ISP router’s local AS?', options: ['The neighbor remote-as value on r1', 'The IP address on the transit interface', 'The OSPF area on the branch LAN'], answer: 0, because: 'An eBGP session requires each router’s configured neighbor remote-AS to match the peer’s local AS. Layer-3 reachability alone cannot establish the BGP session.' },
     console: 'r1',
-    hints: ['Run show ip bgp summary and ping 10.0.12.2 from r1 to separate peer reachability from BGP negotiation.', 'The ISP router r2 uses AS 65020. r1 is incorrectly configured with remote-as 65030.', 'On r1 replace the neighbor setting with bgp neighbor 10.0.12.2 remote-as 65020. Verify Established, the 10.0.50.0/24 route, and hq-to-app reachability.'],
+    hints: ["Run show ip bgp summary and ping 10.0.12.2 from r1 to separate peer reachability from BGP negotiation.", "The ISP router r2 uses AS 65020. r1 is incorrectly configured with remote-as 65030.", "On r1, under router bgp 65010, run neighbor 10.0.12.2 remote-as 65020. Verify Established, the 10.0.50.0/24 route, and hq-to-app reachability."],
     build: () => ({
       devices: {
         hq: H('hq', '10.0.1.10', 24, '10.0.1.1'),
@@ -1321,10 +1429,17 @@ const ccnaChapters = [
       { type: 'reachable', a: 'hq', b: 'app' }
     ],
     solution: [
-      ['r1', 'show ip bgp summary'], ['r1', 'ping 10.0.12.2'],
-      ['r1', 'bgp neighbor 10.0.12.2 remote-as 65020'],
-      ['r1', 'show ip bgp summary'], ['r1', 'show ip bgp'],
-      ['r2', 'show ip bgp'], ['hq', 'ping app']
+      ['r1', "show ip bgp summary"],
+      ['r1', "ping 10.0.12.2"],
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "router bgp 65010"],
+      ['r1', "neighbor 10.0.12.2 remote-as 65020"],
+      ['r1', "end"],
+      ['r1', "show ip bgp summary"],
+      ['r1', "show ip bgp"],
+      ['r2', "show ip bgp"],
+      ['hq', "ping app"]
     ]
   }
 
@@ -1338,7 +1453,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-040', from: 'Network operations · Route scope incident', priority: 'P1', symptom: 'The application subnet is partially reachable; the route exists, but the production server at 10.0.50.200 is unreachable.' },
     diagnose: { q: 'The destination network is 10.0.50.0/24, but r1 has a route for 10.0.50.0/25. Why does 10.0.50.200 fail?', options: ['The /25 route covers only 10.0.50.0–10.0.50.127, not the full /24', 'The next-hop address is outside the transit subnet', 'The route needs to be configured on the access switch'], answer: 0, because: 'A /25 is more specific than a /24 and covers only half of that /24. The production server at .200 is outside the configured route, so r1 has no matching path for it.' },
     console: 'r1',
-    hints: ['Run show ip route on r1 and compare the configured prefix with the application subnet.', 'The route points to the correct next hop, 10.1.1.2, but its /25 prefix covers only addresses .0 through .127.', 'Replace it with ip route replace 10.0.50.0/24 via 10.1.1.2, then verify h1 can reach app at 10.0.50.200.'],
+    hints: ["Run show ip route on r1 and compare the configured prefix with the application subnet.", "The route points to the correct next hop, 10.1.1.2, but its /25 prefix covers only addresses .0 through .127.", "Remove it with no ip route 10.0.50.0 255.255.255.128 10.1.1.2, add ip route 10.0.50.0 255.255.255.0 10.1.1.2, then verify h1 can reach app at 10.0.50.200."],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),
@@ -1360,9 +1475,14 @@ const ccnaChapters = [
     }),
     success: [{ type: 'reachable', a: 'h1', b: 'app' }],
     solution: [
-      ['r1', 'enable'], ['r1', 'show ip route'],
-      ['r1', 'ip route replace 10.0.50.0/24 via 10.1.1.2'],
-      ['r1', 'show ip route'], ['h1', 'ping 10.0.50.200']
+      ['r1', "enable"],
+      ['r1', "show ip route"],
+      ['r1', "configure terminal"],
+      ['r1', "no ip route 10.0.50.0 255.255.255.128 10.1.1.2"],
+      ['r1', "ip route 10.0.50.0 255.255.255.0 10.1.1.2"],
+      ['r1', "end"],
+      ['r1', "show ip route"],
+      ['h1', "ping 10.0.50.200"]
     ]
   }
 

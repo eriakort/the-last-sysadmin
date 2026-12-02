@@ -59,8 +59,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   await page.evaluate(() => { const t = document.querySelector('#terminalRestore'); if (t) t.click(); });
   await page.waitForTimeout(150);
   const run = async c => { await page.fill('#tin', c); await page.press('#tin', 'Enter'); await page.waitForTimeout(60); };
-  await run('ip addr add 10.0.1.1/24 dev eth0');
-  await run('ip addr add 10.0.2.1/24 dev eth1');
+  for (const c of ['enable', 'configure terminal', 'interface eth0', 'ip address 10.0.1.1 255.255.255.0', 'no shutdown',
+    'interface eth1', 'ip address 10.0.2.1 255.255.255.0', 'no shutdown', 'end']) await run(c);
 
   // The built, configured network must pass the Check.
   await page.click('#check');

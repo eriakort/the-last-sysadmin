@@ -1017,6 +1017,8 @@ function forward6(net, srcDev, dst) {
     const dev = net.devices[cur]; if (!dev) return { ok: false, path, reason: 'unknown device' };
     path.push(cur);
     if (ownsIp6(dev, dst)) return { ok: true, path, reason: 'delivered' };
+    // A router only transits IPv6 when `ipv6 unicast-routing` is enabled.
+    if (hop > 0 && dev.kind === 'router' && dev.ipv6Routing === false) return { ok: false, path, reason: cur + ' does not route IPv6 (ipv6 unicast-routing is disabled)' };
     let eg = directIface6(dev, dst), target = dst, via = null;
     if (!eg) {
       const r = routeLookup6(dev, dst); if (!r) return { ok: false, path, reason: 'no route to ' + dst };

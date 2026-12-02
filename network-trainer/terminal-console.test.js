@@ -18,11 +18,15 @@ t('an inactive device shows its user-mode prompt', () => {
   assert.strictEqual(P({ host: 'R1', kind: 'router', family: 'ios', active: false, iosMode: 'config' }), 'R1>');
 });
 
-t('generic network gear uses IOS prompts, generic endpoints use a Linux shell', () => {
+t('generic network gear uses IOS prompts, endpoints and Linux firewalls use a shell', () => {
   assert.strictEqual(P({ host: 'L', kind: 'router', family: 'linux', active: true, iosMode: 'config' }), 'L(config)#');
   assert.strictEqual(P({ host: 'sw1', kind: 'switch', family: 'linux', active: true, iosMode: 'user' }), 'sw1>');
   assert.strictEqual(P({ host: 'h1', kind: 'host', family: 'linux', active: true, iosMode: 'user' }), 'admin@h1:~$');
   assert.strictEqual(T.prompt({ host: 'srv', kind: 'server', family: 'linux' }).sep, ' ');
+  assert.strictEqual(P({ host: 'fw', kind: 'firewall', family: 'linux', active: true, iosMode: 'config' }), 'admin@fw:~$', 'Linux firewalls are shells');
+  assert.strictEqual(P({ host: 'h1', kind: 'host', family: 'linux', active: true, iosMode: 'config' }), 'admin@h1:~$', 'hosts never show IOS modes');
+  assert.strictEqual(P({ host: 'R1', kind: 'router', family: 'linux', active: true, iosMode: 'router-bgp' }), 'R1(config-router)#');
+  assert.strictEqual(P({ host: 'R1', kind: 'router', family: 'ios', active: true, iosMode: 'pki' }), 'R1(ca-trustpoint)#');
 });
 
 t('ASA, Junos, PAN-OS and Snort use their native prompts', () => {

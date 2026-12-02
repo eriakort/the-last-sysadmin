@@ -58,9 +58,8 @@ const recordDiagnosticEvidence = async page => {
   await page.evaluate(() => { const t = document.querySelector('#terminalRestore'); if (t) t.click(); });
   await page.waitForTimeout(150);
   const run = async c => { await page.fill('#tin', c); await page.press('#tin', 'Enter'); await page.waitForTimeout(80); };
-  await run('ip tunnel add tun0 mode gre local 203.0.113.1 remote 198.51.100.1');
-  await run('ip tunnel key tun0 Branch-VPN-7f3a');
-  await run('ip route add 10.0.2.0/24 dev tun0');
+  for (const c of ['enable', 'configure terminal', 'interface Tunnel0', 'tunnel source eth1', 'tunnel destination 198.51.100.1', 'exit',
+    'crypto isakmp key Branch-VPN-7f3a address 198.51.100.1', 'ip route 10.0.2.0 255.255.255.0 Tunnel0', 'end']) await run(c);
 
   await page.click('#check'); await page.waitForTimeout(200);
   if (!/\bok\b/.test(await page.$eval('#status', e => e.className))) {
