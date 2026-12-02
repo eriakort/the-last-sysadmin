@@ -489,8 +489,8 @@
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Repair site-to-site VPN PSK mismatch & protected traffic route',
-        story: 'Real-World Branch Outage: during an overnight key-rotation ticket, HQ router `r1` received a typo in its tunnel pre-shared key (`WRONG-KEY` instead of `IINS-PSK-2026`) and omitted the private `tun0` selector route to branch LAN `10.2.0.0/24`.',
-        objective: 'Align `tun0` pre-shared key on r1 to `IINS-PSK-2026`, steer `10.2.0.0/24` into `dev tun0`, and verify tunnel establishment + `h1` -> `srv` reachability.',
+        story: 'Real-World Branch Outage: during an overnight key-rotation ticket, HQ router `r1` received a typo in its tunnel pre-shared key (`WRONG-KEY` instead of `IINS-PSK-2026`) and omitted the private `Tunnel0` selector route to branch LAN `10.2.0.0/24`.',
+        objective: 'Align `Tunnel0` pre-shared key on r1 to `IINS-PSK-2026`, steer `10.2.0.0/24` into `dev Tunnel0`, and verify tunnel establishment + `h1` -> `srv` reachability.',
         ticket: {
           id: 'CCNA-SEC-007',
           from: 'WAN VPN Ops · Crypto Outage',
@@ -505,13 +505,10 @@
             'Running HTTPS over TCP port 443 across ISP transit'
           ],
           answer: 0,
-          because: 'Both gateways require identical authentication material and routes/selectors pointing protected subnets across `tun0`.'
+          because: 'Both gateways require identical authentication material and routes/selectors pointing protected subnets across `Tunnel0`.'
         },
         console: 'r1',
-        hints: [
-          'Check `ip tunnel` and `ip route` on r1 and r2.',
-          'Run `ip tunnel key tun0 IINS-PSK-2026` and `ip route add 10.2.0.0/24 dev tun0` on r1.'
-        ],
+        hints: ["Check `show crypto isakmp sa` and `show ip route` on r1 and r2.", "On r1: `crypto isakmp key IINS-PSK-2026 address 198.51.100.1` and `ip route 10.2.0.0 255.255.255.0 Tunnel0`."],
         build: () => ({
           devices: {
             h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
@@ -519,12 +516,12 @@
             r1: R('r1', 'router', {
               eth0: iface('10.1.0.1', 24),
               eth1: iface('203.0.113.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'WRONG-KEY' }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'WRONG-KEY' }
             }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
             r2: R('r2', 'router', {
               eth0: iface('10.2.0.1', 24),
               eth1: iface('198.51.100.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'IINS-PSK-2026', remote: { net: ip('10.1.0.0'), prefix: 24 } }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'IINS-PSK-2026', remote: { net: ip('10.1.0.0'), prefix: 24 } }
             }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
             isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
             sw1: SW2('sw1'),
@@ -537,14 +534,17 @@
           ]
         }),
         success: [
-          { type: 'vpn_up', dev: 'r1', iface: 'tun0' },
+          { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' },
           { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
         ],
         solution: [
-          ['r1', 'ip tunnel key tun0 IINS-PSK-2026'],
-          ['r1', 'ip route add 10.2.0.0/24 dev tun0'],
-          ['h1', 'ping srv -p tcp --dport 443']
-        ]
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "crypto isakmp key IINS-PSK-2026 address 198.51.100.1"],
+      ['r1', "ip route 10.2.0.0 255.255.255.0 Tunnel0"],
+      ['r1', "end"],
+      ['h1', "ping srv -p tcp --dport 443"]
+    ]
       },
 
       {
@@ -555,7 +555,7 @@
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Fix broken VPN underlay route & stale peer key after ISP maintenance',
         story: 'Carrier Cutover Postmortem: after ISP renumbering, r1 kept a stale underlay static route pointing remote tunnel endpoint `203.0.113.0/30` to dead next-hop `198.51.100.6`, while r2 retained an old key.',
-        objective: 'Replace r1 underlay route to `203.0.113.0/30 via 198.51.100.2`, steer `10.44.2.0/24` across `tun0`, align r2 `tun0` key to `VPN-IINS-99`, and verify tunnel UP + end-to-end ping.',
+        objective: 'Replace r1 underlay route to `203.0.113.0/30 via 198.51.100.2`, steer `10.44.2.0/24` across `Tunnel0`, align r2 `Tunnel0` key to `VPN-IINS-99`, and verify tunnel UP + end-to-end ping.',
         ticket: {
           id: 'CCNA-SEC-008',
           from: 'WAN Carrier Escalation · Overlay Recovery',
@@ -573,11 +573,7 @@
           because: 'Every overlay tunnel rides atop the underlay IP routing path between tunnel source and destination addresses.'
         },
         console: 'r1',
-        hints: [
-          'Inspect `ip route` and `ip tunnel` on r1 and r2.',
-          'On r1: `ip route replace 203.0.113.0/30 via 198.51.100.2` and `ip route add 10.44.2.0/24 dev tun0`.',
-          'On r2: `ip tunnel key tun0 VPN-IINS-99`.'
-        ],
+        hints: ["Inspect `show ip route` and `show crypto isakmp sa` on r1 and r2.", "On r1: `no ip route 203.0.113.0 255.255.255.252 198.51.100.6`, `ip route 203.0.113.0 255.255.255.252 198.51.100.2` and `ip route 10.44.2.0 255.255.255.0 Tunnel0`.", "On r2: `crypto isakmp key VPN-IINS-99 address 198.51.100.1`."],
         build: () => ({
           devices: {
             h1: H('h1', '10.44.1.10', 24, '10.44.1.1'),
@@ -585,12 +581,12 @@
             r1: R('r1', 'router', {
               eth0: iface('10.44.1.1', 24),
               eth1: iface('198.51.100.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'VPN-IINS-99' }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'VPN-IINS-99' }
             }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.6') }]),
             r2: R('r2', 'router', {
               eth0: iface('10.44.2.1', 24),
               eth1: iface('203.0.113.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'STALE', remote: { net: ip('10.44.1.0'), prefix: 24 } }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'STALE', remote: { net: ip('10.44.1.0'), prefix: 24 } }
             }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
             isp: R('isp', 'router', { eth0: iface('198.51.100.2', 30), eth1: iface('203.0.113.2', 30) }),
             sw1: SW2('sw1'),
@@ -603,15 +599,22 @@
           ]
         }),
         success: [
-          { type: 'vpn_up', dev: 'r1', iface: 'tun0' },
+          { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' },
           { type: 'reachable', a: 'h1', b: 'srv' }
         ],
         solution: [
-          ['r1', 'ip route replace 203.0.113.0/30 via 198.51.100.2'],
-          ['r1', 'ip route add 10.44.2.0/24 dev tun0'],
-          ['r2', 'ip tunnel key tun0 VPN-IINS-99'],
-          ['h1', 'ping srv']
-        ]
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "no ip route 203.0.113.0 255.255.255.252 198.51.100.6"],
+      ['r1', "ip route 203.0.113.0 255.255.255.252 198.51.100.2"],
+      ['r1', "ip route 10.44.2.0 255.255.255.0 Tunnel0"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "crypto isakmp key VPN-IINS-99 address 198.51.100.1"],
+      ['r2', "end"],
+      ['h1', "ping srv"]
+    ]
       },
 
       {
@@ -621,8 +624,8 @@
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Restore IKEv2 mutual PKI authentication after Root CA rotation',
-        story: 'Enterprise PKI Rollover Outage: both gateways installed valid identity certs signed by rotated issuing CAs (`HQ-PKI-CA2` and `Branch-PKI-CA2`), but neither gateway imported the partner’s new Root CA anchor and r2 lacks the `tun0` route back to HQ.',
-        objective: 'Run `ip tunnel trust Branch-PKI-CA2` on r1, `ip tunnel trust HQ-PKI-CA2` and `ip route add 10.62.1.0/24 dev tun0` on r2, and verify mutual `cert_valid`, `vpn_up`, and host reachability.',
+        story: 'Enterprise PKI Rollover Outage: both gateways installed valid identity certs signed by rotated issuing CAs (`HQ-PKI-CA2` and `Branch-PKI-CA2`), but neither gateway imported the partner’s new Root CA anchor and r2 lacks the `Tunnel0` route back to HQ.',
+        objective: 'Trust `Branch-PKI-CA2` on r1 and `HQ-PKI-CA2` on r2 (`crypto pki trustpoint` / `crypto pki authenticate`), add `ip route 10.62.1.0 255.255.255.0 Tunnel0` on r2, and verify mutual `cert_valid`, `vpn_up`, and host reachability.',
         ticket: {
           id: 'CCNA-SEC-009',
           from: 'PKI & Crypto Operations',
@@ -640,10 +643,7 @@
           because: 'Each VPN peer validates the other’s certificate chain against its configured trustpoint CA anchors before bringing Phase 1 UP.'
         },
         console: 'r1',
-        hints: [
-          'Inspect `ip tunnel` on r1 and r2 to see certificate issuers and trust stores.',
-          'On r1: `ip tunnel trust Branch-PKI-CA2`. On r2: `ip tunnel trust HQ-PKI-CA2` and `ip route add 10.62.1.0/24 dev tun0`.'
-        ],
+        hints: ["Inspect `show crypto pki trustpoints` and `show crypto isakmp sa` on r1 and r2.", "On r1: `crypto pki trustpoint Branch-PKI-CA2`, `exit`, `crypto pki authenticate Branch-PKI-CA2`. On r2: the same for `HQ-PKI-CA2`, plus `ip route 10.62.1.0 255.255.255.0 Tunnel0`."],
         build: () => ({
           devices: {
             h1: H('h1', '10.62.1.10', 24, '10.62.1.1'),
@@ -651,7 +651,7 @@
             r1: {
               ...R('r1', 'router', {
                 eth0: iface('10.62.1.1', 24), eth1: iface('203.0.113.1', 30),
-                tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.62.2.0'), prefix: 24 } }
+                Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), remote: { net: ip('10.62.2.0'), prefix: 24 } }
               }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
               cert: { subject: 'hq-vpn.corp.local', issuer: 'HQ-PKI-CA2', valid: true },
               trustedCAs: ['Old-CA-v1']
@@ -659,7 +659,7 @@
             r2: {
               ...R('r2', 'router', {
                 eth0: iface('10.62.2.1', 24), eth1: iface('198.51.100.1', 30),
-                tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1') }
+                Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1') }
               }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
               cert: { subject: 'br-vpn.corp.local', issuer: 'Branch-PKI-CA2', valid: true },
               trustedCAs: ['Old-CA-v1']
@@ -677,15 +677,27 @@
         success: [
           { type: 'cert_valid', dev: 'r1', peer: 'r2' },
           { type: 'cert_valid', dev: 'r2', peer: 'r1' },
-          { type: 'vpn_up', dev: 'r1', iface: 'tun0' },
+          { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' },
           { type: 'reachable', a: 'h1', b: 'srv' }
         ],
         solution: [
-          ['r1', 'ip tunnel trust Branch-PKI-CA2'],
-          ['r2', 'ip tunnel trust HQ-PKI-CA2'],
-          ['r2', 'ip route add 10.62.1.0/24 dev tun0'],
-          ['h1', 'ping srv']
-        ]
+      ['r1', "enable"],
+      ['r1', "configure terminal"],
+      ['r1', "crypto pki trustpoint Branch-PKI-CA2"],
+      ['r1', "enrollment terminal"],
+      ['r1', "exit"],
+      ['r1', "crypto pki authenticate Branch-PKI-CA2"],
+      ['r1', "end"],
+      ['r2', "enable"],
+      ['r2', "configure terminal"],
+      ['r2', "crypto pki trustpoint HQ-PKI-CA2"],
+      ['r2', "enrollment terminal"],
+      ['r2', "exit"],
+      ['r2', "crypto pki authenticate HQ-PKI-CA2"],
+      ['r2', "ip route 10.62.1.0 255.255.255.0 Tunnel0"],
+      ['r2', "end"],
+      ['h1', "ping srv"]
+    ]
       },
 
       {
@@ -696,7 +708,7 @@
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Fix remote-access VPN split-DNS & client tunnel steering',
         story: 'AnyConnect / Remote Access Ticket: remote worker `vpn_client` establishes the SSL/TLS headend tunnel to `vpn_gw`, yet cannot resolve internal `crm.corp.internal` or reach `crm` because split-DNS pushed a public resolver (`198.51.100.99`) and `vpn_gw` omitted the internal `10.68.2.0/24` tunnel route.',
-        objective: 'Update `vpn_client` DNS resolver to internal `10.68.2.53` (`resolvectl dns eth0 10.68.2.53`), add `10.68.2.0/24 dev tun0` on `vpn_gw`, align `tun0` key to `RA-TLS-77`, and verify internal DNS + HTTPS CRM reachability.',
+        objective: 'Update `vpn_client` DNS resolver to internal `10.68.2.53` (`resolvectl dns eth0 10.68.2.53`), add `10.68.2.0/24 dev Tunnel0` on `vpn_gw`, align `Tunnel0` key to `RA-TLS-77`, and verify internal DNS + HTTPS CRM reachability.',
         ticket: {
           id: 'CCNA-SEC-010',
           from: 'Remote Access Support · AnyConnect VPN',
@@ -714,10 +726,7 @@
           because: 'Remote endpoints need both tunnel routes for private CIDR blocks and internal split-DNS servers to resolve private hostnames.'
         },
         console: 'vpn_gw',
-        hints: [
-          'On `vpn_gw` run `ip tunnel key tun0 RA-TLS-77` and `ip route add 10.68.2.0/24 dev tun0`.',
-          'On `vpn_client` run `resolvectl dns eth0 10.68.2.53` and test `ping crm -p tcp --dport 443`.'
-        ],
+        hints: ["On `vpn_gw` run `crypto isakmp key RA-TLS-77 address 198.51.100.1` and `ip route 10.68.2.0 255.255.255.0 Tunnel0`.", "On `vpn_client` run `resolvectl dns eth0 10.68.2.53` and test `ping crm -p tcp --dport 443`."],
         build: () => ({
           devices: {
             vpn_client: Object.assign(H('vpn_client', '10.68.1.10', 24, '10.68.1.1'), { resolver: ip('198.51.100.99') }),
@@ -728,12 +737,12 @@
             vpn_gw: R('vpn_gw', 'router', {
               eth0: iface('10.68.1.1', 24),
               eth1: iface('203.0.113.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'WRONG-RA-KEY' }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'WRONG-RA-KEY' }
             }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
             hq_gw: R('hq_gw', 'router', {
               eth0: iface('10.68.2.1', 24),
               eth1: iface('198.51.100.1', 30),
-              tun0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'RA-TLS-77', remote: { net: ip('10.68.1.0'), prefix: 24 } }
+              Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'RA-TLS-77', remote: { net: ip('10.68.1.0'), prefix: 24 } }
             }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
             isp: R('isp', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
             sw1: SW2('sw1'),
@@ -746,16 +755,19 @@
           ]
         }),
         success: [
-          { type: 'vpn_up', dev: 'vpn_gw', iface: 'tun0' },
+          { type: 'vpn_up', dev: 'vpn_gw', iface: 'Tunnel0' },
           { type: 'resolves', dev: 'vpn_client', name: 'crm.corp.internal', ip: '10.68.2.10' },
           { type: 'reachable', a: 'vpn_client', b: 'crm', proto: 'tcp', dport: 443 }
         ],
         solution: [
-          ['vpn_gw', 'ip tunnel key tun0 RA-TLS-77'],
-          ['vpn_gw', 'ip route add 10.68.2.0/24 dev tun0'],
-          ['vpn_client', 'resolvectl dns eth0 10.68.2.53'],
-          ['vpn_client', 'ping crm -p tcp --dport 443']
-        ]
+      ['vpn_gw', "enable"],
+      ['vpn_gw', "configure terminal"],
+      ['vpn_gw', "crypto isakmp key RA-TLS-77 address 198.51.100.1"],
+      ['vpn_gw', "ip route 10.68.2.0 255.255.255.0 Tunnel0"],
+      ['vpn_gw', "end"],
+      ['vpn_client', "resolvectl dns eth0 10.68.2.53"],
+      ['vpn_client', "ping crm -p tcp --dport 443"]
+    ]
       },
 
       // === 4.0 Secure Routing and Switching (18%) ===
@@ -851,10 +863,7 @@
           because: 'STP root-bridge hijacking manipulates lowest Bridge ID election; core switches should lock priority 0/4096 alongside Root Guard/BPDU Guard at the edge.'
         },
         console: 'core1',
-        hints: [
-          'Run `show spanning-tree vlan 20` on `core1` and `sw3`.',
-          'Set `spanning-tree vlan 20 priority 0` on `core1` and `spanning-tree vlan 20 priority 32768` on `sw3` (in exec mode).'
-        ],
+        hints: ["Run `show spanning-tree vlan 20` on `core1` and `sw3`.", "In configure terminal, set `spanning-tree vlan 20 priority 0` on `core1` and `spanning-tree vlan 20 priority 32768` on `sw3`."],
         build: () => {
           const trunk = { n: '', mode: 'trunk', allowedVlans: [1, 20] };
           return {
@@ -880,10 +889,16 @@
           { type: 'reachable', a: 'h1', b: 'srv' }
         ],
         solution: [
-          ['core1', 'spanning-tree vlan 20 priority 0'],
-          ['sw3', 'spanning-tree vlan 20 priority 32768'],
-          ['h1', 'ping srv']
-        ]
+      ['core1', "enable"],
+      ['core1', "configure terminal"],
+      ['core1', "spanning-tree vlan 20 priority 0"],
+      ['core1', "end"],
+      ['sw3', "enable"],
+      ['sw3', "configure terminal"],
+      ['sw3', "spanning-tree vlan 20 priority 32768"],
+      ['sw3', "end"],
+      ['h1', "ping srv"]
+    ]
       },
 
       {
@@ -1052,10 +1067,7 @@
           because: 'Strict inbound prefix filtering rejects bogons and private RFC 1918 routes advertised accidentally or maliciously by external peers.'
         },
         console: 'edge',
-        hints: [
-          'Inspect `show ip bgp` on `edge` to observe `172.16.99.0/24` learned from `isp`.',
-          'Run `bgp prefix-list BGP-EDGE-IN seq 10 deny 172.16.99.0/24`, `seq 20 permit 192.0.2.0/24`, and `bgp neighbor 203.0.113.1 prefix-list BGP-EDGE-IN in`.'
-        ],
+        hints: ["Inspect `show ip bgp` on `edge` to observe `172.16.99.0/24` learned from `isp`.", "Run `ip prefix-list BGP-EDGE-IN seq 10 deny 172.16.99.0/24` and `seq 20 permit 192.0.2.0/24`, then under `router bgp 65150` apply `neighbor 203.0.113.1 prefix-list BGP-EDGE-IN in`."],
         build: () => ({
           devices: {
             h1: H('h1', '10.91.1.10', 24, '10.91.1.1'),
@@ -1080,12 +1092,15 @@
           { type: 'reachable', a: 'h1', b: 'saas' }
         ],
         solution: [
-          ['edge', 'enable'],
-          ['edge', 'bgp prefix-list BGP-EDGE-IN seq 10 deny 172.16.99.0/24'],
-          ['edge', 'bgp prefix-list BGP-EDGE-IN seq 20 permit 192.0.2.0/24'],
-          ['edge', 'bgp neighbor 203.0.113.1 prefix-list BGP-EDGE-IN in'],
-          ['h1', 'ping saas']
-        ]
+      ['edge', "enable"],
+      ['edge', "configure terminal"],
+      ['edge', "ip prefix-list BGP-EDGE-IN seq 10 deny 172.16.99.0/24"],
+      ['edge', "ip prefix-list BGP-EDGE-IN seq 20 permit 192.0.2.0/24"],
+      ['edge', "router bgp 65150"],
+      ['edge', "neighbor 203.0.113.1 prefix-list BGP-EDGE-IN in"],
+      ['edge', "end"],
+      ['h1', "ping saas"]
+    ]
       },
 
       // === 5.0 Cisco Firewall Technologies (18%) ===
@@ -1239,13 +1254,9 @@
           because: 'Internet peers cannot route private RFC 1918 replies back without PAT/SNAT translating outbound sources onto the firewall public interface.'
         },
         console: 'fw1',
-        hints: [
-          'Check `iptables -t nat -L` and `show access-lists` on `fw1`.',
-          'Add SNAT with `iptables -t nat -A POSTROUTING -s 10.72.1.0/24 -o eth1 -j MASQUERADE`.',
-          'Bind `EGRESS-FILTER` inbound on `fw1 eth0` denying `tcp any any eq 23` and permitting `10.72.1.0/24` to `203.0.113.50 eq 443`.'
-        ],
+        hints: ["fw1 is a Cisco IOS firewall. Check `show ip nat translations` and `show access-lists` on `fw1`.", "Add PAT: `access-list 1 permit 10.72.1.0 0.0.0.255`, `ip nat inside` on eth0, `ip nat outside` on eth1, then `ip nat inside source list 1 interface eth1 overload`.", "Bind `EGRESS-FILTER` inbound on `fw1 eth0` denying `tcp any any eq 23` and permitting `10.72.1.0/24` to `203.0.113.50 eq 443`."],
         build: () => {
-          const fw1 = R('fw1', 'firewall', { eth0: iface('10.72.1.1', 24), eth1: iface('203.0.113.10', 24) });
+          const fw1 = Object.assign(R('fw1', 'firewall', { eth0: iface('10.72.1.1', 24), eth1: iface('203.0.113.10', 24) }), { firewallOS: 'ios' });
           fw1.nat = [];
           return {
             devices: {
@@ -1266,15 +1277,25 @@
           { type: 'acl_blocks', src: 'h1', dst: '203.0.113.50', proto: 'tcp', dport: 23 }
         ],
         solution: [
-          ['fw1', 'iptables -t nat -A POSTROUTING -s 10.72.1.0/24 -o eth1 -j MASQUERADE'],
-          ['fw1', 'enable'], ['fw1', 'configure terminal'],
-          ['fw1', 'ip access-list extended EGRESS-FILTER'],
-          ['fw1', '10 deny tcp any any eq 23'],
-          ['fw1', '20 permit tcp 10.72.1.0 0.0.0.255 host 203.0.113.50 eq 443'],
-          ['fw1', '30 deny ip any any'], ['fw1', 'exit'],
-          ['fw1', 'interface eth0'], ['fw1', 'ip access-group EGRESS-FILTER in'], ['fw1', 'end'],
-          ['h1', 'ping saas -p tcp --dport 443']
-        ]
+      ['fw1', "enable"],
+      ['fw1', "configure terminal"],
+      ['fw1', "access-list 1 permit 10.72.1.0 0.0.0.255"],
+      ['fw1', "interface eth0"],
+      ['fw1', "ip nat inside"],
+      ['fw1', "interface eth1"],
+      ['fw1', "ip nat outside"],
+      ['fw1', "exit"],
+      ['fw1', "ip nat inside source list 1 interface eth1 overload"],
+      ['fw1', "ip access-list extended EGRESS-FILTER"],
+      ['fw1', "10 deny tcp any any eq 23"],
+      ['fw1', "20 permit tcp 10.72.1.0 0.0.0.255 host 203.0.113.50 eq 443"],
+      ['fw1', "30 deny ip any any"],
+      ['fw1', "exit"],
+      ['fw1', "interface eth0"],
+      ['fw1', "ip access-group EGRESS-FILTER in"],
+      ['fw1', "end"],
+      ['h1', "ping saas -p tcp --dport 443"]
+    ]
       },
 
       {
@@ -1303,13 +1324,9 @@
           because: 'Packet inspection on ingress evaluates the pre-translated VIP destination first; blocking unused ports at ingress protects both backend hosts and NAT translation capacity.'
         },
         console: 'gw1',
-        hints: [
-          'Check `iptables -t nat -L` and `show access-lists PERIMETER` on `gw1`.',
-          'Run `iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 443 -j DNAT --to-destination 10.115.1.10`.',
-          'Rebuild `PERIMETER`: `10 permit tcp any host 198.51.100.10 eq 443`, `20 deny tcp any any eq 22`, `30 deny ip any any`.'
-        ],
+        hints: ["gw1 is a Cisco IOS firewall. Check `show ip nat translations` and `show access-lists PERIMETER` on `gw1`.", "Mark eth0 `ip nat inside` and eth1 `ip nat outside`, then `ip nat inside source static tcp 10.115.1.10 443 interface eth1 443`.", "Rebuild `PERIMETER`: `10 permit tcp any host 198.51.100.10 eq 443`, `20 deny tcp any any eq 22`, `30 deny ip any any`."],
         build: () => {
-          const gw1 = R('gw1', 'firewall', { eth0: iface('10.115.1.1', 24), eth1: iface('198.51.100.10', 24, { accessGroups: { in: 'PERIMETER' } }) });
+          const gw1 = Object.assign(R('gw1', 'firewall', { eth0: iface('10.115.1.1', 24), eth1: iface('198.51.100.10', 24, { accessGroups: { in: 'PERIMETER' } }) }), { firewallOS: 'ios' });
           gw1.acls = [{ aclName: 'PERIMETER', seq: 10, action: 'allow', proto: 'ip', src: null, srcWildcard: null, dst: null, dstWildcard: null }];
           gw1.nat = [{ kind: 'snat', oif: 'eth1', srcNet: M.cidr('10.115.1.0/24') }];
           return {
@@ -1331,13 +1348,21 @@
           { type: 'acl_blocks', src: 'wan', dst: '10.115.1.10', proto: 'tcp', dport: 22 }
         ],
         solution: [
-          ['gw1', 'iptables -t nat -A PREROUTING -i eth1 -p tcp --dport 443 -j DNAT --to-destination 10.115.1.10'],
-          ['gw1', 'enable'], ['gw1', 'configure terminal'], ['gw1', 'ip access-list extended PERIMETER'],
-          ['gw1', 'no 10'],
-          ['gw1', '10 permit tcp any host 198.51.100.10 eq 443'],
-          ['gw1', '20 deny tcp any any eq 22'],
-          ['gw1', '30 deny ip any any'], ['gw1', 'end']
-        ]
+      ['gw1', "enable"],
+      ['gw1', "configure terminal"],
+      ['gw1', "interface eth0"],
+      ['gw1', "ip nat inside"],
+      ['gw1', "interface eth1"],
+      ['gw1', "ip nat outside"],
+      ['gw1', "exit"],
+      ['gw1', "ip nat inside source static tcp 10.115.1.10 443 interface eth1 443"],
+      ['gw1', "ip access-list extended PERIMETER"],
+      ['gw1', "no 10"],
+      ['gw1', "10 permit tcp any host 198.51.100.10 eq 443"],
+      ['gw1', "20 deny tcp any any eq 22"],
+      ['gw1', "30 deny ip any any"],
+      ['gw1', "end"]
+    ]
       },
 
       {
@@ -1375,11 +1400,11 @@
             lan1: H('lan1', '10.120.1.10', 24, '10.120.1.1'),
             web01: SRV('web01', '10.120.2.10', 24, '10.120.2.1', { 443: 'https' }),
             core_db: SRV('core_db', '10.120.3.10', 24, '10.120.3.1', { 3306: 'mysql', 22: 'ssh' }),
-            fw1: R('fw1', 'firewall', {
+            fw1: Object.assign(R('fw1', 'firewall', {
               eth0: iface('10.120.1.1', 24),
               eth1: iface('10.120.2.1', 24),
               eth2: iface('10.120.3.1', 24)
-            }),
+            }), { firewallOS: 'ios' }),
             sw1: SW2('sw1'),
             sw2: SW2('sw2'),
             sw3: SW2('sw3')

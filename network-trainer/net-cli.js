@@ -79,7 +79,12 @@ function ospfAreaId(value) {
 // Network statements derive interface areas; `ip ospf <pid> area <a>` on the
 // interface takes precedence, and areas set by a scenario are left untouched.
 function applyOspfNetworks(dev) {
-  for (const p of Object.values(dev.ifaces || {})) if (p.ospfFromNetwork || p.ospfFromIface) { delete p.ospf; delete p.ospfFromNetwork; delete p.ospfFromIface; }
+  // Once a device uses network statements, areas a scenario preset on its
+  // interfaces are treated as network-derived (they came from those statements).
+  if (dev.ospf && (dev.ospf.networks || []).length) dev.ospf.usesNetworks = true;
+  const usesNetworks = !!(dev.ospf && dev.ospf.usesNetworks);
+  for (const p of Object.values(dev.ifaces || {}))
+    if (p.ospfFromNetwork || p.ospfFromIface || (usesNetworks && !p.ospfIface)) { delete p.ospf; delete p.ospfFromNetwork; delete p.ospfFromIface; }
   for (const n of dev.ospf && dev.ospf.networks || []) {
     const mask = (~n.wildcard) >>> 0;
     for (const p of Object.values(dev.ifaces || {}))
@@ -776,8 +781,10 @@ function isLinuxDialect(words) {
 }
 // The command language a device speaks. Generic network gear (routers and
 // switches) runs Cisco IOS; generic endpoints and Linux firewalls run a Linux
-// shell. Vendor brands (ASA, Junos, PAN-OS, Snort) keep their own CLIs.
+// shell (unless a scenario declares firewallOS 'ios' or 'asa'). Vendor brands
+// (ASA, Junos, PAN-OS, Snort) keep their own CLIs.
 function deviceDialect(dev) {
+  if (dev.firewallOS === 'ios') return 'ios';           // a Cisco IOS router deployed as a firewall
   const fam = brandProfile(dev).family;
   if (fam !== 'linux') return fam;
   return dev.kind === 'router' || dev.kind === 'switch' ? 'ios' : 'linux';
@@ -1351,6 +1358,7 @@ function runCiscoMode(cli, line) {
       if (dev.kind !== 'router') return err('% OSPF is available on routers only');
       dev.ospf = dev.ospf || { networks: [], passiveInterfaces: [] };
       dev.ospf.processId = processId; dev.ospf.networks = dev.ospf.networks || []; dev.ospf.passiveInterfaces = dev.ospf.passiveInterfaces || [];
+      if (dev.ospf && (dev.ospf.networks || []).length) dev.ospf.usesNetworks = true;
       cli.iosOspf = processId; cli.iosMode = 'router-ospf'; return ok('OSPF router configuration mode');
     }
     if (words[0] === 'no' && words[1] === 'router' && words[2] === 'ospf' && words.length === 4) {
@@ -1713,8 +1721,10 @@ function renderHelpSections(sections, kind, family, pad) {
   }
   return out;
 }
+// An IOS firewall is an IOS router in a firewall role: it gets the router command set.
+const helpKind = dev => dev && dev.kind === 'firewall' && deviceDialect(dev) === 'ios' ? 'router' : dev && dev.kind;
 function buildHelp(dev) {
-  const kind = dev && dev.kind;
+  const kind = helpKind(dev);
   const brand = deviceBrand(dev);
   const prof = BRANDS[brand];
   const label = dev ? (dev.hostname || dev.id) : '';
@@ -2386,7 +2396,7 @@ const ASA_PHRASES = ['enable', 'disable', 'configure terminal', 'interface <phys
 function tokenizeTemplate(phrase) { return phrase.trim().split(/\s+/).map(t => ({ t, ph: /[<>|/.]/.test(t) || t === '...' })); }
 function commandTemplates(cli) {
   const dev = cli.net.devices[cli.cur]; if (!dev) return [];
-  const kind = dev.kind, brand = deviceBrand(dev), prof = BRANDS[brand] || BRANDS.generic, fam = prof.family;
+  const kind = helpKind(dev), brand = deviceBrand(dev), prof = BRANDS[brand] || BRANDS.generic, fam = prof.family;
   const phrases = [];
   if (REFERENCE_CARDS[brand]) { for (const sec of REFERENCE_CARDS[brand].sections) for (const it of sec.items) if (!kind || it[2].includes(kind)) phrases.push(String(it[0])); }
   else if (fam === 'asa' || dev.firewallOS === 'asa') phrases.push(...ASA_PHRASES);

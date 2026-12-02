@@ -37,7 +37,8 @@ function cidr4(text) {
   return { net: M.networkOf(addr, Number(m[2])), prefix: Number(m[2]) };
 }
 const asnOk = n => Number.isInteger(n) && n >= 1 && n <= 4294967295;
-const routingCapable = dev => dev.kind === 'router';
+// Routers, and IOS routers deployed as firewalls (firewallOS 'ios').
+const routingCapable = dev => dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
 const tunnelName = token => { const m = /^tu(?:nnel)?\s*(\d{1,5})$/i.exec(String(token || '')); return m ? 'Tunnel' + Number(m[1]) : null; };
 
 /* ---------- NAT: IOS statements compile to the engine's NAT rules ---------- */
@@ -59,12 +60,14 @@ function syncNat(dev) {
 }
 
 /* ---------- tunnels: pre-shared keys follow the peer address ---------- */
+// A configured key applies to every tunnel toward that peer, including tunnels
+// a scenario built; removing it only clears keys IOS itself installed.
 function syncTunnelKeys(dev) {
   const keys = dev.isakmpKeys || {};
   for (const p of Object.values(dev.ifaces || {})) {
-    if (p.kind !== 'tunnel' || !p.ios) continue;
+    if (p.kind !== 'tunnel') continue;
     const key = p.tunnelDest != null ? keys[M.ipStr(p.tunnelDest)] : null;
-    if (key != null) p.key = key; else delete p.key;
+    if (key != null) { p.key = key; p.keyFromIos = true; } else if (p.ios || p.keyFromIos) { delete p.key; delete p.keyFromIos; }
   }
 }
 

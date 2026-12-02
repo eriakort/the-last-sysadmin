@@ -1263,7 +1263,7 @@ function runMission(m, solvedKey, options = {}) {
   TERM_SESSIONS[SEL] = { history: [], index: -1, output: '' };
   HINTS = 0; LAST_COMMAND = null; SOLVED_NOW = false; DIAGNOSED = !RUN.requiresDiagnosis || !!(solvedKey && PROG.done[solvedKey]); DIAG_EVIDENCE = [];
   startTimer(); $('#brief').innerHTML = renderBrief(); wireBrief(); refresh(); updateHud(); termClear();
-  { const d = SEL && RUN.net.devices[SEL], b = d && BRANDS[d.brand], fam = !d ? null : d.firewallOS === 'asa' ? 'asa' : b ? b.family : (d.kind === 'router' || d.kind === 'switch') ? 'ios' : 'linux';
+  { const d = SEL && RUN.net.devices[SEL], b = d && BRANDS[d.brand], fam = !d ? null : d.firewallOS === 'asa' || d.firewallOS === 'ios' ? d.firewallOS : b ? b.family : (d.kind === 'router' || d.kind === 'switch') ? 'ios' : 'linux';
     const tryCmds = { ios: d && d.kind === 'switch' ? 'show vlan brief, show interfaces trunk, ?' : 'show ip interface brief, show ip route, ?', asa: 'show interface ip brief, show access-list, ?',
       junos: 'show interfaces terse, show route, help', panos: 'show interface all, show routing route, help', snort3: 'show snort status, show snort alerts, help', linux: 'ip addr, ip route, ping, help' }[fam] || 'select a device';
     termEcho(`— ${RUN.mission.title} — you are on ${SEL || '(pick or add a device)'}. Try: ${tryCmds}`); }
@@ -1275,7 +1275,7 @@ const TC = window.NetTerminal;
 function termPrompt(id) {
   const d = RUN && id && RUN.net.devices[id]; if (!d) return { text: '', sep: '' };
   const c = RUN.cli, b = BRANDS[d.brand];
-  return TC.prompt({ host: d.hostname || id, kind: d.kind, family: d.firewallOS === 'asa' ? 'asa' : b ? b.family : 'linux', active: c.cur === id, iosMode: c.iosMode, asaMode: c.asaMode, cfgMode: c.cfgMode });
+  return TC.prompt({ host: d.hostname || id, kind: d.kind, family: d.firewallOS === 'asa' || d.firewallOS === 'ios' ? d.firewallOS : b ? b.family : 'linux', active: c.cur === id, iosMode: c.iosMode, asaMode: c.asaMode, cfgMode: c.cfgMode });
 }
 function termAppend(html) { const o = $('#tout'); o.insertAdjacentHTML('beforeend', html); o.scrollTop = o.scrollHeight; persistTerminalSession(); }
 function termEcho(s, kind) { termAppend(TC.line(s, kind)); }
