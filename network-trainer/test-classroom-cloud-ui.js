@@ -24,7 +24,10 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
       enrollments: { list: [{ class_id: 'c1', classes: { name: 'Net 101' } }] },
       classes: { list: [{ id: 'c1', name: 'Net 101' }] },
       net_scenarios: { list: [{ id: 's1', title: 'Expose the server' }] },
-      'rpc:get_class_net_scenarios': [{ id: 's1', title: 'Expose the server', data: SCEN }]
+      'rpc:get_class_net_scenarios': [{ id: 's1', title: 'Expose the server', data: SCEN },
+        // Teacher-written text with quotes and markup must stay text (CodeQL: attribute sanitisation).
+        { id: 's2', title: "Bob's lab <img src=x onerror=\"window.__xss=1\">", data: Object.assign({}, SCEN, { id: 'authored-bob', title: "Bob's lab",
+          objective: "Bob's server ' onmouseover='window.__xss=2' <b>x</b> — put web on 10.0.1.0/24" }) }]
     };
     window.__calls = [];
     const builder = table => {
@@ -87,6 +90,18 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   if (/complete/.test(st)) ok('student completes the scenario'); else fail('not completed: ' + st);
   const att = await page.evaluate(() => (window.__calls || []).find(c => c[0] === 'upsert' && c[1] === 'attempts'));
   if (att && att[2].mission_id === 'net:s1' && att[2].passed === true) ok('completion records a net:s1 attempt'); else fail('attempt not recorded: ' + JSON.stringify(att));
+
+  // A scenario whose title and data contain apostrophes and markup lists and plays as plain text.
+  await page.click('#btnClass'); await page.waitForTimeout(250);
+  const rows = page.locator('#modal .cx-item');
+  if (await rows.count() === 2 && (await rows.nth(1).locator('span').innerText()).startsWith("Bob's lab <img")) ok('a title with quotes and markup is shown as text');
+  else fail('second scenario row: ' + (await rows.count()) + ' rows');
+  if (await page.locator('#modal img').count() === 0 && await page.locator('#modal .playScn[data-scn]').count() === 0) ok('no markup is injected and scenario data is not embedded in the page');
+  else fail('markup injected or scenario data still embedded');
+  await rows.nth(1).locator('.playScn').click(); await page.waitForTimeout(200);
+  const brief2 = await page.textContent('#brief').catch(() => '');
+  if (brief2.includes("Bob's server ' onmouseover='window.__xss=2' <b>x</b>")) ok('Play opens it, with the objective shown verbatim'); else fail('quoted scenario did not play: ' + brief2.slice(0, 120));
+  if (await page.evaluate(() => window.__xss) === undefined) ok('nothing in the scenario text ran'); else fail('injected handler ran');
 
   await browser.close();
   if (errors.length) { console.error('\nCLASSROOM CLOUD UI TEST FAILED (' + errors.length + ')'); process.exit(1); }
