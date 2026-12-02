@@ -2812,6 +2812,69 @@
           ['s2', 'enable'], ['s2', 'configure terminal'], ['s2', 'interface tunnel 0'], ['s2', 'ip nhrp shortcut'], ['s2', 'end'],
           ['h1', 'ping h2']
         ]
+      },
+      {
+        id: 'ccnp-ent-vrf-ospf-leak',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Route a customer VRF with OSPF and leak it to the Internet',
+        story: 'Onboarding: customer A joins the shared provider edge pe next to customer B. Both use the same addresses (10.1.0.0/24 and 10.2.0.0/24). Customer B already runs OSPF inside its VRF; customer A\'s sites cannot reach each other or the Internet yet.',
+        objective: 'On pe, run OSPF process 10 in VRF A (network 10.0.0.0 0.255.255.255 area 0) so A\'s sites route to each other, then give VRF A Internet access: a VRF default route to 203.0.113.2 resolved in the global table, and a global return route for 10.1.0.0/24 out eth0 to 10.0.1.2. Customer B must stay off the Internet.',
+        ticket: {
+          id: 'CCNP-ENT-045',
+          from: 'Provider Operations',
+          priority: 'P2',
+          symptom: 'show ip route vrf A on pe shows only connected networks.'
+        },
+        diagnose: {
+          q: 'Why can customer A and customer B both use 10.1.0.0/24 on the same router?',
+          options: [
+            'Each VRF has its own routing table, so the same prefix can exist once per VRF',
+            'The router uses NAT between the customers',
+            'OSPF keeps the prefixes apart with different area numbers'
+          ],
+          answer: 0,
+          because: 'A VRF separates routing and forwarding; overlapping prefixes are fine as long as they never share a table, which is why leaking must be done deliberately.'
+        },
+        console: 'pe',
+        hints: [
+          '`show ip route vrf A` and `show ip ospf neighbor` on pe.',
+          '`router ospf 10 vrf A`, then `network 10.0.0.0 0.255.255.255 area 0`.',
+          '`ip route vrf A 0.0.0.0 0.0.0.0 203.0.113.2 global` and `ip route 10.1.0.0 255.255.255.0 eth0 10.0.1.2`.'
+        ],
+        build: () => {
+          const fa = (a, p, extra = {}) => iface(a, p, extra);
+          const ceR = (id, wan, lan, dflt) => ({ ...R(id, 'router', { eth0: fa(wan, 30, { ospf: '0' }), eth1: fa(lan, 24, { ospf: '0' }) }, dflt ? [{ dest: 0, mask: 0, via: ip('10.0.1.1') }] : []),
+            ospf: { processId: 1, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }], passiveInterfaces: ['eth1'] } });
+          return {
+            devices: {
+              pe: { ...R('pe', 'router', { eth0: fa('10.0.1.1', 30, { vrf: 'A' }), eth1: fa('10.0.2.1', 30, { vrf: 'A' }), eth2: fa('10.0.1.1', 30, { vrf: 'B' }), eth3: fa('10.0.2.1', 30, { vrf: 'B' }), eth4: fa('203.0.113.1', 30) }),
+                vrfs: { A: { rd: '65000:1', ipv4: true }, B: { rd: '65000:2', ipv4: true } },
+                ospfVrf: { B: { processId: 20, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }], passiveInterfaces: [] } } },
+              ceA1: ceR('ceA1', '10.0.1.2', '10.1.0.1', true), ceA2: ceR('ceA2', '10.0.2.2', '10.2.0.1'),
+              ceB1: ceR('ceB1', '10.0.1.2', '10.1.0.1', true), ceB2: ceR('ceB2', '10.0.2.2', '10.2.0.1'),
+              hA1: H('hA1', '10.1.0.10', 24, '10.1.0.1'), hA2: H('hA2', '10.2.0.10', 24, '10.2.0.1'), hB1: H('hB1', '10.1.0.10', 24, '10.1.0.1'), hB2: H('hB2', '10.2.0.10', 24, '10.2.0.1'),
+              isp: R('isp', 'router', { eth0: fa('203.0.113.2', 30), eth1: fa('198.51.100.1', 24) }, [{ dest: ip('10.0.0.0'), mask: 8, via: ip('203.0.113.1') }]),
+              web: SRV('web', '198.51.100.10', 24, '198.51.100.1', { 443: 'https' }), sw1: SW2('sw1')
+            },
+            links: [L('pe', 'eth0', 'ceA1', 'eth0'), L('pe', 'eth1', 'ceA2', 'eth0'), L('pe', 'eth2', 'ceB1', 'eth0'), L('pe', 'eth3', 'ceB2', 'eth0'), L('pe', 'eth4', 'isp', 'eth0'),
+              L('hA1', 'eth0', 'ceA1', 'eth1'), L('hA2', 'eth0', 'ceA2', 'eth1'), L('hB1', 'eth0', 'ceB1', 'eth1'), L('hB2', 'eth0', 'ceB2', 'eth1'), L('web', 'eth0', 'sw1', 'p1'), L('isp', 'eth1', 'sw1', 'p2')]
+          };
+        },
+        success: [
+          { type: 'reachable_via', a: 'hA1', b: 'hA2', via: 'ceA2' },
+          { type: 'reachable_via', a: 'hB1', b: 'hB2', via: 'ceB2' },
+          { type: 'reachable_via', a: 'hA1', b: 'web', via: 'isp' },
+          { type: 'not_reachable', a: 'hB1', b: 'web' }
+        ],
+        solution: [
+          ['pe', 'enable'], ['pe', 'configure terminal'], ['pe', 'router ospf 10 vrf A'], ['pe', 'network 10.0.0.0 0.255.255.255 area 0'], ['pe', 'exit'],
+          ['pe', 'ip route vrf A 0.0.0.0 0.0.0.0 203.0.113.2 global'], ['pe', 'ip route 10.1.0.0 255.255.255.0 eth0 10.0.1.2'], ['pe', 'end'],
+          ['hA1', 'ping web']
+        ]
       }
     ];
 

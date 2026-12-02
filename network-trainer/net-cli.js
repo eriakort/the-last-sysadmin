@@ -154,7 +154,7 @@ function ciscoRunConfig(dev) {
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
   { const sv = IOSCMD.runConfigServices(dev); if (sv.length) lines.splice(1, 0, '!', ...sv); }
   { const ac = IOSCMD.runConfigAccess(dev); if (ac.length) lines.push('!', ...ac); }
-  for (const r of dev.routes || []) lines.push('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + M.ipStr(r.via) + (r.ad != null ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : ''));
+  for (const r of dev.routes || []) lines.push('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + (r.iface ? r.iface + (r.via != null ? ' ' + M.ipStr(r.via) : '') : M.ipStr(r.via)) + (r.global ? ' global' : '') + (r.ad != null ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : ''));
   if (dev.ospf && dev.ospf.processId != null) {
     lines.push('!', 'router ospf ' + dev.ospf.processId);
     if (dev.ospf.routerId != null) lines.push(' router-id ' + M.ipStr(dev.ospf.routerId));
@@ -1220,7 +1220,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1232,7 +1232,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1274,7 +1274,7 @@ function runCiscoMode(cli, line) {
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
-    if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
+    if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
@@ -1466,6 +1466,7 @@ function runCiscoMode(cli, line) {
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
   if (cli.iosMode === 'line') return IOSCMD.lineMode(ctx);
+  if (cli.iosMode === 'router-ospf-vrf') return IOSCMD.ospfVrfMode(ctx);
   if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
@@ -1604,7 +1605,7 @@ function runCiscoMode(cli, line) {
       const address = parseIPv4(words[2]), prefix = ciscoMaskPrefix(words[3]);
       if (address == null || prefix == null) return err('% Invalid IP address or subnet mask');
       for (const [id, other] of Object.entries(cli.net.devices)) for (const [n,f] of Object.entries(other.ifaces || {}))
-        if (f.up !== false && f.ip === address && !(id === cli.cur && n === cli.iosIface)) return err('% Address already in use');
+        if (f.up !== false && f.ip === address && !(id === cli.cur && n === cli.iosIface) && !f.vrf && !p.vrf) return err('% Address already in use');   // VRFs may reuse addresses
       p.ip = address; p.mask = prefix; return ok('');
     }
     if (words[0] === 'switchport' && dev.kind === 'switch') {
@@ -1807,6 +1808,9 @@ const HELP_SECTIONS = [
     ['show ip sla summary / statistics / configuration', 'IP SLA probe results', ['router']],
     ['show track [brief]', 'Track object state and what uses it', ['router']],
     ['show ip vrf / show ip route vrf <name>', 'VRFs, their interfaces and routing tables', ['router']],
+    ['router ospf <pid> vrf <name>', 'An OSPF process inside a VRF (its own LSDB, neighbors and routes)', ['router']],
+    ['ip route vrf <name> <net> <mask> <next-hop> [global]', 'VRF static route; global resolves the next hop in the global table (route leaking)', ['router']],
+    ['ip route <net> <mask> <interface> [next-hop]', 'Static route out an interface, e.g. a global return route into a VRF', ['router']],
     ['show ip policy', 'Interfaces with policy routing', ['router']],
     ['show ip eigrp neighbors / interfaces [detail]', 'EIGRP adjacencies and enabled interfaces', ['router']],
     ['show ip eigrp topology [all-links]', 'Successors, feasible successors, FD and RD', ['router']],
