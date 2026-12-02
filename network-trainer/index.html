@@ -15383,6 +15383,7 @@ function wireBrief() {
     $('#importScn').addEventListener('change', e => { if (e.target.files[0]) importScenario(e.target.files[0]); });
     $('#playScn').addEventListener('click', playAuthored);
     $('#exitBuild').addEventListener('click', exitBuild);
+    $('#newBuild').addEventListener('click', confirmNewBuild);
     const sl = $('#saveLib'); if (sl) sl.addEventListener('click', saveToLibrary);
     return;
   }
@@ -16115,6 +16116,7 @@ function wireBuildMenu() {
   const btn = $('#btnBuild'); if (!btn) return;
   btn.addEventListener('click', () => toggleBuildMenu());
   const open = $('#buildMenuOpen'); if (open) open.addEventListener('click', () => { closeBuildMenu(); enterBuild(); });
+  const fresh = $('#buildMenuNew'); if (fresh) fresh.addEventListener('click', () => { closeBuildMenu(); const cols = $('#cols'); if (MODE !== 'build' || !cols || cols.hidden) enterBuild(); confirmNewBuild(); });
   const term = $('#terminalRestore'); if (term) term.addEventListener('click', openDeviceTerminal);
   document.addEventListener('click', e => { if (!e.target.closest('.build-menu')) closeBuildMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBuildMenu(); });
@@ -16247,7 +16249,7 @@ function renderAuthor() {
     <div class="row"><button class="btn" id="exportScn">⬇ Export</button>
       <label class="btn" style="cursor:pointer">⬆ Import<input id="importScn" type="file" accept="application/json,.json" style="display:none"></label>
       <button class="btn primary" id="playScn">▶ Play / test</button></div>
-    <div class="row"><button class="btn" id="exitBuild">← Exit build</button>${AUTHUSER ? '<button class="btn" id="saveLib">💾 Save to class</button>' : ''}</div>
+    <div class="row"><button class="btn" id="newBuild" title="Clear the canvas and objectives and start a new design">＋ New build</button><button class="btn" id="exitBuild">← Exit build</button>${AUTHUSER ? '<button class="btn" id="saveLib">💾 Save to class</button>' : ''}</div>
     <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>`;
 }
 function renderCheckArgs() {
@@ -16287,6 +16289,42 @@ function enterBuild(options = {}) {
   termEcho(draft ? '— Restored your saved Build workspace.' : '— Build mode. Add devices, 🔗 Wire them, set addresses, then add objectives. ▶ Play to test.');
 }
 function exitBuild() { reloadMission(0); }
+const freshAuthor = () => ({ title: 'My scenario', objective: '', ticket: null, hints: [], success: [] });
+function buildIsEmpty() {
+  const n = RUN && RUN.net, a = AUTHOR || {};
+  return !!n && !Object.keys(n.devices || {}).length && !(n.links || []).length && !(n.notes || []).length && !(n.texts || []).length && !(n.zones || []).length && !(n.drawings || []).length &&
+    !(a.success || []).length && !(a.objective || '').trim() && (a.title || 'My scenario') === 'My scenario';
+}
+function startNewBuild() {
+  WIRE = null; SEL = null; LINK_SEL = null; DRAW_TOOL = 'select'; DRAWING = null; DRAWING_SEL = null; TOPO_SELECTED = new Set(); TEXT_SELECTED = new Set(); LABEL_SELECTED = new Set();
+  TOPO_UNDO = []; TOPO_REDO = []; TOPO_CLIPBOARD = null; TERM_SESSIONS = {}; HIST = []; HISTI = -1; TOPO_VIEW = null; INSPECTOR_TAB = 'overview';
+  AUTHOR = freshAuthor(); RUN = builderRun(B.blank());
+  persistBuilderDraft();
+  renderAll(); termClear();
+  termEcho('— New build. Add devices, 🔗 Wire them, set addresses, then add objectives. ▶ Play to test.');
+  const b = $('#status'); if (b) { b.className = 'ok'; b.textContent = 'Started a new build.'; }
+}
+function confirmNewBuild() {
+  if (MODE !== 'build') return;
+  if (buildIsEmpty()) { startNewBuild(); return; }
+  closeModal();
+  const devices = Object.keys((RUN.net && RUN.net.devices) || {}).length, checks = (AUTHOR.success || []).length;
+  const wrap = document.createElement('div'); wrap.id = 'modal';
+  wrap.innerHTML = `<div class="sheet"><h2>Start a new build?</h2>
+    <p>This clears the canvas (${devices} device${devices === 1 ? '' : 's'}), the title, the brief and ${checks} objective${checks === 1 ? '' : 's'}. The current design is not kept unless you export it${AUTHUSER ? ' or save it to your class' : ''} first.</p>
+    <div id="newBuildStatus" role="status" aria-live="polite"></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="newBuildExport">⬇ Export, then start new</button><button class="btn primary" id="newBuildGo">Start new build</button><button class="btn" id="newBuildCancel">Cancel</button></div></div>`;
+  document.body.appendChild(wrap);
+  wireModalDialog(wrap, '#newBuildCancel');
+  wrap.addEventListener('click', e => { if (e.target === wrap) closeModal(); });
+  wrap.querySelector('#newBuildCancel').addEventListener('click', closeModal);
+  wrap.querySelector('#newBuildGo').addEventListener('click', () => { closeModal(); startNewBuild(); });
+  wrap.querySelector('#newBuildExport').addEventListener('click', () => {
+    const v = S.validate(currentScenario());
+    if (!v.ok) { const st = wrap.querySelector('#newBuildStatus'); st.className = 'bad'; st.innerHTML = 'This design cannot be exported yet:<ul>' + v.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>Fix it, or start a new build without exporting.'; return; }
+    if (exportScenario()) { closeModal(); startNewBuild(); }
+  });
+}
 function currentScenario() {
   return {
     id: 'authored-' + (AUTHOR.title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
@@ -16297,11 +16335,12 @@ function currentScenario() {
 function showErrors(errs, verb) { const b = $('#status'); b.className = 'bad'; b.innerHTML = `Fix before ${verb}:<ul>` + errs.map(e => `<li>${esc(e)}</li>`).join('') + '</ul>'; }
 function exportScenario() {
   const scn = currentScenario(); const v = S.validate(scn);
-  if (!v.ok) return showErrors(v.errors, 'export');
+  if (!v.ok) { showErrors(v.errors, 'export'); return false; }
   const blob = new Blob([S.toJSON(scn)], { type: 'application/json' });
   const url = URL.createObjectURL(blob); const a = document.createElement('a');
   a.href = url; a.download = scn.id + '.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   const b = $('#status'); b.className = 'ok'; b.textContent = 'Exported ' + scn.id + '.json';
+  return true;
 }
 function importScenario(file) {
   const reader = new FileReader();
@@ -16629,7 +16668,7 @@ function boot() {
         <button id="btnQueue" class="btn queue-launch" title="Daily incident queue">▤ Tickets <span id="queueOpenCount"></span></button>
         <button id="btnHelp" class="btn help-launch" title="Help and command reference">? Help</button>
         <button id="btnJournal" class="btn" title="Personal work journal">▤ Journal</button>
-        <div class="build-menu"><button id="btnBuild" class="btn" type="button" title="Build tools" aria-haspopup="true" aria-expanded="false">🛠 Build <span class="caret" aria-hidden="true">▾</span></button><div class="build-menu-panel" id="buildMenu" role="menu" aria-label="Build tools" hidden><button class="build-menu-item" id="buildMenuOpen" type="button" role="menuitem"><span aria-hidden="true">🛠</span> Open build workspace</button><button class="build-menu-item" id="terminalRestore" type="button" role="menuitem" aria-label="Open device terminal"><span aria-hidden="true">▣</span> Device terminal</button></div></div>
+        <div class="build-menu"><button id="btnBuild" class="btn" type="button" title="Build tools" aria-haspopup="true" aria-expanded="false">🛠 Build <span class="caret" aria-hidden="true">▾</span></button><div class="build-menu-panel" id="buildMenu" role="menu" aria-label="Build tools" hidden><button class="build-menu-item" id="buildMenuOpen" type="button" role="menuitem"><span aria-hidden="true">🛠</span> Open build workspace</button><button class="build-menu-item" id="buildMenuNew" type="button" role="menuitem"><span aria-hidden="true">＋</span> New build</button><button class="build-menu-item" id="terminalRestore" type="button" role="menuitem" aria-label="Open device terminal"><span aria-hidden="true">▣</span> Device terminal</button></div></div>
         <button id="btnClass" class="btn" title="Classroom — classes & assigned scenarios">🎓 Class</button>
         <button id="btnStats" class="btn" type="button" title="Stats" aria-label="Open statistics">📊</button>
         <button id="btnSet" class="btn" type="button" title="Settings" aria-label="Open settings">⚙</button></div>
