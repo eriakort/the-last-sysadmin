@@ -66,9 +66,13 @@ const targets = [
     // QoS model (MQC classification, marking, policing, LLQ/CBWFQ, fair-queue,
     // shaping, hierarchical policies), iperf3 on hosts, traditional and
     // Flexible NetFlow, and three missions.
+    // CCNP batch 13 (+8.9 KiB gzip, +7.0 KiB Brotli) adds MST (regions,
+    // instances, per-instance roots, pending-edit mode) and IP multicast
+    // (IGMP, PIM-SM with a static RP, SSM, dense mode, RPF, mroute shows,
+    // multicast ping) and two missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 335 * 1024 + 256,
-    brotliBudget: 265 * 1024
+    gzipBudget: 344 * 1024 + 256,
+    brotliBudget: 272 * 1024
   }
 ];
 

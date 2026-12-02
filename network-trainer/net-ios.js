@@ -81,7 +81,7 @@ function ensureBgp(dev) {
 /* ---------- global configuration ---------- */
 function globalConfig(c) {
   const { cli, dev, words: w, raw } = c;
-  { const r = switchGlobal(c) || accessGlobal(c); if (r) return r; }
+  { const r = mstGlobal(c) || switchGlobal(c) || accessGlobal(c); if (r) return r; }
 
   if (c.lower === 'ip routing') return routingCapable(dev) ? ok('') : undefined;
 
@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || mcastGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -296,7 +296,7 @@ function interfaceConfig(c) {
     return ospfInterface(c, p, neg, a);
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || qosInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || qosInterface(c, p, neg, a) || mcastInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
@@ -607,7 +607,7 @@ function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showDmvpn(net, cli.cur, dev, q); if (r) return r; }
-  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showQos(net, cli.cur, dev, q, c.h.iface) || showServices(net, cli.cur, dev, q); if (r) return r; }
+  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showQos(net, cli.cur, dev, q, c.h.iface) || showMcast(net, cli.cur, dev, q) || showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -1351,6 +1351,117 @@ function runConfigIpv6Interface(p) {
 }
 
 /* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
+/* ---------- IP multicast: PIM and IGMP ---------- */
+const isGroup = a => a != null && (a >>> 28) === 14;
+function mcastGlobal(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (dev.kind !== 'router') return undefined;
+  if (a[0] === 'ip' && a[1] === 'multicast-routing' && (a.length === 2 || (a[2] === 'distributed' && a.length === 3))) { if (neg) delete dev.multicastRouting; else dev.multicastRouting = true; return ok(''); }
+  if (a[0] !== 'ip' || a[1] !== 'pim') return undefined;
+  if (a[2] === 'rp-address') {
+    if (neg) { delete dev.pimRp; return ok(''); }
+    const rp = v4(a[3]); if (rp == null) return err('% Use ip pim rp-address <address>');
+    if (a.length > 4 && a[4] !== 'override') return err('% Group-list ACLs on the RP are not simulated; one static RP serves all groups');
+    dev.pimRp = rp; return ok('');
+  }
+  if (a[2] === 'ssm') { if (neg) { delete dev.pimSsm; return ok(''); } if (a[3] !== 'default' || a.length !== 4) return err('% Simulated: ip pim ssm default (232.0.0.0/8)'); dev.pimSsm = true; return ok(''); }
+  if (a[2] === 'spt-threshold') { if (neg) { delete dev.pimSptInfinity; return ok(''); } if (a[3] !== 'infinity' || a.length !== 4) return err('% Simulated: ip pim spt-threshold infinity (the default switches to the SPT at once)'); dev.pimSptInfinity = true; return ok(''); }
+  if (['bsr-candidate', 'rp-candidate', 'send-rp-announce', 'send-rp-discovery', 'autorp', 'bidir-enable'].includes(a[2])) return err('% ' + a[2] + ' is not simulated; use a static RP (ip pim rp-address)');
+  return err('% Use ip pim rp-address <ip> | ssm default | spt-threshold infinity');
+}
+function mcastInterface(c, p, neg, a) {
+  const { dev } = c;
+  if (dev.kind !== 'router' || a[0] !== 'ip' || !['pim', 'igmp'].includes(a[1])) return undefined;
+  if (a[1] === 'pim') {
+    if (['sparse-mode', 'dense-mode'].includes(a[2]) && a.length === 3) {
+      if (neg) { delete p.pim; return ok(''); }
+      p.pim = a[2] === 'sparse-mode' ? 'sparse' : 'dense';
+      return ok(dev.multicastRouting ? '' : 'WARNING: "ip multicast-routing" is not configured,\n         IP Multicast packets will not be forwarded');
+    }
+    if (a[2] === 'sparse-dense-mode') return err('% sparse-dense-mode needs Auto-RP, which is not simulated; use sparse-mode or dense-mode');
+    return err('% Simulated: ip pim sparse-mode | dense-mode (DR priority, timers and BFD are not)');
+  }
+  if (a[2] === 'version') { if (neg) { delete p.igmpVersion; return ok(''); } const v = num(a[3], 1, 3); if (v == null || v === 1 || a.length !== 4) return err('% Use ip igmp version 2 | 3'); p.igmpVersion = v; return ok(''); }
+  if (a[2] === 'join-group') {
+    const g = v4(a[3]), src = a[4] === 'source' ? v4(a[5]) : null;
+    if (!isGroup(g) || (a.length > 4 && (a[4] !== 'source' || src == null || a.length !== 6))) return err('% Use ip igmp join-group <group> [source <ip>]');
+    p.igmpJoins = (p.igmpJoins || []).filter(j => !(j.group === g && (j.source || null) === src));
+    if (!neg) p.igmpJoins.push(src == null ? { group: g } : { group: g, source: src });
+    if (!p.igmpJoins.length) delete p.igmpJoins;
+    return ok('');
+  }
+  if (a[2] === 'static-group') return err('% Use ip igmp join-group (static-group is not simulated)');
+  return err('% Use ip igmp join-group <group> [source <ip>] | ip igmp version 2|3');
+}
+function runConfigMcastGlobal(dev) {
+  const out = [];
+  if (dev.multicastRouting) out.push('ip multicast-routing');
+  if (dev.pimRp != null) out.push('ip pim rp-address ' + M.ipStr(dev.pimRp));
+  if (dev.pimSsm) out.push('ip pim ssm default');
+  if (dev.pimSptInfinity) out.push('ip pim spt-threshold infinity');
+  return out;
+}
+function runConfigMcastIface(p) {
+  const out = [];
+  if (p.pim) out.push(' ip pim ' + p.pim + '-mode');
+  for (const j of p.igmpJoins || []) out.push(' ip igmp join-group ' + M.ipStr(j.group) + (j.source != null ? ' source ' + M.ipStr(j.source) : ''));
+  if (p.igmpVersion) out.push(' ip igmp version ' + p.igmpVersion);
+  return out;
+}
+function mcastPing(net, devId, dev, target) {
+  const MC = M.MCAST, res = MC.deliver(net, devId, target).filter(d => d.local && !d.skip);
+  const me = (Object.values(dev.ifaces).find(x => x.ip != null && x.up !== false && x.kind !== 'loopback') || {}).ip;
+  const replies = res.filter(d => d.ok).map(d => ({ d, ip: net.devices[d.receiver].ifaces[d.iface].ip, back: M.ping(net, d.receiver, me) }));
+  const lines = replies.filter(r => r.back.ok).map(r => 'Reply to request 0 from ' + M.ipStr(r.ip) + ', 1 ms');
+  const why = res.filter(d => !d.ok).map(d => '(' + d.receiver + ': ' + d.reason + ')');
+  return { code: lines.length ? 0 : 1, out: 'Type escape sequence to abort.\nSending 1, 100-byte ICMP Echos to ' + M.ipStr(target) + ', timeout is 2 seconds:\n' + (lines.length ? '\n' + lines.join('\n') : '.') + (why.length ? '\n' + why.join('\n') : '') };
+}
+function showMcast(net, devId, dev, q) {
+  if (dev.kind !== 'router') return null;
+  const MC = M.MCAST;
+  if (q === 'ip pim neighbor') {
+    return ok('PIM Neighbor Table\nMode: DR - Designated Router\nNeighbor          Interface                Ver   DR\nAddress\n' +
+      MC.neighbors(net, devId).map(n => M.ipStr(n.ip).padEnd(18) + n.iface.padEnd(25) + 'v2    ' + (n.dr ? 'DR' : '')).join('\n'));
+  }
+  if (q === 'ip pim interface') {
+    return ok('Address          Interface                Ver/   Nbr    DR\n                                          Mode   Count  \n' + Object.entries(dev.ifaces).filter(([n]) => MC.pimOn(dev, n) || (dev.ifaces[n].pim && dev.ifaces[n].ip != null)).map(([n, p]) => {
+      const nb = MC.neighbors(net, devId).filter(x => x.iface === n), drIp = MC.isDr(net, devId, n) ? p.ip : (nb.find(x => x.dr) || {}).ip;
+      return M.ipStr(p.ip).padEnd(17) + n.padEnd(25) + ('v2/' + (p.pim === 'sparse' ? 'S' : 'D')).padEnd(7) + String(nb.length).padEnd(7) + (drIp != null ? M.ipStr(drIp) : '0.0.0.0'); }).join('\n'));
+  }
+  if (q === 'ip pim rp mapping' || q === 'ip pim rp') {
+    if (dev.pimRp == null) return ok('PIM Group-to-RP Mappings\n');
+    return ok('PIM Group-to-RP Mappings\n\nGroup(s): 224.0.0.0/4, Static\n    RP: ' + M.ipStr(dev.pimRp) + ' (?)' + (dev.pimSsm ? '\n\n(SSM range 232.0.0.0/8 uses no RP)' : ''));
+  }
+  if (q === 'ip igmp groups') {
+    const rows = Object.keys(dev.ifaces).flatMap(n => MC.members(net, devId, n).map(m => M.ipStr(m.group).padEnd(16) + n.padEnd(19) + (m.local ? 'self (join-group)' : m.who) + (m.source != null ? '  source ' + M.ipStr(m.source) + (m.v3ok ? '' : '  (ignored: IGMPv2)') : '')));
+    return ok('IGMP Connected Group Membership\nGroup Address    Interface          Reporter\n' + rows.join('\n'));
+  }
+  if (q === 'ip igmp interface') return ok(Object.entries(dev.ifaces).filter(([n]) => MC.pimOn(dev, n)).map(([n, p]) => n + ' is up, line protocol is up\n  Internet address is ' + M.ipStr(p.ip) + '/' + p.mask + '\n  IGMP is enabled on interface\n  Current IGMP host version is ' + (p.igmpVersion || 2) + (() => { const ips = [p.ip].concat(MC.neighbors(net, devId).filter(x => x.iface === n).map(x => x.ip)), q = Math.min(...ips), dr = Math.max(...ips);
+    return '\n  IGMP querying router is ' + M.ipStr(q) + (q === p.ip ? ' (this system)' : '') + '\n  Multicast designated router (DR) is ' + M.ipStr(dr) + (dr === p.ip ? ' (this system)' : ''); })()).join('\n'));
+  const rpf = /^ip rpf (\S+)$/.exec(q);
+  if (rpf) {
+    const t = v4(rpf[1]); if (t == null) return err('% Use show ip rpf <address>');
+    const s = MC.rpfStep(net, devId, t);
+    if (s.fail) return ok('failed, ' + s.fail);
+    if (s.self) return ok('RPF information for ' + rpf[1] + '\n  this router owns the address');
+    return ok('RPF information for ? (' + rpf[1] + ')\n  RPF interface: ' + s.iface + '\n  RPF neighbor: ? (' + (s.nbr != null ? M.ipStr(s.nbr) : rpf[1]) + ')' + (s.nbr == null ? ' - directly connected' : '') + '\n  RPF route/mask: ' + M.ipStr(s.route.dest) + '/' + s.route.mask +
+      '\n  RPF type: unicast (' + (s.route.proto || 'static') + ')\n  RPF neighbor is ' + (s.nbr == null || MC.neighbors(net, devId).some(n => n.iface === s.iface && n.ip === s.nbr) ? 'a PIM neighbor' : 'NOT a PIM neighbor'));
+  }
+  const mr = /^ip mroute(?: (\S+))?$/.exec(q);
+  if (mr) {
+    if (!dev.multicastRouting) return ok('% IP multicast routing is not enabled');
+    const g = mr[1] ? v4(mr[1]) : null; if (mr[1] && g == null) return err('% Use show ip mroute [<group>]');
+    const list = MC.mroutes(net, devId).filter(e => g == null || e.G === g);
+    return ok('IP Multicast Routing Table\nFlags: D - Dense, S - Sparse, s - SSM Group, C - Connected, L - Local,\n       F - Register flag, T - SPT-bit set\nOutgoing interface flags: Forward/Sparse or Forward/Dense\n(uptime and expiry timers are not simulated)\n\n' +
+      list.map(e => {
+        const mode = [...e.oil].map(o => (dev.ifaces[o] || {}).pim === 'dense' ? 'Dense' : 'Sparse');
+        const flags = [...e.flags].sort((x, y) => 'DSsCLFT'.indexOf(x) - 'DSsCLFT'.indexOf(y)).join('');
+        return '(' + (e.S == null ? '*' : M.ipStr(e.S)) + ', ' + M.ipStr(e.G) + ')' + (e.S == null && e.rp != null ? ', RP ' + M.ipStr(e.rp) : '') + ', flags: ' + flags +
+          '\n  Incoming interface: ' + (e.iif || 'Null') + ', RPF nbr ' + (e.nbr != null ? M.ipStr(e.nbr) : '0.0.0.0') + '\n  Outgoing interface list:' + (e.oil.size ? [...e.oil].map((o, i) => '\n    ' + o + ', Forward/' + mode[i]).join('') : ' Null');
+      }).join('\n\n'));
+  }
+  return null;
+}
 /* ---------- QoS (MQC) and NetFlow ---------- */
 const Q = require('./net-qos');
 const QUEUING = ['priority', 'bandwidth', 'shape', 'fairQueue', 'child'];
@@ -2186,6 +2297,95 @@ function runConfigServices(dev) {
 
 /* ---------- switching: L3 switching, DTP, STP features, CDP/LLDP, SPAN ---------- */
 const iosGear = dev => dev.kind === 'router' || dev.kind === 'switch' || (dev.kind === 'firewall' && dev.firewallOS === 'ios');
+/* ---------- MST (802.1s) ---------- */
+function vlanListArg(text) {
+  const out = [];
+  for (const part of String(text || '').split(',')) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim()); if (!m) return null;
+    const lo = Number(m[1]), hi = Number(m[2] || m[1]); if (lo < 1 || hi > 4094 || lo > hi) return null;
+    for (let v = lo; v <= hi; v++) out.push(v);
+  }
+  return out.length ? out : null;
+}
+function vlanListText(list) {
+  const v = [...new Set(list)].sort((a, b) => a - b), out = [];
+  for (let i = 0; i < v.length; i++) { let j = i; while (j + 1 < v.length && v[j + 1] === v[j] + 1) j++; out.push(j > i ? v[i] + '-' + v[j] : String(v[i])); i = j; }
+  return out.join(',');
+}
+function mstGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (dev.kind !== 'switch' || a[0] !== 'spanning-tree' || a[1] !== 'mst') return undefined;
+  if (a[2] === 'configuration' && a.length === 3) {
+    if (neg) { delete dev.mst; dev.mst = { priorities: {} }; return ok(''); }
+    const m = dev.mst || {};
+    cli.iosMstPending = { name: m.name || '', revision: m.revision || 0, instances: JSON.parse(JSON.stringify(m.instances || {})) };
+    cli.iosMode = 'mst-cfg'; return ok('');
+  }
+  const inst = num(a[2], 0, 4094);
+  if (inst == null) return err('% Use spanning-tree mst configuration | spanning-tree mst <instance> priority <n> | root primary|secondary');
+  dev.mst = dev.mst || {}; dev.mst.priorities = dev.mst.priorities || {};
+  if (a[3] === 'priority') {
+    if (neg) { delete dev.mst.priorities[inst]; return ok(''); }
+    const p = num(a[4], 0, 61440); if (p == null || p % 4096 || a.length !== 5) return err('% Bridge Priority must be in increments of 4096. Allowed values are: 0 4096 8192 ... 57344 61440');
+    dev.mst.priorities[inst] = p; return ok('');
+  }
+  if (a[3] === 'root' && ['primary', 'secondary'].includes(a[4]) && a.length === 5) {
+    if (neg) { delete dev.mst.priorities[inst]; return ok(''); }
+    dev.mst.priorities[inst] = a[4] === 'primary' ? 24576 : 28672; return ok('');
+  }
+  if (['cost', 'port-priority', 'hello-time', 'forward-time', 'max-age', 'max-hops'].includes(a[3])) return err('% MST timers and port costs are not simulated (the tree is chosen by bridge priority and hop count)');
+  return err('% Use spanning-tree mst <instance> priority <n> | root primary | root secondary');
+}
+function mstMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, P = cli.iosMstPending, raw = rawWords(c, neg);
+  const apply = () => { dev.mst = Object.assign(dev.mst || {}, { name: P.name, revision: P.revision, instances: P.instances }); if (!dev.mst.name) delete dev.mst.name; cli.iosMstPending = null; };
+  const show = (m, title) => 'Name      [' + (m.name || '') + ']\nRevision  ' + (m.revision || 0) + '     Instances configured ' + (1 + Object.keys(m.instances || {}).length) + '\n\nInstance  Vlans mapped\n--------  ---------------------------------------------------------------------\n' +
+    ['0'].concat(Object.keys(m.instances || {}).sort((x, y) => x - y)).map(k => k.padEnd(10) + (k === '0' ? (vlanListText(Array.from({ length: 4094 }, (_, i) => i + 1).filter(v => !Object.values(m.instances || {}).some(l => l.includes(v)))) || '-') : vlanListText(m.instances[k]))).join('\n') + '\n' + '-'.repeat(78);
+  if (a[0] === 'exit' || a[0] === 'end') { apply(); cli.iosMode = a[0] === 'end' ? 'privileged' : 'config'; return ok(''); }
+  if (a[0] === 'abort') { cli.iosMstPending = null; cli.iosMode = 'config'; return ok(''); }
+  if (a[0] === 'show' && (a[1] === 'pending' || a[1] === 'current') && a.length === 2) return ok((a[1] === 'pending' ? 'Pending' : 'Current') + ' MST configuration\n' + show(a[1] === 'pending' ? P : (dev.mst || {})));
+  if (a[0] === 'name') { P.name = neg ? '' : raw.slice(1).join(' '); return ok(''); }
+  if (a[0] === 'revision') { const n = num(a[1], 0, 65535); if (!neg && (n == null || a.length !== 2)) return err('% Use revision <0-65535>'); P.revision = neg ? 0 : n; return ok(''); }
+  if (a[0] === 'instance') {
+    const id = num(a[1], 1, 4094), list = a[2] === 'vlan' ? vlanListArg(a.slice(3).join('')) : null;
+    if (id == null || (a.length > 2 && !list)) return err('% Use instance <1-4094> vlan <vlan-list>');
+    if (neg) { if (list) { P.instances[id] = (P.instances[id] || []).filter(v => !list.includes(v)); if (!P.instances[id].length) delete P.instances[id]; } else delete P.instances[id]; return ok(''); }
+    if (!list) return err('% Use instance <1-4094> vlan <vlan-list>');
+    for (const k of Object.keys(P.instances)) { P.instances[k] = P.instances[k].filter(v => !list.includes(v)); if (!P.instances[k].length) delete P.instances[k]; }
+    P.instances[id] = [...new Set((P.instances[id] || []).concat(list))].sort((x, y) => x - y);
+    return ok('');
+  }
+  if (a[0] === 'private-vlan') return err('% Private VLAN synchronisation is not simulated');
+  return err('% Use name <name>, revision <n>, instance <n> vlan <list>, show pending | current, exit or abort');
+}
+function showMst(net, devId, dev, q) {
+  if (dev.kind !== 'switch') return null;
+  const m = dev.mst || {};
+  if (q === 'spanning-tree mst configuration') {
+    if (!M.isMst(dev)) return ok('% Switch is not in mst mode');
+    const inst = Object.keys(m.instances || {}).sort((x, y) => x - y);
+    return ok('Name      [' + (m.name || '') + ']\nRevision  ' + (m.revision || 0) + '     Instances configured ' + (1 + inst.length) + '\n\nInstance  Vlans mapped\n--------  ---------------------------------------------------------------------\n' +
+      ['0'].concat(inst).map(k => k.padEnd(10) + (k === '0' ? vlanListText(Array.from({ length: 4094 }, (_, i) => i + 1).filter(v => !inst.some(x => m.instances[x].includes(v)))) : vlanListText(m.instances[k]))).join('\n') + '\n' + '-'.repeat(78));
+  }
+  const mm = /^spanning-tree mst(?: (\d+))?$/.exec(q);
+  if (mm) {
+    if (!M.isMst(dev)) return ok('% Switch is not in mst mode');
+    const inst = mm[1] != null ? [Number(mm[1])] : [0].concat(Object.keys(m.instances || {}).map(Number).sort((x, y) => x - y));
+    return ok(inst.map(i => {
+      const vlans = i === 0 ? null : (m.instances || {})[i];
+      if (i !== 0 && !vlans) return '% MST instance ' + i + ' is not configured';
+      const v = i === 0 ? ([1].concat(dev.vlans || []).find(x => M.mstInstanceOf(dev, x) === 0) || 1) : vlans[0];
+      const t = M.spanningTree(net, v), st = t.switches[devId];
+      if (!st) return '##### MST' + i + '    vlans mapped:   ' + (vlans ? vlanListText(vlans) : '-') + '\n(no active VLANs in this instance on this switch)';
+      const rows = Object.entries(st.ports).filter(([p]) => !dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p, x]) => p.padEnd(17) + ({ root: 'Root', designated: 'Desg', alternate: 'Altn' }[x.role] || 'Desg').padEnd(5) + (x.state === 'blocking' ? 'BLK' : 'FWD').padEnd(4) + (x.neighbor ? '' : ''));
+      return '##### MST' + i + '    vlans mapped:   ' + (i === 0 ? vlanListText(Array.from({ length: 4094 }, (_, k) => k + 1).filter(x => M.mstInstanceOf(dev, x) === 0)) : vlanListText(vlans)) +
+        '\nBridge        address ' + devId + '  priority      ' + st.priority + ' (' + st.priority + ' sysid ' + i + ')' + (st.root === devId ? '\nRoot          this switch for ' + (i === 0 ? 'the CIST' : 'MST' + i) : '\nRoot          address ' + st.root + '  priority      ' + t.switches[st.root].priority) +
+        (st.region ? '' : '\n(region boundary: not every switch on this tree is in the same MST region; MST switches follow the CIST)') +
+        '\n\nInterface        Role Sts\n---------------- ---- ---\n' + rows.join('\n');
+    }).join('\n\n'));
+  }
+  return null;
+}
 function switchGlobal(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
   if (!iosGear(dev)) return undefined;
@@ -2213,8 +2413,7 @@ function switchGlobal(c) {
   }
   if (a[0] === 'spanning-tree' && a[1] === 'mode') {
     if (neg) { dev.stp = dev.stp || {}; delete dev.stp.mode; return ok(''); }
-    if (a[2] === 'mst') return err('% MST is not simulated; use spanning-tree mode pvst or rapid-pvst');
-    if (!['pvst', 'rapid-pvst'].includes(a[2]) || a.length !== 3) return err('% Use spanning-tree mode pvst | rapid-pvst');
+    if (!['pvst', 'rapid-pvst', 'mst'].includes(a[2]) || a.length !== 3) return err('% Use spanning-tree mode pvst | rapid-pvst | mst');
     dev.stp = dev.stp || {}; dev.stp.mode = a[2]; return ok('');
   }
   const pf = a[0] === 'spanning-tree' && a[1] === 'portfast' ? a.slice(2).filter(x => x !== 'edge') : null;
@@ -2316,6 +2515,7 @@ function switchInterface(c, p, neg, a) {
 }
 function showSwitching(net, devId, dev, q, ifaceOf) {
   if (!iosGear(dev)) return null;
+  { const r = showMst(net, devId, dev, q); if (r) return r; }
   const nbTable = proto => {
     const list = M.discoveryNeighbors(net, devId, proto);
     const cap = n => n.kind === 'switch' ? (n.routing ? 'R S I' : 'S I') : 'R';
@@ -2393,6 +2593,15 @@ function runConfigSwitching(dev) {
   if (dev.lldp) out.push('lldp run');
   const st = dev.stp || {};
   if (st.mode) out.push('spanning-tree mode ' + st.mode);
+  const mst = dev.mst || {};
+  if (mst.name || mst.revision || Object.keys(mst.instances || {}).length) {
+    out.push('!', 'spanning-tree mst configuration');
+    if (mst.name) out.push(' name ' + mst.name);
+    if (mst.revision) out.push(' revision ' + mst.revision);
+    for (const [k, v] of Object.entries(mst.instances || {})) out.push(' instance ' + k + ' vlan ' + vlanListText(v));
+    out.push('!');
+  }
+  for (const [k, v] of Object.entries(mst.priorities || {})) out.push('spanning-tree mst ' + k + ' priority ' + v);
   if (st.portfastDefault) out.push('spanning-tree portfast default');
   if (st.bpduGuardDefault) out.push('spanning-tree portfast bpduguard default');
   const r = dev.errdisableRecovery;
@@ -2747,7 +2956,7 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
   if (p.mpls) out.push(' mpls ip');
-  out.push(...runConfigQosIface(p));
+  out.push(...runConfigQosIface(p), ...runConfigMcastIface(p));
   if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
@@ -2837,4 +3046,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

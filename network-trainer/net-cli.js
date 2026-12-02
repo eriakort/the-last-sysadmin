@@ -152,7 +152,7 @@ function ciscoRunConfig(dev) {
   { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
   for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
-  { const sv = IOSCMD.runConfigServices(dev).concat(dev.kind === 'router' ? IOSCMD.runConfigQos(dev) : []); if (sv.length) lines.splice(1, 0, '!', ...sv); }
+  { const sv = IOSCMD.runConfigServices(dev).concat(dev.kind === 'router' ? IOSCMD.runConfigMcastGlobal(dev).concat(IOSCMD.runConfigQos(dev)) : []); if (sv.length) lines.splice(1, 0, '!', ...sv); }
   { const ac = IOSCMD.runConfigAccess(dev); if (ac.length) lines.push('!', ...ac); }
   for (const r of dev.routes || []) lines.push('ip route ' + (r.vrf ? 'vrf ' + r.vrf + ' ' : '') + (r.mask === 0 ? '0.0.0.0 0.0.0.0' : M.ipStr(r.dest) + ' ' + ciscoPrefixMask(r.mask)) + ' ' + (r.iface ? r.iface + (r.via != null ? ' ' + M.ipStr(r.via) : '') : M.ipStr(r.via)) + (r.global ? ' global' : '') + (r.ad != null ? ' ' + r.ad : '') + (r.track != null ? ' track ' + r.track : ''));
   if (dev.ospf && dev.ospf.processId != null) {
@@ -407,7 +407,8 @@ function ciscoShow(cli, words) {
     const id = Number((q.match(/vlan (\d+)/) || [,'1'])[1]), tree = M.spanningTree(cli.net,id), state = tree.switches[cli.cur];
     if (!state) return err('% VLAN ' + id + ' is not active on this switch');
     const rows = Object.entries(state.ports).filter(([p])=>!dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p,x])=>p.padEnd(16)+(x.role==='root-inconsistent'?'designated':x.role).padEnd(14)+(x.role==='root-inconsistent'?'BKN*':x.state).padEnd(11)+(dev.ifaces[p].errDisabled?'err-disabled':x.role==='root-inconsistent'?'*ROOT_Inc':M.portfastOn(dev,dev.ifaces[p])?'Edge':''));
-    return ok('VLAN' + id + ' spanning tree\n  Spanning tree enabled protocol ' + ((dev.stp && dev.stp.mode) === 'rapid-pvst' ? 'rstp' : 'ieee') + '\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root +
+    const mode = (dev.stp && dev.stp.mode) || 'pvst';
+    return ok((mode === 'mst' ? 'MST' + String(M.mstInstanceOf(dev, id)).padStart(4, '0') + ' (VLAN ' + id + ')' : 'VLAN' + id + ' spanning tree') + '\n  Spanning tree enabled protocol ' + (mode === 'mst' ? 'mstp' : mode === 'rapid-pvst' ? 'rstp' : 'ieee') + '\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root +
       '\nBridge ID  Priority ' + state.priority + ', Address ' + cli.cur + '\nInterface        Role          Sts        Type\n' + rows.join('\n'));
   }
   if (q === 'interfaces' || q === 'interface') {
@@ -1260,7 +1261,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1272,7 +1273,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1310,6 +1311,7 @@ function runCiscoMode(cli, line) {
     if (cli.iosMode === 'user') return err('% Privileged EXEC required — enter enable first');
     cli.iosMode = 'config'; cli.iosIface = null; return ok('Enter configuration commands, one per line. End with CNTL/Z.');
   }
+  if (cli.iosMode === 'mst-cfg' && (lower === 'exit' || lower === 'end' || lower === 'abort' || /^show (pending|current)$/.test(lower))) return IOSCMD.mstMode(ctx);
   if (lower === 'end' || lower === 'end\n') { cli.iosMode = 'privileged'; cli.iosIface = null; cli.contextIface = null; return ok(''); }
   if (lower === 'exit' && /^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
   if (lower === 'exit') {
@@ -1505,6 +1507,7 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'router-bgp-af') return IOSCMD.bgpAfMode(ctx);
   if (/^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
+  if (cli.iosMode === 'mst-cfg') return IOSCMD.mstMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
@@ -1691,6 +1694,7 @@ function runCiscoMode(cli, line) {
     const res = M.ACCESS.login(cli.net, cli.cur, target, words[0], user); return res.ok ? ok(res.out) : err(res.out + (res.reason ? '\n(' + res.reason + ')' : ''));
   }
   if (words[0] === 'ping' && words[1] === 'vrf' && M.isL3(dev) && deviceDialect(dev) === 'ios') return IOSCMD.iosPing(cli.net, cli.cur, dev, raw.split(/\s+/));
+  if (words[0] === 'ping' && words.length === 2 && dev.kind === 'router' && deviceDialect(dev) === 'ios' && M.MCAST.isMcast(parseIPv4(words[1]))) return IOSCMD.mcastPing(cli.net, cli.cur, dev, parseIPv4(words[1]));
   // clear ip bgp * | <neighbor> [soft] [in|out] — policy already applies immediately here
   if (words[0] === 'clear' && words[1] === 'ip' && words[2] === 'bgp') {
     if (!dev.bgp || dev.bgp.asn == null) return err('% BGP not active');
@@ -1742,7 +1746,10 @@ const HELP_SECTIONS = [
     ['interface vlan <id> / no switchport', 'Create an SVI, or make a port a routed port', ['switch']],
     ['switchport mode dynamic auto|desirable / switchport nonegotiate', 'DTP trunk negotiation (interface mode)', ['switch']],
     ['switchport voice vlan <id>', 'Voice VLAN for an IP phone (interface mode)', ['switch']],
-    ['spanning-tree mode pvst|rapid-pvst', 'Choose the spanning-tree protocol', ['switch']],
+    ['spanning-tree mode pvst|rapid-pvst|mst', 'Choose the spanning-tree protocol', ['switch']],
+    ['spanning-tree mst configuration / name / revision / instance <n> vlan <list>', 'MST region: changes apply when you leave the mode (show pending, abort)', ['switch']],
+    ['spanning-tree mst <instance> priority <n> | root primary|secondary', 'Root bridge per MST instance', ['switch']],
+    ['show spanning-tree mst [<instance>] / show spanning-tree mst configuration', 'MST instances, roots and port roles; the region', ['switch']],
     ['spanning-tree portfast [default] / bpduguard enable', 'Edge ports and BPDU guard', ['switch']],
     ['spanning-tree guard root', 'Block a port that receives superior BPDUs (interface mode)', ['switch']],
     ['errdisable recovery cause <cause> / interval <s>', 'Bring err-disabled ports back automatically', ['switch']],
@@ -1861,6 +1868,12 @@ const HELP_SECTIONS = [
     ['address-family vpnv4 / neighbor <ip> activate', 'Carry VPNv4 routes to another PE (router bgp)', ['router']],
     ['address-family ipv4 vrf <name> / redistribute connected|static|ospf <pid>', 'Export a VRF\'s routes into VPNv4 (router bgp)', ['router']],
     ['no bgp default ipv4-unicast', 'Neighbors exchange IPv4 routes only where activated in address-family ipv4', ['router']],
+    ['ip multicast-routing / ip pim sparse-mode|dense-mode (interface)', 'Route multicast and run PIM on an interface', ['router']],
+    ['ip pim rp-address <ip> / ip pim ssm default / ip pim spt-threshold infinity', 'Static RP, SSM range 232/8, stay on the shared tree', ['router']],
+    ['ip igmp join-group <group> [source <ip>] / ip igmp version 2|3', 'Make the router a group member; IGMPv3 for SSM joins', ['router']],
+    ['show ip pim neighbor / interface / rp mapping', 'PIM adjacencies, DRs and the RP', ['router']],
+    ['show ip mroute [<group>] / show ip igmp groups / show ip rpf <ip>', 'Multicast routes, members and the RPF check', ['router']],
+    ['ping <group>', 'Ping a multicast group: routers that joined it reply', ['router']],
     ['class-map [match-any|match-all] <name> / match dscp|precedence|access-group|any', 'Classify traffic for QoS', ['router']],
     ['policy-map <name> / class <name> / set dscp | police | priority | bandwidth | shape average | fair-queue', 'QoS actions per class (MQC)', ['router']],
     ['service-policy input|output <policy> (interface)', 'Apply a QoS policy; queuing only in the output direction', ['router']],
@@ -2128,7 +2141,8 @@ const COMMANDS = {
       const rows = Object.entries(state.ports).filter(([port]) => !sw.ifaces[port].kind && !sw.ifaces[port].routed).sort(([a],[b])=>a.localeCompare(b)).map(([port,p]) =>
         port + '  ' + p.role + '  ' + p.state + (p.neighbor ? '  to ' + p.neighbor + '/' + p.peerPort : '') +
         (p.role === 'root-inconsistent' ? '  *ROOT_Inc' : sw.ifaces[port].errDisabled ? '  err-disabled' : M.portfastOn(sw, sw.ifaces[port]) ? '  Edge' : ''));
-      return ok('VLAN ' + vlan + ' spanning tree (' + ((sw.stp && sw.stp.mode) === 'rapid-pvst' ? 'rstp' : 'ieee') + ')\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
+      const smode = (sw.stp && sw.stp.mode) || 'pvst';
+      return ok((smode === 'mst' ? 'MST' + String(M.mstInstanceOf(sw, vlan)).padStart(4, '0') + ' (VLAN ' + vlan + ') spanning tree (mstp)' : 'VLAN ' + vlan + ' spanning tree (' + (smode === 'rapid-pvst' ? 'rstp' : 'ieee') + ')') + '\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
     }
     if (sub === 'vlan' && (!detail || detail === 'brief')) {
       const vlans = [...new Set([1, ...(dev.vlans || []), ...Object.values(dev.ifaces).filter(p => p.mode !== 'trunk').map(p => Number(p.accessVlan ?? p.vlan ?? 1))])].sort((x,y)=>x-y);

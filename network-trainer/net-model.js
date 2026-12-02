@@ -82,12 +82,28 @@ function switchIngressVlan(port, taggedVlan) {
 }
 // Deterministic per-VLAN spanning tree. Lowest bridge priority wins; device ID
 // breaks ties. A breadth-first tree gives one root port per non-root switch.
-function stpPriority(dev, vlan) {
+// MST: VLANs map to instances (unmapped VLANs are instance 0, the IST).
+const isMst = dev => !!dev && (dev.stp || {}).mode === 'mst';
+function mstInstanceOf(dev, vlan) {
+  const map = ((dev.mst || {}).instances) || {};
+  for (const [inst, vlans] of Object.entries(map)) if (vlans.includes(vlan)) return Number(inst);
+  return 0;
+}
+// Switches agree on a region when name, revision and the VLAN map match.
+const mstRegionKey = dev => { const m = dev.mst || {}; return JSON.stringify([m.name || '', m.revision || 0, Object.keys(m.instances || {}).sort().map(k => [k, (m.instances[k] || []).slice().sort((a, b) => a - b)])]); };
+function stpPriority(dev, vlan, cist) {
+  if (isMst(dev)) { const pr = (dev.mst || {}).priorities || {}; const inst = cist ? 0 : mstInstanceOf(dev, vlan); return Number(pr[inst] ?? 32768); }
   const perVlan = dev.stpPriorities || {};
   return Number(perVlan[vlan] ?? dev.stpPriority ?? 32768);
 }
-function bridgeCompare(net, vlan, a, b) {
-  const pa = stpPriority(net.devices[a], vlan), pb = stpPriority(net.devices[b], vlan);
+// Within one connected component: per-instance priorities only when every
+// switch is MST in the same region; otherwise MST switches use the CIST.
+function componentPriorities(net, vlan, ids) {
+  const devs = ids.map(id => net.devices[id]), oneRegion = devs.every(isMst) && new Set(devs.map(mstRegionKey)).size === 1;
+  return Object.fromEntries(ids.map(id => [id, stpPriority(net.devices[id], vlan, isMst(net.devices[id]) && !oneRegion)]));
+}
+function bridgeCompare(net, vlan, a, b, prio) {
+  const pa = prio ? prio[a] : stpPriority(net.devices[a], vlan), pb = prio ? prio[b] : stpPriority(net.devices[b], vlan);
   return pa - pb || String(a).localeCompare(String(b));
 }
 /* ---------- LACP / EtherChannel link aggregation ----------
@@ -198,7 +214,9 @@ function stpCompute(net, vlan, excluded) {
       const id = queue.shift(); component.push(id);
       for (const e of adj[id]) if (!visited.has(e.id)) { visited.add(e.id); queue.push(e.id); }
     }
-    const root = component.slice().sort((a,b)=>bridgeCompare(net,vlan,a,b))[0];
+    const prio = componentPriorities(net, vlan, component);
+    for (const id of component) { info[id].priority = prio[id]; info[id].prio = prio; info[id].region = component.every(x => isMst(net.devices[x])) && new Set(component.map(x => mstRegionKey(net.devices[x]))).size === 1; }
+    const root = component.slice().sort((a,b)=>bridgeCompare(net,vlan,a,b,prio))[0];
     const bfs = [root]; info[root].root = root; info[root].distance = 0;
     const treeSeen = new Set([root]);
     while (bfs.length) {
@@ -217,7 +235,7 @@ function stpCompute(net, vlan, excluded) {
       if (parent[e.a] && parent[e.a].edge === edgeIndex) { ra = 'root'; rb = 'designated'; }
       else { ra = 'designated'; rb = 'root'; }
     } else {
-      const aWins = ia.distance < ib.distance || (ia.distance === ib.distance && bridgeCompare(net,vlan,e.a,e.b) < 0);
+      const aWins = ia.distance < ib.distance || (ia.distance === ib.distance && bridgeCompare(net,vlan,e.a,e.b,ia.prio) < 0);
       ra = aWins ? 'designated' : 'alternate'; rb = aWins ? 'alternate' : 'designated';
     }
     info[e.a].ports[e.ap] = { role: ra, state: ra === 'alternate' ? 'blocking' : 'forwarding', neighbor: e.b, peerPort: e.bp };
@@ -1304,6 +1322,9 @@ function routeLookup6(dev, dst) { const d = ip6(dst); let best = null; for (cons
 // IPv6 routing table: static routes plus OSPFv3 and EIGRP for IPv6, the lowest
 // administrative distance winning for each prefix.
 const V6R = require('./net-ipv6-routing').create({ l2Domain, ip6, ip6Str, networkOf6, stableMac, fingerprint: netFingerprint });
+const MCAST = require('./net-mcast').create({ ip, ipStr, l2Domain, ownsIp, directIface, sameNet, networkOf, globalView: d => globalView(d), routeLookupReachable: (n, id, a) => routeLookupReachable(n, id, a),
+  deviceOwning: (n, a) => deviceOwning(n, a), ping: (n, d, dst, b) => ping(n, d, dst, b),
+  primaryIp: (n, id) => { const d = n.devices[id]; const f = d && Object.values(d.ifaces || {}).find(x => x.ip != null && x.up !== false && x.kind !== 'loopback'); return f ? f.ip : null; } });
 const QOS = require('./net-qos').create({ ipStr, fingerprint: netFingerprint, forward: (n, d, pkt, o) => forward(n, d, pkt, o), faceToward: (n, a, b) => faceToward(n, a, b),
   ping: (n, d, dst, b) => ping(n, d, dst, b), sourceIpToward: (n, d, dst) => sourceIpToward(n, d, dst), aclPermits: (dev, name, pkt, iface) => aclPermits(dev, name, pkt, iface),
   primaryIp: (n, id) => { const d = n.devices[id]; const f = d && Object.values(d.ifaces || {}).find(x => x.ip != null && x.up !== false && x.kind !== 'loopback'); return f ? f.ip : null; } });
@@ -1412,13 +1433,14 @@ function packetJourney(net, srcDev, destination, opts = {}) {
 }
 
 module.exports = {
+  isMst, mstInstanceOf, mstRegionKey,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
   ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, deviceOwning6, directIface6, ownsIp6,
   neighbor, l2Domain, arpResolve, switchAccessVlan, switchNativeVlan, switchPortAllowsVlan, switchVlanExists, spanningTree, switchMacTable, stableMac, learnMacOnSegment, ownsIp, directIface, routeLookup, routeLookupReachable, deviceOwning,
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

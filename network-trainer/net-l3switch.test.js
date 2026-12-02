@@ -130,7 +130,7 @@ test('STP mode, voice VLAN, storm-control and SPAN configuration', () => {
   const c = lab({ sw1: sw('sw1') }, []);
   c.cfg('sw1', ['spanning-tree mode rapid-pvst', 'vlan 150', 'interface p1', 'switchport voice vlan 150', 'storm-control broadcast level 20', 'storm-control action shutdown',
     'exit', 'monitor session 1 source interface p1', 'monitor session 1 destination interface p3']);
-  has(c.try('sw1', ['spanning-tree mode mst']).out, 'MST is not simulated', 'MST is refused honestly');
+  has(c.try('sw1', ['spanning-tree mode stp']).out, 'Use spanning-tree mode pvst | rapid-pvst | mst', 'unknown modes are refused (MST has its own tests)');
   has(c.show('sw1', 'show interfaces p1 switchport'), 'Voice VLAN: 150', 'voice VLAN');
   has(c.show('sw1', 'show storm-control'), 'p1        broadcast  20.00%    shutdown', 'storm-control');
   has(c.show('sw1', 'show monitor session 1'), 'Both               : p1\nDestination Ports      : p3', 'SPAN session');
