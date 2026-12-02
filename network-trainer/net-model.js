@@ -1011,6 +1011,9 @@ function systemLog(net, devId) {
     out.push({ severity: 2, facility: 'CDP', message: `%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on ${n.local} (${n.localNative}), with ${n.hostname} ${n.port} (${n.nativeVlan}).` });
   for (const f of Object.entries(dev.ifaces || {})) if (f[1].errDisabled && f[1].errReason === 'bpduguard')
     out.push({ severity: 2, facility: 'SPANTREE', message: `%SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port ${f[0]} with BPDU Guard enabled. Disabling port.` });
+  const dbg = dev.debugs || [];
+  if (dbg.includes('ip ospf adj') || dbg.includes('ip ospf hello')) for (const p of OSPF.problems(net, devId)) out.push({ severity: 7, facility: 'DEBUG', message: `OSPF-${(dev.ospf && dev.ospf.processId) || 1} ${dbg.includes('ip ospf hello') ? 'HELLO' : 'ADJ'} ${p.iface}: ${p.peer ? 'from ' + p.peer + ': ' : ''}${p.reason}` });
+  if (dbg.includes('eigrp packets')) for (const p of EIGRP.problems(net, devId)) out.push({ severity: 7, facility: 'DEBUG', message: `EIGRP: ${p.iface}: ignored packet from ${p.peer}: ${p.reason}` });
   for (const p of EIGRP.problems(net, devId)) out.push({ severity: 4, facility: 'EIGRP', message: `EIGRP neighbor problem on ${p.iface} with ${p.peer}: ${p.reason}` });
   if (ospfOn) {
     const problems = OSPF.problems(net, devId);
@@ -1150,6 +1153,8 @@ function routeLookup6(dev, dst) { const d = ip6(dst); let best = null; for (cons
 // IPv6 routing table: static routes plus OSPFv3 and EIGRP for IPv6, the lowest
 // administrative distance winning for each prefix.
 const V6R = require('./net-ipv6-routing').create({ l2Domain, ip6, ip6Str, networkOf6, stableMac, fingerprint: netFingerprint });
+const ACCESS = require('./net-access').create({ ping, deviceOwning, ipStr, sourceIpToward, aclPermits: (dev, name, pkt, iface) => aclPermits(dev, name, pkt, iface),
+  resolve: (net, src, t) => { const r = resolveName(net, src, String(t)); return r.ok ? r.ip : null; } });
 function allRoutes6(net, devId) {
   const dev = net.devices[devId];
   const cands = (dev.routes6 || []).map(r => Object.assign({ proto: 'static', ad: r.ad != null ? r.ad : 1 }, r)).concat(V6R.o3Routes(net, devId), V6R.e6Routes(net, devId));
@@ -1259,7 +1264,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
