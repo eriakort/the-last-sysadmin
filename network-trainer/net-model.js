@@ -1147,6 +1147,21 @@ const eq6 = (a, b) => a != null && b != null && ip6(a) === ip6(b);
 function ownsIp6(dev, dst) { return Object.values(dev.ifaces || {}).some(f => f.ip6 != null && f.up !== false && eq6(f.ip6, dst)); }
 function directIface6(dev, dst) { const d = ip6(dst); if (d == null) return null; for (const [n, f] of Object.entries(dev.ifaces || {})) if (f.ip6 != null && f.up !== false && sameNet6(ip6(f.ip6), d, f.mask6)) return n; return null; }
 function routeLookup6(dev, dst) { const d = ip6(dst); let best = null; for (const r of dev.routes6 || []) if (sameNet6(d, ip6(r.dest), r.prefix)) if (!best || r.prefix > best.prefix) best = r; return best; }
+// IPv6 routing table: static routes plus OSPFv3 and EIGRP for IPv6, the lowest
+// administrative distance winning for each prefix.
+const V6R = require('./net-ipv6-routing').create({ l2Domain, ip6, ip6Str, networkOf6, stableMac, fingerprint: netFingerprint });
+function allRoutes6(net, devId) {
+  const dev = net.devices[devId];
+  const cands = (dev.routes6 || []).map(r => Object.assign({ proto: 'static', ad: r.ad != null ? r.ad : 1 }, r)).concat(V6R.o3Routes(net, devId), V6R.e6Routes(net, devId));
+  const best = new Map();
+  for (const r of cands) { const k = ip6Str(ip6(r.dest)) + '/' + r.prefix, cur = best.get(k); if (!cur || r.ad < cur.ad) best.set(k, { ad: r.ad, list: [r] }); else if (r.ad === cur.ad) cur.list.push(r); }
+  return [...best.values()].flatMap(x => x.list);
+}
+function routeLookup6Net(net, devId, dst) {
+  const d = ip6(dst); let best = null;
+  for (const r of allRoutes6(net, devId)) if (sameNet6(d, ip6(r.dest), r.prefix)) if (!best || r.prefix > best.prefix) best = r;
+  return best;
+}
 function forward6(net, srcDev, dst) {
   let cur = srcDev; const path = [];
   for (let hop = 0; hop < 32; hop++) {
@@ -1157,11 +1172,11 @@ function forward6(net, srcDev, dst) {
     if (hop > 0 && dev.kind === 'router' && dev.ipv6Routing === false) return { ok: false, path, reason: cur + ' does not route IPv6 (ipv6 unicast-routing is disabled)' };
     let eg = directIface6(dev, dst), target = dst, via = null;
     if (!eg) {
-      const r = routeLookup6(dev, dst); if (!r) return { ok: false, path, reason: 'no route to ' + dst };
-      via = r.via; eg = directIface6(dev, via); if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet' };
+      const r = routeLookup6Net(net, cur, dst); if (!r) return { ok: false, path, reason: 'no route to ' + dst };
+      via = r.via; eg = r.iface || directIface6(dev, via); if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet' };
       target = via;
     }
-    const ep = l2Domain(net, cur, eg).find(([d, i]) => { const f = net.devices[d].ifaces[i]; return f && f.up !== false && eq6(f.ip6, target); });
+    const ep = l2Domain(net, cur, eg).find(([d, i]) => { const f = net.devices[d].ifaces[i]; return f && f.up !== false && (eq6(f.ip6, target) || (via != null && ip6(V6R.linkLocal(net, d, i)) === ip6(target))); });
     if (!ep) return { ok: false, path, reason: via ? 'gateway ' + via + ' unreachable' : 'no host with that IPv6 address on the segment' };
     if (ep[0] === cur) return { ok: true, path, reason: 'delivered' };
     cur = ep[0];
@@ -1171,7 +1186,7 @@ function forward6(net, srcDev, dst) {
 function sourceIp6Toward(net, devId, dst) {
   const d = net.devices[devId];
   const di = directIface6(d, dst); if (di) return d.ifaces[di].ip6;
-  const r = routeLookup6(d, dst); if (r) { const gi = directIface6(d, r.via); if (gi) return d.ifaces[gi].ip6; }
+  const r = routeLookup6Net(net, devId, dst); if (r) { const gi = r.iface || directIface6(d, r.via); if (gi && d.ifaces[gi].ip6 != null) return d.ifaces[gi].ip6; }
   for (const n in d.ifaces) if (d.ifaces[n].ip6 != null) return d.ifaces[n].ip6;
   return null;
 }
@@ -1244,7 +1259,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

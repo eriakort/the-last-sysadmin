@@ -1195,7 +1195,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1249,7 +1249,7 @@ function runCiscoMode(cli, line) {
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
-    if (['ip-sla', 'ip-sla-echo', 'track', 'vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
+    if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
@@ -1439,6 +1439,7 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
+  if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
   if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
@@ -1750,6 +1751,12 @@ const HELP_SECTIONS = [
     ['show ip ospf', 'OSPF process: router ID, ABR/ASBR role, area types', ['router']],
     ['show ip ospf database', 'Router, network, summary and external LSAs', ['router']],
     ['show ip route ospf|eigrp|bgp|static|connected', 'Routing table filtered by source', ['router']],
+    ['ipv6 router ospf <pid> / ipv6 ospf <pid> area <a>', 'OSPFv3 process and interface areas', ['router']],
+    ['ipv6 router eigrp <as> / ipv6 eigrp <as>', 'EIGRP for IPv6 process and interfaces', ['router']],
+    ['router-id <a.b.c.d> / eigrp router-id <a.b.c.d>', 'IPv6 routing processes need a 32-bit router ID', ['router']],
+    ['ipv6 address <addr> link-local / ipv6 enable / ipv6 ospf cost <n>', 'Link-local addressing and OSPFv3 cost (interface mode)', ['router']],
+    ['show ipv6 ospf [neighbor|interface brief] / show ipv6 eigrp neighbors|topology|interfaces', 'IPv6 routing protocol state', ['router']],
+    ['show ipv6 route [ospf|eigrp|static|connected] / show ipv6 protocols', 'IPv6 routing table and protocols', ['router']],
     ['show ip sla summary / statistics / configuration', 'IP SLA probe results', ['router']],
     ['show track [brief]', 'Track object state and what uses it', ['router']],
     ['show ip vrf / show ip route vrf <name>', 'VRFs, their interfaces and routing tables', ['router']],
