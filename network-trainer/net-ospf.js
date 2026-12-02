@@ -25,6 +25,7 @@ const BACKBONE = '0';
 
 function create(H) {
   const { l2Domain, networkOf, sameNet, directIface } = H;
+  let bgpSource = null;   // set by net-model once BGP exists: eBGP routes for redistribute bgp
 
   const normArea = a => {
     if (a == null) return null;
@@ -99,7 +100,7 @@ function create(H) {
   }
   const isABR = dev => { const a = areasOf(dev); return a.has(BACKBONE) && a.size > 1; };
 
-  const newMemo = () => ({ seg: new Map(), spf: new Map(), intra: new Map(), sum: new Map(), ext: new Map() });
+  const newMemo = opts => ({ seg: new Map(), spf: new Map(), intra: new Map(), sum: new Map(), ext: new Map(), noBgp: !!(opts && opts.noBgp) });
 
   // Hello-packet checks between two interfaces on the same segment.
   function helloMismatch(a, ai, b, bi) {
@@ -291,7 +292,7 @@ function create(H) {
   }
 
   // External LSAs a router originates as an ASBR (before scoping to areas).
-  function externalsOf(net, X) {
+  function externalsOf(net, X, memo) {
     const dev = net.devices[X], o = dev.ospf || {}, rd = o.redistribute || {}, out = new Map();
     const add = (dest, mask, opt, isDefault) => {
       const k = dest + '/' + mask;
@@ -306,11 +307,15 @@ function create(H) {
       const mask = isLoop(name, p) ? 32 : p.mask;
       add(networkOf(p.ip, mask), mask, rd.connected);
     }
+    if (rd.bgp && !(memo && memo.noBgp) && bgpSource) for (const r of bgpSource(net, X)) {
+      if (r.mask === 0) continue;
+      add(r.dest, r.mask, rd.bgp);
+    }
     if (o.defaultOriginate && (o.defaultOriginate.always || (dev.routes || []).some(r => r.mask === 0 && (r.via == null || directIface(dev, r.via)))))
       add(0, 0, o.defaultOriginate, true);
     return [...out.values()];
   }
-  const isASBR = dev => { const o = dev.ospf || {}; return !!(o.defaultOriginate || (o.redistribute && (o.redistribute.static || o.redistribute.connected))); };
+  const isASBR = dev => { const o = dev.ospf || {}, rd = o.redistribute || {}; return !!(o.defaultOriginate || rd.static || rd.connected || rd.bgp); };
   const ospfRouters = net => Object.keys(net.devices).filter(id => peerCapable(net.devices[id]) && areasOf(net.devices[id]).size);
 
   // Type-5 LSAs in the domain: ASBRs attached to a normal area, plus NSSA ABR translations.
@@ -320,7 +325,7 @@ function create(H) {
     for (const X of ospfRouters(net)) {
       const dev = net.devices[X], areas = [...areasOf(dev)];
       if (isASBR(dev) && areas.some(a => areaType(dev, a) === 'normal'))
-        for (const e of externalsOf(net, X)) list.push(Object.assign({ origin: X }, e));
+        for (const e of externalsOf(net, X, memo)) list.push(Object.assign({ origin: X }, e));
       if (isABR(dev)) for (const N of areas) {
         if (areaType(dev, N) !== 'nssa') continue;
         for (const e of type7(net, N, X, memo)) if (!e.isDefault && e.origin !== X) list.push(Object.assign({}, e, { origin: X, translatedFrom: e.origin }));
@@ -335,7 +340,7 @@ function create(H) {
     for (const [Y] of intra(net, viewer, N, memo).routers) {
       const dev = net.devices[Y];
       if (areaType(dev, N) !== 'nssa') continue;
-      if (isASBR(dev)) for (const e of externalsOf(net, Y)) if (!e.isDefault) list.push(Object.assign({ origin: Y }, e));
+      if (isASBR(dev)) for (const e of externalsOf(net, Y, memo)) if (!e.isDefault) list.push(Object.assign({ origin: Y }, e));
       const cfg = areaCfg(dev, N);
       if (isABR(dev) && cfg.nssaDefault) list.push({ origin: Y, dest: 0, mask: 0, metric: 1, mtype: 2, isDefault: true });
     }
@@ -374,12 +379,12 @@ function create(H) {
   }
 
   // Every OSPF route `devId` installs (before administrative-distance selection).
-  function routes(net, devId) {
+  function routes(net, devId, opts) {
     const dev = net.devices[devId];
     if (!dev || !dev.ifaces) return [];
     const areas = areasOf(dev);
     if (!areas.size) return [];
-    const memo = newMemo();
+    const memo = newMemo(opts);
     const connected = new Set();
     for (const [name, p] of Object.entries(dev.ifaces)) if (p.ip != null && up(p)) { connected.add(networkOf(p.ip, p.mask) + '/' + p.mask); if (isLoop(name, p)) connected.add(p.ip + '/32'); }
     const chosen = new Map();
@@ -501,7 +506,7 @@ function create(H) {
     return ads;
   }
 
-  return { routes, neighbors, interfaceInfo, problems, database, advertised, routerId, areasOf, areaType, isABR, isASBR, cost, netType, normArea, BACKBONE };
+  return { setBgpSource: fn => { bgpSource = fn; }, routes, neighbors, interfaceInfo, problems, database, advertised, routerId, areasOf, areaType, isABR, isASBR, cost, netType, normArea, BACKBONE };
 }
 
 module.exports = { create };

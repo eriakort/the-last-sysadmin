@@ -7,7 +7,7 @@
   const IOS_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#', vlan: '(config-vlan)#',
     acl: '(config-ext-nacl)#', 'dhcp-pool': '(dhcp-config)#', 'router-ospf': '(config-router)#',
-    'router-bgp': '(config-router)#', pki: '(ca-trustpoint)#'
+    'router-bgp': '(config-router)#', pki: '(ca-trustpoint)#', 'route-map': '(config-route-map)#'
   };
   const ASA_SUFFIX = {
     user: '>', privileged: '#', config: '(config)#', interface: '(config-if)#',

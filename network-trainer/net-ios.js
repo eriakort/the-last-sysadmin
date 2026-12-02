@@ -179,6 +179,8 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
+  if (routingCapable(dev)) { const r = routeMapGlobal(c); if (r) return r; }
+
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
     if (!routingCapable(dev)) return undefined;
@@ -375,7 +377,35 @@ function routerBgp(c) {
     }
     if (a[2] === 'description') { if (neg) delete n.description; else n.description = c.raw.split(/\s+/).slice(3).join(' '); return ok(''); }
     if (a[2] === 'shutdown' && a.length === 3) { if (neg) delete n.shutdown; else n.shutdown = true; return ok(''); }
-    return err('% Supported neighbor options: remote-as, prefix-list <name> in|out, description, shutdown');
+    return bgpNeighborOption(c, n, neg, a);
+  }
+  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
+    cfg.redistribute = cfg.redistribute || {};
+    let i = 2; const opt = {};
+    if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> [route-map <name>] [metric <n>]'); opt.pid = pid; i = 3; }
+    if (neg) { delete cfg.redistribute[a[1]]; if (!Object.keys(cfg.redistribute).length) delete cfg.redistribute; return ok(''); }
+    const raw = rawWords(c, neg);
+    for (; i < a.length; i++) {
+      if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = raw[++i];
+      else if (a[i] === 'metric' && num(a[i + 1], 0, 4294967295) != null) opt.metric = Number(a[++i]);
+      else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [route-map <name>] [metric <n>]');
+    }
+    cfg.redistribute[a[1]] = opt; return ok('');
+  }
+  if (a[0] === 'aggregate-address') {
+    const addr = v4(a[1]), prefix = maskPrefix(a[2]);
+    const opts = a.slice(3);
+    if (addr == null || prefix == null || opts.some(x => !['summary-only', 'as-set'].includes(x))) return err('% Use aggregate-address <network> <mask> [summary-only] [as-set]');
+    const dest = M.networkOf(addr, prefix);
+    cfg.aggregates = (cfg.aggregates || []).filter(x => !(x.dest === dest && x.mask === prefix));
+    if (!neg) cfg.aggregates.push({ dest, mask: prefix, summaryOnly: opts.includes('summary-only'), asSet: opts.includes('as-set') });
+    if (!cfg.aggregates.length) delete cfg.aggregates;
+    return ok('');
+  }
+  if (a[0] === 'bgp' && a[1] === 'default' && a[2] === 'local-preference') {
+    if (neg) { delete cfg.defaultLocalPref; return ok(''); }
+    const n = num(a[3], 0, 4294967295); if (n == null || a.length !== 4) return err('% Use bgp default local-preference <0-4294967295>');
+    cfg.defaultLocalPref = n; return ok('');
   }
   // network <a.b.c.d> mask <m.m.m.m>
   if (a[0] === 'network' && a[1]) {
@@ -389,7 +419,152 @@ function routerBgp(c) {
     if (!cfg.networks.includes(text)) cfg.networks.push(text);
     return ok('');
   }
-  return err('% Supported under router bgp: bgp router-id, neighbor <ip> remote-as|prefix-list|description|shutdown, network <net> mask <mask>');
+  return err('% Use bgp router-id, bgp default local-preference, neighbor <ip> ..., network <net> mask <mask>, redistribute, aggregate-address');
+}
+const rawWords = (c, neg) => c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);
+function bgpNeighborOption(c, n, neg, a) {
+  const raw = rawWords(c, neg), flag = (key, len) => {
+    if (a.length !== len) return null;
+    if (neg) delete n[key]; else n[key] = true; return ok('');
+  };
+  switch (a[2]) {
+    case 'update-source': {
+      if (neg) { delete n.updateSource; return ok(''); }
+      const name = c.h.iface(c.dev, a.slice(3).join('')); if (!name) return err('% Invalid interface');
+      n.updateSource = name; return ok('');
+    }
+    case 'ebgp-multihop': {
+      if (neg) { delete n.ebgpMultihop; return ok(''); }
+      const ttl = a.length === 3 ? 255 : num(a[3], 1, 255); if (ttl == null || a.length > 4) return err('% Use neighbor <ip> ebgp-multihop [<1-255>]');
+      n.ebgpMultihop = ttl; return ok('');
+    }
+    case 'disable-connected-check': return flag('disableConnectedCheck', 3) || err('% Use neighbor <ip> disable-connected-check');
+    case 'next-hop-self': return flag('nextHopSelf', 3) || err('% Use neighbor <ip> next-hop-self');
+    case 'route-reflector-client': return flag('routeReflectorClient', 3) || err('% Use neighbor <ip> route-reflector-client');
+    case 'default-originate': return flag('defaultOriginate', 3) || err('% Use neighbor <ip> default-originate');
+    case 'send-community':
+      if (a.length > 4 || (a[3] && !['standard', 'both', 'extended'].includes(a[3]))) return err('% Use neighbor <ip> send-community [standard | extended | both]');
+      if (neg) delete n.sendCommunity; else n.sendCommunity = a[3] || 'standard';
+      return ok('');
+    case 'soft-reconfiguration':
+      if (a[3] !== 'inbound' || a.length !== 4) return err('% Use neighbor <ip> soft-reconfiguration inbound');
+      if (neg) delete n.softReconfig; else n.softReconfig = true; return ok('');
+    case 'route-map': case 'filter-list': {
+      if (!raw[3] || !['in', 'out'].includes(a[4]) || a.length !== 5) return err('% Use neighbor <ip> ' + a[2] + ' <name> in|out');
+      const key = (a[4] === 'in' ? 'in' : 'out') + (a[2] === 'route-map' ? 'RouteMap' : 'FilterList');
+      if (neg) delete n[key]; else n[key] = raw[3];
+      return ok('');
+    }
+    case 'weight': {
+      if (neg) { delete n.weight; return ok(''); }
+      const w = num(a[3], 0, 65535); if (w == null || a.length !== 4) return err('% Use neighbor <ip> weight <0-65535>');
+      n.weight = w; return ok('');
+    }
+    case 'password':
+      if (neg) { delete n.password; return ok(''); }
+      if (a.length < 4) return err('% Use neighbor <ip> password <key>');
+      n.password = raw.slice(3).join(' '); return ok('');
+  }
+  return err('% Neighbor options: remote-as, update-source, ebgp-multihop, next-hop-self, route-reflector-client, send-community, route-map, filter-list, prefix-list, weight, default-originate, password, soft-reconfiguration, description, shutdown');
+}
+
+/* ---------- route-maps, AS-path and community lists ---------- */
+const WELL_KNOWN = ['no-export', 'no-advertise', 'local-as', 'internet'];
+function community(v) {
+  if (WELL_KNOWN.includes(v)) return v;
+  let m = /^(\d{1,5}):(\d{1,5})$/.exec(v);
+  if (m && Number(m[1]) <= 65535 && Number(m[2]) <= 65535) return Number(m[1]) + ':' + Number(m[2]);
+  m = /^\d{1,10}$/.exec(v);
+  if (m && Number(v) <= 4294967295) return (Number(v) >>> 16) + ':' + (Number(v) & 65535);
+  return null;
+}
+function routeMapEntry(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const entry = ((dev.routeMaps || {})[cli.iosRouteMap.name] || []).find(e => e.seq === cli.iosRouteMap.seq);
+  if (!entry) { cli.iosMode = 'config'; return err('% Route-map entry no longer exists'); }
+  entry.match = entry.match || {}; entry.set = entry.set || {};
+  const m = entry.match, st = entry.set;
+  if (a[0] === 'description') { if (neg) delete entry.description; else entry.description = raw.slice(1).join(' '); return ok(''); }
+  if (a[0] === 'match') {
+    if (a[1] === 'ip' && a[2] === 'address' && a[3] === 'prefix-list' && (neg || raw[4])) { if (neg) delete m.prefixList; else m.prefixList = raw[4].toUpperCase(); return ok(''); }
+    if (a[1] === 'as-path' && (neg || num(a[2], 1, 500) != null)) { if (neg) delete m.asPath; else m.asPath = String(Number(a[2])); return ok(''); }
+    if (a[1] === 'community' && (neg || raw[2])) { if (neg) delete m.community; else m.community = raw[2].toUpperCase(); return ok(''); }
+    return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list>');
+  }
+  if (a[0] === 'set') {
+    const setNum = (key, hi) => { if (neg) { delete st[key]; return ok(''); } const n = num(a[2], 0, hi); if (n == null || a.length !== 3) return null; st[key] = n; return ok(''); };
+    if (a[1] === 'local-preference') return setNum('localPref', 4294967295) || err('% Use set local-preference <0-4294967295>');
+    if (a[1] === 'weight') return setNum('weight', 65535) || err('% Use set weight <0-65535>');
+    if (a[1] === 'metric') return setNum('metric', 4294967295) || err('% Use set metric <0-4294967295>');
+    if (a[1] === 'as-path' && a[2] === 'prepend') {
+      if (neg) { delete st.prepend; return ok(''); }
+      const asns = a.slice(3).map(Number);
+      if (!asns.length || asns.some(x => !Number.isInteger(x) || x < 1 || x > 4294967295)) return err('% Use set as-path prepend <asn> [<asn> ...]');
+      st.prepend = asns; return ok('');
+    }
+    if (a[1] === 'community') {
+      if (neg) { delete st.community; return ok(''); }
+      const vals = a.slice(2), additive = vals[vals.length - 1] === 'additive';
+      if (additive) vals.pop();
+      if (vals.length === 1 && vals[0] === 'none') { st.community = { values: [], additive: false }; return ok(''); }
+      const list = vals.map(community);
+      if (!list.length || list.some(x => x == null)) return err('% Use set community <aa:nn | number | no-export | no-advertise | local-as | internet> ... [additive]');
+      st.community = { values: list, additive }; return ok('');
+    }
+    return err('% Use set local-preference | weight | metric | as-path prepend | community');
+  }
+  return undefined;
+}
+function routeMapGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  if (a[0] === 'route-map' && raw[1]) {
+    const name = raw[1];
+    if (a.length > 4 || (a[2] && !['permit', 'deny'].includes(a[2])) || (a[3] && num(a[3], 0, 65535) == null)) return err('% Use route-map <name> [permit | deny] [<0-65535>]');
+    dev.routeMaps = dev.routeMaps || {};
+    const list = dev.routeMaps[name] = dev.routeMaps[name] || [];
+    if (neg) {
+      if (a.length <= 2) delete dev.routeMaps[name];
+      else { dev.routeMaps[name] = list.filter(e => e.seq !== (a[3] != null ? Number(a[3]) : 10)); if (!dev.routeMaps[name].length) delete dev.routeMaps[name]; }
+      return ok('');
+    }
+    const action = a[2] || 'permit', seq = a[3] != null ? Number(a[3]) : (list.length ? null : 10);
+    let entry = seq != null ? list.find(e => e.seq === seq) : null;
+    if (seq == null && !a[2]) entry = list[0];
+    if (!entry) { entry = { seq: seq != null ? seq : 10, action, match: {}, set: {} }; list.push(entry); list.sort((x, y) => x.seq - y.seq); }
+    else entry.action = action;
+    cli.iosRouteMap = { name, seq: entry.seq }; cli.iosMode = 'route-map';
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'as-path' && a[2] === 'access-list') {
+    const id = num(a[3], 1, 500); if (id == null) return err('% Use ip as-path access-list <1-500> permit|deny <regex>');
+    dev.asPathLists = dev.asPathLists || {};
+    if (neg && a.length === 4) { delete dev.asPathLists[String(id)]; return ok(''); }
+    if (!['permit', 'deny'].includes(a[4]) || !raw[5]) return err('% Use ip as-path access-list <1-500> permit|deny <regex>');
+    const regex = raw.slice(5).join(' ');
+    try { new RegExp(regex.replace(/_/g, '(?:^|$|[ ,])')); } catch (e) { return err('% Invalid regular expression'); }
+    const list = dev.asPathLists[String(id)] = dev.asPathLists[String(id)] || [];
+    if (neg) { dev.asPathLists[String(id)] = list.filter(x => !(x.action === a[4] && x.regex === regex)); return ok(''); }
+    if (!list.some(x => x.action === a[4] && x.regex === regex)) list.push({ action: a[4], regex });
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'community-list') {
+    let name, i;
+    if (a[2] === 'standard' && raw[3]) { name = raw[3].toUpperCase(); i = 4; }
+    else if (num(a[2], 1, 99) != null) { name = String(Number(a[2])); i = 3; }
+    else return err('% Use ip community-list <1-99> | standard <name> permit|deny <community> ...');
+    dev.communityLists = dev.communityLists || {};
+    if (neg && a.length === i) { delete dev.communityLists[name]; return ok(''); }
+    const vals = a.slice(i + 1).map(community);
+    if (!['permit', 'deny'].includes(a[i]) || !vals.length || vals.some(x => x == null)) return err('% Use ip community-list <1-99> | standard <name> permit|deny <community> ...');
+    const list = dev.communityLists[name] = dev.communityLists[name] || [];
+    const same = x => x.action === a[i] && x.values.join(' ') === vals.join(' ');
+    if (neg) dev.communityLists[name] = list.filter(x => !same(x)); else if (!list.some(same)) list.push({ action: a[i], values: vals });
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'bgp-community' && a[2] === 'new-format' && a.length === 3) {
+    if (neg) delete dev.communityNewFormat; else dev.communityNewFormat = true; return ok('');
+  }
+  return undefined;
 }
 
 function pkiTrustpoint(c) {
@@ -566,11 +741,15 @@ function routerOspf(c) {
     o.defaultOriginate = cfg; return ok('');
   }
   if (a[0] === 'redistribute') {
-    if (!['static', 'connected'].includes(a[1])) return err('% Redistribution into OSPF covers static and connected routes here: redistribute static | connected [subnets] [metric <n>] [metric-type 1|2]');
+    if (!['static', 'connected', 'bgp'].includes(a[1])) return err('% Use redistribute static | connected | bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
     o.redistribute = o.redistribute || {};
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
-    const cfg = externalOptions(a.slice(2), ['subnets']);
-    if (!cfg) return err('% Use redistribute ' + a[1] + ' [subnets] [metric <n>] [metric-type 1|2]');
+    const asn = a[1] === 'bgp' ? num(a[2], 1, 4294967295) : null;
+    if (a[1] === 'bgp' && asn == null) return err('% Use redistribute bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
+    if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
+    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets']);
+    if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
+    if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
   }
   if (a[0] === 'auto-cost' && a[1] === 'reference-bandwidth') {
@@ -611,7 +790,7 @@ function runConfigOspf(dev) {
     for (const r of A.ranges || []) out.push(' area ' + id + ' range ' + M.ipStr(r.dest) + ' ' + prefixMask(r.mask) + (r.notAdvertise ? ' not-advertise' : ''));
   }
   const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '');
-  for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.subnets ? ' subnets' : '') + ext(cfg));
+  for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.asn != null ? ' ' + cfg.asn : '') + (cfg.subnets ? ' subnets' : '') + ext(cfg));
   if (o.defaultOriginate) out.push(' default-information originate' + (o.defaultOriginate.always ? ' always' : '') + ext(o.defaultOriginate));
   if (o.distance != null) out.push(' distance ' + o.distance);
   return out;
@@ -647,9 +826,9 @@ function routeTable(net, devId, dev, filter) {
   return lines;
 }
 function showRouting(net, devId, dev, q, ifaceOf) {
-  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected') {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp') {
     const def = M.allRoutes(net, devId).find(r => r.mask === 0);
-    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
     const lines = routeTable(net, devId, dev, filter);
     return ok('Codes: L - local, C - connected, S - static, B - BGP\n       O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
       (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
@@ -676,6 +855,7 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     }
     return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
   }
+  { const r = showBgp(net, devId, dev, q); if (r) return r; }
   if (!/^ip ospf\b/.test(q)) return undefined;
   if (!o || o.processId == null) return ok('');   // IOS prints nothing when no OSPF process runs
   const rid = M.ipStr(O.routerId(dev)), header = '            OSPF Router with ID (' + rid + ') (Process ID ' + o.processId + ')\n';
@@ -752,6 +932,110 @@ function showRouting(net, devId, dev, q, ifaceOf) {
   return undefined;
 }
 
+/* ---------- BGP and policy verification ---------- */
+function communityText(dev, v) {
+  if (WELL_KNOWN.includes(v) || dev.communityNewFormat) return v;
+  const [hi, lo] = v.split(':').map(Number);
+  return String(hi * 65536 + lo);
+}
+function bgpRows(net, devId, dev, rows) {
+  const ribCodes = new Map(M.allRoutes(net, devId).map(r => [r.dest + '/' + r.mask, r.proto]));
+  const head = 'Status codes: s suppressed, * valid, > best, i - internal, r RIB-failure\nOrigin codes: i - IGP, e - EGP, ? - incomplete\n\n     Network          Next Hop            Metric LocPrf Weight Path';
+  const lines = rows.map(p => {
+    const k = p.dest + '/' + p.mask, ribFail = p.best && p.src !== 'local' && ribCodes.has(k) && ribCodes.get(k) !== 'bgp';
+    const status = (p.suppressed && p.best ? 's' : ribFail ? 'r' : p.valid === false ? ' ' : '*') + (p.best ? '>' : ' ') + (p.src === 'ibgp' ? 'i' : ' ');
+    const locPrf = p.src === 'ibgp' || p.localPref !== 100 ? String(p.localPref) : '';
+    const path = M.BGP.asPathText(p);
+    return ' ' + status + ' ' + (M.ipStr(p.dest) + '/' + p.mask).padEnd(17) + M.ipStr(p.nextHop || 0).padEnd(20) +
+      String(p.med || 0).padStart(6) + locPrf.padStart(7) + String(p.weight || 0).padStart(7) + ' ' + (path ? path + ' ' : '') + p.origin;
+  });
+  return head + '\n' + lines.join('\n');
+}
+function showBgp(net, devId, dev, q) {
+  const listShow = () => {
+    if (q === 'ip as-path-access-list' || q.startsWith('ip as-path-access-list ')) {
+      const want = q.split(' ')[2];
+      const lists = Object.entries(dev.asPathLists || {}).filter(([id]) => !want || id === want);
+      return ok(lists.map(([id, l]) => 'AS path access list ' + id + '\n' + l.map(e => '    ' + e.action + ' ' + e.regex).join('\n')).join('\n'));
+    }
+    if (q === 'ip community-list' || q.startsWith('ip community-list ')) {
+      return ok(Object.entries(dev.communityLists || {}).map(([n, l]) => 'Community standard list ' + n + '\n' + l.map(e => '    ' + e.action + ' ' + e.values.map(v => communityText(dev, v)).join(' ')).join('\n')).join('\n'));
+    }
+    if (q === 'route-map' || q.startsWith('route-map ')) {
+      const want = q.split(' ')[1];
+      const maps = Object.entries(dev.routeMaps || {}).filter(([n]) => !want || n.toLowerCase() === want);
+      if (want && !maps.length) return ok('% route-map ' + want + ' not found');
+      return ok(maps.map(([n, l]) => l.map(e => {
+        const m = e.match || {}, st = e.set || {};
+        const mc = [m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community].filter(Boolean);
+        const sc = [st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric,
+          st.prepend && '    as-path prepend ' + st.prepend.join(' '), st.community && '    community ' + (st.community.values.map(v => communityText(dev, v)).join(' ') || 'none') + (st.community.additive ? ' additive' : '')].filter(Boolean);
+        return 'route-map ' + n + ', ' + e.action + ', sequence ' + e.seq + '\n  Match clauses:\n' + mc.join('\n') + (mc.length ? '\n' : '') + '  Set clauses:\n' + sc.join('\n');
+      }).join('\n')).join('\n'));
+    }
+    return null;
+  };
+  const listed = listShow(); if (listed) return listed;
+  if (!/^ip bgp\b/.test(q)) return null;
+  if (!dev.bgp || dev.bgp.asn == null) return ok('% BGP not active');
+  const rid = M.ipStr(M.BGP.routerId(dev)), table = M.BGP.table(net, devId);
+  if (q === 'ip bgp' || q === 'ip bgp ipv4 unicast')
+    return ok('BGP table, local router ID is ' + rid + '\n' + bgpRows(net, devId, dev, table));
+  if (q === 'ip bgp summary' || q === 'ip bgp ipv4 unicast summary') {
+    const sessions = M.bgpSessions(net, devId);
+    const rows = sessions.map(s => M.ipStr(s.ip).padEnd(16) + '4' + String(s.remoteAs).padStart(13) + '  ' +
+      (s.up ? String(table.filter(p => p.from === s.peer).length) : s.reason));
+    return ok('BGP router identifier ' + rid + ', local AS number ' + dev.bgp.asn + '\n\nNeighbor        V           AS  State/PfxRcd\n' + rows.join('\n'));
+  }
+  const nb = /^ip bgp neighbors?(?: (\d+\.\d+\.\d+\.\d+))?(?: (advertised-routes|received-routes|routes))?$/.exec(q);
+  if (nb) {
+    const sessions = M.bgpSessions(net, devId).filter(s => !nb[1] || M.ipStr(s.ip) === nb[1]);
+    if (nb[1] && !sessions.length) return err('% No such neighbor or address family');
+    if (nb[2]) {
+      const s = sessions[0];
+      if (nb[2] === 'advertised-routes') {
+        const rows = M.BGP.advertisedTo(net, devId, s.ip).map(r => Object.assign({ best: true, valid: true, src: 'local', weight: 0, localPref: r.localPref }, r));
+        return ok('BGP table, local router ID is ' + rid + '\n' + bgpRows(net, devId, dev, rows) + '\n\nTotal number of prefixes ' + rows.length);
+      }
+      if (nb[2] === 'received-routes' && !s.localNeighbor.softReconfig) return err('% Inbound soft reconfiguration not enabled on ' + M.ipStr(s.ip));
+      const rows = table.filter(p => p.from === s.peer);
+      return ok('BGP table, local router ID is ' + rid + '\n' + bgpRows(net, devId, dev, rows) + '\n\nTotal number of prefixes ' + rows.length);
+    }
+    return ok(sessions.map(s => {
+      const n = s.localNeighbor, lines = ['BGP neighbor is ' + M.ipStr(s.ip) + ',  remote AS ' + s.remoteAs + ', ' + (s.type === 'iBGP' ? 'internal' : 'external') + ' link'];
+      if (n.description) lines.push(' Description: ' + n.description);
+      lines.push('  BGP state = ' + (s.up ? 'Established' : s.reason));
+      if (n.updateSource) lines.push('  Update source is ' + n.updateSource);
+      if (n.ebgpMultihop) lines.push('  External BGP neighbor may be up to ' + n.ebgpMultihop + ' hops away.');
+      if (n.routeReflectorClient) lines.push('  Route-Reflector Client');
+      if (n.nextHopSelf) lines.push('  NEXT_HOP is always this router for eBGP paths');
+      if (n.sendCommunity) lines.push('  Community attribute sent to this neighbor');
+      for (const [k, label] of [['inPrefixList', 'Incoming update prefix filter list is '], ['outPrefixList', 'Outgoing update prefix filter list is '], ['inRouteMap', 'Route map for incoming advertisements is '], ['outRouteMap', 'Route map for outgoing advertisements is '], ['inFilterList', 'Incoming update AS path filter list is '], ['outFilterList', 'Outgoing update AS path filter list is ']])
+        if (n[k]) lines.push('  ' + label + n[k]);
+      if (s.localIp != null) lines.push('  Local host: ' + M.ipStr(s.localIp) + ', Foreign host: ' + M.ipStr(s.ip));
+      return lines.join('\n');
+    }).join('\n\n'));
+  }
+  const pm = /^ip bgp (\d+\.\d+\.\d+\.\d+)(?:\/(\d+)| (\d+\.\d+\.\d+\.\d+))?$/.exec(q);
+  if (pm) {
+    const a = M.ip(pm[1]), mask = pm[2] != null ? Number(pm[2]) : pm[3] ? maskPrefix(pm[3]) : null;
+    const hits = table.filter(p => mask != null ? p.dest === a && p.mask === mask : M.sameNet(a, p.dest, p.mask)).sort((x, y) => y.mask - x.mask);
+    if (!hits.length) return ok('% Network not in table');
+    const k = hits[0].dest + '/' + hits[0].mask, paths = hits.filter(p => p.dest + '/' + p.mask === k);
+    const bestIdx = paths.findIndex(p => p.best) + 1;
+    const lines = ['BGP routing table entry for ' + k.replace(/^\d+/, M.ipStr(hits[0].dest)), 'Paths: (' + paths.length + ' available' + (bestIdx ? ', best #' + bestIdx : ', no best path') + ')'];
+    for (const p of paths) {
+      lines.push('  ' + (M.BGP.asPathText(p) || 'Local') + (p.aggregate ? ', (aggregated by ' + dev.bgp.asn + ' ' + rid + ')' : ''));
+      lines.push('    ' + M.ipStr(p.nextHop || 0) + (p.valid === false ? ' (inaccessible)' : '') + (p.src === 'local' ? ' from 0.0.0.0 (' + rid + ')' : ' from ' + M.ipStr(p.fromIp) + ' (' + M.ipStr(p.peerRid || 0) + ')'));
+      lines.push('      Origin ' + ({ i: 'IGP', e: 'EGP', '?': 'incomplete' })[p.origin] + ', metric ' + (p.med || 0) + ', localpref ' + p.localPref + ', weight ' + (p.weight || 0) +
+        (p.valid === false ? '' : ', valid') + ', ' + (p.src === 'local' ? (p.aggregate ? 'aggregated, local' : 'sourced, local') : p.src === 'ibgp' ? 'internal' : 'external') + (p.atomic && p.aggregate ? ', atomic-aggregate' : '') + (p.best ? ', best' : ''));
+      if (p.communities && p.communities.length) lines.push('      Community: ' + p.communities.map(v => communityText(dev, v)).join(' '));
+    }
+    return ok(lines.join('\n'));
+  }
+  return null;
+}
+
 /* ---------- running-config fragments ---------- */
 function runConfigInterface(dev, name, p) {
   const out = [];
@@ -788,8 +1072,43 @@ function runConfigGlobal(dev) {
       if (n.description) out.push(' neighbor ' + M.ipStr(n.ip) + ' description ' + n.description);
       if (n.inPrefixList) out.push(' neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.inPrefixList + ' in');
       if (n.outPrefixList) out.push(' neighbor ' + M.ipStr(n.ip) + ' prefix-list ' + n.outPrefixList + ' out');
+      const nb = ' neighbor ' + M.ipStr(n.ip);
+      if (n.password) out.push(nb + ' password ' + n.password);
+      if (n.ebgpMultihop) out.push(nb + ' ebgp-multihop ' + n.ebgpMultihop);
+      if (n.disableConnectedCheck) out.push(nb + ' disable-connected-check');
+      if (n.updateSource) out.push(nb + ' update-source ' + n.updateSource);
+      if (n.shutdown) out.push(nb + ' shutdown');
+      if (n.routeReflectorClient) out.push(nb + ' route-reflector-client');
+      if (n.nextHopSelf) out.push(nb + ' next-hop-self');
+      if (n.sendCommunity) out.push(nb + ' send-community' + (n.sendCommunity === 'standard' ? '' : ' ' + n.sendCommunity));
+      if (n.defaultOriginate) out.push(nb + ' default-originate');
+      if (n.softReconfig) out.push(nb + ' soft-reconfiguration inbound');
+      if (n.weight != null) out.push(nb + ' weight ' + n.weight);
+      if (n.inRouteMap) out.push(nb + ' route-map ' + n.inRouteMap + ' in');
+      if (n.outRouteMap) out.push(nb + ' route-map ' + n.outRouteMap + ' out');
+      if (n.inFilterList) out.push(nb + ' filter-list ' + n.inFilterList + ' in');
+      if (n.outFilterList) out.push(nb + ' filter-list ' + n.outFilterList + ' out');
     }
+    if (dev.bgp.defaultLocalPref != null) out.push(' bgp default local-preference ' + dev.bgp.defaultLocalPref);
     for (const text of dev.bgp.networks || []) { const n = cidr4(text); if (n) out.push(' network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
+    for (const ag of dev.bgp.aggregates || []) out.push(' aggregate-address ' + M.ipStr(ag.dest) + ' ' + prefixMask(ag.mask) + (ag.asSet ? ' as-set' : '') + (ag.summaryOnly ? ' summary-only' : ''));
+    for (const [src, o] of Object.entries(dev.bgp.redistribute || {})) out.push(' redistribute ' + src + (o.pid != null ? ' ' + o.pid : '') + (o.metric != null ? ' metric ' + o.metric : '') + (o.routeMap ? ' route-map ' + o.routeMap : ''));
+  }
+  if (dev.communityNewFormat) out.push('ip bgp-community new-format');
+  for (const [id, list] of Object.entries(dev.asPathLists || {})) for (const e of list) out.push('ip as-path access-list ' + id + ' ' + e.action + ' ' + e.regex);
+  for (const [name, list] of Object.entries(dev.communityLists || {})) for (const e of list) out.push('ip community-list ' + (/^\d+$/.test(name) ? name : 'standard ' + name) + ' ' + e.action + ' ' + e.values.join(' '));
+  for (const [name, list] of Object.entries(dev.routeMaps || {})) for (const e of list) {
+    out.push('!', 'route-map ' + name + ' ' + e.action + ' ' + e.seq);
+    if (e.description) out.push(' description ' + e.description);
+    const m = e.match || {}, st = e.set || {};
+    if (m.prefixList) out.push(' match ip address prefix-list ' + m.prefixList);
+    if (m.asPath) out.push(' match as-path ' + m.asPath);
+    if (m.community) out.push(' match community ' + m.community);
+    if (st.localPref != null) out.push(' set local-preference ' + st.localPref);
+    if (st.weight != null) out.push(' set weight ' + st.weight);
+    if (st.metric != null) out.push(' set metric ' + st.metric);
+    if (st.prepend) out.push(' set as-path prepend ' + st.prepend.join(' '));
+    if (st.community) out.push(' set community ' + (st.community.values.length ? st.community.values.join(' ') : 'none') + (st.community.additive ? ' additive' : ''));
   }
   for (const [name, entries] of Object.entries(dev.bgp && dev.bgp.prefixLists || {}))
     for (const e of entries) out.push('ip prefix-list ' + name + ' seq ' + e.seq + ' ' + e.action + ' ' + M.ipStr(e.dest) + '/' + e.mask + (e.ge != null ? ' ge ' + e.ge : '') + (e.le != null ? ' le ' + e.le : ''));
@@ -802,4 +1121,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
