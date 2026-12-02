@@ -2865,6 +2865,7 @@ function describeCheck(s) {
     case 'flow_quality': return `traffic ${s.flow} meets its service level`;
     case 'netflow_export': return `${s.dev} exports NetFlow to ${s.collector}`;
     case 'mcast_delivered': return `${s.receiver} receives ${s.group} from ${s.source}`;
+    case 'stp_root_port': return `${s.dev} root port ${s.port} (VLAN ${s.vlan})`;
     case 'bgp_session': return `${s.dev} BGP session with ${s.peer}`;
     case 'bgp_route': return `${s.dev} learns ${s.cidr} (BGP)`;
     case 'port_forward': return `${s.from} reaches ${s.server} via ${s.public}:${s.dport}`;

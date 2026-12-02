@@ -406,10 +406,10 @@ function ciscoShow(cli, words) {
     if (dev.kind !== 'switch') return err('% Spanning tree is available on switches only');
     const id = Number((q.match(/vlan (\d+)/) || [,'1'])[1]), tree = M.spanningTree(cli.net,id), state = tree.switches[cli.cur];
     if (!state) return err('% VLAN ' + id + ' is not active on this switch');
-    const rows = Object.entries(state.ports).filter(([p])=>!dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p,x])=>p.padEnd(16)+(x.role==='root-inconsistent'?'designated':x.role).padEnd(14)+(x.role==='root-inconsistent'?'BKN*':x.state).padEnd(11)+(dev.ifaces[p].errDisabled?'err-disabled':x.role==='root-inconsistent'?'*ROOT_Inc':M.portfastOn(dev,dev.ifaces[p])?'Edge':''));
+    const rows = Object.entries(state.ports).filter(([p])=>!dev.ifaces[p].kind && !dev.ifaces[p].routed).map(([p,x])=>p.padEnd(16)+(x.role==='root-inconsistent'?'designated':x.role).padEnd(14)+(x.role==='root-inconsistent'?'BKN*':x.state).padEnd(11)+String(x.cost != null ? x.cost : M.stpPortCost(cli.net, cli.cur, p, id, state.region)).padEnd(10)+(x.prio != null ? x.prio + '.' + x.num : '128.' + (Object.keys(dev.ifaces).indexOf(p) + 1)).padEnd(9)+(dev.ifaces[p].errDisabled?'err-disabled':x.role==='root-inconsistent'?'*ROOT_Inc':M.portfastOn(dev,dev.ifaces[p])?'Edge':''));
     const mode = (dev.stp && dev.stp.mode) || 'pvst';
-    return ok((mode === 'mst' ? 'MST' + String(M.mstInstanceOf(dev, id)).padStart(4, '0') + ' (VLAN ' + id + ')' : 'VLAN' + id + ' spanning tree') + '\n  Spanning tree enabled protocol ' + (mode === 'mst' ? 'mstp' : mode === 'rapid-pvst' ? 'rstp' : 'ieee') + '\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root +
-      '\nBridge ID  Priority ' + state.priority + ', Address ' + cli.cur + '\nInterface        Role          Sts        Type\n' + rows.join('\n'));
+    return ok((mode === 'mst' ? 'MST' + String(M.mstInstanceOf(dev, id)).padStart(4, '0') + ' (VLAN ' + id + ')' : 'VLAN' + id + ' spanning tree') + '\n  Spanning tree enabled protocol ' + (mode === 'mst' ? 'mstp' : mode === 'rapid-pvst' ? 'rstp' : 'ieee') + '\nRoot ID    Priority ' + tree.switches[state.root].priority + ', Address ' + state.root + (state.root === cli.cur ? '\n           This bridge is the root' : '\n           Cost ' + state.cost + ', Port ' + state.rootPort) +
+      '\nBridge ID  Priority ' + state.priority + ', Address ' + cli.cur + '\nInterface        Role          Sts        Cost      Prio.Nbr Type\n' + rows.join('\n'));
   }
   if (q === 'interfaces' || q === 'interface') {
     return ok(Object.entries(dev.ifaces).map(([n,p]) => n + ' is ' + (p.up === false ? 'down' : 'up') +
@@ -1749,6 +1749,8 @@ const HELP_SECTIONS = [
     ['spanning-tree mode pvst|rapid-pvst|mst', 'Choose the spanning-tree protocol', ['switch']],
     ['spanning-tree mst configuration / name / revision / instance <n> vlan <list>', 'MST region: changes apply when you leave the mode (show pending, abort)', ['switch']],
     ['spanning-tree mst <instance> priority <n> | root primary|secondary', 'Root bridge per MST instance', ['switch']],
+    ['spanning-tree [vlan <list> | mst <list>] cost <n> | port-priority <n> (interface)', 'Port cost and priority: the root port has the lowest path cost', ['switch']],
+    ['spanning-tree pathcost method long|short / speed 10|100|1000|10000', 'Default costs come from the port speed (MST always uses long)', ['switch']],
     ['show spanning-tree mst [<instance>] / show spanning-tree mst configuration', 'MST instances, roots and port roles; the region', ['switch']],
     ['spanning-tree portfast [default] / bpduguard enable', 'Edge ports and BPDU guard', ['switch']],
     ['spanning-tree guard root', 'Block a port that receives superior BPDUs (interface mode)', ['switch']],
@@ -2139,10 +2141,10 @@ const COMMANDS = {
       if (!state) return err('show spanning-tree: VLAN ' + vlan + ' is not active on this switch');
       const sw = cli.net.devices[cli.cur];
       const rows = Object.entries(state.ports).filter(([port]) => !sw.ifaces[port].kind && !sw.ifaces[port].routed).sort(([a],[b])=>a.localeCompare(b)).map(([port,p]) =>
-        port + '  ' + p.role + '  ' + p.state + (p.neighbor ? '  to ' + p.neighbor + '/' + p.peerPort : '') +
+        port + '  ' + p.role + '  ' + p.state + (p.neighbor ? '  to ' + p.neighbor + '/' + p.peerPort + '  cost ' + p.cost + '  ' + p.prio + '.' + p.num : '') +
         (p.role === 'root-inconsistent' ? '  *ROOT_Inc' : sw.ifaces[port].errDisabled ? '  err-disabled' : M.portfastOn(sw, sw.ifaces[port]) ? '  Edge' : ''));
       const smode = (sw.stp && sw.stp.mode) || 'pvst';
-      return ok((smode === 'mst' ? 'MST' + String(M.mstInstanceOf(sw, vlan)).padStart(4, '0') + ' (VLAN ' + vlan + ') spanning tree (mstp)' : 'VLAN ' + vlan + ' spanning tree (' + (smode === 'rapid-pvst' ? 'rstp' : 'ieee') + ')') + '\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
+      return ok((smode === 'mst' ? 'MST' + String(M.mstInstanceOf(sw, vlan)).padStart(4, '0') + ' (VLAN ' + vlan + ') spanning tree (mstp)' : 'VLAN ' + vlan + ' spanning tree (' + (smode === 'rapid-pvst' ? 'rstp' : 'ieee') + ')') + '\nRoot bridge: ' + state.root + ' (priority ' + tree.switches[state.root].priority + ')' + (state.root === cli.cur ? '' : '\nRoot path cost: ' + state.cost + ' via ' + state.rootPort) + '\nLocal bridge: ' + cli.cur + ' (priority ' + state.priority + ')\nPort  Role        State       Neighbor\n' + rows.join('\n'));
     }
     if (sub === 'vlan' && (!detail || detail === 'brief')) {
       const vlans = [...new Set([1, ...(dev.vlans || []), ...Object.values(dev.ifaces).filter(p => p.mode !== 'trunk').map(p => Number(p.accessVlan ?? p.vlan ?? 1))])].sort((x,y)=>x-y);

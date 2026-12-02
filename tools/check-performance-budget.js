@@ -70,9 +70,12 @@ const targets = [
     // instances, per-instance roots, pending-edit mode) and IP multicast
     // (IGMP, PIM-SM with a static RP, SSM, dense mode, RPF, mroute shows,
     // multicast ping) and two missions.
+    // CCNP batch 14 (+2.0 KiB gzip, +1.6 KiB Brotli) adds spanning-tree
+    // path costs and port priority (802.1D election, speed-based short/long
+    // costs, per-VLAN and per-MST costs) and one mission.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 344 * 1024 + 256,
-    brotliBudget: 272 * 1024
+    gzipBudget: 346 * 1024 + 256,
+    brotliBudget: 273 * 1024 + 512
   }
 ];
 

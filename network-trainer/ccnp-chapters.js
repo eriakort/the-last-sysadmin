@@ -3249,6 +3249,55 @@
           ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip pim rp-address 2.2.2.2'], ['r1', 'end'],
           ['r3', 'show ip mroute 239.1.1.1']
         ]
+      },
+      {
+        id: 'ccnp-ent-stp-cost-uplinks',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        exams: ['350-401 ENCOR'],
+        title: 'Steer VLANs across uplinks with port cost',
+        story: 'Change request: the access switch asw is dual-homed to dsw1 (root for every VLAN) and dsw2. The design keeps VLAN 10 on the uplink to dsw1 and sends VLAN 20 over the uplink to dsw2, so both links carry traffic. A colleague set a cost on asw p1 and now both VLANs use p2.',
+        objective: 'On asw, make p1 the root port for VLAN 10 and p2 the root port for VLAN 20, using spanning-tree port costs (dsw1 stays root for both VLANs).',
+        ticket: {
+          id: 'CCNP-ENT-053',
+          from: 'Campus team',
+          priority: 'P3',
+          symptom: 'show spanning-tree vlan 10 on asw: root port p2, p1 blocking.'
+        },
+        diagnose: {
+          q: 'All links are gigabit (cost 4). asw\'s path via dsw2 costs 4 + 4 = 8. What cost on asw p1 for VLAN 20 alone moves VLAN 20 to p2?',
+          options: [
+            'Any cost above 8, set with spanning-tree vlan 20 cost on p1',
+            'Any cost above 4, set with spanning-tree cost on p2',
+            'A lower port priority on asw p2'
+          ],
+          answer: 0,
+          because: 'The root port has the lowest root path cost: the neighbour\'s cost plus the cost of the receiving port. A per-VLAN cost on p1 above 8 makes the path via dsw2 cheaper for that VLAN only.'
+        },
+        console: 'asw',
+        hints: [
+          '`show spanning-tree vlan 10` and `show spanning-tree vlan 20` on asw: compare root path cost and port costs.',
+          '`interface p1`, `no spanning-tree cost` removes the cost for every VLAN.',
+          '`spanning-tree vlan 20 cost 19` on asw p1.'
+        ],
+        build: () => {
+          const tr = [{ n: 'p1', mode: 'trunk' }, { n: 'p2', mode: 'trunk' }, { n: 'p3', v: 10 }];
+          const asw = SW('asw', tr, { vlans: [1, 10, 20] }); asw.ifaces.p1.stpCost = 50;
+          return {
+            devices: { dsw1: SW('dsw1', tr, { vlans: [1, 10, 20], stpPriorities: { 1: 4096, 10: 4096, 20: 4096 } }), dsw2: SW('dsw2', tr, { vlans: [1, 10, 20], stpPriorities: { 1: 8192, 10: 8192, 20: 8192 } }), asw },
+            links: [L('asw', 'p1', 'dsw1', 'p1'), L('asw', 'p2', 'dsw2', 'p1'), L('dsw1', 'p2', 'dsw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'stp_root_port', dev: 'asw', vlan: 10, port: 'p1' },
+          { type: 'stp_root_port', dev: 'asw', vlan: 20, port: 'p2' },
+          { type: 'stp_root', dev: 'asw', vlan: 20, root: 'dsw1' }
+        ],
+        solution: [
+          ['asw', 'enable'], ['asw', 'configure terminal'], ['asw', 'interface p1'], ['asw', 'no spanning-tree cost'], ['asw', 'spanning-tree vlan 20 cost 19'], ['asw', 'end'],
+          ['asw', 'show spanning-tree vlan 20']
+        ]
       }
     ];
 
