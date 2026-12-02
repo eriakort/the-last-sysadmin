@@ -39,9 +39,12 @@ const targets = [
     // (ip routing, SVIs with autostate, routed ports), DTP negotiation, BPDU
     // guard with errdisable recovery, root guard, CDP/LLDP, STP mode, voice
     // VLAN, storm-control and SPAN, and three switching missions.
+    // CCNP batch 6 (+5.7 KiB gzip, +4.5 KiB Brotli) adds IP SLA and object
+    // tracking (static routes, HSRP, VRRP), policy-based routing, VRF-lite,
+    // their IOS commands and show views, and three ENARSI missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 287 * 1024 + 256,
-    brotliBudget: 227 * 1024
+    gzipBudget: 293 * 1024 + 256,
+    brotliBudget: 232 * 1024
   }
 ];
 

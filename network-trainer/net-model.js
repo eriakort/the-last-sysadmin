@@ -496,7 +496,7 @@ function hsrpStatus(net, devId, ifaceName) {
     });
   const candidates = peers.map(([id, name]) => {
     const p = net.devices[id].ifaces[name], h = p.hsrp;
-    const decrement = (h.track || []).filter(t => !net.devices[id].ifaces[t.iface] || net.devices[id].ifaces[t.iface].up === false)
+    const decrement = (h.track || []).filter(t => t.object != null ? !trackUp(net, id, t.object) : !net.devices[id].ifaces[t.iface] || net.devices[id].ifaces[t.iface].up === false)
       .reduce((sum, t) => sum + t.decrement, 0);
     return { id, iface: name, priority: Math.max(0, Number(h.priority || 100) - decrement), ip: p.ip || 0 };
   }).sort((a,b) => b.priority - a.priority || a.ip - b.ip || a.id.localeCompare(b.id));
@@ -514,7 +514,7 @@ function vrrpStatus(net, devId, ifaceName) {
   const effective = (id, name) => {
     const p = net.devices[id].ifaces[name], v = p.vrrp;
     if (p.ip != null && p.ip === v.virtualIp) return 255;                      // address owner
-    const decrement = (v.track || []).filter(t => !net.devices[id].ifaces[t.iface] || net.devices[id].ifaces[t.iface].up === false)
+    const decrement = (v.track || []).filter(t => t.object != null ? !trackUp(net, id, t.object) : !net.devices[id].ifaces[t.iface] || net.devices[id].ifaces[t.iface].up === false)
       .reduce((sum, t) => sum + t.decrement, 0);
     return Math.max(0, Number(v.priority || 100) - decrement);
   };
@@ -557,13 +557,82 @@ function adminDistance(r) {
 // The routing table: for each prefix, only the routes with the lowest
 // administrative distance. A static route whose next hop is not on an active
 // connected subnet is withdrawn, so a floating static can take over.
+/* ---------- IP SLA, object tracking and VRF views ---------- */
+// While an SLA probe runs, routes that depend on a track object are ignored,
+// so a probe never depends on the route it decides about.
+let SLA_PROBING = false;
+function slaUp(net, devId, id) {
+  const dev = net.devices[devId], sla = dev && dev.sla && dev.sla[id];
+  if (!sla || !sla.scheduled || sla.target == null) return false;
+  if (SLA_PROBING) return false;
+  SLA_PROBING = true;
+  try {
+    const src = sla.sourceIface && dev.ifaces[sla.sourceIface] ? dev.ifaces[sla.sourceIface].ip : undefined;
+    return ping(net, devId, sla.target, { src }).ok;
+  } finally { SLA_PROBING = false; }
+}
+function trackUp(net, devId, id) {
+  const dev = net.devices[devId], t = dev && dev.tracks && dev.tracks[id];
+  if (!t) return false;
+  if (t.type === 'sla') return slaUp(net, devId, t.sla);
+  if (t.type === 'interface') { const p = dev.ifaces[t.iface]; return !!p && p.up !== false && !p.errDisabled && (t.mode !== 'routing' || p.ip != null) && (!!neighbor(net, devId, t.iface) || p.kind === 'loopback' || p.kind === 'svi'); }
+  return false;
+}
+// A device as seen from one VRF: only that VRF's interfaces (null = global table).
+const hasVrfs = dev => Object.values(dev.ifaces || {}).some(p => p.vrf);
+function vrfView(dev, vrf) {
+  const ifaces = {};
+  for (const [n, p] of Object.entries(dev.ifaces || {})) if ((p.vrf || null) === (vrf || null)) ifaces[n] = p;
+  return Object.assign({}, dev, { ifaces });
+}
+const globalView = dev => hasVrfs(dev) ? vrfView(dev, null) : dev;
+// Route lookup inside a VRF: static routes of that VRF (tracked ones only while up).
+function vrfRouteLookup(net, devId, view, vrf, dst) {
+  const dev = net.devices[devId];
+  const cands = (vrf ? (dev.routes || []).filter(r => r.vrf === vrf && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track)))) : allRoutes(net, devId))
+    .filter(r => sameNet(dst, r.dest, r.mask)).sort((a, b) => b.mask - a.mask);
+  for (const r of cands) {
+    const gi = directIface(view, r.via); if (!gi) continue;
+    if (l2Domain(net, devId, gi).some(([d, i]) => net.devices[d].ifaces[i].ip === r.via && net.devices[d].ifaces[i].up !== false)) return r;
+  }
+  return null;
+}
+// Policy-based routing on the ingress interface: route-map entries match an
+// ACL and set a next hop; no match or an unreachable next hop falls back to
+// normal routing.
+function aclPermits(dev, name, pkt, iface) {
+  if (dev.stdAcls && dev.stdAcls[name]) {
+    for (const e of dev.stdAcls[name]) if (sameNet(pkt.src, e.net, e.prefix)) return e.action === 'permit';
+    return false;
+  }
+  const rules = (dev.acls || []).filter(r => r.aclName === String(name).toUpperCase()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  for (const r of rules) if (aclMatch(r, 'in', iface, pkt, dev)) return r.action !== 'deny';
+  return false;
+}
+function policyRoute(net, devId, view, ingressIface, pkt) {
+  const dev = net.devices[devId], p = ingressIface && dev.ifaces[ingressIface], name = p && p.policyRouteMap;
+  if (!name) return null;
+  for (const e of ((dev.routeMaps || {})[name] || []).slice().sort((a, b) => a.seq - b.seq)) {
+    const m = e.match || {};
+    if (m.ipAddress && !aclPermits(dev, m.ipAddress, pkt, ingressIface)) continue;
+    if (e.action === 'deny') return null;
+    const nh = e.set && e.set.nextHop;
+    if (nh == null) return null;
+    const eg = directIface(view, nh);
+    if (!eg || !l2Domain(net, devId, eg).some(([d, i]) => net.devices[d].ifaces[i].ip === nh && net.devices[d].ifaces[i].up !== false)) return null;
+    e.policyMatches = (e.policyMatches || 0) + 1;
+    return { via: nh, eg, pbr: true };
+  }
+  return null;
+}
+
 // Devices that route: routers, firewalls, and switches with `ip routing`.
 function isL3(dev) { return !!dev && (dev.kind === 'router' || dev.kind === 'firewall' || (dev.kind === 'switch' && !!dev.ipRouting)); }
 function allRoutes(net, devId) {
   const dev = net.devices[devId];
   // A switch without ip routing only uses its ip default-gateway for its own traffic.
   if (dev.kind === 'switch' && !dev.ipRouting) return dev.defaultGateway != null ? [{ dest: 0, mask: 0, via: dev.defaultGateway, proto: 'static' }] : [];
-  const cands = (dev.routes || []).filter(r => r.via == null || directIface(dev, r.via))
+  const cands = (dev.routes || []).filter(r => !r.vrf && (r.via == null || directIface(globalView(dev), r.via)) && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
     .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
   for (const r of cands) {
@@ -698,7 +767,10 @@ function forward(net, srcDev, pktIn, opts = {}) {
     if (snort && snort.blocked) return { ok: false, path, reason: 'blocked by Snort 3 IPS rule ' + snort.sid, at: cur, alert: snort.alert };
     if (dev.nat) pkt = applyNat(dev, pkt, ct, reverse);   // DNAT / reverse-NAT on arrival
     const dst = pkt.dst;
-    if (ownsIp(dev, dst) || ownsVirtualIp(net, cur, dst)) return { ok: true, path, reason: 'delivered', pkt };
+    const srcIface = hop === 0 && !opts.vrf ? Object.values(dev.ifaces || {}).find(f => f.ip != null && f.ip === pkt.src) : null;
+    const vrf = ingressIface != null ? (dev.ifaces[ingressIface] && dev.ifaces[ingressIface].vrf) || null : (hop === 0 ? opts.vrf || (srcIface && srcIface.vrf) || null : null);
+    const view = hasVrfs(dev) || vrf ? vrfView(dev, vrf) : dev;
+    if (ownsIp(view, dst) || ownsVirtualIp(net, cur, dst)) return { ok: true, path, reason: 'delivered', pkt };
     if (hop > 0 && dev.kind === 'switch' && !dev.ipRouting) return { ok: false, path, reason: cur + ' does not route between subnets (ip routing is disabled)', at: cur };
 
     // VPN: an established site-to-site tunnel carries traffic for its remote
@@ -713,11 +785,13 @@ function forward(net, srcDev, pktIn, opts = {}) {
     }
 
     // choose the egress interface: directly connected, else via a (failover-aware) route
-    let eg = directIface(dev, dst), targetIp = dst, viaRoute = null;
-    if (!eg) {
-      viaRoute = routeLookupReachable(net, cur, dst);      // skip a dead next hop
-      if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst), at: cur };
-      eg = directIface(dev, viaRoute.via);
+    let eg = directIface(view, dst), targetIp = dst, viaRoute = null;
+    const pbr = !eg ? policyRoute(net, cur, view, ingressIface, pkt) : null;
+    if (pbr) { viaRoute = pbr; eg = pbr.eg; targetIp = pbr.via; }
+    else if (!eg) {
+      viaRoute = view === dev ? routeLookupReachable(net, cur, dst) : vrfRouteLookup(net, cur, view, vrf, dst);      // skip a dead next hop
+      if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst) + (vrf ? ' in VRF ' + vrf : ''), at: cur };
+      eg = directIface(view, viaRoute.via);
       if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet', at: cur };
       targetIp = viaRoute.via;
     }
@@ -815,6 +889,13 @@ function establishedTunnelFor(net, devId, dst) {
   return null;
 }
 
+function vrfSourceIp(net, devId, vrf, dst) {
+  const view = vrfView(net.devices[devId], vrf);
+  const di = directIface(view, dst); if (di) return view.ifaces[di].ip;
+  const r = vrfRouteLookup(net, devId, view, vrf, dst); if (r) { const gi = directIface(view, r.via); if (gi) return view.ifaces[gi].ip; }
+  for (const n in view.ifaces) if (view.ifaces[n].ip != null) return view.ifaces[n].ip;
+  return null;
+}
 // The source address a device would use to reach dst (for reply packets).
 function sourceIpToward(net, devId, dst) {
   const d = net.devices[devId];
@@ -1045,8 +1126,8 @@ function primaryAddress(dev, ifaceName) {
 function ping(net, srcDev, dst, base = {}) {
   const proto = base.proto || 'icmp', dport = base.dport;
   const ct = {};                                   // one-flow conntrack, so NAT can be reversed on the reply
-  const srcIp = sourceIpToward(net, srcDev, dst);
-  const fwd = forward(net, srcDev, { src: srcIp, dst, proto, dport }, { ct });
+  const srcIp = base.src != null ? base.src : base.vrf ? vrfSourceIp(net, srcDev, base.vrf, dst) : sourceIpToward(net, srcDev, dst);
+  const fwd = forward(net, srcDev, { src: srcIp, dst, proto, dport }, { ct, vrf: base.vrf });
   if (!fwd.ok) return { ok: false, dir: 'request', reason: fwd.reason, forward: fwd };
   const arrivedDst = fwd.pkt ? fwd.pkt.dst : dst;  // after any DNAT
   const arrivedSrc = fwd.pkt ? fwd.pkt.src : srcIp; // after any SNAT
@@ -1163,7 +1244,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, isL3, sviUp, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

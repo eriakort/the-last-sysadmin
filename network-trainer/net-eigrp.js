@@ -32,7 +32,7 @@ function create(H) {
 
   function enabled(dev, name) {
     const p = dev.ifaces[name], cfg = dev.eigrp;
-    if (!p || p.ip == null || !up(p) || !cfg) return false;
+    if (!p || p.ip == null || !up(p) || !cfg || p.vrf) return false;
     return (cfg.networks || []).some(n => ((p.ip & ~n.wildcard) >>> 0) === ((n.address & ~n.wildcard) >>> 0));
   }
   function passive(dev, name) {
