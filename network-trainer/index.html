@@ -3692,7 +3692,21 @@ function ospfDr(net, devId, iface, expectedDr) {
   const ok = !!(dr && ((expRid != null && dr.rid === expRid) || (expIp && dr.ip === expIp.ip) || info.role === 'DR' && expectedDr === devId));
   return { ok, reason: ok ? `${devId}/${iface} DR is ${expectedDr}` : `${devId}/${iface} DR is ${dr ? (info.role || 'other') : 'none'}, expected ${expectedDr}` };
 }
-module.exports = { cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+function rootGuardEnabled(net, devId, port) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const on = !!p.guardRoot;
+  return { ok: on, reason: on ? `${devId}/${port} has Root Guard` : `${devId}/${port} does not have Root Guard` };
+}
+function portSecurityEnabled(net, devId, port, max) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const ps = p.portSecurity;
+  if (!ps || !ps.enabled) return { ok: false, reason: `${devId}/${port} does not have port-security enabled` };
+  if (max != null && ps.max !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.max}, expected ${max}` };
+  return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
+}
+module.exports = { rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -9404,6 +9418,8 @@ function evalCheck(net, s) {
     case 'bgp_route_absent': return C.bgpRouteAbsent(net, s.dev, s.cidr);
     case 'port_forward':   return C.portForward(net, s.from, s.public, s.dport, s.server, s.proto);
     case 'mac_entry':      return C.macEntry(net, s.dev, s.device, s.vlan, s.port);
+    case 'root_guard':    return C.rootGuardEnabled(net, s.dev, s.port);
+    case 'port_security':  return C.portSecurityEnabled(net, s.dev, s.port, s.max);
     case 'cdp_neighbor':  return C.cdpNeighbor(net, s.dev, s.remote);
     case 'lldp_neighbor':  return C.lldpNeighbor(net, s.dev, s.remote);
     case 'ospf_dr':        return C.ospfDr(net, s.dev, s.iface, s.dr);
@@ -13035,6 +13051,106 @@ const ccnaChapters = [
       ['r1', 'snmp-server community public ro'],
       ['r1', 'end'],
       ['r1', 'show snmp community']
+    ]
+  }
+  ,{
+    id: 'ccna-root-guard',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Protect the root with Root Guard',
+    story: 'An access switch uplink must never become a root port. Enable Root Guard so a rogue switch cannot take over the root role.',
+    objective: 'Enable spanning-tree guard root on the uplink and confirm the intended core remains root.',
+    ticket: { id: 'CCNA-052', from: 'Campus', priority: 'P2', symptom: 'Access switch can be elected root if a rogue device is plugged in.' },
+    diagnose: { q: 'Where should Root Guard be applied?', options: ['On ports that should never become root ports (edge/uplink toward access)', 'On the root bridge itself', 'On every access port'], answer: 0, because: 'Root Guard blocks a port from becoming a root port if it receives a superior BPDU.' },
+    console: 'acc1',
+    hints: ['interface p2', 'spanning-tree guard root', 'show spanning-tree vlan 1'],
+    build: () => ({
+      devices: {
+        core: SW('core', [{ n: 'p1' }]),
+        acc1: SW('acc1', [{ n: 'p1' }, { n: 'p2' }]),
+        h1: H('h1', '10.1.1.10', 24, '10.1.1.1')
+      },
+      links: [
+        L('core', 'p1', 'acc1', 'p1'),
+        L('h1', 'eth0', 'acc1', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'root_guard', dev: 'acc1', port: 'p2' },
+      { type: 'stp_root', dev: 'core', vlan: 1, root: 'core' }
+    ],
+    solution: [
+      ['core', 'enable'], ['core', 'configure terminal'],
+      ['core', 'spanning-tree vlan 1 priority 4096'], ['core', 'end'],
+      ['acc1', 'enable'], ['acc1', 'configure terminal'],
+      ['acc1', 'interface p2'], ['acc1', 'spanning-tree guard root'], ['acc1', 'end'],
+      ['acc1', 'show spanning-tree vlan 1']
+    ]
+  },
+  {
+    id: 'ccna-ospf-passive-interface',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Stop unwanted OSPF adjacencies with passive-interface',
+    story: 'OSPF is forming an adjacency on a user LAN. Make the interface passive so hosts cannot form adjacencies while the network is still advertised.',
+    objective: 'Configure passive-interface on the LAN and verify the adjacency disappears but the route remains.',
+    ticket: { id: 'CCNA-053', from: 'Routing', priority: 'P2', symptom: 'OSPF adjacency is forming on a user-facing interface.' },
+    diagnose: { q: 'What does passive-interface do in OSPF?', options: ['Stops sending hellos (no adjacency) but still advertises the network', 'Removes the network from OSPF', 'Blocks all traffic on the interface'], answer: 0, because: 'Passive interfaces do not send or receive hellos, so no adjacency forms, but the connected network is still advertised if it is in a network statement or ip ospf.' },
+    console: 'r1',
+    hints: ['router ospf 1', 'passive-interface eth1', 'show ip ospf interface eth1'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: iface('10.0.12.1', 30), eth1: iface('10.1.1.1', 24) }),
+        r2: R('r2', 'router', { eth0: iface('10.0.12.2', 30) }),
+        h1: H('h1', '10.1.1.10', 24, '10.1.1.1')
+      },
+      links: [
+        L('r1', 'eth0', 'r2', 'eth0'),
+        L('r1', 'eth1', 'h1', 'eth0')
+      ]
+    }),
+    success: [
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'interface eth0'], ['r1', 'ip ospf 1 area 0'], ['r1', 'exit'],
+      ['r1', 'interface eth1'], ['r1', 'ip ospf 1 area 0'], ['r1', 'exit'],
+      ['r1', 'router ospf 1'], ['r1', 'passive-interface eth1'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'interface eth0'], ['r2', 'ip ospf 1 area 0'], ['r2', 'end']
+    ]
+  },
+  {
+    id: 'ccna-ipv6-basic-addressing',
+    chapter: C1,
+    track: T,
+    domain: D1,
+    title: 'Configure basic IPv6 addressing',
+    story: 'Two routers need IPv6 connectivity on a point-to-point link. Assign addresses and verify reachability.',
+    objective: 'Configure IPv6 addresses on both ends and confirm they can reach each other.',
+    ticket: { id: 'CCNA-054', from: 'IPv6 lab', priority: 'P3', symptom: 'No IPv6 connectivity between the two routers.' },
+    diagnose: { q: 'What is required for two routers to ping each other over IPv6 on a shared link?', options: ['IPv6 addresses in the same subnet and the interfaces up', 'Only link-local addresses', 'An IPv4 address'], answer: 0, because: 'Global unicast (or unique-local) addresses in the same prefix allow direct IPv6 communication.' },
+    console: 'r1',
+    hints: ['ipv6 address 2001:db8:1::1/64', 'ping 2001:db8:1::2'],
+    build: () => ({
+      devices: {
+        r1: R('r1', 'router', { eth0: {} }),
+        r2: R('r2', 'router', { eth0: {} })
+      },
+      links: [L('r1', 'eth0', 'r2', 'eth0')]
+    }),
+    success: [
+      { type: 'reachable6', a: 'r1', b: 'r2' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'interface eth0'], ['r1', 'ipv6 address 2001:db8:1::1/64'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'interface eth0'], ['r2', 'ipv6 address 2001:db8:1::2/64'], ['r2', 'end'],
+      ['r1', 'ping 2001:db8:1::2']
     ]
   }
 ];
