@@ -51,9 +51,13 @@ const targets = [
     // polling), AAA, vty and console lines, RSA keys, SNMP agent, type 7
     // password encryption, debug, the Linux ssh/telnet/snmp clients and two
     // missions.
+    // CCNP batch 9 (+3.6 KiB gzip, +2.8 KiB Brotli) adds GRE/DMVPN overlays
+    // (NHRP registration, multicast maps, phases 1-3, routing over tunnels),
+    // OSPF point-to-multipoint, EIGRP split-horizon/next-hop-self control,
+    // show dmvpn / show ip nhrp, and two DMVPN missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 307 * 1024 + 256,
-    brotliBudget: 243 * 1024
+    gzipBudget: 311 * 1024 + 256,
+    brotliBudget: 246 * 1024
   }
 ];
 

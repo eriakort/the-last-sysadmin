@@ -99,10 +99,10 @@ function trackState(net, devId, id, wantUp) {
   const ok = exists && up === !!wantUp;
   return { ok, reason: !exists ? `${devId} has no track object ${id}` : `${devId} track ${id} is ${up ? 'Up' : 'Down'}` };
 }
-function reachableVia(net, aId, bId, viaId) {
+function reachableVia(net, aId, bId, viaId, avoidId) {
   const target = primaryIp(net.devices[bId]), r = M.ping(net, aId, target);
   const path = (r.forward && r.forward.path) || [];
-  const ok = r.ok && path.includes(viaId);
+  const ok = r.ok && (!viaId || path.includes(viaId)) && (!avoidId || !path.includes(avoidId));
   return { ok, reason: !r.ok ? `${aId} cannot reach ${bId}: ${r.reason}` : `${aId} -> ${bId} path: ${path.join(' -> ')}${ok ? '' : ' (expected through ' + viaId + ')'}` };
 }
 function loginCheck(net, fromId, target, proto, user, expect) {

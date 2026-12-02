@@ -334,10 +334,24 @@ function interfaceConfig(c) {
     syncNat(dev); return ok('');
   }
 
+  if (a[0] === 'ip' && a[1] === 'nhrp') return nhrpInterface(c, p, neg, a);
+  if (a[0] === 'ip' && (a[1] === 'split-horizon' || a[1] === 'next-hop-self') && a[2] === 'eigrp') {
+    if (num(a[3], 1, 65535) == null) return err('% Use ' + (neg ? 'no ' : '') + 'ip ' + a[1] + ' eigrp <as>');
+    const key = a[1] === 'split-horizon' ? 'eigrpNoSplitHorizon' : 'eigrpNoNextHopSelf';
+    if (neg) { p[key] = true; p[key + 'Asn'] = Number(a[3]); } else { delete p[key]; delete p[key + 'Asn']; } return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'tcp' && a[2] === 'adjust-mss') { if (neg) { delete p.adjustMss; return ok(''); } const n = num(a[3], 500, 1460); if (n == null) return err('% Use ip tcp adjust-mss <500-1460>'); p.adjustMss = n; return ok(''); }
   // tunnel source / destination / mode (Tunnel interfaces only)
   if (a[0] === 'tunnel') {
     if (p.kind !== 'tunnel') return err('% Tunnel commands are only valid on a Tunnel interface');
-    if (a[1] === 'mode') return a.slice(2).join(' ') === 'gre ip' ? ok('') : err('% This simulator supports tunnel mode gre ip');
+    if (a[1] === 'mode') {
+      const m = a.slice(2).join(' ');
+      if (neg || m === 'gre ip') { delete p.tunnelMode; return ok(''); }
+      if (m === 'gre multipoint') { p.tunnelMode = 'mgre'; delete p.tunnelDest; return ok(''); }
+      return err('% This simulator supports tunnel mode gre ip and gre multipoint');
+    }
+    if (a[1] === 'key') { if (neg) { delete p.tunnelKey; return ok(''); } const k = num(a[2], 0, 4294967295); if (k == null) return err('% Use tunnel key <0-4294967295>'); p.tunnelKey = k; return ok(''); }
+    if (a[1] === 'destination' && p.tunnelMode === 'mgre' && !neg) return err('% Tunnel destination is not used in multipoint mode; NHRP maps the peers');
     if (a[1] === 'source' && a.length === 3) {
       if (neg) { delete p.tunnelSrc; delete p.tunnelSrcIf; return ok(''); }
       const addr = v4(a[2]);
@@ -590,6 +604,7 @@ function pkiTrustpoint(c) {
 function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
+  if (routingCapable(dev)) { const r = showDmvpn(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
@@ -663,7 +678,7 @@ function ospfInterface(c, p, neg, a) {
     case 'dead-interval': return setNum('ospfDead', 1, 65535, 'ip ospf dead-interval <1-65535>');
     case 'network':
       if (neg) { delete p.ospfNetwork; return ok(''); }
-      if (a.length !== 4 || !['point-to-point', 'broadcast'].includes(a[3])) return err('% Use ip ospf network point-to-point | broadcast');
+      if (a.length !== 4 || !['point-to-point', 'broadcast', 'point-to-multipoint'].includes(a[3])) return err('% Use ip ospf network point-to-point | point-to-multipoint | broadcast');
       p.ospfNetwork = a[3]; return ok('');
     case 'authentication':
       if (neg) { delete p.ospfAuth; return ok(''); }
@@ -811,7 +826,7 @@ function runConfigOspf(dev) {
 }
 
 /* ---------- routing table and OSPF verification ---------- */
-const NET_TYPE_LABEL = { broadcast: 'BROADCAST', 'point-to-point': 'POINT_TO_POINT', loopback: 'LOOPBACK', 'non-broadcast': 'NON_BROADCAST' };
+const NET_TYPE_LABEL = { broadcast: 'BROADCAST', 'point-to-point': 'POINT_TO_POINT', 'point-to-multipoint': 'POINT_TO_MULTIPOINT', loopback: 'LOOPBACK', 'non-broadcast': 'NON_BROADCAST' };
 const hms = sec => [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(x => String(x).padStart(2, '0')).join(':');
 const areaName = a => a === '0' ? 'BACKBONE(0)' : a;
 function routeTable(net, devId, dev, filter) {
@@ -956,6 +971,54 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     return ok(out.join('\n'));
   }
   return undefined;
+}
+
+/* ---------- DMVPN: NHRP ---------- */
+function nhrpInterface(c, p, neg, a) {
+  if (p.kind !== 'tunnel') return err('% NHRP commands are only valid on a Tunnel interface');
+  const raw = rawWords(c, neg), n = p.nhrp = p.nhrp || {};
+  const done = r => { if (!Object.keys(n).length) delete p.nhrp; return r; };
+  switch (a[2]) {
+    case 'network-id': { if (neg) { delete n.networkId; return done(ok('')); } const id = num(a[3], 1, 4294967295); if (id == null) return done(err('% Use ip nhrp network-id <1-4294967295>')); n.networkId = id; return done(ok('')); }
+    case 'nhs': {
+      const ip = v4(a[3]); if (ip == null) return done(err('% Use ip nhrp nhs <hub-tunnel-ip> [nbma <hub-nbma-ip>]'));
+      n.nhs = (n.nhs || []).filter(x => x !== ip);
+      if (!neg) {
+        n.nhs.push(ip);
+        if (a[4] === 'nbma') { const nb = v4(a[5]); if (nb == null) return done(err('% Invalid NBMA address')); n.maps = (n.maps || []).filter(m => m.tunnelIp !== ip).concat([{ tunnelIp: ip, nbma: nb }]); n.mcast = [...new Set([...(n.mcast || []), nb])]; }
+      }
+      if (!n.nhs.length) delete n.nhs; return done(ok(''));
+    }
+    case 'map': {
+      if (a[3] === 'multicast') {
+        const v = a[4] === 'dynamic' ? 'dynamic' : v4(a[4]); if (v == null) return done(err('% Use ip nhrp map multicast <nbma-ip> | dynamic'));
+        n.mcast = (n.mcast || []).filter(x => x !== v); if (!neg) n.mcast.push(v); if (!n.mcast.length) delete n.mcast; return done(ok(''));
+      }
+      const tip = v4(a[3]), nb = v4(a[4]); if (tip == null || nb == null || a.length !== 5) return done(err('% Use ip nhrp map <tunnel-ip> <nbma-ip>'));
+      n.maps = (n.maps || []).filter(m => m.tunnelIp !== tip); if (!neg) n.maps.push({ tunnelIp: tip, nbma: nb }); if (!n.maps.length) delete n.maps; return done(ok(''));
+    }
+    case 'authentication': { if (neg) { delete n.auth; return done(ok('')); } if (!raw[3]) return done(err('% Use ip nhrp authentication <string>')); n.auth = raw[3].slice(0, 8); return done(ok(raw[3].length > 8 ? '% NHRP authentication string truncated to 8 characters' : '')); }
+    case 'redirect': case 'shortcut': { if (a.length !== 3) return done(err('% Use ip nhrp ' + a[2])); if (neg) delete n[a[2]]; else n[a[2]] = true; return done(ok('')); }
+    case 'holdtime': { if (neg) { delete n.holdtime; return done(ok('')); } const h = num(a[3], 1, 65535); if (h == null) return done(err('% Use ip nhrp holdtime <seconds>')); n.holdtime = h; return done(ok('')); }
+  }
+  return done(err('% Use ip nhrp network-id | nhs | map | map multicast | authentication | redirect | shortcut | holdtime'));
+}
+function showDmvpn(net, devId, dev, q) {
+  const tunnels = Object.entries(dev.ifaces).filter(([, p]) => p.kind === 'tunnel' && p.nhrp && p.nhrp.networkId != null);
+  if (q === 'dmvpn' || q === 'dmvpn detail') {
+    return ok('Legend: Attrb --> S - Static, D - Dynamic, I - Incomplete\n        # Ent --> Number of NHRP entries with same NBMA peer\n==========================================================================\n' + tunnels.map(([n, p]) => {
+      const rows = M.nhrpTable(net, devId, n), hub = rows.some(r => r.role === 'spoke');
+      return '\nInterface: ' + n + ', IPv4 NHRP Details\nType:' + (hub ? 'Hub' : 'Spoke') + ', NHRP Peers:' + rows.length + ',\n\n # Ent  Peer NBMA Addr Peer Tunnel Add State  Attrb\n ----- --------------- --------------- ----- -----\n' +
+        rows.map(r => '     1 ' + M.ipStr(r.nbma).padEnd(16) + M.ipStr(r.tunnelIp).padEnd(16) + 'UP    ' + (r.type === 'static' ? 'S' : 'D')).join('\n') +
+        ((p.nhrp.nhs || []).filter(h => !rows.some(r => r.tunnelIp === h)).map(h => '\n     1 ' + M.ipStr(((p.nhrp.maps || []).find(m => m.tunnelIp === h) || {}).nbma || 0).padEnd(16) + M.ipStr(h).padEnd(16) + 'NHRP  I').join(''));
+    }).join('\n'));
+  }
+  if (q === 'ip nhrp' || q === 'ip nhrp brief') return ok(tunnels.flatMap(([n]) => M.nhrpTable(net, devId, n).map(r => M.ipStr(r.tunnelIp) + '/32 via ' + M.ipStr(r.tunnelIp) + '\n   ' + n + '\n   Type: ' + r.type + ', Flags: ' + (r.role === 'spoke' ? 'registered' : r.role === 'hub' ? 'nhs' : 'router used') + '\n   NBMA address: ' + M.ipStr(r.nbma))).join('\n'));
+  if (q === 'ip nhrp nhs') return ok('Legend: E=Expecting replies, R=Responding, W=Waiting\n' + tunnels.filter(([, p]) => p.nhrp.nhs).map(([n, p]) => n + ':\n' + p.nhrp.nhs.map(h => {
+    const up = M.nhrpTable(net, devId, n).some(r => r.tunnelIp === h && r.role === 'hub');
+    return M.ipStr(h).padEnd(17) + (up ? 'RE' : 'E ') + '  NBMA Address: ' + M.ipStr(((p.nhrp.maps || []).find(m => m.tunnelIp === h) || {}).nbma || 0);
+  }).join('\n')).join('\n'));
+  return null;
 }
 
 /* ---------- device access: SSH, AAA, lines, SNMP, debug ---------- */
@@ -1998,10 +2061,24 @@ function runConfigInterface(dev, name, p) {
   if (p.kind === 'tunnel') {
     if (p.tunnelSrcIf) out.push(' tunnel source ' + p.tunnelSrcIf); else if (p.tunnelSrc != null) out.push(' tunnel source ' + M.ipStr(p.tunnelSrc));
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
+    if (p.tunnelMode === 'mgre') out.push(' tunnel mode gre multipoint');
+    if (p.tunnelKey != null) out.push(' tunnel key ' + p.tunnelKey);
+    const n = p.nhrp || {};
+    if (n.auth) out.push(' ip nhrp authentication ' + n.auth);
+    for (const m of n.maps || []) out.push(' ip nhrp map ' + M.ipStr(m.tunnelIp) + ' ' + M.ipStr(m.nbma));
+    for (const m of n.mcast || []) out.push(' ip nhrp map multicast ' + (m === 'dynamic' ? 'dynamic' : M.ipStr(m)));
+    if (n.networkId != null) out.push(' ip nhrp network-id ' + n.networkId);
+    if (n.holdtime) out.push(' ip nhrp holdtime ' + n.holdtime);
+    for (const h of n.nhs || []) out.push(' ip nhrp nhs ' + M.ipStr(h));
+    if (n.redirect) out.push(' ip nhrp redirect');
+    if (n.shortcut) out.push(' ip nhrp shortcut');
   }
   if (p.ip6 != null) out.push(' ipv6 address ' + p.ip6 + '/' + p.mask6);
   out.push(...runConfigIpv6Interface(p));
   if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
+  if (p.adjustMss != null) out.push(' ip tcp adjust-mss ' + p.adjustMss);
+  if (p.eigrpNoSplitHorizon) out.push(' no ip split-horizon eigrp ' + p.eigrpNoSplitHorizonAsn);
+  if (p.eigrpNoNextHopSelf) out.push(' no ip next-hop-self eigrp ' + p.eigrpNoNextHopSelfAsn);
   if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
   for (const sm of p.eigrpSummaries || []) out.push(' ip summary-address eigrp ' + sm.asn + ' ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
   if (p.eigrpHello != null) out.push(' ip hello-interval eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHello);

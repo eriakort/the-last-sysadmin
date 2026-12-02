@@ -2691,6 +2691,127 @@
           ['r1', 'snmp-server community N0c-R0 RO 30'], ['r1', 'snmp-server location DC1 rack 4'], ['r1', 'end'],
           ['nms', 'snmpget -v 2c -c N0c-R0 10.99.0.1 sysName.0']
         ]
+      },
+      {
+        id: 'ccnp-ent-dmvpn-phase1',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '2.0 VPN Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Bring up EIGRP over a DMVPN hub',
+        story: 'New DMVPN: two branch spokes registered with the hub over the Internet, but EIGRP never formed over the tunnel. Once it does, branch 1 still has no route to branch 2.',
+        objective: 'On the hub Tunnel0, let NHRP send multicast to registered spokes (ip nhrp map multicast dynamic) so EIGRP 100 forms with both spokes, and disable EIGRP split horizon so each spoke learns the other spoke\'s LAN. h1 must reach h2.',
+        ticket: {
+          id: 'CCNP-ENT-043',
+          from: 'WAN Engineering',
+          priority: 'P2',
+          symptom: 'show dmvpn on the hub lists both spokes as UP, but show ip eigrp neighbors is empty.'
+        },
+        diagnose: {
+          q: 'Why do spokes register with NHRP but form no EIGRP neighbors?',
+          options: [
+            'EIGRP hellos are multicast; the hub needs ip nhrp map multicast dynamic to replicate them to registered spokes',
+            'NHRP registration requires EIGRP to run first',
+            'EIGRP does not run over GRE tunnels'
+          ],
+          answer: 0,
+          because: 'NHRP registration is unicast; routing protocol hellos are multicast and need a multicast mapping across the NBMA network.'
+        },
+        console: 'hub',
+        hints: [
+          '`show dmvpn` and `show ip eigrp neighbors` on the hub.',
+          'On the hub: `interface tunnel 0`, `ip nhrp map multicast dynamic`.',
+          'Then `no ip split-horizon eigrp 100` on the same tunnel, because routes from one spoke must go back out the interface they arrived on.'
+        ],
+        build: () => {
+          const ifc = (a, p, extra = {}) => iface(a, p, extra);
+          const tun = (a, src, srcIf, extra) => ({ kind: 'tunnel', up: true, ios: true, ip: ip(a), mask: 24, tunnelSrc: ip(src), tunnelSrcIf: srcIf, tunnelKey: 100, ...extra });
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }, { address: ip('172.16.0.0'), wildcard: ip('0.0.0.255') }] };
+          return {
+            devices: {
+              hq: H('hq', '10.0.0.10', 24, '10.0.0.1'), h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), h2: H('h2', '10.2.0.10', 24, '10.2.0.1'),
+              inet: R('inet', 'router', { eth0: ifc('203.0.113.2', 30), eth1: ifc('198.51.100.2', 30), eth2: ifc('192.0.2.2', 30) }),
+              hub: { ...R('hub', 'router', { eth0: ifc('203.0.113.1', 30), eth1: ifc('10.0.0.1', 24),
+                Tunnel0: tun('172.16.0.1', '203.0.113.1', 'eth0', { tunnelMode: 'mgre', nhrp: { networkId: 1 } }) }, [{ dest: 0, mask: 0, via: ip('203.0.113.2') }]), eigrp: { ...eigrp } },
+              s1: { ...R('s1', 'router', { eth0: ifc('198.51.100.1', 30), eth1: ifc('10.1.0.1', 24),
+                Tunnel0: tun('172.16.0.2', '198.51.100.1', 'eth0', { tunnelDest: ip('203.0.113.1'), nhrp: { networkId: 1, nhs: [ip('172.16.0.1')] } }) }, [{ dest: 0, mask: 0, via: ip('198.51.100.2') }]), eigrp: { ...eigrp } },
+              s2: { ...R('s2', 'router', { eth0: ifc('192.0.2.1', 30), eth1: ifc('10.2.0.1', 24),
+                Tunnel0: tun('172.16.0.3', '192.0.2.1', 'eth0', { tunnelDest: ip('203.0.113.1'), nhrp: { networkId: 1, nhs: [ip('172.16.0.1')] } }) }, [{ dest: 0, mask: 0, via: ip('192.0.2.2') }]), eigrp: { ...eigrp } }
+            },
+            links: [L('hub', 'eth0', 'inet', 'eth0'), L('s1', 'eth0', 'inet', 'eth1'), L('s2', 'eth0', 'inet', 'eth2'), L('hq', 'eth0', 'hub', 'eth1'), L('h1', 'eth0', 's1', 'eth1'), L('h2', 'eth0', 's2', 'eth1')]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'hub', peer: 's1' },
+          { type: 'eigrp_neighbor', dev: 'hub', peer: 's2' },
+          { type: 'route_selected', dev: 's1', cidr: '10.2.0.0/24', proto: 'eigrp' },
+          { type: 'reachable', a: 'h1', b: 'h2' }
+        ],
+        solution: [
+          ['hub', 'enable'], ['hub', 'configure terminal'], ['hub', 'interface tunnel 0'], ['hub', 'ip nhrp map multicast dynamic'], ['hub', 'no ip split-horizon eigrp 100'], ['hub', 'end'],
+          ['h1', 'ping h2']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-dmvpn-phase3',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '2.0 VPN Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Move a DMVPN to phase 3 so spokes talk directly',
+        story: 'Voice quality complaint: calls between branch 1 and branch 2 cross the hub and pick up extra delay. The spokes already run mGRE, and the hub must keep advertising itself as the next hop so it can send spokes a summary later.',
+        objective: 'Enable DMVPN phase 3: NHRP redirect on the hub tunnel and NHRP shortcut on both spoke tunnels, so traffic from h1 to h2 goes spoke to spoke without crossing the hub.',
+        ticket: {
+          id: 'CCNP-ENT-044',
+          from: 'Collaboration Team',
+          priority: 'P3',
+          symptom: 'traceroute from h1 to h2 shows the hub tunnel address as a hop.'
+        },
+        diagnose: {
+          q: 'How does phase 3 differ from phase 2?',
+          options: [
+            'The hub keeps itself as next hop (summaries allowed); NHRP redirect and shortcut then install a direct spoke-to-spoke path',
+            'Phase 3 removes NHRP and uses static GRE tunnels',
+            'Phase 3 requires the hub to disable next-hop-self'
+          ],
+          answer: 0,
+          because: 'In phase 2 spokes need the other spoke as next hop (no next-hop-self, no summaries); phase 3 resolves the shortcut with NHRP redirects instead.'
+        },
+        console: 'hub',
+        hints: [
+          'Check the path with `show ip route eigrp` on s1: the next hop is the hub 172.16.0.1.',
+          'On the hub: `interface tunnel 0`, `ip nhrp redirect`.',
+          'On s1 and s2: `interface tunnel 0`, `ip nhrp shortcut`.'
+        ],
+        build: () => {
+          const ifc = (a, p) => iface(a, p);
+          const tun = (a, src, extra) => ({ kind: 'tunnel', up: true, ios: true, ip: ip(a), mask: 24, tunnelSrc: ip(src), tunnelSrcIf: 'eth0', tunnelKey: 100, tunnelMode: 'mgre', ...extra });
+          const spokeNhrp = { networkId: 1, nhs: [ip('172.16.0.1')], maps: [{ tunnelIp: ip('172.16.0.1'), nbma: ip('203.0.113.1') }], mcast: [ip('203.0.113.1')] };
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }, { address: ip('172.16.0.0'), wildcard: ip('0.0.0.255') }] };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), h2: H('h2', '10.2.0.10', 24, '10.2.0.1'),
+              inet: R('inet', 'router', { eth0: ifc('203.0.113.2', 30), eth1: ifc('198.51.100.2', 30), eth2: ifc('192.0.2.2', 30) }),
+              hub: { ...R('hub', 'router', { eth0: ifc('203.0.113.1', 30), Tunnel0: tun('172.16.0.1', '203.0.113.1', { nhrp: { networkId: 1, mcast: ['dynamic'] }, eigrpNoSplitHorizon: true, eigrpNoSplitHorizonAsn: 100 }) }, [{ dest: 0, mask: 0, via: ip('203.0.113.2') }]), eigrp: { ...eigrp } },
+              s1: { ...R('s1', 'router', { eth0: ifc('198.51.100.1', 30), eth1: ifc('10.1.0.1', 24), Tunnel0: tun('172.16.0.2', '198.51.100.1', { nhrp: JSON.parse(JSON.stringify(spokeNhrp)) }) }, [{ dest: 0, mask: 0, via: ip('198.51.100.2') }]), eigrp: { ...eigrp } },
+              s2: { ...R('s2', 'router', { eth0: ifc('192.0.2.1', 30), eth1: ifc('10.2.0.1', 24), Tunnel0: tun('172.16.0.3', '192.0.2.1', { nhrp: JSON.parse(JSON.stringify(spokeNhrp)) }) }, [{ dest: 0, mask: 0, via: ip('192.0.2.2') }]), eigrp: { ...eigrp } }
+            },
+            links: [L('hub', 'eth0', 'inet', 'eth0'), L('s1', 'eth0', 'inet', 'eth1'), L('s2', 'eth0', 'inet', 'eth2'), L('h1', 'eth0', 's1', 'eth1'), L('h2', 'eth0', 's2', 'eth1')]
+          };
+        },
+        success: [
+          { type: 'reachable_via', a: 'h1', b: 'h2', via: 's2', avoid: 'hub' },
+          { type: 'route_selected', dev: 's1', cidr: '10.2.0.0/24', via: '172.16.0.1' }
+        ],
+        solution: [
+          ['hub', 'enable'], ['hub', 'configure terminal'], ['hub', 'interface tunnel 0'], ['hub', 'ip nhrp redirect'], ['hub', 'end'],
+          ['s1', 'enable'], ['s1', 'configure terminal'], ['s1', 'interface tunnel 0'], ['s1', 'ip nhrp shortcut'], ['s1', 'end'],
+          ['s2', 'enable'], ['s2', 'configure terminal'], ['s2', 'interface tunnel 0'], ['s2', 'ip nhrp shortcut'], ['s2', 'end'],
+          ['h1', 'ping h2']
+        ]
       }
     ];
 
