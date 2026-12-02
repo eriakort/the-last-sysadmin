@@ -1218,6 +1218,12 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode !== 'router-bgp' && isLinuxDialect(words))
     return err('% Invalid input — ' + (dev.hostname || dev.id) + ' runs ' + (brandFamily === 'linux' ? 'Cisco IOS' : brandProfile(dev).label) + '. Use IOS commands (e.g. "show ip interface brief", "configure terminal" then "interface <port>"). Type "?" for the command set.');
   const ctx = { cli, dev, words, raw, lower, h: { iface: ciscoIface, ospfAreaId, applyOspfNetworks } };
+  // IOS answers ? and help in every mode without leaving it; show ? lists the show commands.
+  if (lower === '?' || lower === 'help') return ok(buildHelp(dev));
+  if (lower === 'show ?') {
+    const rows = []; for (const sec of HELP_SECTIONS) for (const [c, d, kinds] of sec.items) if (kinds.includes(helpKind(dev))) for (const part of c.split(' / ')) if (/^show /.test(part)) rows.push('  ' + part.slice(5).padEnd(34) + d);
+    return ok([...new Set(rows)].join('\n'));
+  }
   if (lower === 'enable' || lower === 'en') {
     if (cli.iosMode === 'user') { cli.iosMode = 'privileged'; return ok(''); }
     return ok('% Already in privileged EXEC mode');
@@ -2433,4 +2439,4 @@ function completions(cli, line) {
   return [...cand].filter(c => c.toLowerCase().startsWith(partial)).sort();
 }
 
-module.exports = { makeCLI, resolve, primaryIp, BRANDS, brandsForKind, completions };
+module.exports = { makeCLI, resolve, primaryIp, BRANDS, brandsForKind, completions, deviceDialect };

@@ -74,7 +74,7 @@ const ccnaChapters = [
     ticket: { id: 'CCNA-003', from: 'Lab', priority: 'P1', symptom: 'Remote subnet unreachable — no route on the gateway.' },
     diagnose: { q: 'What does a router need to forward traffic to a non-connected network?', options: ['A route (static or dynamic) with a valid next hop', 'Only an interface IP', 'A default gateway on the remote host'], answer: 0, because: 'Forwarding decision uses the routing table.' },
     console: 'r1',
-    hints: ['Next hop on the P2P link is 10.1.1.2', 'Command form: `ip route add 10.0.50.0/24 via 10.1.1.2`'],
+    hints: ['Next hop on the P2P link is 10.1.1.2', 'Command form (configure terminal): `ip route 10.0.50.0 255.255.255.0 10.1.1.2`'],
     build: () => ({
       devices: {
         h1: H('h1', '10.0.10.10', 24, '10.0.10.1'),

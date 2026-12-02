@@ -194,5 +194,15 @@ test('an ISAKMP key re-keys a tunnel the scenario built with a wrong key', () =>
   eq(net.devices.r1.ifaces.Tunnel0.key, undefined, 'removing the key clears what IOS installed');
 });
 
+test('IOS answers ? and help in every mode, and show ? lists only this device type\'s show commands', () => {
+  const c = makeCLI(campus(), 'r1'); c.run('enable'); c.run('configure terminal'); c.run('interface eth0');
+  for (const q of ['?', 'help']) { const r = c.run(q); eq(r.code, 0, q + ' in interface mode'); has(r.out, 'Cisco IOS', q + ' prints the IOS reference'); }
+  eq(c.iosMode, 'interface', '? keeps the mode');
+  const routerShow = c.run('show ?').out;
+  has(routerShow, 'ip route', 'router show ? lists routing'); eq(/vlan brief/.test(routerShow), false, 'router show ? has no switching');
+  c.on('sw1'); const swShow = c.run('show ?').out;
+  has(swShow, 'vlan brief', 'switch show ? lists VLANs'); eq(/ip route/.test(swShow), false, 'switch show ? has no routing');
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);
