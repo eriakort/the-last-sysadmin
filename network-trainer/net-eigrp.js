@@ -168,10 +168,13 @@ function create(H) {
             offered.set(keyOf(r), Object.assign({}, r, { kind }));
           };
           for (const r of own.get(N).values()) offer(r, r.kind);
+          const nPort = ndev.ifaces[nIf];
           for (const r of best.get(N).values()) {
             if (own.get(N).has(keyOf(r))) continue;
-            if (r.via.some(v => v.iface === nIf && v.successor)) continue;      // split horizon
-            offer(r, 'learned');
+            const back = r.via.find(v => v.iface === nIf && v.successor);
+            if (back && !nPort.eigrpNoSplitHorizon) continue;                 // split horizon
+            // no ip next-hop-self eigrp: pass the original next hop on the same segment
+            offer(Object.assign({}, r, { nh: back && nPort.eigrpNoNextHopSelf ? back.ip : null }), 'learned');
           }
           // Interface summaries on the advertising interface.
           for (const s of (ndev.ifaces[nIf].eigrpSummaries || []).filter(x => x.asn === ncfg.asn)) {
@@ -188,7 +191,8 @@ function create(H) {
             const bw = Math.min(r.bw, bandwidth(n.via, rIf)), delay = r.delay + delayUs(n.via, rIf);
             const k = keyOf(r), t = nextTopo.get(R);
             if (!t.has(k)) t.set(k, { dest: r.dest, mask: r.mask, ext: r.ext, paths: [] });
-            t.get(k).paths.push({ nbr: N, ip: n.ip, iface: n.via, bw, delay, metric: metric(rdev, bw, delay), rd: metric(ndev, r.bw, r.delay) });
+            if (r.nh === rdev.ifaces[n.via].ip) continue;
+            t.get(k).paths.push({ nbr: N, ip: r.nh || n.ip, iface: n.via, bw, delay, metric: metric(rdev, bw, delay), rd: metric(ndev, r.bw, r.delay) });
           }
         }
       }

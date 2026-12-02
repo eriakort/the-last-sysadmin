@@ -75,8 +75,8 @@ function create(H) {
     return 'broadcast';
   }
   const multiAccess = t => t === 'broadcast' || t === 'non-broadcast';
-  const hello = p => p.ospfHello || 10;
-  const dead = p => p.ospfDead || 4 * hello(p);
+  const helloOf = (dev, name) => { const p = dev.ifaces[name]; return p.ospfHello || (['point-to-multipoint', 'non-broadcast'].includes(netType(dev, name)) ? 30 : 10); };
+  const deadOf = (dev, name) => dev.ifaces[name].ospfDead || 4 * helloOf(dev, name);
   const priority = p => p.ospfPriority == null ? 1 : p.ospfPriority;
   const mtu = p => p.mtu || 1500;
   const areaCfg = (dev, area) => (dev.ospf && dev.ospf.areas && dev.ospf.areas[area]) || {};
@@ -113,7 +113,7 @@ function create(H) {
     const bothP2p = netType(a, ai) === 'point-to-point' && netType(b, bi) === 'point-to-point';
     if (!sameNet(pa.ip, pb.ip, Math.min(pa.mask, pb.mask))) return 'different subnets';
     if (pa.mask !== pb.mask && !bothP2p) return 'subnet mask mismatch';
-    if (hello(pa) !== hello(pb) || dead(pa) !== dead(pb)) return 'hello/dead timer mismatch';
+    if (helloOf(a, ai) !== helloOf(b, bi) || deadOf(a, ai) !== deadOf(b, bi)) return 'hello/dead timer mismatch';
     if (areaType(a, aa) !== areaType(b, ab)) return 'stub area flag mismatch';
     if (routerId(a) === routerId(b)) return 'duplicate router ID';
     return null;
@@ -147,7 +147,7 @@ function create(H) {
         .sort((x, y) => y.pri - x.pri || y.rid - x.rid);
       res.dr = cands[0] || null; res.bdr = cands[1] || null;
       res.role = same(res.dr, me) ? 'DR' : same(res.bdr, me) ? 'BDR' : 'DROTHER';
-    } else res.role = 'P2P';
+    } else res.role = type === 'point-to-multipoint' ? 'P2MP' : 'P2P';
     for (const n of seen) {
       const lower = mtu(p) === n.mtu ? null : mtu(p) < n.mtu ? 'me' : 'peer';
       const mtuBlocked = lower === 'me' ? !p.ospfMtuIgnore : lower === 'peer' ? !n.mtuIgnore : false;
@@ -161,8 +161,11 @@ function create(H) {
       const typeOk = multiAccess(type) === multiAccess(n.type);
       res.neighbors.push({ id: n.id, iface: n.iface, ip: n.ip, via: name, area: res.area, rid: n.rid, pri: n.pri,
         role: peerRole, state, display: state + '/' + (peerRole === '-' ? '  -' : peerRole), full, linkOk: full && typeOk,
-        typeMismatch: !typeOk, mtuBlocked, dead: dead(p) });
+        typeMismatch: !typeOk, mtuBlocked, dead: deadOf(dev, name) });
     }
+    // A point-to-point network with more than one neighbor (OSPF on an mGRE
+    // tunnel left at its default type) cannot keep its adjacencies.
+    if (type === 'point-to-point' && res.neighbors.length > 1) for (const n of res.neighbors) { n.linkOk = false; n.p2pOverloaded = true; }
     return res;
   }
 
@@ -173,7 +176,7 @@ function create(H) {
       for (const name of Object.keys(dev.ifaces || {})) {
         if (!active(dev, name) || areaOf(dev, name) !== area) continue;
         const seg = segment(net, id, name, memo), c = cost(dev, name);
-        if (seg.type === 'point-to-point') {
+        if (seg.type === 'point-to-point' || seg.type === 'point-to-multipoint') {
           for (const n of seg.neighbors) if (n.linkOk) out.push({ to: 'r:' + n.id, cost: c, hop: { ip: n.ip, via: name } });
         } else if (multiAccess(seg.type) && seg.dr) {
           const attached = seg.role === 'DR' ? seg.neighbors.some(n => n.linkOk) : seg.neighbors.some(n => n.linkOk && n.role === 'DR');
@@ -449,7 +452,7 @@ function create(H) {
     const memo = newMemo(), seg = segment(net, devId, name, memo), area = areaOf(dev, name);
     const ridOf = x => x ? routerId(net.devices[x.id]) : null;
     return { name, area, ip: p.ip, mask: p.mask, up: up(p) && p.ip != null, type: seg.type, cost: cost(dev, name), role: seg.role,
-      priority: priority(p), hello: hello(p), dead: dead(p), passive: seg.passive, auth: authOf(dev, name, area).type,
+      priority: priority(p), hello: helloOf(dev, name), dead: deadOf(dev, name), passive: seg.passive, auth: authOf(dev, name, area).type,
       dr: seg.dr ? { rid: ridOf(seg.dr), ip: seg.dr.ip } : null, bdr: seg.bdr ? { rid: ridOf(seg.bdr), ip: seg.bdr.ip } : null,
       neighbors: seg.neighbors, rejected: seg.rejected, mtu: mtu(p) };
   }
@@ -464,6 +467,7 @@ function create(H) {
       for (const n of seg.neighbors) {
         if (n.mtuBlocked) out.push({ iface: name, peer: n.id, reason: 'MTU mismatch (stuck in EXSTART)' });
         if (n.full && n.typeMismatch) out.push({ iface: name, peer: n.id, reason: 'network type mismatch (adjacency FULL, routes not installed)' });
+        if (n.p2pOverloaded) out.push({ iface: name, peer: n.id, reason: 'point-to-point network type with several neighbors (use point-to-multipoint or broadcast on mGRE)' });
       }
       if (multiAccess(seg.type) && !seg.dr && seg.neighbors.length) out.push({ iface: name, peer: null, reason: 'no DR elected (every router has priority 0)' });
     }
@@ -480,7 +484,7 @@ function create(H) {
         for (const name of Object.keys(d.ifaces || {})) {
           if (!active(d, name) || areaOf(d, name) !== A) continue;
           const seg = segment(net, X, name, memo);
-          if (seg.type === 'point-to-point') links += 1 + seg.neighbors.filter(n => n.linkOk).length;
+          if (seg.type === 'point-to-point' || seg.type === 'point-to-multipoint') links += 1 + seg.neighbors.filter(n => n.linkOk).length;
           else links += 1;
           if (multiAccess(seg.type) && seg.role === 'DR' && seg.neighbors.some(n => n.linkOk)) networks.push({ linkId: d.ifaces[name].ip, adv: routerId(d) });
         }

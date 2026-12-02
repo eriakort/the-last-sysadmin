@@ -317,6 +317,7 @@ function sviFor(dev, vlan) { const n = 'Vlan' + vlan, p = dev.ifaces && dev.ifac
 function l2Domain(net, startDev, startIface) {
   const endpoints = [], seen = new Set();
   const sDev = net.devices[startDev], sPort = sDev && sDev.ifaces && sDev.ifaces[startIface];
+  if (sPort && sPort.kind === 'tunnel') return tunnelPeers(net, startDev, startIface, 'data');
   let stack;
   if (sPort && sPort.kind === 'svi') {
     if (!sviUp(net, startDev, startIface)) return endpoints;
@@ -362,6 +363,89 @@ function l2Domain(net, startDev, startIface) {
   return endpoints;
 }
 
+
+/* ---------- GRE and DMVPN overlays ---------- */
+// A tunnel interface with an address behaves like a segment whose members are
+// the tunnel endpoints it can reach. Point-to-point GRE: the configured peer.
+// mGRE (DMVPN): the hub and its NHRP-registered spokes; routing protocols
+// (plane 'control') only reach peers multicast is mapped to, while traffic
+// (plane 'data') can also go spoke to spoke when both spokes run mGRE.
+// Underlay reachability is computed without any overlay, so a tunnel never
+// depends on routes learned through itself.
+let TUNNEL_PROBING = false;
+function underlayOk(net, devId, src, dst) {
+  if (TUNNEL_PROBING) return false;
+  TUNNEL_PROBING = true;
+  try { return forward(net, devId, { src, dst, proto: 'gre' }, { noTunnel: true }).ok; } finally { TUNNEL_PROBING = false; }
+}
+const nhrpOf = t => t.nhrp || {};
+const sameAuth = (a, b) => (nhrpOf(a).auth || null) === (nhrpOf(b).auth || null) && (a.tunnelKey || null) === (b.tunnelKey || null);
+// Does spoke tunnel s register with hub tunnel h?
+function registers(s, h) {
+  const n = nhrpOf(s);
+  if (n.networkId == null || nhrpOf(h).networkId == null || h.ip == null || !(n.nhs || []).includes(h.ip)) return false;
+  const nbma = s.tunnelMode === 'mgre' ? ((n.maps || []).find(m => m.tunnelIp === h.ip) || {}).nbma : s.tunnelDest;
+  return nbma != null && nbma === h.tunnelSrc && sameAuth(s, h);
+}
+const mcastTo = (t, peer, peerIsSpoke) => t.tunnelMode !== 'mgre' || (nhrpOf(t).mcast || []).some(x => x === peer.tunnelSrc || (x === 'dynamic' && peerIsSpoke));
+function tunnelPeers(net, devId, tn, plane) {
+  if (TUNNEL_PROBING) return [];
+  const dev = net.devices[devId], t = dev.ifaces[tn];
+  if (!t || t.up === false || t.ip == null || t.tunnelSrc == null) return [];
+  const out = [], all = [];
+  for (const [id, d] of Object.entries(net.devices)) for (const [n, q] of Object.entries(d.ifaces || {}))
+    if (id !== devId && q.kind === 'tunnel' && q.up !== false && q.ip != null && q.tunnelSrc != null && sameNet(q.ip, t.ip, t.mask)) all.push([id, n, q]);
+  if (t.tunnelMode !== 'mgre' && !nhrpOf(t).nhs) {
+    // classic point-to-point GRE
+    for (const [id, n, q] of all) if (q.tunnelMode !== 'mgre' && q.tunnelSrc === t.tunnelDest && q.tunnelDest === t.tunnelSrc && (q.tunnelKey || null) === (t.tunnelKey || null) && underlayOk(net, devId, t.tunnelSrc, q.tunnelSrc)) out.push([id, n]);
+    return out;
+  }
+  if (nhrpOf(t).networkId == null) return [];
+  const iAmHubOf = q => registers(q, t), iAmSpokeOf = q => registers(t, q);
+  for (const [id, n, q] of all) {
+    if (nhrpOf(q).networkId == null || !sameAuth(t, q)) continue;
+    let rel = iAmSpokeOf(q) ? 'hub' : iAmHubOf(q) ? 'spoke' : null;
+    if (!rel && plane === 'data' && t.tunnelMode === 'mgre' && q.tunnelMode === 'mgre') {
+      // spoke to spoke: both registered with a common hub
+      const hub = all.find(([, , h]) => registers(t, h) && registers(q, h));
+      if (hub) rel = 'peer-spoke';
+    }
+    if (!rel || !underlayOk(net, devId, t.tunnelSrc, q.tunnelSrc)) continue;
+    if (plane === 'control') {
+      if (rel === 'peer-spoke') continue;
+      if (!mcastTo(t, q, rel === 'spoke') || !mcastTo(q, t, rel === 'hub')) continue;
+    }
+    out.push([id, n]);
+  }
+  return out;
+}
+// Phase 3: a spoke with ip nhrp shortcut, routing to the hub that has ip nhrp
+// redirect, sends traffic straight to the spoke that owns the destination.
+function nhrpShortcut(net, devId, eg, targetIp, dst) {
+  const t = net.devices[devId].ifaces[eg];
+  if (!t || t.kind !== 'tunnel' || !nhrpOf(t).shortcut) return null;
+  const hub = tunnelPeers(net, devId, eg, 'data').map(([d, n]) => [d, n, net.devices[d].ifaces[n]]).find(([, , q]) => q.ip === targetIp && nhrpOf(q).redirect);
+  if (!hub) return null;
+  for (const [d, n] of tunnelPeers(net, devId, eg, 'data')) {
+    const q = net.devices[d].ifaces[n];
+    if (q.ip === targetIp || q.tunnelMode !== 'mgre') continue;
+    if (directIface(net.devices[d], dst)) return q.ip;
+  }
+  return null;
+}
+// Routing protocols see a tunnel's control-plane peers.
+function ctlDomain(net, devId, iface) {
+  const p = net.devices[devId] && net.devices[devId].ifaces[iface];
+  return p && p.kind === 'tunnel' ? tunnelPeers(net, devId, iface, 'control') : l2Domain(net, devId, iface);
+}
+function nhrpTable(net, devId, tn) {
+  const t = net.devices[devId].ifaces[tn], rows = [];
+  for (const [d, n] of tunnelPeers(net, devId, tn, 'data')) {
+    const q = net.devices[d].ifaces[n];
+    rows.push({ dev: d, tunnelIp: q.ip, nbma: q.tunnelSrc, type: registers(t, q) ? 'static' : registers(q, t) ? 'dynamic' : 'dynamic', role: registers(t, q) ? 'hub' : registers(q, t) ? 'spoke' : 'spoke-spoke' });
+  }
+  return rows;
+}
 
 /* ---------- switch control plane: DTP, BPDU guard, errdisable recovery ---------- */
 // The admin mode of a port as DTP sees it.
@@ -542,7 +626,7 @@ function deviceOwning(net, addr) {
 
 
 /* ---------- OSPF: link-state model in net-ospf.js ---------- */
-const OSPF = require('./net-ospf').create({ l2Domain, networkOf, sameNet, directIface });
+const OSPF = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface });
 function ospfNeighbors(net, devId) { return OSPF.neighbors(net, devId); }
 function ospfAdvertised(dev) { return OSPF.advertised(dev); }
 function ospfLearned(net, devId) { return OSPF.routes(net, devId); }
@@ -654,10 +738,12 @@ function igpRoutes(net, devId) {
     .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId));
 }
 function netFingerprint(net) {
-  return JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
+  // Results computed while an underlay or SLA probe runs see a reduced
+  // network, so they are cached separately from normal results.
+  return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
 }
-const EIGRP = require('./net-eigrp').create({ l2Domain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
+const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
 OSPF.setBgpSource && OSPF.setBgpSource((net, devId) => BGP.ebgpRoutes(net, devId));
 function bgpPrefixListAllows(dev, name, dest, mask) {
@@ -793,7 +879,7 @@ function forward(net, srcDev, pktIn, opts = {}) {
       if (!viaRoute) return { ok: false, path, reason: 'no route to ' + ipStr(dst) + (vrf ? ' in VRF ' + vrf : ''), at: cur };
       eg = directIface(view, viaRoute.via);
       if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet', at: cur };
-      targetIp = viaRoute.via;
+      targetIp = nhrpShortcut(net, cur, eg, viaRoute.via, dst) || viaRoute.via;
     }
     if (aclDecision(dev, 'out', eg, pkt) === 'deny') return { ok: false, path, reason: 'blocked by ACL', at: cur };
     if (dev.firewallOS === 'asa' && ingressIface != null) {
@@ -1264,7 +1350,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, V6R, ACCESS, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
