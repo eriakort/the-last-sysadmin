@@ -1718,6 +1718,249 @@
           ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'], ['r2', 'no area 2 stub'], ['r2', 'area 2 nssa default-information-originate'], ['r2', 'end'],
           ['h1', 'ping partner']
         ]
+      },
+      {
+        id: 'ccnp-ent-ibgp-next-hop-self',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Bring up iBGP between loopbacks and fix the next hop',
+        story: 'Migration: the branch router r1 and the edge router r2 were moved to iBGP peering between loopbacks, so the session survives a link failure. The session never came up, and once it does, internet routes still will not install on r1.',
+        objective: 'Bring up the iBGP session between loopbacks 1.1.1.1 (r1) and 2.2.2.2 (r2) and make r1 install the provider route 203.0.113.0/24, so h1 reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-026',
+          from: 'Network Engineering · Migration',
+          priority: 'P2',
+          symptom: 'show ip bgp summary on r1 shows neighbor 2.2.2.2 Active; r1 has no route to 203.0.113.0/24.'
+        },
+        diagnose: {
+          q: 'After the session comes up, r1 lists 203.0.113.0/24 with next hop 192.0.2.2 but does not use it. Why?',
+          options: [
+            'iBGP keeps the eBGP next hop, and r1 has no route to 192.0.2.2; next-hop-self on r2 fixes it',
+            'iBGP routes always need a route-map before they are installed',
+            'The route has a longer AS path than the default route'
+          ],
+          answer: 0,
+          because: 'A BGP path is only usable when its next hop resolves through the routing table; routes passed over iBGP keep the external next hop unless the edge router sets next-hop-self.'
+        },
+        console: 'r2',
+        hints: [
+          '`show ip bgp neighbors 1.1.1.1` on r2 and `show ip bgp 203.0.113.0` on r1.',
+          'r1 peers from Loopback0 but r2 does not: on r2, `neighbor 1.1.1.1 update-source loopback0`.',
+          'Then on r2, `neighbor 1.1.1.1 next-hop-self` so r1 can resolve the next hop over OSPF.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '203.0.113.10', 24, '203.0.113.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 24, { ospf: '0' }), eth1: iface('10.1.0.1', 24), Loopback0: iface('1.1.1.1', 32, { kind: 'loopback', ospf: '0' }) }),
+              ospf: { processId: 1, passiveInterfaces: [], networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('1.1.1.1'), wildcard: ip('0.0.0.0'), area: '0' }] },
+              bgp: { asn: 65001, neighbors: [{ ip: ip('2.2.2.2'), remoteAs: 65001, updateSource: 'Loopback0' }], networks: ['10.1.0.0/24'], prefixLists: {} } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 24, { ospf: '0' }), eth1: iface('192.0.2.1', 30), Loopback0: iface('2.2.2.2', 32, { kind: 'loopback', ospf: '0' }) }),
+              ospf: { processId: 1, passiveInterfaces: [], networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('2.2.2.2'), wildcard: ip('0.0.0.0'), area: '0' }] },
+              bgp: { asn: 65001, neighbors: [{ ip: ip('1.1.1.1'), remoteAs: 65001 }, { ip: ip('192.0.2.2'), remoteAs: 65002 }], networks: [], prefixLists: {} } },
+            r3: { ...R('r3', 'router', { eth0: iface('192.0.2.2', 30), eth1: iface('203.0.113.1', 24) }),
+              bgp: { asn: 65002, neighbors: [{ ip: ip('192.0.2.1'), remoteAs: 65001 }], networks: ['203.0.113.0/24'], prefixLists: {} } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'bgp_session', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '203.0.113.0/24', proto: 'bgp' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router bgp 65001'],
+          ['r2', 'neighbor 1.1.1.1 update-source loopback0'], ['r2', 'neighbor 1.1.1.1 next-hop-self'], ['r2', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-bgp-dual-homed-policy',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Steer both directions of traffic onto the preferred ISP',
+        story: 'Contract change: ISP-B (AS 65003, r3) is now the primary provider and ISP-A (AS 65002, r2) the backup. Both paths are equal length, so BGP still sends traffic out through ISP-A and the internet still returns it through ISP-A.',
+        objective: 'On r1 only: give routes from ISP-B local preference 200 (outbound traffic), and prepend AS 65001 twice on what you send to ISP-A (inbound traffic). r1 must reach 198.51.100.0/24 via 10.0.13.2, and r4 must reach 10.1.0.0/24 via ISP-B.',
+        ticket: {
+          id: 'CCNP-ENT-027',
+          from: 'Network Architecture · ISP Contract',
+          priority: 'P3',
+          symptom: 'show ip bgp on r1 marks the path through 10.0.12.2 (ISP-A) as best for 198.51.100.0/24.'
+        },
+        diagnose: {
+          q: 'Which attribute controls inbound traffic, entering your AS, from another AS?',
+          options: [
+            'AS_PATH, by prepending your own AS on the advertisements to the backup ISP',
+            'Local preference set on routes received from the backup ISP',
+            'Weight on the primary ISP neighbor'
+          ],
+          answer: 0,
+          because: 'Local preference and weight only influence your own routers (outbound traffic); other ASes see your AS path, so prepending makes the backup path longer for them.'
+        },
+        console: 'r1',
+        hints: [
+          'Compare paths with `show ip bgp 198.51.100.0` on r1.',
+          'Outbound: `route-map ISP-B-IN permit 10`, `set local-preference 200`, then `neighbor 10.0.13.2 route-map ISP-B-IN in`.',
+          'Inbound: `route-map ISP-A-OUT permit 10`, `set as-path prepend 65001 65001`, then `neighbor 10.0.12.2 route-map ISP-A-OUT out`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srv: SRV('srv', '198.51.100.10', 24, '198.51.100.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 30), eth1: iface('10.0.13.1', 30), eth2: iface('10.1.0.1', 24) }),
+              bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.12.2'), remoteAs: 65002 }, { ip: ip('10.0.13.2'), remoteAs: 65003 }], networks: ['10.1.0.0/24'], prefixLists: {} } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30), eth1: iface('10.0.24.1', 30) }),
+              bgp: { asn: 65002, neighbors: [{ ip: ip('10.0.12.1'), remoteAs: 65001 }, { ip: ip('10.0.24.2'), remoteAs: 65004 }], networks: [], prefixLists: {} } },
+            r3: { ...R('r3', 'router', { eth0: iface('10.0.13.2', 30), eth1: iface('10.0.34.1', 30) }),
+              bgp: { asn: 65003, neighbors: [{ ip: ip('10.0.13.1'), remoteAs: 65001 }, { ip: ip('10.0.34.2'), remoteAs: 65004 }], networks: [], prefixLists: {} } },
+            r4: { ...R('r4', 'router', { eth0: iface('10.0.24.2', 30), eth1: iface('10.0.34.2', 30), eth2: iface('198.51.100.1', 24) }),
+              bgp: { asn: 65004, neighbors: [{ ip: ip('10.0.24.1'), remoteAs: 65002 }, { ip: ip('10.0.34.1'), remoteAs: 65003 }], networks: ['198.51.100.0/24'], prefixLists: {} } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r1', 'eth1', 'r3', 'eth0'),
+            L('r2', 'eth1', 'r4', 'eth0'), L('r3', 'eth1', 'r4', 'eth1'), L('srv', 'eth0', 'sw2', 'p1'), L('r4', 'eth2', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'route_selected', dev: 'r1', cidr: '198.51.100.0/24', via: '10.0.13.2' },
+          { type: 'route_selected', dev: 'r4', cidr: '10.1.0.0/24', via: '10.0.34.1' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'route-map ISP-B-IN permit 10'], ['r1', 'set local-preference 200'], ['r1', 'exit'],
+          ['r1', 'route-map ISP-A-OUT permit 10'], ['r1', 'set as-path prepend 65001 65001'], ['r1', 'exit'],
+          ['r1', 'router bgp 65001'], ['r1', 'neighbor 10.0.13.2 route-map ISP-B-IN in'], ['r1', 'neighbor 10.0.12.2 route-map ISP-A-OUT out'], ['r1', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-bgp-route-reflector',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Replace an iBGP full mesh with a route reflector',
+        story: 'Design change: the two site routers c1 and c2 only peer with the core router rr, to avoid a full iBGP mesh. Neither site learns the other site\'s prefix, because iBGP routers do not pass iBGP-learned routes to other iBGP peers.',
+        objective: 'Make rr a route reflector for c1 and c2 so each site learns the other site\'s LAN, and confirm h1 reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-028',
+          from: 'Network Architecture · iBGP Redesign',
+          priority: 'P3',
+          symptom: 'show ip bgp on rr lists 172.16.1.0/24 and 172.16.2.0/24, but c1 and c2 only see their own prefix.'
+        },
+        diagnose: {
+          q: 'Why does rr not pass c1\'s route to c2 today?',
+          options: [
+            'iBGP split horizon: a router does not advertise iBGP-learned routes to iBGP peers unless it is a route reflector',
+            'c2 has a prefix-list blocking 172.16.1.0/24',
+            'The routes have AS 65001 in their path and are dropped as a loop'
+          ],
+          answer: 0,
+          because: 'iBGP relies on a full mesh to prevent loops; a route reflector relaxes the rule for its clients.'
+        },
+        console: 'rr',
+        hints: [
+          '`show ip bgp` on rr, c1 and c2.',
+          'On rr in `router bgp 65001`: `neighbor 10.0.1.2 route-reflector-client` and `neighbor 10.0.2.2 route-reflector-client`.',
+          'Reflected routes keep their next hop; OSPF already carries the transit subnets, so they resolve.'
+        ],
+        build: () => {
+          const ospfAll = { processId: 1, passiveInterfaces: [], networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255'), area: '0' }] };
+          return {
+            devices: {
+              h1: H('h1', '172.16.1.10', 24, '172.16.1.1'),
+              srv: SRV('srv', '172.16.2.10', 24, '172.16.2.1', { 443: 'https' }),
+              rr: { ...R('rr', 'router', { eth0: iface('10.0.1.1', 24, { ospf: '0' }), eth1: iface('10.0.2.1', 24, { ospf: '0' }) }), ospf: { ...ospfAll },
+                bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.1.2'), remoteAs: 65001 }, { ip: ip('10.0.2.2'), remoteAs: 65001 }], networks: [], prefixLists: {} } },
+              c1: { ...R('c1', 'router', { eth0: iface('10.0.1.2', 24, { ospf: '0' }), eth1: iface('172.16.1.1', 24) }), ospf: { ...ospfAll },
+                bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.1.1'), remoteAs: 65001 }], networks: ['172.16.1.0/24'], prefixLists: {} } },
+              c2: { ...R('c2', 'router', { eth0: iface('10.0.2.2', 24, { ospf: '0' }), eth1: iface('172.16.2.1', 24) }), ospf: { ...ospfAll },
+                bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.2.1'), remoteAs: 65001 }], networks: ['172.16.2.0/24'], prefixLists: {} } },
+              sw1: SW2('sw1'), sw2: SW2('sw2')
+            },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('c1', 'eth1', 'sw1', 'p2'), L('rr', 'eth0', 'c1', 'eth0'), L('rr', 'eth1', 'c2', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('c2', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'route_selected', dev: 'c2', cidr: '172.16.1.0/24', proto: 'bgp' },
+          { type: 'route_selected', dev: 'c1', cidr: '172.16.2.0/24', proto: 'bgp' },
+          { type: 'reachable', a: 'h1', b: 'srv' }
+        ],
+        solution: [
+          ['rr', 'enable'], ['rr', 'configure terminal'], ['rr', 'router bgp 65001'],
+          ['rr', 'neighbor 10.0.1.2 route-reflector-client'], ['rr', 'neighbor 10.0.2.2 route-reflector-client'], ['rr', 'end'],
+          ['h1', 'ping srv']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-bgp-transit-leak',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Stop a dual-homed customer from becoming a transit AS',
+        story: 'Abuse report: ISP-B says traffic for ISP-A\'s customers is flowing through our AS 65001. Our edge r1 advertises everything it learns from one ISP to the other, so ISP-B prefers us as a path to ISP-A.',
+        objective: 'On r1, advertise only routes that originate in AS 65001 to both ISPs, using an AS-path access-list matching an empty path (`^$`) as an outbound filter-list. Our own prefix must still reach both ISPs.',
+        ticket: {
+          id: 'CCNP-ENT-029',
+          from: 'Security · Abuse Desk',
+          priority: 'P1',
+          symptom: 'show ip bgp on r3 (ISP-B) has 192.0.2.0/24 with path 65001 65002.'
+        },
+        diagnose: {
+          q: 'Which AS path does a route originated inside your own AS have when your edge router evaluates it outbound?',
+          options: [
+            'An empty AS path, matched by the regex ^$; your AS is only prepended as the route leaves',
+            '65001, because your own AS is always first',
+            'The path of the ISP that will receive it'
+          ],
+          answer: 0,
+          because: 'A router adds its own AS when it sends an eBGP update, so an outbound filter sees locally originated routes with an empty path.'
+        },
+        console: 'r1',
+        hints: [
+          '`show ip bgp neighbors 10.0.13.2 advertised-routes` on r1 shows what ISP-B receives.',
+          'Create the filter: `ip as-path access-list 1 permit ^$`.',
+          'Apply it to both ISPs under `router bgp 65001`: `neighbor 10.0.12.2 filter-list 1 out` and `neighbor 10.0.13.2 filter-list 1 out`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+            srvA: SRV('srvA', '192.0.2.10', 24, '192.0.2.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('10.0.12.1', 30), eth1: iface('10.0.13.1', 30), eth2: iface('10.1.0.1', 24) }),
+              bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.12.2'), remoteAs: 65002 }, { ip: ip('10.0.13.2'), remoteAs: 65003 }], networks: ['10.1.0.0/24'], prefixLists: {} } },
+            r2: { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30), eth1: iface('192.0.2.1', 24) }),
+              bgp: { asn: 65002, neighbors: [{ ip: ip('10.0.12.1'), remoteAs: 65001 }], networks: ['192.0.2.0/24'], prefixLists: {} } },
+            r3: { ...R('r3', 'router', { eth0: iface('10.0.13.2', 30), eth1: iface('198.51.100.1', 24) }),
+              bgp: { asn: 65003, neighbors: [{ ip: ip('10.0.13.1'), remoteAs: 65001 }], networks: ['198.51.100.0/24'], prefixLists: {} } },
+            sw1: SW2('sw1'), sw2: SW2('sw2')
+          },
+          links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'), L('r1', 'eth0', 'r2', 'eth0'), L('r1', 'eth1', 'r3', 'eth0'), L('srvA', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'bgp_route_absent', dev: 'r3', cidr: '192.0.2.0/24' },
+          { type: 'bgp_route_absent', dev: 'r2', cidr: '198.51.100.0/24' },
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/24', proto: 'bgp' },
+          { type: 'route_selected', dev: 'r2', cidr: '10.1.0.0/24', proto: 'bgp' },
+          { type: 'reachable', a: 'h1', b: 'srvA' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'], ['r1', 'ip as-path access-list 1 permit ^$'],
+          ['r1', 'router bgp 65001'], ['r1', 'neighbor 10.0.12.2 filter-list 1 out'], ['r1', 'neighbor 10.0.13.2 filter-list 1 out'], ['r1', 'end'],
+          ['h1', 'ping srvA']
+        ]
       }
     ];
 

@@ -27,9 +27,13 @@ const targets = [
     // model (net-ospf.js: SPF costs, ABR/ASBR, stub/NSSA, DR election, adjacency
     // checks), administrative-distance route selection, the OSPF IOS commands
     // and show views, and five ENARSI OSPF/route-selection missions.
+    // CCNP batch 3 (+10.6 KiB gzip, +8.4 KiB Brotli) adds the BGP path-vector
+    // model (net-bgp.js: sessions, best-path selection, route reflection,
+    // aggregation, communities), route-maps, AS-path and community lists, the
+    // BGP IOS commands and show views, and four ENARSI BGP missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 262 * 1024 + 256,
-    brotliBudget: 207 * 1024
+    gzipBudget: 272 * 1024 + 256,
+    brotliBudget: 216 * 1024
   }
 ];
 

@@ -471,63 +471,36 @@ function allRoutes(net, devId) {
 }
 
 
-/* ---------- BGP (bounded eBGP/iBGP peering and prefix-list policy) ---------- */
+/* ---------- BGP: path-vector model in net-bgp.js ---------- */
 function bgpConfig(dev) { return dev && dev.bgp || null; }
+// Connected-independent IGP view used by BGP: valid statics plus OSPF routes
+// that do not themselves come from BGP redistribution.
+function igpRoutes(net, devId) {
+  const dev = net.devices[devId];
+  return (dev.routes || []).filter(r => r.via != null && directIface(dev, r.via))
+    .concat(OSPF.routes(net, devId, { noBgp: true }));
+}
+function netFingerprint(net) {
+  return JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
+    (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
+}
+const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
+OSPF.setBgpSource && OSPF.setBgpSource((net, devId) => BGP.ebgpRoutes(net, devId));
 function bgpPrefixListAllows(dev, name, dest, mask) {
   if (!name) return true;
   const entries = dev.bgp && dev.bgp.prefixLists && dev.bgp.prefixLists[String(name).toUpperCase()];
-  if (!Array.isArray(entries)) return false; // a referenced but missing list fails closed
+  if (!Array.isArray(entries)) return false;
   for (const entry of entries.slice().sort((a,b) => a.seq - b.seq)) {
     const min = entry.ge == null ? entry.mask : entry.ge;
     const max = entry.le == null ? (entry.ge == null ? entry.mask : 32) : entry.le;
-    if (mask >= min && mask <= max && sameNet(dest, entry.dest, entry.mask))
-      return entry.action === 'permit';
+    if (mask >= min && mask <= max && sameNet(dest, entry.dest, entry.mask)) return entry.action === 'permit';
   }
-  return false; // prefix-list implicit deny
+  return false;
 }
-function bgpNetworkValid(dev, network) {
-  const c = cidr(network);
-  const connected = Object.values(dev.ifaces || {}).some(f => f.up !== false && f.ip != null
-    && f.mask === c.prefix && networkOf(f.ip, f.mask) === c.net);
-  const routed = (dev.routes || []).some(r => r.dest === c.net && r.mask === c.prefix);
-  return connected || routed;
-}
+function bgpSessions(net, devId) { return BGP.sessions(net, devId); }
+function bgpLearned(net, devId) { return BGP.routes(net, devId); }
 function bgpAdvertised(net, devId, neighborIp) {
-  const dev = net.devices[devId], cfg = bgpConfig(dev);
-  if (!cfg) return [];
-  const peer = neighborIp == null ? null : (cfg.neighbors || []).find(n => n.ip === neighborIp);
-  const list = peer && peer.outPrefixList;
-  return (cfg.networks || []).filter(n => bgpNetworkValid(dev, n)).map(n => {
-    const c = cidr(n); return { dest: c.net, mask: c.prefix, network: n, proto: 'bgp', from: devId };
-  }).filter(r => bgpPrefixListAllows(dev, list, r.dest, r.mask));
-}
-function bgpSessions(net, devId) {
-  const dev = net.devices[devId], cfg = bgpConfig(dev);
-  if (!cfg || cfg.asn == null) return [];
-  const out = [];
-  for (const n of cfg.neighbors || []) {
-    const peerId = deviceOwning(net, n.ip), peer = peerId && net.devices[peerId], pc = bgpConfig(peer);
-    const localIp = sourceIpToward(net, devId, n.ip);
-    const peerNeighbor = pc && (pc.neighbors || []).find(x => x.ip === localIp);
-    const reachable = !!(peer && ping(net, devId, n.ip).ok);
-    const up = !!(peer && pc && pc.asn === n.remoteAs && peerNeighbor && reachable);
-    out.push({ ip: n.ip, remoteAs: n.remoteAs, peer: peerId, peerNeighbor: peerNeighbor || null,
-      localNeighbor: n, type: pc && pc.asn === cfg.asn ? 'iBGP' : 'eBGP', up,
-      reason: !peer ? 'no such neighbor' : !pc ? 'peer has no BGP' : pc.asn !== n.remoteAs ? 'ASN mismatch' : !peerNeighbor ? 'peer has no matching neighbor' : !reachable ? 'neighbor unreachable' : 'Established' });
-  }
-  return out;
-}
-function bgpLearned(net, devId) {
-  const learned = [];
-  for (const s of bgpSessions(net, devId)) {
-    if (!s.up) continue;
-    const peer = net.devices[s.peer];
-    for (const route of bgpAdvertised(net, s.peer, sourceIpToward(net, devId, s.ip))) {
-      if (!bgpPrefixListAllows(net.devices[devId], s.localNeighbor.inPrefixList, route.dest, route.mask)) continue;
-      learned.push({ dest: route.dest, mask: route.mask, via: s.ip, proto: 'bgp', from: s.peer, asPath: [peer.bgp.asn], ibgp: s.type === 'iBGP' });
-    }
-  }
-  return learned;
+  return BGP.advertisedTo(net, devId, neighborIp).map(r => ({ dest: r.dest, mask: r.mask, network: ipStr(r.dest) + '/' + r.mask, proto: 'bgp', from: devId }));
 }
 
 /* ---------- ACLs: legacy firewall rules plus bound IOS interface ACLs ---------- */
@@ -1078,7 +1051,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
