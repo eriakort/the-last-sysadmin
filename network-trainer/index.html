@@ -3155,6 +3155,7 @@ function dhclient(net, hostId, ifaceName) {
   if (dns != null) host.resolver = dns;
   if (p.domainName) host.domainName = p.domainName;
   p.bindings[hostId] = { ip: addr, iface: ifaceName, prefix, gateway: gw, dns, domainName: p.domainName || null, leaseDays: p.leaseDays || 1 };
+  recordDhcpBinding(net, hostId, ifaceName, addr, stableMac(hostId, ifaceName, host, host.ifaces[ifaceName]));
   return { ok: true, ip: addr, gw, dns, prefix, domainName: p.domainName || null, relayed: srv.relayed };
 }
 function ntpStatus(net, devId) {
@@ -3396,6 +3397,34 @@ function packetJourney(net, srcDev, destination, opts = {}) {
     replyResult: result.reply ? result.reply.reason : 'Not attempted'
   };
 }
+function dhcpSnoopingEnabled(net, switchId, vlan) {
+  const sw = net.devices[switchId];
+  if (!sw || !sw.dhcpSnooping || !sw.dhcpSnooping.enabled) return false;
+  if (vlan == null) return true;
+  return !sw.dhcpSnooping.vlans || sw.dhcpSnooping.vlans.includes(vlan);
+}
+function recordDhcpBinding(net, hostId, ifaceName, ip, mac) {
+  const nb = neighbor(net, hostId, ifaceName);
+  if (!nb) return;
+  const [swId, port] = nb;
+  const sw = net.devices[swId];
+  if (sw && sw.kind === 'switch' && dhcpSnoopingEnabled(net, swId)) {
+    sw.dhcpBindings = sw.dhcpBindings || {};
+    const p = sw.ifaces[port] || {};
+    sw.dhcpBindings[hostId] = { ip, mac, iface: port, vlan: switchAccessVlan(p) };
+  }
+}
+function daiAllows(net, switchId, port, srcIp, srcMac) {
+  const sw = net.devices[switchId];
+  if (!sw || !sw.dai || !sw.dai.enabled) return true;
+  const p = sw.ifaces[port];
+  if (p && p.daiTrust) return true; // trusted ports allow anything
+  const bindings = sw.dhcpBindings || {};
+  for (const b of Object.values(bindings)) {
+    if (b.iface === port && b.ip === srcIp && (!srcMac || b.mac === srcMac)) return true;
+  }
+  return false;
+}
 module.exports = {
   isMst, mstInstanceOf, mstRegionKey, stpPortCost, stpDefaultCost,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
@@ -3404,7 +3433,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
@@ -3706,7 +3735,21 @@ function portSecurityEnabled(net, devId, port, max) {
   if (max != null && ps.max !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.max}, expected ${max}` };
   return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
 }
-module.exports = { rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+function dhcpSnoopingOn(net, devId, vlan) {
+  const on = M.dhcpSnoopingEnabled(net, devId, vlan);
+  return { ok: on, reason: on ? `${devId} has DHCP Snooping${vlan ? ' for VLAN ' + vlan : ''}` : `${devId} does not have DHCP Snooping${vlan ? ' for VLAN ' + vlan : ''}` };
+}
+function daiOn(net, devId) {
+  const d = net.devices[devId];
+  const on = !!(d && d.dai && d.dai.enabled);
+  return { ok: on, reason: on ? `${devId} has Dynamic ARP Inspection` : `${devId} does not have DAI` };
+}
+function dhcpBinding(net, switchId, hostId) {
+  const sw = net.devices[switchId];
+  const b = sw && sw.dhcpBindings && sw.dhcpBindings[hostId];
+  return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
+}
+module.exports = { dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -6136,6 +6179,26 @@ function switchGlobal(c) {
   if (a[0] === 'cdp' && a[1] === 'run' && a.length === 2) { if (neg) dev.cdp = false; else delete dev.cdp; return ok(''); }
   if (a[0] === 'cdp' && a[1] === 'holdtime') { if (neg) { delete dev.cdpHoldtime; return ok(''); } const n = num(a[2], 10, 255); if (n == null) return err('% Use cdp holdtime <10-255>'); dev.cdpHoldtime = n; return ok(''); }
   if (a[0] === 'lldp' && a[1] === 'run' && a.length === 2) { if (neg) delete dev.lldp; else dev.lldp = true; return ok(''); }
+  if (a[0] === 'ip' && a[1] === 'dhcp' && a[2] === 'snooping') {
+    dev.dhcpSnooping = dev.dhcpSnooping || { enabled: false, vlans: [] };
+    if (a.length === 3) { dev.dhcpSnooping.enabled = !neg; return ok(''); }
+    if (a[3] === 'vlan') {
+      const list = a.slice(4).join(' ').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+      if (!list.length) return err('% Use ip dhcp snooping vlan <list>');
+      if (neg) dev.dhcpSnooping.vlans = (dev.dhcpSnooping.vlans || []).filter(v => !list.includes(v));
+      else dev.dhcpSnooping.vlans = Array.from(new Set((dev.dhcpSnooping.vlans || []).concat(list)));
+      return ok('');
+    }
+    return err('% Use ip dhcp snooping [vlan <list>]');
+  }
+  if (a[0] === 'ip' && a[1] === 'arp' && a[2] === 'inspection' && a[3] === 'vlan') {
+    dev.dai = dev.dai || { enabled: false, vlans: [] };
+    const list = a.slice(4).join(' ').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+    if (!list.length) return err('% Use ip arp inspection vlan <list>');
+    if (neg) { if (!dev.dai.vlans.filter(v => list.includes(v)).length) dev.dai.enabled = false; }
+    else { dev.dai.enabled = true; dev.dai.vlans = Array.from(new Set((dev.dai.vlans || []).concat(list))); }
+    return ok('');
+  }
   if (dev.kind !== 'switch') {
     return undefined;
   }
@@ -6231,6 +6294,13 @@ function switchInterface(c, p, neg, a) {
     if (neg) { delete p.voiceVlan; return ok(''); }
     const id = num(a[3], 1, 4094); if (id == null || a.length !== 4) return err('% Use switchport voice vlan <1-4094>');
     p.voiceVlan = id; return ok('');
+  }
+  
+  if (a[0] === 'ip' && a[1] === 'dhcp' && a[2] === 'snooping' && a[3] === 'trust') {
+    if (neg) delete p.dhcpSnoopingTrust; else p.dhcpSnoopingTrust = true; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'arp' && a[2] === 'inspection' && a[3] === 'trust') {
+    if (neg) delete p.daiTrust; else p.daiTrust = true; return ok('');
   }
   if (a[0] === 'spanning-tree' && a[1] === 'portfast') {
     const rest = a.slice(2).filter(x => x !== 'edge' && x !== 'trunk');
@@ -9418,6 +9488,9 @@ function evalCheck(net, s) {
     case 'bgp_route_absent': return C.bgpRouteAbsent(net, s.dev, s.cidr);
     case 'port_forward':   return C.portForward(net, s.from, s.public, s.dport, s.server, s.proto);
     case 'mac_entry':      return C.macEntry(net, s.dev, s.device, s.vlan, s.port);
+    case 'dhcp_snooping': return C.dhcpSnoopingOn(net, s.dev, s.vlan);
+    case 'dai':            return C.daiOn(net, s.dev);
+    case 'dhcp_binding':   return C.dhcpBinding(net, s.dev, s.host);
     case 'root_guard':    return C.rootGuardEnabled(net, s.dev, s.port);
     case 'port_security':  return C.portSecurityEnabled(net, s.dev, s.port, s.max);
     case 'cdp_neighbor':  return C.cdpNeighbor(net, s.dev, s.remote);
@@ -13151,6 +13224,61 @@ const ccnaChapters = [
       ['r2', 'enable'], ['r2', 'configure terminal'],
       ['r2', 'interface eth0'], ['r2', 'ipv6 address 2001:db8:1::2/64'], ['r2', 'end'],
       ['r1', 'ping 2001:db8:1::2']
+    ]
+  }
+  ,{
+    id: 'ccna-dhcp-snooping-dai',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Protect the access layer with DHCP Snooping and DAI',
+    story: 'An access switch must only allow DHCP offers from the trusted uplink and must validate ARP against the DHCP binding table. Enable DHCP Snooping and Dynamic ARP Inspection, trust the uplink, and confirm a host can still lease and reach the gateway.',
+    objective: 'Enable DHCP Snooping and DAI, trust the uplink, and verify a binding is created and the host reaches the gateway.',
+    ticket: { id: 'CCNA-055', from: 'Security lab', priority: 'P1', symptom: 'Access layer has no protection against rogue DHCP or ARP spoofing.' },
+    diagnose: { q: 'What two features work together to stop rogue DHCP and ARP spoofing?', options: ['DHCP Snooping (builds the binding table) and Dynamic ARP Inspection', 'PortFast and BPDU Guard', 'Root Guard and Loop Guard'], answer: 0, because: 'DHCP Snooping trusts only the uplink for server replies and records IP-MAC-port bindings; DAI uses that table to validate ARP on untrusted ports.' },
+    console: 'sw1',
+    hints: [
+      'ip dhcp snooping',
+      'ip dhcp snooping vlan 10',
+      'ip arp inspection vlan 10',
+      'On the uplink: ip dhcp snooping trust and ip arp inspection trust',
+      'On the host: dhclient eth0'
+    ],
+    build: () => ({
+      devices: {
+        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }]),
+        srv: Object.assign(R('srv', 'router', { eth0: iface('10.10.10.1', 24) }), { services: { 67: 'dhcp' }, dhcp: { network: null } }),
+        h1: H('h1', null, 24, null)
+      },
+      links: [
+        L('srv', 'eth0', 'sw1', 'p1'),
+        L('h1', 'eth0', 'sw1', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'dhcp_snooping', dev: 'sw1', vlan: 10 },
+      { type: 'dai', dev: 'sw1' },
+      { type: 'dhcp_binding', dev: 'sw1', host: 'h1' },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['srv', 'enable'], ['srv', 'configure terminal'],
+      ['srv', 'ip dhcp pool CLIENTS'],
+      ['srv', 'network 10.10.10.0 255.255.255.0'],
+      ['srv', 'default-router 10.10.10.1'],
+      ['srv', 'end'],
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'interface p2'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'ip dhcp snooping'],
+      ['sw1', 'ip dhcp snooping vlan 10'],
+      ['sw1', 'ip arp inspection vlan 10'],
+      ['sw1', 'interface p1'],
+      ['sw1', 'ip dhcp snooping trust'],
+      ['sw1', 'ip arp inspection trust'],
+      ['sw1', 'end'],
+      ['h1', 'dhclient eth0']
     ]
   }
 ];

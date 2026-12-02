@@ -2047,6 +2047,62 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-dhcp-snooping-dai',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Protect the access layer with DHCP Snooping and DAI',
+    story: 'An access switch must only allow DHCP offers from the trusted uplink and must validate ARP against the DHCP binding table. Enable DHCP Snooping and Dynamic ARP Inspection, trust the uplink, and confirm a host can still lease and reach the gateway.',
+    objective: 'Enable DHCP Snooping and DAI, trust the uplink, and verify a binding is created and the host reaches the gateway.',
+    ticket: { id: 'CCNA-055', from: 'Security lab', priority: 'P1', symptom: 'Access layer has no protection against rogue DHCP or ARP spoofing.' },
+    diagnose: { q: 'What two features work together to stop rogue DHCP and ARP spoofing?', options: ['DHCP Snooping (builds the binding table) and Dynamic ARP Inspection', 'PortFast and BPDU Guard', 'Root Guard and Loop Guard'], answer: 0, because: 'DHCP Snooping trusts only the uplink for server replies and records IP-MAC-port bindings; DAI uses that table to validate ARP on untrusted ports.' },
+    console: 'sw1',
+    hints: [
+      'ip dhcp snooping',
+      'ip dhcp snooping vlan 10',
+      'ip arp inspection vlan 10',
+      'On the uplink: ip dhcp snooping trust and ip arp inspection trust',
+      'On the host: dhclient eth0'
+    ],
+    build: () => ({
+      devices: {
+        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }]),
+        srv: Object.assign(R('srv', 'router', { eth0: iface('10.10.10.1', 24) }), { services: { 67: 'dhcp' }, dhcp: { network: null } }),
+        h1: H('h1', null, 24, null)
+      },
+      links: [
+        L('srv', 'eth0', 'sw1', 'p1'),
+        L('h1', 'eth0', 'sw1', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'dhcp_snooping', dev: 'sw1', vlan: 10 },
+      { type: 'dai', dev: 'sw1' },
+      { type: 'dhcp_binding', dev: 'sw1', host: 'h1' },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['srv', 'enable'], ['srv', 'configure terminal'],
+      ['srv', 'ip dhcp pool CLIENTS'],
+      ['srv', 'network 10.10.10.0 255.255.255.0'],
+      ['srv', 'default-router 10.10.10.1'],
+      ['srv', 'end'],
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'interface p1'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'interface p2'], ['sw1', 'switchport mode access'], ['sw1', 'switchport access vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'ip dhcp snooping'],
+      ['sw1', 'ip dhcp snooping vlan 10'],
+      ['sw1', 'ip arp inspection vlan 10'],
+      ['sw1', 'interface p1'],
+      ['sw1', 'ip dhcp snooping trust'],
+      ['sw1', 'ip arp inspection trust'],
+      ['sw1', 'end'],
+      ['h1', 'dhclient eth0']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
