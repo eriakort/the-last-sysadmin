@@ -136,5 +136,22 @@ test('traditional NetFlow: ip flow ingress and ip flow-export', () => {
   has(c.show('r1', 'show running-config'), 'ip flow-export destination 10.9.0.10 9996', 'running-config');
 });
 
+
+test('WRED: within a congested class, higher drop precedence loses first', () => {
+  const c = lab();
+  c.net.traffic = [{ id: 'gold', src: 'h1', dst: 'h2', proto: 'tcp', dport: 1001, dscp: 10, kbps: 1500 }, { id: 'bronze', src: 'h1', dst: 'h2', proto: 'tcp', dport: 1003, dscp: 14, kbps: 1500 }];
+  c.cfg('r1', ['policy-map WAN', 'class class-default', 'fair-queue', 'exit', 'exit', 'interface eth1', 'service-policy output WAN']);
+  near(fl(c, 'gold').lossPct, fl(c, 'bronze').lossPct, 'fair-queue alone: equal loss');
+  c.cfg('r1', ['policy-map WAN', 'class class-default', 'no fair-queue', 'random-detect dscp-based']);
+  if (!(fl(c, 'bronze').lossPct > fl(c, 'gold').lossPct + 5)) throw new Error('AF13 should lose more than AF11: ' + fl(c, 'bronze').lossPct + ' vs ' + fl(c, 'gold').lossPct);
+  near(fl(c, 'gold').delivered + fl(c, 'bronze').delivered, 2000, 'the link is still full');
+  const sh = c.show('r1', 'show policy-map interface eth1');
+  has(sh, 'af11', 'per-DSCP WRED rows'); has(sh, 'Minimum thresh', 'WRED table');
+  c.cfg('r1', ['policy-map WAN', 'class class-default', 'random-detect dscp af11 20 40 10']);
+  if (!(fl(c, 'gold').lossPct > fl(c, 'bronze').lossPct)) throw new Error('with AF11 min 20 < AF13 default 24, AF11 now drops first');
+  has(c.show('r1', 'show running-config'), '  random-detect dscp-based\n  random-detect dscp af11 20 40 10', 'running-config');
+  has(c.fail('r1', ['policy-map WAN', 'class class-default'], 'random-detect ecn').out, 'not simulated', 'ECN refused');
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);

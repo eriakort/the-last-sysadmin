@@ -13,6 +13,8 @@
 //     under congestion), bandwidth <kbps> | percent | remaining percent
 //     (CBWFQ guarantees, excess shared by weight), fair-queue, shape average,
 //     and a child service-policy under a shaped class (hierarchical QoS)
+//   - random-detect [dscp-based | precedence-based] with per-value thresholds:
+//     losses in a congested class fall on traffic with lower minimum thresholds first
 //   - without a queuing policy a congested interface is FIFO: every flow
 //     loses the same share and all of them see queuing delay
 //   - service-policy input (marking and policing only) and output
@@ -22,7 +24,9 @@
 //
 // This is a fluid (rate) model: it reports steady-state rates, loss and a
 // modelled delay class, not packet timing. Not modelled: WRED, NBAR
-// (match protocol), exceed-action remarking, queue limits, burst sizes (bc/be), two-rate policers,
+// (match protocol), exceed-action remarking, queue limits, WRED's random
+// early drops before congestion (WRED here only decides which flows absorb a
+// congested class's losses), burst sizes (bc/be), two-rate policers,
 // per-packet jitter, sampled NetFlow, and NetFlow on switches.
 'use strict';
 
@@ -31,6 +35,14 @@ const DSCP_NAMES = { default: 0, ef: 46, af11: 10, af12: 12, af13: 14, af21: 18,
 const dscpValue = v => { const s = String(v).toLowerCase(); if (s in DSCP_NAMES) return DSCP_NAMES[s]; return /^\d+$/.test(s) && Number(s) <= 63 ? Number(s) : null; };
 const dscpName = n => { const k = Object.keys(DSCP_NAMES).find(x => DSCP_NAMES[x] === n && x !== 'cs0'); return k || String(n); };
 const LINE_DEFAULT = 1000000;   // kbit/s
+// WRED minimum thresholds (packets) when none are configured: precedence-based
+// 20 + 2 x precedence; dscp-based per class, lower for higher drop precedence.
+// These follow the classic IOS defaults as far as I know; treat them as approximate.
+const WRED_DSCP_MIN = { 0: 20, 10: 32, 12: 28, 14: 24, 18: 32, 20: 28, 22: 24, 26: 32, 28: 28, 30: 24, 34: 32, 36: 28, 38: 24, 8: 22, 16: 24, 24: 26, 32: 28, 40: 30, 48: 32, 56: 34, 46: 36 };
+function wredMin(w, dscp) {
+  if (w.mode === 'dscp') { const t = (w.dscp || {})[dscp]; return t ? t.min : (WRED_DSCP_MIN[dscp] != null ? WRED_DSCP_MIN[dscp] : 20); }
+  const prec = dscp >> 3, t = (w.precedence || {})[prec]; return t ? t.min : 20 + 2 * prec;
+}
 
 function create(H) {
   const { ipStr } = H;
@@ -129,9 +141,24 @@ function create(H) {
         for (const e of open) e.fq = 0;
         while (open.length && left > 1e-9) { const share = left / open.length; for (const e of open) { const g = Math.min(share, e.rate - e.fq); e.fq += g; left -= g; } open = open.filter(e => e.fq < e.rate - 1e-9); }
       }
+      const wred = (q.g.cls.actions || {}).wred;
+      if (wred && !q.child && q.tx < q.o - 1e-9) {                 // WRED: lower minimum threshold drops first
+        let loss = q.o - q.tx, open = q.g.list.slice();
+        for (const e of open) e.fq = e.rate;
+        for (let i = 0; i < 8 && loss > 1e-9 && open.length; i++) {
+          const W = open.reduce((n, e) => n + e.fq / wredMin(wred, e.dscp), 0);
+          let used = 0;
+          for (const e of open) { const d = Math.min(e.fq, loss * (e.fq / wredMin(wred, e.dscp)) / W); e.fq -= d; used += d; }
+          loss -= used; open = open.filter(e => e.fq > 1e-9);
+        }
+      }
+      for (const e of q.g.list) {
+        if (wred) { const k = e.dscp, w = (q.wredStats = q.wredStats || {}); w[k] = w[k] || { tx: 0, drop: 0 }; const out = e.fq != null ? e.fq : e.rate * ratio; w[k].tx += out; w[k].drop += e.rate - out; }
+      }
       for (const e of q.g.list) { e.out = e.fq != null ? e.fq : e.rate * ratio; delete e.fq; e.highDelay = !!e.highDelay && q.child || q.congested || q.shapedDrop > 1e-6; }
       const st = record(stats, key + '|' + q.g.cls.name, { dev: dev.id, iface, dir: 'output', policy: pm.name, cls: q.g.cls.name, level: key.split('/').length - 1 });
       st.offered += q.g.offered; st.policed += q.g.policed; st.dropped += q.g.offered - q.g.policed - q.tx; st.tx += q.tx;
+      if (q.wredStats) { st.wred = st.wred || {}; for (const [k, v] of Object.entries(q.wredStats)) { st.wred[k] = st.wred[k] || { tx: 0, drop: 0 }; st.wred[k].tx += v.tx; st.wred[k].drop += v.drop; } }
     }
   }
 
@@ -289,4 +316,4 @@ function create(H) {
   return { flows, flowResult, policyStats, measure, classify, seenOn, monitorCache, recordOf, fieldOf, exporterState, exportsTo, lineRate, ifBw, PREDEF };
 }
 
-module.exports = { create, dscpValue, dscpName, DSCP_NAMES };
+module.exports = { create, dscpValue, dscpName, DSCP_NAMES, wredMin };

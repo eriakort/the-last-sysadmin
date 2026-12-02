@@ -125,10 +125,10 @@ test('OSPF between PE and CE: redistribution both ways', () => {
   has(c.show('pe2', 'show running-config'), ' address-family ipv4 vrf A\n  redistribute connected\n  redistribute static\n  redistribute ospf 20', 'running-config');
 });
 
-test('refusals: PE-CE BGP, address families and switches', () => {
+test('refusals: VRF neighbor options, address families and switches', () => {
   const c = lab(); both(c);
   c.on('pe1'); c.run('enable'); c.run('configure terminal'); c.run('router bgp 65000'); c.run('address-family ipv4 vrf A');
-  has(c.run('neighbor 192.168.1.2 remote-as 65100').out, 'PE-CE BGP is not simulated', 'PE-CE BGP');
+  has(c.run('neighbor 192.168.1.2 update-source loopback0').out, 'not simulated inside a VRF', 'VRF neighbor options outside the model');
   c.run('exit-address-family');
   has(c.run('address-family ipv4 vrf C').out, 'VRF C not configured', 'unknown VRF');
   has(c.run('address-family vpnv6').out, 'not simulated', 'vpnv6');

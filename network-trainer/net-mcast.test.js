@@ -61,7 +61,7 @@ test('RPF and RP problems are reported where they happen', () => {
   c.cfg('r1', ['ip pim rp-address 3.3.3.3']);
   has(got(c, '239.1.1.1').reason, 'RP mismatch', 'different RPs');
   c.on('r1'); c.run('enable'); c.run('configure terminal');
-  has(c.run('ip pim bsr-candidate eth0').out, 'not simulated', 'BSR refused');
+  has(c.run('ip pim bidir-enable').out, 'not simulated', 'bidir refused');
 });
 
 test('SSM needs IGMPv3 on the receiver segment, and no RP', () => {
@@ -89,6 +89,46 @@ test('ping a group from IOS: routers that joined it reply', () => {
   has(c.show('r3', 'show running-config'), ' ip igmp join-group 239.2.2.2', 'running-config');
   c.on('r1'); c.run('enable'); c.run('configure terminal'); c.run('no ip multicast-routing'); c.run('interface eth0');
   has(c.run('ip pim sparse-mode').out, 'WARNING: "ip multicast-routing" is not configured', 'IOS warning');
+});
+
+
+test('BSR: a bootstrap router floods the candidate RP to every PIM router', () => {
+  const c = lab(); pim(c, 'sparse', false);
+  eq(got(c, '239.1.1.1').ok, false, 'no RP yet');
+  c.cfg('r2', ['ip pim bsr-candidate loopback0', 'ip pim rp-candidate loopback0']);
+  const d = got(c, '239.1.1.1');
+  eq(d.ok, true, 'delivered: ' + d.reason);
+  has(c.show('r3', 'show ip pim rp mapping'), 'RP 2.2.2.2 (?), v2\n    Info source: 2.2.2.2 (?), via bootstrap', 'learned via bootstrap');
+  has(c.show('r1', 'show ip pim bsr-router'), 'BSR address: 2.2.2.2', 'BSR known on r1');
+  has(c.show('r2', 'show running-config'), 'ip pim bsr-candidate Loopback0', 'running-config');
+});
+
+test('a dynamic RP beats a static one unless override', () => {
+  const c = lab(); pim(c, 'sparse', false);
+  c.cfg('r2', ['ip pim bsr-candidate loopback0', 'ip pim rp-candidate loopback0']);
+  c.cfg('r3', ['ip pim rp-address 9.9.9.9']);
+  eq(got(c, '239.1.1.1').ok, true, 'the BSR-learned RP wins over a wrong static one');
+  has(c.show('r3', 'show ip pim rp mapping'), 'RP in use: 2.2.2.2 (bootstrap)', 'which RP is in use');
+  c.cfg('r3', ['ip pim rp-address 9.9.9.9 override']);
+  eq(got(c, '239.1.1.1').ok, false, 'override forces the wrong static RP');
+  has(c.show('r3', 'show running-config'), 'ip pim rp-address 9.9.9.9 override', 'running-config');
+});
+
+test('Auto-RP needs dense flooding: sparse-mode networks need the listener', () => {
+  const c = lab(); pim(c, 'sparse', false);
+  c.cfg('r2', ['ip pim send-rp-announce loopback0 scope 16', 'ip pim send-rp-discovery loopback0 scope 16']);
+  has(got(c, '239.1.1.1').reason, 'has no RP', 'pure sparse mode: the discovery never reaches r1 and r3');
+  has(c.show('r3', 'show ip pim autorp'), 'no discovery received', 'the Auto-RP view says why');
+  for (const d of ['r1', 'r2', 'r3']) c.cfg(d, ['ip pim autorp listener']);
+  eq(got(c, '239.1.1.1').ok, true, 'autorp listener floods 224.0.1.39/40 over sparse interfaces');
+  has(c.show('r3', 'show ip pim rp mapping'), 'elected via Auto-RP', 'learned via Auto-RP');
+  const e = lab(); pim(e, 'sparse-dense', false);
+  e.cfg('r2', ['ip pim send-rp-announce loopback0 scope 16', 'ip pim send-rp-discovery loopback0 scope 16']);
+  eq(got(e, '239.1.1.1').ok, true, 'sparse-dense mode works too');
+  has(e.show('r3', 'show ip pim interface'), 'v2/SD', 'sparse-dense interfaces');
+  e.cfg('r2', ['ip pim bsr-candidate loopback0', 'ip pim rp-candidate loopback0']);
+  has(e.show('r3', 'show ip pim rp mapping'), 'both Auto-RP and BSR', 'both methods at once is reported');
+  eq(got(e, '239.1.1.1').mode, 'dense', 'with no usable RP, sparse-dense interfaces fall back to dense mode');
 });
 
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
