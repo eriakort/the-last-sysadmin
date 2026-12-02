@@ -76,9 +76,11 @@ const targets = [
     // CCNP batch 15 (+4.9 KiB gzip, +4.2 KiB Brotli) adds BGP between PE
     // and CE inside VRFs (as-override, allowas-in), Auto-RP and BSR, WRED,
     // and two missions.
+    // Build: New build button (+0.7 KiB) and drawing colours and fills
+    // (+1.7 KiB gzip, +1.3 KiB Brotli): budget +2 KiB / +1.5 KiB.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 351 * 1024 + 256,
-    brotliBudget: 277 * 1024 + 512
+    gzipBudget: 353 * 1024 + 256,
+    brotliBudget: 279 * 1024
   }
 ];
 

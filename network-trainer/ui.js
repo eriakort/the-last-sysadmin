@@ -128,17 +128,86 @@ function renderFlows() {
   }).join('');
   return `<div id="flows"><div class="fl-h">Flows <span class="dim">${flows.length}</span></div>${rows}</div>`;
 }
+/* Drawing style: line colour for every drawing; rectangles and ellipses can
+ * also be filled (colour + opacity). Colours are stored as #rrggbb only. */
+const DRAW_STYLE_KEY = 'networkTrainerDrawStyle', DRAW_DEFAULT_COLOR = '#e5b85c';
+const hexColor = (v, fallback) => /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : fallback;
+const fillable = type => type === 'rect' || type === 'ellipse';
+const clampOpacity = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(0.1, Math.min(1, n)) : 0.35; };
+let DRAW_STYLE = (() => { try { const d = JSON.parse(localStorage.getItem(DRAW_STYLE_KEY) || 'null') || {}; return { color: hexColor(d.color, DRAW_DEFAULT_COLOR), fill: d.fill ? hexColor(d.fill, null) : null, fillColor: hexColor(d.fillColor || d.fill, '#38bdf8'), fillOpacity: clampOpacity(d.fillOpacity) }; } catch (e) { return { color: DRAW_DEFAULT_COLOR, fill: null, fillColor: '#38bdf8', fillOpacity: 0.35 }; } })();
+function saveDrawStyle() { try { localStorage.setItem(DRAW_STYLE_KEY, JSON.stringify(DRAW_STYLE)); } catch (e) {} }
+const arrowMarkerId = color => 'topoArrow-' + hexColor(color, DRAW_DEFAULT_COLOR).slice(1);
+function arrowMarkerDefs(colors) {
+  return [...new Set([DRAW_DEFAULT_COLOR, ...colors.map(c => hexColor(c, DRAW_DEFAULT_COLOR))])].map(c =>
+    `<marker id="${esc(arrowMarkerId(c))}" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L6,3 z" fill="${esc(c)}"/></marker>`).join('');
+}
+function drawingFillAttrs(d) {
+  if (!fillable(d.type)) return 'fill="none"';
+  const f = d.fill ? hexColor(d.fill, null) : null;
+  return f ? `fill="${esc(f)}" fill-opacity="${Number(clampOpacity(d.fillOpacity))}"` : 'fill="transparent"';
+}
 function drawingMarkup(d, index) {
   const selected = DRAWING_SEL === index ? ' selected' : '';
-  const color = esc(d.color || '#e5b85c');
-  const hitFill = d.type === "rect" || d.type === "ellipse" ? "transparent" : "none";
-  const common = `class="topo-drawing${selected}" data-drawing-index="${index}" role="button" tabindex="0" aria-label="${esc((d.type || 'topology') + ' drawing ' + (index + 1))}" aria-keyshortcuts="Enter Space Shift+F10 Delete" fill="${hitFill}" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+  const color = esc(hexColor(d.color, DRAW_DEFAULT_COLOR));
+  const common = `class="topo-drawing${selected}" data-drawing-index="${index}" role="button" tabindex="0" aria-label="${esc((d.type || 'topology') + ' drawing ' + (index + 1))}" aria-keyshortcuts="Enter Space Shift+F10 Delete" ${drawingFillAttrs(d)} stroke="${color}\" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
   if (d.type === 'freehand') { const points=Array.isArray(d.points)?d.points:[]; return `<path ${common} d="${points.map((p,i)=>(i?'L':'M')+(Number(p[0])||0)+' '+(Number(p[1])||0)).join(' ')}"/>`; }
   const x1=Number(d.x1)||0,y1=Number(d.y1)||0,x2=Number(d.x2)||0,y2=Number(d.y2)||0;
   const handles = selected ? `<circle class="topo-drawing-handle" data-drawing-index="${index}" data-drawing-handle="start" cx="${x1}" cy="${y1}" r="5" fill="#38bdf8" stroke="#eafaff" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="all"/><circle class="topo-drawing-handle" data-drawing-index="${index}" data-drawing-handle="end" cx="${x2}" cy="${y2}" r="5" fill="#38bdf8" stroke="#eafaff" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="all"/>` : '';
   if (d.type === 'rect') return `<g>${`<rect ${common} x="${Math.min(x1,x2)}" y="${Math.min(y1,y2)}" width="${Math.abs(x2-x1)}" height="${Math.abs(y2-y1)}" rx="3"/>`}${handles}</g>`;
   if (d.type === 'ellipse') return `<g>${`<ellipse ${common} cx="${(x1+x2)/2}" cy="${(y1+y2)/2}" rx="${Math.abs(x2-x1)/2}" ry="${Math.abs(y2-y1)/2}"/>`}${handles}</g>`;
-  return `<g>${`<line ${common} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${d.type==='arrow'?'marker-end="url(#topoArrow)"':''}/>`}${handles}</g>`;
+  return `<g>${`<line ${common} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${d.type==='arrow'?'marker-end="url(#'+esc(arrowMarkerId(color))+')"':''}/>`}${handles}</g>`;
+}
+// The drawing the style controls edit: the selected one, else the defaults for new drawings.
+function drawStyleTarget() { const d = DRAWING_SEL != null && RUN && RUN.net && (RUN.net.drawings || [])[DRAWING_SEL]; return d || null; }
+function drawStyleControls() {
+  const d = drawStyleTarget(), color = esc(hexColor(d ? d.color : DRAW_STYLE.color, DRAW_DEFAULT_COLOR));
+  const canFill = d ? fillable(d.type) : true, filled = d ? !!d.fill : !!DRAW_STYLE.fill;
+  const fillColor = esc(hexColor(d && d.fill ? d.fill : DRAW_STYLE.fillColor, '#38bdf8')), op = Number(Math.round(clampOpacity(d && d.fill ? d.fillOpacity : DRAW_STYLE.fillOpacity) * 100));
+  const what = d ? 'Editing the selected ' + ({ rect: 'rectangle', ellipse: 'ellipse', line: 'line', arrow: 'arrow', freehand: 'freehand drawing' }[d.type] || 'drawing') : 'Style for new drawings';
+  return '<div class="pal-row draw-style" role="group" aria-label="Drawing style">' +
+    '<span class="draw-style-what dim" id="drawStyleWhat">' + esc(what) + '</span>' +
+    '<label class="draw-style-field">Line <input type="color" id="drawStroke" value="' + color + '" aria-label="Line colour"></label>' +
+    '<label class="draw-style-field"><input type="checkbox" id="drawFillOn"' + (filled ? ' checked' : '') + (canFill ? '' : ' disabled') + '> Fill</label>' +
+    '<label class="draw-style-field">Fill colour <input type="color" id="drawFill" value="' + fillColor + '" aria-label="Fill colour"' + (canFill && filled ? '' : ' disabled') + '></label>' +
+    '<label class="draw-style-field">Opacity <input type="range" id="drawFillOpacity" min="10" max="100" step="5" value="' + op + '" aria-label="Fill opacity" aria-valuetext="' + op + '%"' + (canFill && filled ? '' : ' disabled') + '><output id="drawFillOpacityOut">' + op + '%</output></label>' +
+    (canFill ? '' : '<span class="dim">Only rectangles and ellipses can be filled.</span>') + '</div>';
+}
+// Live preview while a picker or slider moves; one undo step when the change is committed.
+let DRAW_STYLE_BEFORE = null;
+function applyDrawStyle(change, commit) {
+  const d = drawStyleTarget();
+  if (d && !DRAW_STYLE_BEFORE) DRAW_STYLE_BEFORE = topologySnapshot();
+  if ('color' in change) DRAW_STYLE.color = change.color;
+  if ('fillColor' in change) DRAW_STYLE.fillColor = change.fillColor;
+  if ('fillOpacity' in change) DRAW_STYLE.fillOpacity = change.fillOpacity;
+  if ('fillOn' in change) DRAW_STYLE.fill = change.fillOn ? DRAW_STYLE.fillColor : null;
+  else if ('fillColor' in change && DRAW_STYLE.fill) DRAW_STYLE.fill = change.fillColor;
+  if (d) {
+    if ('color' in change) d.color = change.color;
+    if (fillable(d.type)) {
+      if ('fillOn' in change) { if (change.fillOn) { d.fill = DRAW_STYLE.fillColor; d.fillOpacity = DRAW_STYLE.fillOpacity; } else { delete d.fill; delete d.fillOpacity; } }
+      if ('fillColor' in change && d.fill) d.fill = change.fillColor;
+      if ('fillOpacity' in change && d.fill) d.fillOpacity = change.fillOpacity;
+    }
+    const el = document.querySelector('#topo .topo-drawing[data-drawing-index="' + DRAWING_SEL + '"]');
+    if (el && !commit) {
+      el.setAttribute('stroke', hexColor(d.color, DRAW_DEFAULT_COLOR));
+      if (fillable(d.type)) { if (d.fill) { el.setAttribute('fill', d.fill); el.setAttribute('fill-opacity', clampOpacity(d.fillOpacity)); } else { el.setAttribute('fill', 'transparent'); el.removeAttribute('fill-opacity'); } }
+    }
+  }
+  saveDrawStyle();
+  if (commit) { if (d && DRAW_STYLE_BEFORE) rememberTopology(DRAW_STYLE_BEFORE); DRAW_STYLE_BEFORE = null; refresh(); }
+}
+function wireDrawStyle() {
+  const st = $('#drawStroke'), on = $('#drawFillOn'), fc = $('#drawFill'), op = $('#drawFillOpacity'), out = $('#drawFillOpacityOut');
+  if (st) { st.addEventListener('input', () => applyDrawStyle({ color: hexColor(st.value, DRAW_DEFAULT_COLOR) }, false)); st.addEventListener('change', () => applyDrawStyle({ color: hexColor(st.value, DRAW_DEFAULT_COLOR) }, true)); }
+  if (on) on.addEventListener('change', () => applyDrawStyle({ fillOn: on.checked }, true));
+  if (fc) { fc.addEventListener('input', () => applyDrawStyle({ fillColor: hexColor(fc.value, '#38bdf8') }, false)); fc.addEventListener('change', () => applyDrawStyle({ fillColor: hexColor(fc.value, '#38bdf8') }, true)); }
+  if (op) {
+    const v = () => clampOpacity(Number(op.value) / 100);
+    op.addEventListener('input', () => { if (out) out.textContent = op.value + '%'; op.setAttribute('aria-valuetext', op.value + '%'); applyDrawStyle({ fillOpacity: v() }, false); });
+    op.addEventListener('change', () => applyDrawStyle({ fillOpacity: v() }, true));
+  }
 }
 function hitTestTopologyDrawing(point) {
   const drawings = RUN && RUN.net && RUN.net.drawings || [];
@@ -162,8 +231,8 @@ function hitTestTopologyDrawing(point) {
         else distance=Math.min(segmentDistance(point,[x1,y1],[x2,y1]),segmentDistance(point,[x2,y1],[x2,y2]),segmentDistance(point,[x2,y2],[x1,y2]),segmentDistance(point,[x1,y2],[x1,y1]));
       }else if(d.type==='ellipse'){
         const cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,rx=Math.max(1,Math.abs(b[0]-a[0])/2),ry=Math.max(1,Math.abs(b[1]-a[1])/2);
-        const normalized=Math.abs(Math.hypot((point[0]-cx)/rx,(point[1]-cy)/ry)-1)*Math.min(rx,ry);
-        distance=normalized;
+        const r=Math.hypot((point[0]-cx)/rx,(point[1]-cy)/ry);
+        distance=d.fill&&r<=1?0:Math.abs(r-1)*Math.min(rx,ry);
       }else distance=segmentDistance(point,a,b);
     }
     if(distance<bestDistance){bestDistance=distance;best=index;}
@@ -181,8 +250,8 @@ function beginTopologyDrawing(svg, e) {
   const p=svgPoint(svg,e.clientX,e.clientY), type=DRAW_TOOL;
   const tag=type==='rect'?'rect':type==='ellipse'?'ellipse':type==='freehand'?'path':'line';
   const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
-  el.setAttribute('class','topo-drawing draft');el.setAttribute('stroke','#e5b85c');el.setAttribute('stroke-width','2.5');el.setAttribute('fill','none');el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');el.setAttribute('vector-effect','non-scaling-stroke');
-  if(type==='arrow')el.setAttribute('marker-end','url(#topoArrow)');
+  el.setAttribute('class','topo-drawing draft');el.setAttribute('stroke',DRAW_STYLE.color);el.setAttribute('stroke-width','2.5');if(fillable(type)&&DRAW_STYLE.fill){el.setAttribute('fill',DRAW_STYLE.fill);el.setAttribute('fill-opacity',DRAW_STYLE.fillOpacity);}else el.setAttribute('fill','none');el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');el.setAttribute('vector-effect','non-scaling-stroke');
+  if(type==='arrow')el.setAttribute('marker-end','url(#'+arrowMarkerId(DRAW_STYLE.color)+')');
   svg.appendChild(el);DRAWING={type,start:p,current:p,points:[p],before:topologySnapshot(),el};
   try{svg.setPointerCapture(e.pointerId);}catch(_){} e.preventDefault();
 }
@@ -196,7 +265,8 @@ function finishTopologyDrawing() {
   if(!DRAWING)return;
   const d=DRAWING;DRAWING=null;if(d.el)d.el.remove();
   const p=d.current||d.start;if(Math.hypot(p[0]-d.start[0],p[1]-d.start[1])<4)return;
-  const saved={type:d.type,color:'#e5b85c'};
+  const saved={type:d.type,color:DRAW_STYLE.color};
+  if(fillable(d.type)&&DRAW_STYLE.fill){saved.fill=DRAW_STYLE.fill;saved.fillOpacity=DRAW_STYLE.fillOpacity;}
   if(d.type==='freehand')saved.points=d.points;
   else {saved.x1=d.start[0];saved.y1=d.start[1];saved.x2=p[0];saved.y2=p[1];}
   rememberTopology(d.before);RUN.net.drawings=RUN.net.drawings||[];RUN.net.drawings.push(saved);DRAWING_SEL=RUN.net.drawings.length-1;refresh();
@@ -259,7 +329,7 @@ function renderTopo() {
   });
   const view = TOPO_VIEW || [Math.min(0, minX), Math.min(0, minY), Math.max(maxX - Math.min(0, minX), 800), Math.max(maxY - Math.min(0, minY), 600)];
   const cx = id => pos[id][0] + 24, cy = id => pos[id][1] + 18;
-  let s = `<svg id="topo" viewBox="${view.join(' ')}" role="group" aria-label="Network topology">${TOPO_GRID ? '<defs><pattern id="topoGrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="currentColor" stroke-opacity=".12" stroke-width=".7"/></pattern></defs><rect x="-5000" y="-5000" width="10000" height="10000" fill="url(#topoGrid)" pointer-events="none"/>' : ''}<defs><marker id="topoArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L6,3 z" fill="#e5b85c"/></marker></defs>`;
+  let s = `<svg id="topo" viewBox="${view.join(' ')}" role="group" aria-label="Network topology">${TOPO_GRID ? '<defs><pattern id="topoGrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="currentColor" stroke-opacity=".12" stroke-width=".7"/></pattern></defs><rect x="-5000" y="-5000" width="10000" height="10000" fill="url(#topoGrid)" pointer-events="none"/>' : ''}<defs>${arrowMarkerDefs([DRAW_STYLE.color, ...(net.drawings||[]).filter(d=>d&&d.type==='arrow').map(d=>d.color)])}</defs>`;
   if (!deviceIds.length && !(net.drawings||[]).length && !(net.texts||[]).length) s += '<text class="canvas-empty" x="400" y="300" text-anchor="middle" fill="var(--muted)" font-size="14">Empty canvas — add a device or draw a network diagram.</text>';
   if (layers.drawings) for (let di=0; di<(net.drawings||[]).length; di++) s += drawingMarkup(net.drawings[di], di);
   if (layers.zones) for (let zi=0; zi<(net.zones||[]).length; zi++) { const z=net.zones[zi]; s += `<g class="topo-zone" data-zone-index="${zi}" pointer-events="none"><rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="10" fill="${z.color||'#2563eb'}" fill-opacity=".09" stroke="${z.color||'#60a5fa'}" stroke-opacity=".72" stroke-width="1.5" stroke-dasharray="7 5"/><text x="${z.x+12}" y="${z.y+20}" fill="${z.color||'#93c5fd'}" font-size="12" font-weight="700">${esc(z.name||'Network zone')}</text></g>`; }
@@ -2063,6 +2133,7 @@ function wireConfig() {
   const snapBtn=$('#snapBtn');if(snapBtn)snapBtn.addEventListener('click',()=>{TOPO_SNAP=!TOPO_SNAP;refresh();});
   const portsBtn=$('#portsBtn');if(portsBtn)portsBtn.addEventListener('click',()=>toggleTopologyPorts());
   document.querySelectorAll('#config [data-draw-tool]').forEach(b=>b.addEventListener('click',()=>{DRAW_TOOL=b.dataset.drawTool;DRAWING_SEL=null;refresh();}));
+  wireDrawStyle();
   const delDrawing=$('#delDrawing');if(delDrawing)delDrawing.addEventListener('click',()=>{if(DRAWING_SEL==null||!RUN.net.drawings||!RUN.net.drawings[DRAWING_SEL])return;rememberTopology();RUN.net.drawings.splice(DRAWING_SEL,1);DRAWING_SEL=null;refresh();});
   const delLink=$('#delLink');if(delLink)delLink.addEventListener('click',()=>{const index=Number(delLink.dataset.linkIndex);if(!Number.isInteger(index)||index<0)return;rememberTopology();B.removeLink(RUN.net,index);LINK_SEL=null;refresh();});
   const ub=$('#topoUndo');if(ub)ub.addEventListener('click',undoTopology);const rb=$('#topoRedo');if(rb)rb.addEventListener('click',redoTopology);const cp=$('#topoCopy');if(cp)cp.addEventListener('click',copyTopologySelection);const ps=$('#topoPaste');if(ps)ps.addEventListener('click',pasteTopologySelection);
@@ -2848,7 +2919,7 @@ function renderPalette() {
     '<div class="pal-row builder-history"><button class="btn sm" id="topoUndo" title="Undo the last topology change" ' + (TOPO_UNDO.length?'':'disabled') + '>↶ Undo</button><button class="btn sm" id="topoRedo" title="Redo the last undone topology change" ' + (TOPO_REDO.length?'':'disabled') + '>↷ Redo</button><button class="btn sm" id="topoCopy" title="Copy the selected device or group, including internal links" ' + (TOPO_SELECTED.size||SEL?'':'disabled') + '>Copy</button><button class="btn sm" id="topoPaste" title="Paste a copy of the last copied selection" ' + (TOPO_CLIPBOARD?'':'disabled') + '>Paste</button><span class="dim">' + TOPO_SELECTED.size + ' selected · Ctrl-click to add/remove · drag canvas to capture</span></div>' +
     '<div class="builder-section-head"><span>Canvas actions</span><small>Arrange and annotate</small></div><div class="pal-row">' + wiring + '<button class="btn sm" id="wireBtn" title="Connect the selected device to another device">' + (WIRE ? '✕ Cancel wire' : '↗ Wire devices') + '</button>' + (SEL && RUN.net.devices[SEL] ? '<button class="btn sm" id="delDev" title="Delete the selected device and its links">🗑 ' + esc(SEL) + '</button><button class="btn sm" id="duplicateDev" title="Duplicate the selected device without its links">⧉ Duplicate</button><button class="btn sm" id="labelDev" title="Change the selected device display label">Label</button>' : '') + (LINK_SEL!=null ? '<button class="btn sm" id="delLink" data-link-index="' + LINK_SEL + '">Remove selected link</button>' : '') + '<button class="btn sm" id="noteBtn" title="Add a note to the topology canvas">＋ Note</button><button class="btn sm" id="textBtn" title="Insert independently movable text anywhere on the canvas">＋ Text</button><button class="btn sm" id="zoneBtn" title="Group selected devices inside a named visual zone" ' + (TOPO_SELECTED.size||SEL?'':'disabled') + '>＋ Zone</button><button class="btn sm" id="arrangeBtn" title="Reset to an automatic layout">⤢ Arrange</button></div>' +
     '<div class="pal-row canvas-toggles"><button class="btn sm" id="captureSelectBtn" title="Enable or disable click-and-drag capture selection" aria-pressed="' + TOPO_CAPTURE_SELECT + '">' + (TOPO_CAPTURE_SELECT?'▣ Capture select on':'▣ Capture select off') + '</button><button class="btn sm" id="gridBtn" title="Show or hide the canvas alignment grid" aria-pressed="' + TOPO_GRID + '">' + (TOPO_GRID?'▦ Grid on':'▦ Grid off') + '</button><button class="btn sm" id="snapBtn" title="Snap moved devices to the grid" aria-pressed="' + TOPO_SNAP + '">' + (TOPO_SNAP?'⌖ Snap on':'⌖ Snap off') + '</button><button class="btn sm" id="portsBtn" title="Show or hide interface names on links">' + (TOPO_SHOW_PORTS?'Hide ports':'Show ports') + '</button></div>' +
-    '<div class="builder-section-head"><span>Drawing tools</span><small>Document your design</small></div><div class="pal-row">' + drawingTools.map(([k,n]) => '<button class="btn sm draw-tool' + (DRAW_TOOL===k?' active':'') + '" data-draw-tool="' + k + '" aria-pressed="' + (DRAW_TOOL===k) + '" title="' + n + ' drawing tool">' + n + '</button>').join('') + '<button class="btn sm" id="delDrawing" title="Remove the selected drawing" ' + (DRAWING_SEL==null?'disabled':'') + '>Remove drawing</button></div>' +
+    '<div class="builder-section-head"><span>Drawing tools</span><small>Document your design</small></div><div class="pal-row">' + drawingTools.map(([k,n]) => '<button class="btn sm draw-tool' + (DRAW_TOOL===k?' active':'') + '" data-draw-tool="' + k + '" aria-pressed="' + (DRAW_TOOL===k) + '" title="' + n + ' drawing tool">' + n + '</button>').join('') + '<button class="btn sm" id="delDrawing" title="Remove the selected drawing" ' + (DRAWING_SEL==null?'disabled':'') + '>Remove drawing</button></div>' + drawStyleControls() +
     '<div class="builder-section-head"><span>Canvas layers</span><small>Show or hide detail</small></div><div class="pal-row layer-controls">' + Object.keys(layerState).map(k => '<label class="dim"><input type="checkbox" data-topo-layer="' + k + '"' + (layerState[k]?' checked':'') + '/> ' + k + '</label>').join('') + '</div>' +
     '<div class="pal-hint dim">Right-click a device, link or empty canvas for contextual actions · drag to move devices · ' + (TOPO_SNAP?'snap-to-grid enabled':'free positioning') + '.</div></div>';
 }
