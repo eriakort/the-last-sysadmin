@@ -1189,13 +1189,13 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key'];
 function runCisco(cli, line) {
   const r = runCiscoMode(cli, line);
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1235,6 +1235,8 @@ function runCiscoMode(cli, line) {
   }
   if (lower === 'end' || lower === 'end\n') { cli.iosMode = 'privileged'; cli.iosIface = null; cli.contextIface = null; return ok(''); }
   if (lower === 'exit') {
+    if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
+    if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
     if (cli.iosMode === 'config') { cli.iosMode = 'privileged'; return ok(''); }
@@ -1421,6 +1423,8 @@ function runCiscoMode(cli, line) {
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
+  if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
+  if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
     dev.dhcp = dev.dhcp || { excluded: [], bindings: {} };
@@ -1659,6 +1663,15 @@ const HELP_SECTIONS = [
     ['ip ospf authentication [message-digest|null]', 'Interface authentication type (interface mode)', ['router']],
     ['ip ospf message-digest-key <id> md5 <key>', 'MD5 key; must match the neighbor (interface mode)', ['router']],
     ['ip mtu <bytes> / ip ospf mtu-ignore', 'Interface MTU and the OSPF MTU check (interface mode)', ['router']],
+    ['router eigrp <as>', 'Enter EIGRP configuration (classic mode)', ['router']],
+    ['network <address> [<wildcard>]', 'Enable EIGRP on matching interfaces (router eigrp)', ['router']],
+    ['variance <n> / eigrp stub [connected|summary|static|redistributed|receive-only]', 'Unequal-cost load sharing; stub routing (router eigrp)', ['router']],
+    ['metric weights 0 <k1..k5> / distance eigrp <int> <ext>', 'K values (must match neighbors) and distances (router eigrp)', ['router']],
+    ['redistribute static|connected|ospf <pid> [metric <bw> <delay> <rel> <load> <mtu>]', 'External routes into EIGRP; OSPF needs a seed metric', ['router']],
+    ['ip summary-address eigrp <as> <net> <mask>', 'Summarise out this interface (interface mode)', ['router']],
+    ['delay <tens-of-usec>', 'Interface delay used by the EIGRP metric (interface mode)', ['router']],
+    ['ip authentication mode eigrp <as> md5 / key-chain eigrp <as> <name>', 'EIGRP MD5 authentication (interface mode)', ['router']],
+    ['key chain <name> / key <id> / key-string <text>', 'Define authentication keys', ['router']],
     ['router bgp <asn>', 'Enter BGP configuration', ['router']],
     ['neighbor <ip> remote-as <asn>', 'Define a BGP peer', ['router']],
     ['network <net> mask <mask>', 'Advertise a prefix into BGP', ['router']],
@@ -1683,7 +1696,9 @@ const HELP_SECTIONS = [
     ['show ip ospf interface [brief] [<if>]', 'OSPF cost, network type, timers, DR and authentication per interface', ['router']],
     ['show ip ospf', 'OSPF process: router ID, ABR/ASBR role, area types', ['router']],
     ['show ip ospf database', 'Router, network, summary and external LSAs', ['router']],
-    ['show ip route ospf|bgp|static|connected', 'Routing table filtered by source', ['router']],
+    ['show ip route ospf|eigrp|bgp|static|connected', 'Routing table filtered by source', ['router']],
+    ['show ip eigrp neighbors / interfaces [detail]', 'EIGRP adjacencies and enabled interfaces', ['router']],
+    ['show ip eigrp topology [all-links]', 'Successors, feasible successors, FD and RD', ['router']],
     ['show ip bgp / show ip bgp summary', 'Review BGP routes and peers', ['router']],
     ['show ip bgp <prefix>', 'Every path for a prefix with its attributes and why one is best', ['router']],
     ['show ip bgp neighbors [<ip> advertised-routes|received-routes|routes]', 'Session details and per-neighbor routes', ['router']],
@@ -2409,7 +2424,7 @@ const IOS_ONLY_MAN = ['access-list', 'spanning-tree', 'vlan', 'mac'];
 const IOS_MAN = {
   ip: 'ip — IOS IP configuration (configure terminal).\n  ip route <net> <mask> <next-hop|Tunnel<n>> [distance]   static route; distance > 110 = floating backup\n  no ip route <net> <mask> [next-hop]          remove a static route\n  ip prefix-list <name> seq <n> permit|deny <net>/<len> [ge n] [le n]\n  ip nat inside source list <acl> interface <if> overload\n  ip nat inside source static tcp|udp <local> <port> interface <if> <port>\n  ip dhcp pool <name> / ip helper-address <ip> (interface)\n  ip ospf <pid> area <id> / ip nat inside|outside / ip address <ip> <mask> (interface)\n  ip ospf cost|priority|network|hello-interval|dead-interval|authentication|message-digest-key|mtu-ignore (interface)\n  ip mtu <bytes> (interface)',
   'route-map': 'route-map <name> [permit|deny] [seq] — routing policy (configure terminal).\n  match ip address prefix-list <name> | match as-path <n> | match community <list>\n  set local-preference <n> | set weight <n> | set metric <n> | set as-path prepend <asn...>\n  set community <aa:nn|no-export|no-advertise...> [additive]\n  An entry with no match clause matches everything; anything no entry permits is denied.\n  Verify with show route-map.',
-  router: 'router — enter a routing protocol (configure terminal).\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface <if>|default,\n                        area <id> stub|nssa|range|authentication|default-cost,\n                        redistribute static|connected, default-information originate,\n                        auto-cost reference-bandwidth <mbps>, distance <n>\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>,\n                        neighbor <ip> update-source|ebgp-multihop|next-hop-self|route-reflector-client|\n                        route-map|filter-list|weight|send-community|default-originate|password,\n                        aggregate-address, redistribute, bgp default local-preference\n  Verify with show ip protocols, show ip ospf [neighbor|interface|database], show ip bgp summary, show ip route.',
+  router: 'router — enter a routing protocol (configure terminal).\n  router eigrp <as>     then network <net> [wildcard], variance, eigrp stub, metric weights,\n                        distance eigrp, redistribute, passive-interface, eigrp router-id\n  router ospf <pid>     then network <net> <wildcard> area <id>, router-id, passive-interface <if>|default,\n                        area <id> stub|nssa|range|authentication|default-cost,\n                        redistribute static|connected, default-information originate,\n                        auto-cost reference-bandwidth <mbps>, distance <n>\n  router bgp <asn>      then neighbor <ip> remote-as <asn>, network <net> mask <mask>,\n                        neighbor <ip> prefix-list <name> in|out, bgp router-id <id>,\n                        neighbor <ip> update-source|ebgp-multihop|next-hop-self|route-reflector-client|\n                        route-map|filter-list|weight|send-community|default-originate|password,\n                        aggregate-address, redistribute, bgp default local-preference\n  Verify with show ip protocols, show ip ospf [neighbor|interface|database], show ip bgp summary, show ip route.',
   interface: 'interface <name> — configure a port, SVI, Loopback<n> or Tunnel<n> (configure terminal).\n  A global command typed in interface mode leaves the interface, as on IOS.\n  Tunnel<n>: tunnel source <if|ip>, tunnel destination <ip>; pair with crypto isakmp key.',
   crypto: 'crypto — VPN authentication (configure terminal).\n  crypto isakmp key <key> address <peer>     pre-shared key for a tunnel peer\n  crypto pki trustpoint <ca>                 define a CA (then enrollment terminal, exit)\n  crypto pki authenticate <ca>               trust that CA\'s certificate\n  Verify with show crypto isakmp sa and show crypto pki trustpoints.',
   ipv6: 'ipv6 — IPv6 on IOS.\n  ipv6 unicast-routing                       let the router forward IPv6\n  ipv6 address <addr>/<len>                  (interface mode)\n  ipv6 route <prefix>/<len> <next-hop>       static IPv6 route\n  Verify with show ipv6 interface brief and show ipv6 route.',

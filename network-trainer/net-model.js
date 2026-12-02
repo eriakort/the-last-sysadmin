@@ -460,7 +460,7 @@ function adminDistance(r) {
 function allRoutes(net, devId) {
   const dev = net.devices[devId];
   const cands = (dev.routes || []).filter(r => r.via == null || directIface(dev, r.via))
-    .concat(ospfLearned(net, devId), bgpLearned(net, devId));
+    .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
   for (const r of cands) {
     const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k);
@@ -478,12 +478,13 @@ function bgpConfig(dev) { return dev && dev.bgp || null; }
 function igpRoutes(net, devId) {
   const dev = net.devices[devId];
   return (dev.routes || []).filter(r => r.via != null && directIface(dev, r.via))
-    .concat(OSPF.routes(net, devId, { noBgp: true }));
+    .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId));
 }
 function netFingerprint(net) {
   return JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
 }
+const EIGRP = require('./net-eigrp').create({ l2Domain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint });
 OSPF.setBgpSource && OSPF.setBgpSource((net, devId) => BGP.ebgpRoutes(net, devId));
 function bgpPrefixListAllows(dev, name, dest, mask) {
@@ -819,6 +820,7 @@ function systemLog(net, devId) {
     else if (f.up === false) out.push({ severity: 3, facility: 'LINK', message: `%LINK-3-UPDOWN: Interface ${n}, changed state to down` });
   }
   const ospfOn = dev.ospf || Object.values(dev.ifaces || {}).some(f => f.ospf != null);
+  for (const p of EIGRP.problems(net, devId)) out.push({ severity: 4, facility: 'EIGRP', message: `EIGRP neighbor problem on ${p.iface} with ${p.peer}: ${p.reason}` });
   if (ospfOn) {
     const problems = OSPF.problems(net, devId);
     for (const p of problems) out.push({ severity: 4, facility: 'OSPF', message: `OSPF adjacency problem on ${p.iface}${p.peer ? ' with ' + p.peer : ''}: ${p.reason}` });
@@ -1051,7 +1053,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, allRoutes, adminDistance, hsrpStatus, vrrpStatus, ownsVirtualIp,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
