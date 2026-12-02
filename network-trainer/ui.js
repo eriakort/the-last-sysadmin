@@ -10,10 +10,14 @@ let { chapters, TIERS, missionsInTier } = require('./net-chapters');
 // metadata + its curriculum module, not another application-level navigation tab.
 const NETWORK_TRACKS = Object.freeze([
   { id: 'network', label: 'Network Sysadmin', description: 'General network operations and incident practice' },
-  { id: 'ccna', label: 'CCNA 200-301', description: 'Cisco-oriented CCNA exam preparation' }
+  { id: 'ccna', label: 'CCNA 200-301', description: 'Cisco-oriented CCNA exam preparation' },
+  { id: 'ccna-sec', label: 'CCNA Security', description: '210-260 IINS firewall, VPN, AAA, L2 & IPS defense' },
+  { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', description: '350-401 ENCOR & 300-410 ENARSI routing and switching' },
+  { id: 'ccnp-sec', label: 'CCNP Security', description: '350-701 SCOR, SNCF & SVPN security engineering' }
 ]);
 const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const ACTIVE_TRACK_ID = NETWORK_TRACKS.some(track => track.id === urlParams.get('track')) ? urlParams.get('track') : 'network';
+const IS_EXAM_TRACK = ACTIVE_TRACK_ID !== 'network';
 // Cross-track links from Linux carry a case key so the matching network task opens directly.
 const CROSS_TRACK_MISSION_IDS = Object.freeze({
   'web-availability': 'cross-track-web-availability-network',
@@ -26,6 +30,20 @@ if (ACTIVE_TRACK_ID === 'ccna') {
     const { ccnaChapters } = require('./ccna-chapters');
     chapters = ccnaChapters;
   } catch (e) { console.warn('CCNA chapters not available', e); }
+} else if (ACTIVE_TRACK_ID === 'ccna-sec') {
+  try {
+    const ccnaSec = typeof window !== 'undefined' && typeof window.createCCNASecurityCurriculum === 'function'
+      ? window.createCCNASecurityCurriculum(M)
+      : require('./ccna-sec-chapters');
+    chapters = ccnaSec.ccnaSecurityChapters;
+  } catch (e) { console.warn('CCNA Security chapters not available', e); }
+} else if (ACTIVE_TRACK_ID === 'ccnp-ent' || ACTIVE_TRACK_ID === 'ccnp-sec') {
+  try {
+    const ccnp = typeof window !== 'undefined' && typeof window.createCCNPCurriculum === 'function'
+      ? window.createCCNPCurriculum(M)
+      : require('./ccnp-chapters');
+    chapters = ACTIVE_TRACK_ID === 'ccnp-ent' ? ccnp.ccnpEnterpriseChapters : ccnp.ccnpSecurityChapters;
+  } catch (e) { console.warn('CCNP chapters not available', e); }
 }
 const LC = require('./net-learning-coach');
 const NR = require('./net-spaced-recall');
@@ -295,8 +313,8 @@ function dashboardSnapshot() {
 const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes', 'ccna-domains', 'ccna-labs']);
 function workspaceViewFromUrl() {
   const requested = new URLSearchParams(window.location.search).get('view');
-  if (ACTIVE_TRACK_ID === 'ccna' && ['incidents','infrastructure','protocols','design','automation','changes'].includes(requested)) return 'overview';
-  if (ACTIVE_TRACK_ID !== 'ccna' && ['ccna-domains','ccna-labs'].includes(requested)) return 'overview';
+  if (IS_EXAM_TRACK && ['incidents','infrastructure','protocols','design','automation','changes'].includes(requested)) return 'overview';
+  if (!IS_EXAM_TRACK && ['ccna-domains','ccna-labs'].includes(requested)) return 'overview';
   return WORKSPACE_VIEWS.has(requested) ? requested : 'overview';
 }
 function showWorkspaceView(view, options = {}) {
@@ -352,7 +370,11 @@ function markCrossTrackProgress(track) { const value = crossTrackProgress(); val
 
 let CCNA_INTERFACE = null;
 function getCCNAInterface() {
-  if (!CCNA_INTERFACE) CCNA_INTERFACE = window.createCCNAInterface(chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $, saveProg);
+  if (!CCNA_INTERFACE) {
+    CCNA_INTERFACE = ACTIVE_TRACK_ID === 'ccna'
+      ? window.createCCNAInterface(chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $, saveProg)
+      : window.createCCNPInterface(ACTIVE_TRACK_ID, chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $, saveProg);
+  }
   return CCNA_INTERFACE;
 }
 function renderCCNADashboard() { return getCCNAInterface().renderCCNADashboard(); }
@@ -360,7 +382,7 @@ function renderCCNADomains() { return getCCNAInterface().renderCCNADomains(); }
 function renderCCNALabs() { return getCCNAInterface().renderCCNALabs(); }
 
 function renderOverview() {
-  if (ACTIVE_TRACK_ID === 'ccna') return renderCCNADashboard();
+  if (IS_EXAM_TRACK) return renderCCNADashboard();
   const root = $('#overview'); if (!root || !RUN) return;
   const d = dashboardSnapshot();
   const count = status => d.devices.filter(x => x.status === status).length;
@@ -391,10 +413,12 @@ function renderOverview() {
     const capIdx = cap ? chapters.findIndex(c => c.id === cap.id) : -1;
     const status = s.complete ? 'complete' : (isActive ? 'active' : (s.done > 0 ? 'started' : 'upcoming'));
     const actionLabel = s.complete ? `Review Tier ${s.tier.order} →` : (s.done > 0 ? `Continue Tier ${s.tier.order} →` : `Start Tier ${s.tier.order} →`);
+    const tierNotes = (typeof window !== 'undefined' && window.NETWORK_TIER_NOTES && window.NETWORK_TIER_NOTES[s.tier.id]) || null;
     return `<article class="curriculum-tier tier-${status}">
       <div class="ct-head"><span class="ct-badge">Tier ${s.tier.order}</span><b>${esc(s.tier.name)}</b><span class="ct-count">${s.done}/${s.total}</span></div>
       <div class="ct-track"><i style="width:${pct}%"></i></div>
       <p class="ct-blurb">${esc(s.tier.blurb)}</p>
+      ${tierNotes ? `<details class="ct-notes"><summary>Domain summary &amp; study link</summary><p>${esc(tierNotes.summary)}</p><a class="ccna-study-link ccna-study-link-sm" href="${esc(tierNotes.studyUrl)}" target="_blank" rel="noopener noreferrer">In-depth study: ${esc(tierNotes.studyLabel)} ↗</a></details>` : ''}
       <button type="button" class="ct-capstone ${s.capstoneDone ? 'cap-done' : ''}" data-tier-mission="${capIdx}" title="Open capstone mission">${s.capstoneDone ? '✓' : '◍'} Capstone: ${esc(cap ? cap.title : s.tier.capstone)}</button>
       ${targetIdx >= 0 ? `<div class="ct-actions"><button type="button" class="btn sm ${isActive ? 'primary' : ''}" data-tier-mission="${targetIdx}">${actionLabel}</button></div>` : ''}
     </article>`;
@@ -415,6 +439,7 @@ function renderOverview() {
         ${recMission ? `<div class="curriculum-next"><span class="eyebrow">Recommended next · Tier ${activeTierState.tier.order}</span><strong>${esc(recMission.chapter)} — ${esc(recMission.title)}</strong><button class="btn sm primary" id="curriculumResume">Resume training →</button></div>` : `<div class="curriculum-next curriculum-done"><strong>🎓 All ${chapters.length} missions cleared</strong><span>Final rank ${esc(rankFor(PROG.xp))} · ${PROG.xp} XP</span></div>`}
       </div>
       <div class="curriculum-tiers">${tierCards}</div>
+      <div class="overview-actions" style="margin:12px 0 0"><span class="eyebrow" style="align-self:center;margin-right:6px">Certification tracks</span><a class="btn sm" href="?track=ccna">CCNA 200-301</a><a class="btn sm" href="?track=ccna-sec">CCNA Security</a><a class="btn sm" href="?track=ccnp-ent">CCNP Enterprise (R&amp;S)</a><a class="btn sm" href="?track=ccnp-sec">CCNP Security</a></div>
     </section>
     <div class="overview-grid">
       <section class="overview-panel"><div class="overview-panel-head"><div><span class="eyebrow">Integrated operations · P1 case</span><h2>The unavailable Halcyon portal</h2></div><span class="ticket-state ${crossTrack.linux && crossTrack.network ? 'state-resolved' : 'state-investigating'}">${crossTrack.linux && crossTrack.network ? 'case complete' : 'two-track case'}</span></div><p>Coordinate Linux service recovery with network name-resolution and reachability checks. Each discipline is verified in its own simulator.</p><div class="cross-track-status"><span>${crossTrack.linux ? '✓' : '○'} Linux service recovery</span><span>${crossTrack.network ? '✓' : '○'} Network access recovery</span></div><div class="oi-foot"><button class="btn sm primary" id="crossTrackStart">Start network task</button><button class="btn sm" id="crossTrackLinux">Open Linux case</button></div></section>
@@ -3170,13 +3195,20 @@ function wireGlobalPalette() {
 }
 
 /* ---------- boot ---------- */
+const EXAM_META = {
+  ccna: ['C', 'CCNA ACADEMY', 'CCNA 200-301 Exam Preparation', 'CCNA 200-301 · PRACTICE LABS'],
+  'ccna-sec': ['S', 'CCNA SECURITY', 'CCNA Security (210-260 IINS)', 'CCNA SECURITY · REAL-WORLD LABS'],
+  'ccnp-ent': ['E', 'CCNP ENTERPRISE', 'CCNP Enterprise (350-401 ENCOR / 300-410 ENARSI)', 'CCNP ENTERPRISE · R&S LABS'],
+  'ccnp-sec': ['S', 'CCNP SECURITY', 'CCNP Security (350-701 SCOR / SNCF / SVPN)', 'CCNP SECURITY · DEFENSE LABS']
+};
 function boot() {
+  const xm = EXAM_META[ACTIVE_TRACK_ID];
   applyTheme(PROG.theme);
-  document.body.classList.toggle('ccna-track', ACTIVE_TRACK_ID === 'ccna');
+  document.body.classList.toggle('ccna-track', IS_EXAM_TRACK);
   document.getElementById('app').innerHTML = `
     <header id="top">
       <div class="apphdr">
-        <div class="brand"><span class="mark" aria-hidden="true"></span><div><div class="name">THE LAST SYSADMIN</div><div class="sub">${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA 200-301 Exam Preparation' : 'Learn Network Administration'}</div></div></div>
+        <div class="brand"><span class="mark" aria-hidden="true"></span><div><div class="name">THE LAST SYSADMIN</div><div class="sub">${xm ? xm[2] : 'Learn Network Administration'}</div></div></div>
         <nav class="apptabs" aria-label="Application navigation">
           <a class="apptab" href="../" title="Return to Linux system administration"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg>Linux Sysadmin</a>
           <a class="apptab on" href="#" aria-current="page" title="Current Network Sysadmin workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg>Network Sysadmin</a>
@@ -3193,27 +3225,30 @@ function boot() {
     </header>
     <div id="shell">
       <aside id="navRail" aria-label="Network workspace navigation">
-        <div class="nav-brand"><span class="nav-brand-mark" aria-hidden="true">${ACTIVE_TRACK_ID === 'ccna' ? 'C' : 'N'}</span><div><strong>${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA ACADEMY' : 'NETWORK OPS'}</strong><small>${ACTIVE_TRACK_ID === 'ccna' ? 'Exam preparation environment' : 'Engineering workstation'}</small></div></div>
+        <div class="nav-brand"><span class="nav-brand-mark" aria-hidden="true">${xm ? xm[0] : 'N'}</span><div><strong>${xm ? xm[1] : 'NETWORK OPS'}</strong><small>${IS_EXAM_TRACK ? 'Exam preparation environment' : 'Engineering workstation'}</small></div></div>
         <div class="nav-section">Learning track</div>
         <label for="networkTrackSelect">Currently working on</label>
         <select id="networkTrackSelect" aria-label="Select learning track">
           <option value="network">Network Sysadmin</option>
           <option value="ccna">CCNA 200-301</option>
+          <option value="ccna-sec">CCNA Security</option>
+          <option value="ccnp-ent">CCNP Enterprise (R&amp;S)</option>
+          <option value="ccnp-sec">CCNP Security</option>
         </select>
-        <div class="nav-section">${ACTIVE_TRACK_ID === 'ccna' ? 'Learning' : 'Workspace'}</div>
-        <button class="nav-item" id="navOverview" title="Open the ${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA learning dashboard' : 'network operations overview'}" data-view="overview" type="button" aria-current="page"><span class="nav-glyph">▦</span>${ACTIVE_TRACK_ID === 'ccna' ? 'Dashboard' : 'Overview'}</button>
-        ${ACTIVE_TRACK_ID === 'ccna' ? '<button class="nav-item" id="navCcnaDomains" data-view="ccna-domains" type="button"><span class="nav-glyph">▤</span>Exam domains</button><button class="nav-item" id="navCcnaLabs" data-view="ccna-labs" type="button"><span class="nav-glyph">⌘</span>Practice labs</button>' : ''}
-        <button class="nav-item" id="navIncidents" title="Review and work incident tickets" data-view="incidents" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">◈</span>Incidents</button>
+        <div class="nav-section">${IS_EXAM_TRACK ? 'Learning' : 'Workspace'}</div>
+        <button class="nav-item" id="navOverview" title="Open the ${IS_EXAM_TRACK ? 'certification learning dashboard' : 'network operations overview'}" data-view="overview" type="button" aria-current="page"><span class="nav-glyph">▦</span>${IS_EXAM_TRACK ? 'Dashboard' : 'Overview'}</button>
+        ${IS_EXAM_TRACK ? '<button class="nav-item" id="navCcnaDomains" data-view="ccna-domains" type="button"><span class="nav-glyph">▤</span>Exam domains</button><button class="nav-item" id="navCcnaLabs" data-view="ccna-labs" type="button"><span class="nav-glyph">⌘</span>Practice labs</button>' : ''}
+        <button class="nav-item" id="navIncidents" title="Review and work incident tickets" data-view="incidents" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">◈</span>Incidents</button>
         <button class="nav-item" id="navWorkbench" title="Operate the active network simulation" data-view="workbench" type="button"><span class="nav-glyph">⌘</span>Workbench</button>
-        <button class="nav-item" id="navInfrastructure" title="Inspect devices, links and infrastructure" data-view="infrastructure" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">▤</span>Infrastructure</button>
-        <button class="nav-item" id="navProtocols" title="Explore how network protocols exchange packets" data-view="protocols" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Protocol labs</button>
-        <button class="nav-item" id="navDesign" title="Practise enterprise network architecture decisions" data-view="design" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⌘</span>Design academy</button>
-        <button class="nav-item" id="navAutomation" title="Practise repeatable network configuration workflows" data-view="automation" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⚙</span>Automation lab</button>
+        <button class="nav-item" id="navInfrastructure" title="Inspect devices, links and infrastructure" data-view="infrastructure" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">▤</span>Infrastructure</button>
+        <button class="nav-item" id="navProtocols" title="Explore how network protocols exchange packets" data-view="protocols" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Protocol labs</button>
+        <button class="nav-item" id="navDesign" title="Practise enterprise network architecture decisions" data-view="design" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⌘</span>Design academy</button>
+        <button class="nav-item" id="navAutomation" title="Practise repeatable network configuration workflows" data-view="automation" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⚙</span>Automation lab</button>
         <div class="nav-section">Resources</div>
         <button class="nav-item" id="navKnowledge" title="Browse command references and troubleshooting playbooks" data-view="knowledge" type="button"><span class="nav-glyph">⌕</span>Knowledge</button>
         <button class="nav-item" id="navJournal" title="Review saved investigation notes and evidence" data-view="journal" type="button"><span class="nav-glyph">▧</span>Journal</button>
-        <button class="nav-item" id="navChanges" title="Review configuration changes and history" data-view="changes" ${ACTIVE_TRACK_ID === 'ccna' ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Changes</button>
-        <div class="nav-spacer"></div><div class="nav-foot">${ACTIVE_TRACK_ID === 'ccna' ? 'CCNA 200-301 · PRACTICE LABS' : 'LAB STATUS · SIMULATED<br>LOCAL PROGRESS ENABLED'}</div>
+        <button class="nav-item" id="navChanges" title="Review configuration changes and history" data-view="changes" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Changes</button>
+        <div class="nav-spacer"></div><div class="nav-foot">${xm ? xm[3] : 'LAB STATUS · SIMULATED<br>LOCAL PROGRESS ENABLED'}</div>
       </aside>
       <div id="mainArea">
     <section id="overview" aria-label="Operations overview"></section>

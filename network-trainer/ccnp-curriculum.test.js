@@ -1,0 +1,187 @@
+// CCNP Enterprise (R&S) and CCNP Security curriculum, simulator, and blueprint UI tests.
+const { ccnpEnterpriseChapters, ccnpSecurityChapters } = require('./ccnp-chapters');
+const { startMission } = require('./net-mission');
+const {
+  createCCNPInterface,
+  CCNP_BLUEPRINTS,
+  domainKeyFor,
+  drillDomainFor,
+  computeCCNPReadiness
+} = require('./ccnp-interface');
+
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expectedTicketPrefix, list) {
+  assert(Array.isArray(list) && list.length === expectedCount, `${trackLabel} must have ${expectedCount} missions, got ${list && list.length}`);
+  const seenIds = new Set();
+  const seenTickets = new Set();
+
+  for (const m of list) {
+    assert(m.id && m.id.startsWith(expectedPrefix), `Invalid mission id: ${m.id}`);
+    assert(!seenIds.has(m.id), `Duplicate mission id: ${m.id}`);
+    seenIds.add(m.id);
+
+    assert(m.ticket && m.ticket.id && m.ticket.id.startsWith(expectedTicketPrefix), `Invalid ticket id on ${m.id}`);
+    assert(!seenTickets.has(m.ticket.id), `Duplicate ticket id: ${m.ticket.id}`);
+    seenTickets.add(m.ticket.id);
+
+    assert(typeof m.story === 'string' && m.story.length > 20, `Missing story on ${m.id}`);
+    assert(m.diagnose && typeof m.diagnose.q === 'string' && Array.isArray(m.diagnose.options) && m.diagnose.options.length >= 2, `Invalid diagnose prompt on ${m.id}`);
+    assert(Array.isArray(m.hints) && m.hints.length >= 2, `Missing hints on ${m.id}`);
+    assert(Array.isArray(m.success) && m.success.length >= 2, `Missing success checks on ${m.id}`);
+    assert(Array.isArray(m.solution) && m.solution.length > 0, `Missing solution on ${m.id}`);
+
+    const lab = startMission(m);
+    assert(!lab.done(), `${m.ticket.id} (${m.id}) must start unresolved, got done() === true`);
+
+    for (const [dev, cmd] of m.solution) {
+      lab.on(dev);
+      const res = lab.run(cmd);
+      assert(res && (res.code === 0 || cmd.startsWith('ping ')), `${m.ticket.id} (${m.id}) solution failed on ${dev}$ ${cmd}: ${res && res.out}`);
+    }
+
+    const results = lab.results();
+    const failed = results.filter(x => !x.ok).map(x => `${x.spec.type}: ${x.reason}`).join('; ');
+    assert(results.every(x => x.ok) && lab.done(), `${m.ticket.id} (${m.id}) did not pass all checks after solution: ${failed}`);
+    console.log(`  ✓ ${m.ticket.id} (${m.id}) verified`);
+  }
+}
+
+console.log('Verifying CCNP Enterprise (R&S) missions...');
+verifyTrackMissions('CCNP Enterprise', 20, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+
+console.log('Verifying CCNP Security missions...');
+verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
+
+// Validate blueprint domain weights, lab mappings, drills, and readiness scoring
+const trackDatasets = [
+  ['ccnp-ent', ccnpEnterpriseChapters, ['encor-v1.2', 'enarsi-v1.0']],
+  ['ccnp-sec', ccnpSecurityChapters, ['scor-v2.0', 'scor-v1.1']]
+];
+
+for (const [trackId, list, versions] of trackDatasets) {
+  const spec = CCNP_BLUEPRINTS[trackId];
+  assert(spec, `Missing blueprint spec for ${trackId}`);
+
+  for (const ver of versions) {
+    const vSpec = spec.versions[ver];
+    assert(vSpec, `Missing blueprint version ${ver} for ${trackId}`);
+    const weightSum = vSpec.domains.reduce((sum, d) => sum + d.weight, 0);
+    assert(weightSum === 100, `${trackId}/${ver} domain weights must sum to 100, got ${weightSum}`);
+    for (const d of vSpec.domains) {
+      assert(typeof d.summary === 'string' && d.summary.length > 60, `${trackId}/${ver} domain ${d.id} missing summary notes`);
+      assert(typeof d.studyUrl === 'string' && d.studyUrl.startsWith('https://'), `${trackId}/${ver} domain ${d.id} missing https studyUrl`);
+      assert(typeof d.studyLabel === 'string' && d.studyLabel.length > 5, `${trackId}/${ver} domain ${d.id} missing studyLabel`);
+    }
+
+    const validIds = new Set(vSpec.domains.map(d => d.id));
+    for (const m of list) {
+      const dom = domainKeyFor(trackId, m, ver);
+      assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
+    }
+
+    const emptySummary = computeCCNPReadiness(trackId, list, {}, {}, ver);
+    assert(emptySummary.groups.every(g => g.labsTotal > 0 && g.drillsTotal > 0), `${trackId}/${ver} every domain requires >= 1 lab and >= 1 drill`);
+    assert(emptySummary.weightedPct === 0, `${trackId}/${ver} empty progress should yield 0%`);
+
+    const fullDone = Object.fromEntries(list.map(m => [m.id, true]));
+    const fullDrills = Object.fromEntries(spec.drills.map(d => [d.id, { correct: true, selected: d.answer }]));
+    assert(computeCCNPReadiness(trackId, list, fullDone, fullDrills, ver).weightedPct === 100, `${trackId}/${ver} full completion must equal 100%`);
+  }
+
+  for (const d of spec.drills) {
+    assert(d.id && Array.isArray(d.options) && d.options.length >= 2, `Drill ${d.id} requires options`);
+    assert(Number.isInteger(d.answer) && d.answer >= 0 && d.answer < d.options.length, `Drill ${d.id} answer out of range`);
+    for (const ver of versions) {
+      assert(spec.versions[ver].domains.some(x => x.id === drillDomainFor(trackId, d, ver)), `Invalid ${ver} domain on drill ${d.id}`);
+    }
+  }
+}
+console.log('  ✓ CCNP Enterprise & Security blueprints, weights & drills validated');
+
+// Headless UI interaction test for createCCNPInterface
+function makeMockEl() {
+  const listeners = {};
+  let cachedBySel = {};
+  return {
+    _html: '',
+    listeners,
+    dataset: {},
+    value: 'all',
+    set innerHTML(val) { this._html = String(val); cachedBySel = {}; },
+    get innerHTML() { return this._html; },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    querySelector(sel) {
+      if (sel.startsWith('#')) {
+        const id = sel.slice(1);
+        return this._html.includes(`id="${id}"`) ? (cachedBySel[sel] = cachedBySel[sel] || makeMockEl()) : null;
+      }
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (cachedBySel[sel]) return cachedBySel[sel];
+      const out = [];
+      if (sel === '[data-drill-pick]') {
+        const re = /data-drill-pick="([^"]+)"/g;
+        let m;
+        while ((m = re.exec(this._html))) {
+          const el = makeMockEl();
+          el.dataset.drillPick = m[1];
+          out.push(el);
+        }
+      } else if (sel === '[data-ccna-ver]') {
+        const re = /data-ccna-ver="([^"]+)"\s+data-ccna-rerender="([^"]+)"/g;
+        let m;
+        while ((m = re.exec(this._html))) {
+          const el = makeMockEl();
+          el.dataset.ccnaVer = m[1];
+          el.dataset.ccnaRerender = m[2];
+          out.push(el);
+        }
+      }
+      cachedBySel[sel] = out;
+      return out;
+    }
+  };
+}
+
+function testUI(trackId, list, expectedHeading, defaultDomainText, altVer, altDomainText) {
+  const dom = { '#overview': makeMockEl(), '#ccnaDomainsView': makeMockEl(), '#ccnaLabsView': makeMockEl() };
+  const prog = { xp: 0, done: {}, examVersion: '', examDrills: {} };
+  let saveCalls = 0, lastView = null, loadedIndex = -1;
+  const ui = createCCNPInterface(trackId, list, prog, esc, () => 'Engineer', i => { loadedIndex = i; }, v => { lastView = v; }, sel => dom[sel] || null, () => { saveCalls++; });
+
+  ui.renderCCNADashboard();
+  assert(dom['#overview']._html.includes(expectedHeading), `Missing heading ${expectedHeading}`);
+  assert(dom['#overview']._html.includes('Weighted exam readiness'), 'Missing weighted readiness card');
+
+  const drills = CCNP_BLUEPRINTS[trackId].drills;
+  const pickButtons = dom['#overview'].querySelectorAll('[data-drill-pick]');
+  assert(pickButtons.length >= 2, `${trackId} dashboard must render drill options`);
+  const correctBtn = pickButtons.find(b => b.dataset.drillPick.endsWith(':' + drills[0].answer));
+  correctBtn.listeners.click[0]();
+  assert(prog.xp === 25 && prog.examDrills[drills[0].id].correct === true, `${trackId} drill must award 25 XP`);
+  const prevSaves = saveCalls;
+  dom['#overview'].querySelectorAll('[data-drill-pick]').find(b => b.dataset.drillPick.endsWith(':' + drills[0].answer)).listeners.click[0]();
+  assert(prog.xp === 25 && saveCalls === prevSaves + 1, `${trackId} repeat drill must not double-award XP`);
+
+  ui.renderCCNADomains();
+  assert(dom['#ccnaDomainsView']._html.includes(defaultDomainText), `${trackId} default domains view missing ${defaultDomainText}`);
+  assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('In-depth study:'), `${trackId} domains view missing study notes or link`);
+  const altBtn = dom['#ccnaDomainsView'].querySelectorAll('[data-ccna-ver]').find(b => b.dataset.ccnaVer === altVer);
+  altBtn.listeners.click[0]();
+  assert(prog.examVersion === altVer, `${trackId} failed to switch version to ${altVer}`);
+  assert(dom['#ccnaDomainsView']._html.includes(altDomainText), `${trackId} ${altVer} domains view missing ${altDomainText}`);
+  assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('https://'), `${trackId} ${altVer} domains view missing study notes or link`);
+
+  ui.renderCCNALabs();
+  const missionCardCount = (dom['#ccnaLabsView']._html.match(/data-ccna-mission="/g) || []).length;
+  assert(missionCardCount === list.length, `${trackId} labs view expected ${list.length} cards, got ${missionCardCount}`);
+  assert(loadedIndex === -1 && lastView === null, 'Unexpected navigation side effect in headless test');
+}
+
+testUI('ccnp-ent', ccnpEnterpriseChapters, 'CCNP Enterprise Learning Centre', '3.0 Infrastructure', 'enarsi-v1.0', '1.0 Layer 3 Technologies');
+testUI('ccnp-sec', ccnpSecurityChapters, 'CCNP Security Learning Centre', '4.0 Secure Service Edge (SSE)', 'scor-v1.1', '4.0 Content Security');
+console.log('  ✓ CCNP Enterprise & Security headless UI dashboards, domains, labs & drills passed');
+console.log('CCNP Enterprise & CCNP Security curriculum tests passed.');

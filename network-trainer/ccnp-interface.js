@@ -1,0 +1,1262 @@
+(function (global) {
+  'use strict';
+
+  const CCNP_BLUEPRINTS = {
+    'ccnp-ent': {
+      kickerPrefix: 'Cisco Certified Network Professional · Routing & Switching',
+      heading: 'CCNP Enterprise Learning Centre',
+      subtitle: 'Master enterprise architecture, overlay virtualization, OSPF/eBGP routing, Rapid PVST+/LACP switching, network assurance, infrastructure security, and NetOps automation.',
+      badge: 'ENCOR',
+      defaultVersion: 'encor-v1.2',
+      versions: {
+        'encor-v1.2': {
+          id: 'encor-v1.2',
+          label: '350-401 ENCOR v1.2',
+          shortSub: 'Core Exam · 120 min',
+          window: 'Core exam · Enterprise infrastructure, security & AI/NetOps',
+          domains: [
+            {
+              id: '1.0 Architecture',
+              weight: 15,
+              focus: 'Two/three-tier enterprise LAN, HSRP/VRRP HA, SD-Access & SD-WAN planes, QoS classification & queuing, on-prem vs cloud',
+              summary: 'Focuses on end-to-end enterprise campus and WAN design tradeoffs. Covers resilient collapsed-core vs three-tier topologies, HSRP/VRRP gateway tracking and preemption, Cisco SD-Access LISP/VXLAN fabric separation, Catalyst SD-WAN planes (vManage, vBond, vSmart), DiffServ QoS trust boundaries, and on-prem vs cloud connectivity models.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/enterprise/design-zone-networking/index.html',
+              studyLabel: 'Cisco Design Zone · Enterprise & SD-WAN'
+            },
+            {
+              id: '2.0 Virtualization',
+              weight: 10,
+              focus: 'Device/VRF-Lite segmentation, GRE & IPsec tunnel overlays, LISP (RLOC/EID) and VXLAN EVPN fabrics',
+              summary: 'Explains how modern fabrics decouple virtual tenant topologies from physical underlay routers. Master VRF-Lite route-table isolation, GRE and IPsec point-to-point tunnel encapsulation, LISP mapping between Endpoint IDs (EID) and Routing Locators (RLOC), and VXLAN 24-bit VNI Layer 2 extension over routed spines.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9000/software/cisco_ios_xe/vxlan/configuration/guide/b_vxlan_cg.html',
+              studyLabel: 'Cisco Docs · VRF, GRE, LISP & VXLAN'
+            },
+            {
+              id: '3.0 Infrastructure',
+              weight: 30,
+              focus: 'Rapid PVST+/MST STP, LACP EtherChannel, OSPFv2 multi-hop/passive, eBGP neighbor policy, IPv6 dual-stack & FHRP',
+              summary: 'The core switching and routing engine of CCNP Enterprise (30% weight). Covers scaling STP with Rapid PVST+ and MSTP instances, diagnosing LACP 802.3ad EtherChannels, configuring multi-area OSPFv2/v3 with LSA optimization and passive interfaces, steering eBGP path selection (Weight, Local_Pref, AS-Path), and dual-stack IPv6/FHRP transit.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html',
+              studyLabel: 'Cisco Docs · BGP Best-Path & OSPF Routing'
+            },
+            {
+              id: '4.0 Network Assurance',
+              weight: 10,
+              focus: 'Syslog severity & collectors, NTP sync, Flexible NetFlow, SNMP, packet/flow auditing & AI-assisted assurance',
+              summary: 'Covers full-stack observability for rapid fault isolation and capacity planning. Learn to correlate synchronized NTP timestamps with Syslog severities, export Flexible NetFlow/IPFIX 5-tuple accounting records, secure SNMPv3/streaming telemetry, inspect path behavior via IP SLA, and leverage ML baselines to cut false-positive alert fatigue.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/fnetflow/configuration/xe-16/fnf-xe-16-book.html',
+              studyLabel: 'Cisco Docs · Flexible NetFlow & Assurance'
+            },
+            {
+              id: '5.0 Security',
+              weight: 20,
+              focus: 'Infrastructure ACLs, CoPP, TACACS+/RADIUS AAA, Layer 2 port-security & threat defense',
+              summary: 'Hardens routing, switching, and management planes against control-plane and perimeter abuse. Covers Control Plane Policing (CoPP) to shield router CPUs, strict/loose uRPF anti-spoofing, TACACS+/RADIUS AAA device access control, infrastructure ACLs, Layer 2 Port-Security/DHCP Snooping/DAI, and campus threat containment.',
+              studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/copp-best-practices.html',
+              studyLabel: 'Cisco Docs · CoPP & Infrastructure Security'
+            },
+            {
+              id: '6.0 Automation and Artificial Intelligence',
+              weight: 15,
+              focus: 'RESTCONF/NETCONF/YANG data models, Python/Ansible idempotency, EEM & AI/ML NetOps workflows',
+              summary: 'Shifts operational workflows from ad-hoc CLI to API-driven automation. Covers structured YANG schemas (OpenConfig, IETF, Cisco native), NETCONF over SSH/XML transactional rollbacks vs RESTCONF HTTPS/JSON, idempotent Ansible/Python golden-config pipelines, Embedded Event Manager (EEM) applets, and AI-assisted NetOps verification.',
+              studyUrl: 'https://developer.cisco.com/docs/ios-xe/',
+              studyLabel: 'Cisco DevNet · NETCONF, RESTCONF & YANG'
+            }
+          ]
+        },
+        'enarsi-v1.0': {
+          id: 'enarsi-v1.0',
+          label: '300-410 ENARSI',
+          shortSub: 'Concentration · 90 min',
+          window: 'Implementing Cisco Enterprise Advanced Routing & Services',
+          domains: [
+            {
+              id: '1.0 Layer 3 Technologies',
+              weight: 35,
+              focus: 'Troubleshoot OSPFv2/OSPFv3 areas & passive interfaces, eBGP route filtering/prefix-lists, IPv6 static/dynamic transit & FHRP',
+              summary: 'Deep diagnostic dive into enterprise routing outages (35% weight). Covers isolating OSPF area partitions, router-ID conflicts, and unintended passive interfaces; repairing eBGP neighbor policies, AS-path filtering, and route-maps; validating IPv6 transit reachability; and troubleshooting VRRP/HSRP gateway blackholes.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/26634-bgp-toc.html',
+              studyLabel: 'Cisco Docs · Advanced BGP & OSPF Troubleshooting'
+            },
+            {
+              id: '2.0 VPN Technologies',
+              weight: 20,
+              focus: 'Troubleshoot MPLS L3VPN concepts, DMVPN, GRE tunnels & site-to-site overlay steering',
+              summary: 'Focuses on diagnosing WAN overlay breaks across encrypted and provider-backed tunnels. Covers MPLS L3VPN VRF/MP-BGP concepts, DMVPN Phase 1–3/NHRP signaling, and resolving GRE recursive-routing loops and broken underlay next-hop resolution.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · GRE, DMVPN & IPsec Overlays'
+            },
+            {
+              id: '3.0 Infrastructure Security',
+              weight: 20,
+              focus: 'AAA, uRPF, edge infrastructure ACLs, port-security recovery & DHCP relay hardening',
+              summary: 'Targets troubleshooting control-plane and edge-access defenses without breaking legitimate traffic. Covers AAA authentication fallback locks, asymmetric-routing pitfalls with uRPF, edge ACL sequence troubleshooting, recovering err-disabled Port-Security links, and securing DHCP relays.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
+              studyLabel: 'Cisco Docs · Infrastructure ACLs & Access Hardening'
+            },
+            {
+              id: '4.0 Infrastructure Services',
+              weight: 25,
+              focus: 'EtherChannel, NAT/PAT overload, DHCP, NTP synchronization, Syslog & NetFlow/flow troubleshooting',
+              summary: 'Covers repairing the core operational services every branch and campus relies on. Diagnoses asymmetric LACP port-channels, NAT/PAT exhaustion and inside/outside interface flips, DHCP relay/pool starvation, drifted NTP peers, missing Syslog traps, and NetFlow collector gaps.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/dynamic-host-configuration-protocol-dhcp/27470-100.html',
+              studyLabel: 'Cisco Docs · DHCP, NAT, NTP & Services Triage'
+            }
+          ]
+        }
+      },
+      drills: [
+        {
+          id: 'ccnp-ent-drill-hsrp-track',
+          primary: '1.0 Architecture',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'Architecture',
+          q: 'On an HSRP pair where R1 uses priority 110 (preempt) and R2 uses priority 100 (preempt), what decrement ensures R2 becomes Active if R1 loses its tracked uplink?',
+          options: [
+            'Any decrement strictly greater than 10 (e.g., 15 or 30), dropping R1 priority below 100',
+            'A decrement of 5, reducing R1 priority from 110 to 105',
+            'Disable preempt on R2 so standby routers ignore tracking drops'
+          ],
+          answer: 0,
+          because: 'R2 only preempts the Active role when R1 decremented priority drops below R2 priority (100). A decrement > 10 pushes R1 below 100.'
+        },
+        {
+          id: 'ccnp-ent-drill-sdwan-planes',
+          primary: '1.0 Architecture',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'SD-WAN',
+          q: 'In Cisco Catalyst SD-WAN architecture, which component enforces orchestration and distributes OMP routing/policy across WAN Edge routers?',
+          options: [
+            'vBond orchestrates initial onboarding/NAT traversal; vSmart distributes OMP routes, security keys, and policies',
+            'vManage forwards all encrypted IPSec data-plane packets in hardware',
+            'CDP replaces BFD for SLA path probing across MPLS and Internet'
+          ],
+          answer: 0,
+          because: 'vBond handles zero-touch orchestration/authentication, vManage acts as the NMS plane, and vSmart serves as the centralized OMP control plane.'
+        },
+        {
+          id: 'ccnp-ent-drill-vrf-vxlan',
+          primary: '2.0 Virtualization',
+          secondary: '2.0 VPN Technologies',
+          kind: 'Virtualization',
+          q: 'How does VXLAN overcome the 4,094-segment ceiling of traditional 802.1Q VLANs across a routed Layer 3 leaf-spine underlay?',
+          options: [
+            'It encapsulates Layer 2 Ethernet frames inside UDP/IP packets using a 24-bit VXLAN Network Identifier (VNI) supporting ~16M segments',
+            'It modifies Spanning Tree BPDUs to carry 32-bit VLAN tags directly on switches',
+            'It disables IP routing between spine and leaf switches'
+          ],
+          answer: 0,
+          because: 'VXLAN uses MAC-in-UDP encapsulation over an ECMP L3 underlay with a 24-bit VNI header field.'
+        },
+        {
+          id: 'ccnp-ent-drill-lisp-roles',
+          primary: '2.0 Virtualization',
+          secondary: '2.0 VPN Technologies',
+          kind: 'Virtualization',
+          q: 'In Cisco SD-Access (LISP control plane), what is the relationship between an EID and an RLOC?',
+          options: [
+            'The EID identifies the endpoint host IP/MAC, while the RLOC is the routing locator IP of the fabric edge node hosting it',
+            'The EID is the public ISP BGP ASN and the RLOC is a switch port speed',
+            'RLOCs exist only inside Layer 2 access VLANs without IP routing'
+          ],
+          answer: 0,
+          because: 'LISP separates identity (Endpoint ID) from location (Routing Locator), querying the Map-Server/Resolver instead of flooding ARP campus-wide.'
+        },
+        {
+          id: 'ccnp-ent-drill-bgp-attributes',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'BGP Best Path',
+          q: 'Assuming valid next-hop reachability, which Cisco BGP path attribute is evaluated FIRST ahead of AS-Path length and MED?',
+          code: 'Path A: Weight 0,   Local_Pref 200, AS_Path 65200\nPath B: Weight 100, Local_Pref 100, AS_Path 65200 65300',
+          options: [
+            'Path B wins because Cisco Weight (locally significant on the router) is checked before Local_Pref',
+            'Path A wins because Local_Pref 200 outranks Weight 100',
+            'Path A wins because its AS_Path length of 1 is shorter'
+          ],
+          answer: 0,
+          because: 'Cisco BGP best-path order checks Weight (highest, local) -> Local_Pref (highest, AS-wide) -> Locally originated -> AS-Path (shortest).'
+        },
+        {
+          id: 'ccnp-ent-drill-ospf-dr',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'OSPF',
+          q: 'Two routers connect over a point-to-point fiber circuit configured with `ip ospf network point-to-point`. What is the benefit for OSPFv2 convergence?',
+          options: [
+            'Eliminates DR/BDR election wait timers and forms FULL adjacency directly',
+            'Forces a 40-second Wait timer before sending Type 1 LSAs',
+            'Suppresses all OSPF hello packets automatically'
+          ],
+          answer: 0,
+          because: 'Point-to-point OSPF links skip DR/BDR election and Type 2 Network LSAs, speeding adjacency convergence.'
+        },
+        {
+          id: 'ccnp-ent-drill-mst-stp',
+          primary: '3.0 Infrastructure',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Switching',
+          q: 'Why does a large enterprise campus migrate from Rapid PVST+ (per-VLAN STP) to MSTP (IEEE 802.1s)?',
+          options: [
+            'MSTP maps hundreds of VLANs onto a small number of spanning-tree instances (MSTIs), reducing switch CPU/BPDU overhead while keeping path diversity',
+            'MSTP eliminates Ethernet frames completely on trunk links',
+            'MSTP disables BPDU generation on root switches'
+          ],
+          answer: 0,
+          because: 'Instead of running one STP instance per VLAN (Rapid PVST+), MST groups multiple VLANs per instance.'
+        },
+        {
+          id: 'ccnp-ent-drill-netflow-syslog',
+          primary: '4.0 Network Assurance',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Assurance',
+          q: 'Which telemetry pair distinguishes control-plane state/configuration alerts from per-conversation traffic volume/5-tuple accounting?',
+          options: [
+            'Syslog captures state/config event messages (0–7 severity), while Flexible NetFlow exports flow 5-tuples, byte/packet counts, and interfaces',
+            'NTP exports packet payloads, while CDP tracks interface utilization',
+            'DHCP Snooping records CPU utilization, while VRRP exports Syslog'
+          ],
+          answer: 0,
+          because: 'Syslog reports discrete operational events; NetFlow/IPFIX measures traffic flows, top talkers, and QoS/NAT behavior.'
+        },
+        {
+          id: 'ccnp-ent-drill-ai-assurance',
+          primary: '4.0 Network Assurance',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Telemetry',
+          q: 'In Catalyst Center AI Network Analytics, how do dynamic peer/temporal baselines improve assurance over static threshold alerts?',
+          options: [
+            'ML models learn normal time-of-day and campus baselines to detect anomalies early and cut false-positive noise',
+            'AI analytics turns off SNMP and streaming telemetry collectors',
+            'Static thresholds automatically adjust BGP Local_Pref'
+          ],
+          answer: 0,
+          because: 'ML-derived baselines compare current telemetry against expected site seasonality rather than brittle static global thresholds.'
+        },
+        {
+          id: 'ccnp-ent-drill-copp-aaa',
+          primary: '5.0 Security',
+          secondary: '3.0 Infrastructure Security',
+          kind: 'Infrastructure Security',
+          q: 'What is the specific purpose of Control Plane Policing (CoPP) on an enterprise core router?',
+          options: [
+            'Rate-limits and filters traffic destined to the router CPU (BGP, OSPF, SSH, ICMP) so floods cannot starve routing protocols',
+            'Encrypts transit user payloads between host LANs',
+            'Replaces extended access lists on Layer 2 access ports'
+          ],
+          answer: 0,
+          because: 'CoPP applies MQC QoS/ACL policies to traffic punted to the route processor control plane without throttling hardware data-plane transit.'
+        },
+        {
+          id: 'ccnp-ent-drill-urpf',
+          primary: '5.0 Security',
+          secondary: '3.0 Infrastructure Security',
+          kind: 'Infrastructure Security',
+          q: 'When Unicast Reverse Path Forwarding (uRPF) Strict Mode is enabled on an ingress interface, when is a packet permitted?',
+          options: [
+            'Only when the source IP has a FIB route pointing back out the exact same ingress interface',
+            'Whenever the destination IP matches a default route 0.0.0.0/0',
+            'Whenever the TCP checksum equals zero'
+          ],
+          answer: 0,
+          because: 'uRPF Strict checks the CEF FIB for source IP reachability back via the receiving interface to drop spoofed source packets (avoid where asymmetric routing exists).'
+        },
+        {
+          id: 'ccnp-ent-drill-restconf-yang',
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Automation & AI',
+          q: 'Which transport, encoding, and data-modeling stack matches RESTCONF vs NETCONF on Cisco IOS XE?',
+          options: [
+            'Both model state/config via YANG; NETCONF runs over SSH/XML with candidate datastores, while RESTCONF uses HTTPS/HTTP verbs with JSON or XML',
+            'RESTCONF runs only over UDP/161 SNMP traps',
+            'YANG replaces IP addressing inside BGP update packets'
+          ],
+          answer: 0,
+          because: 'YANG provides the structured schema; NETCONF offers transaction locks/rollbacks over SSH/XML, and RESTCONF exposes HTTP REST operations with JSON/XML.'
+        }
+      ]
+    },
+
+    'ccnp-sec': {
+      kickerPrefix: 'Cisco Certified Network Professional · Security',
+      heading: 'CCNP Security Learning Centre',
+      subtitle: 'Master NGFW/ASA firewalls, Snort 3 inline IPS, site-to-site/PKI VPNs, Zero-Trust SSE, cloud workload defense, endpoint detection, and NAC/flow visibility.',
+      badge: 'SCOR',
+      defaultVersion: 'scor-v2.0',
+      versions: {
+        'scor-v2.0': {
+          id: 'scor-v2.0',
+          label: '350-701 SCOR v2.0',
+          shortSub: 'Effective Aug 27, 2026',
+          window: 'Current Core Exam · SecOps, NGFW/SNCF, SVPN, Cloud & SSE',
+          domains: [
+            {
+              id: '1.0 Security Concepts',
+              weight: 20,
+              focus: 'Zero Trust & least-privilege containment, AI-driven threats & defense, post-quantum cryptography (PQC) readiness, attack frameworks',
+              summary: 'Establishes modern Zero Trust architecture and threat modeling for SCOR v2.0. Covers least-privilege blast-radius containment, MITRE ATT&CK kill-chain mapping, hybrid post-quantum cryptography (PQC / ML-KEM) against harvest-now-decrypt-later risk, AI-augmented threat detection, and rapid SecOps incident response.',
+              studyUrl: 'https://learningnetwork.cisco.com/s/scor-exam-topics',
+              studyLabel: 'Cisco Learning Network · 350-701 SCOR Blueprint'
+            },
+            {
+              id: '2.0 Network Security',
+              weight: 25,
+              focus: 'ASA/FTD firewall object-groups, Snort 3 inline IPS/IDS signatures, site-to-site IPsec/GRE & IKEv2 PKI VPNs (SNCF & SVPN)',
+              summary: 'Combines perimeter firewalling, intrusion prevention, and encrypted WAN connectivity (SNCF + SVPN). Covers Cisco ASA/FTD security-levels and object-groups, deploying and tuning Snort 3 inline IPS rules without false-positive outages, IKEv2 PSK/PKI VPN tunnels, and CA rollover trustpoints.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/snort_3_in_firepower_threat_defense.html',
+              studyLabel: 'Cisco Docs · Secure Firewall & Snort 3 IPS'
+            },
+            {
+              id: '3.0 Cloud Security',
+              weight: 15,
+              focus: 'Cloud DMZ NAT/PAT exposure control, hybrid BGP route-leak hygiene, shared responsibility & workload micro-segmentation',
+              summary: 'Secures public cloud and hybrid multi-cloud connectivity under the Shared Responsibility Model. Covers locking down published microservices via service-scoped static PAT and pre-DNAT ingress ACLs, stopping RFC 1918 route leaks on hybrid eBGP interconnects, and micro-segmenting workloads.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/hybrid-cloud/what-is-cloud-security.html',
+              studyLabel: 'Cisco Security · Cloud & Hybrid Workload Defense'
+            },
+            {
+              id: '4.0 Secure Service Edge (SSE)',
+              weight: 10,
+              focus: 'Cisco Secure Access SSE (SWG, CASB, ZTNA), DNS-layer security & HTTPS-only outbound web policy',
+              summary: 'Shifts perimeter security to cloud-delivered Secure Service Edge (SSE) for hybrid users. Covers Zero Trust Network Access (ZTNA) per-application brokering, Secure Web Gateway (SWG) HTTPS inspection, DNS-layer C2/phishing blocking, CASB SaaS governance, and closing split-tunnel bypasses.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/what-is-security-service-edge-sse.html',
+              studyLabel: 'Cisco Security · Secure Service Edge (SSE)'
+            },
+            {
+              id: '5.0 Endpoint Protection and Detection',
+              weight: 15,
+              focus: 'EDR/XDR telemetry, lateral SMB/exploit prevention via IPS, L2 port-security posture & SIEM syslog forwarding',
+              summary: 'Links host-level detection with network-enforced containment. Covers correlating EDR/XDR process behavior with inline IPS SMB/445 lateral-movement blocks, stopping endpoint MAC spoofing with sticky Port-Security, and shipping tamper-evident Syslog telemetry to SIEM platforms.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/xdr/index.html',
+              studyLabel: 'Cisco Security · XDR & Endpoint Detection'
+            },
+            {
+              id: '6.0 Network Access, Visibility, and Enforcement',
+              weight: 15,
+              focus: '802.1X/ISE/TrustSec VLAN segmentation, per-flow telemetry auditing & SOC visibility',
+              summary: 'Provides identity-aware access control and full east-west flow visibility. Master Cisco ISE 802.1X EAPoL/RADIUS onboarding, dynamic quarantine VLANs and downloadable ACLs (dACLs), TrustSec SGT macro/micro-segmentation, and verifying enforcement via flow telemetry.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/ise/3-2/admin_guide/b_ise_admin_3_2.html',
+              studyLabel: 'Cisco Docs · Cisco ISE 802.1X & Visibility'
+            }
+          ]
+        },
+        'scor-v1.1': {
+          id: 'scor-v1.1',
+          label: '350-701 SCOR v1.1',
+          shortSub: 'Legacy Reference',
+          window: 'Prior SCOR v1.1 Blueprint + SNCF (300-710) & SVPN (300-730)',
+          domains: [
+            {
+              id: '1.0 Security Concepts',
+              weight: 25,
+              focus: 'Common threat vectors, cryptography/PKI, Cisco security architectures & SOC incident containment',
+              summary: 'Foundational security architecture, threat taxonomy, symmetric/asymmetric PKI cryptography, and incident containment patterns across perimeter and internal boundaries.',
+              studyUrl: 'https://learningnetwork.cisco.com/s/scor-exam-topics',
+              studyLabel: 'Cisco Learning Network · SCOR Reference'
+            },
+            {
+              id: '2.0 Network Security',
+              weight: 20,
+              focus: 'Cisco FTD/ASA perimeter defense, Snort IPS, site-to-site & remote-access VPN (SNCF / SVPN)',
+              summary: 'Perimeter defense with Cisco ASA/FTD firewalls, Snort inline intrusion prevention policies, and IPsec/IKEv2 site-to-site and remote-access VPN architectures.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · ASA/FTD & VPN Engineering'
+            },
+            {
+              id: '3.0 Securing the Cloud',
+              weight: 15,
+              focus: 'Cloud workload segmentation, API/DMZ NAT publishing & hybrid BGP policy enforcement',
+              summary: 'Covers cloud deployment security models, workload micro-segmentation, strict DMZ NAT/PAT exposure control, and preventing private prefix leaks across hybrid cloud interconnects.',
+              studyUrl: 'https://www.cisco.com/c/en/us/solutions/hybrid-cloud/what-is-cloud-security.html',
+              studyLabel: 'Cisco Security · Securing the Cloud'
+            },
+            {
+              id: '4.0 Content Security',
+              weight: 15,
+              focus: 'Web & email content security (WSA/ESA/Umbrella), DNS filtering & TLS policy control',
+              summary: 'Covers enforcing acceptable use and stopping malware/phishing delivery via Web Security Appliance (WSA), Email Security (ESA), Umbrella DNS security, and TLS decryption/filtering.',
+              studyUrl: 'https://docs.umbrella.com/umbrella-user-guide/docs/getting-started-with-umbrella',
+              studyLabel: 'Cisco Umbrella · DNS & Web Content Security'
+            },
+            {
+              id: '5.0 Endpoint Protection and Detection',
+              weight: 10,
+              focus: 'Endpoint posture, malware/lateral movement blocking & centralized SIEM logging',
+              summary: 'Focuses on endpoint malware defense, posture checking, blocking east-west lateral movement (SMB/Telnet), and shipping structured Syslog evidence to SOC collectors.',
+              studyUrl: 'https://www.cisco.com/c/en/us/products/security/xdr/index.html',
+              studyLabel: 'Cisco Security · Endpoint & XDR Telemetry'
+            },
+            {
+              id: '6.0 Secure Network Access, Visibility, and Enforcement',
+              weight: 15,
+              focus: 'AAA/ISE 802.1X segmentation, NetFlow/flow logs, DHCP snooping & DAI',
+              summary: 'Applies Cisco ISE 802.1X/RADIUS dynamic VLAN and dACL policies alongside switch-level DHCP Snooping/DAI and NetFlow/flow-log telemetry auditing.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/ise/3-2/admin_guide/b_ise_admin_3_2.html',
+              studyLabel: 'Cisco Docs · ISE Access Control & Visibility'
+            }
+          ]
+        }
+      },
+      drills: [
+        {
+          id: 'ccnp-sec-drill-pqc-ai',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Security Concepts',
+          kind: 'SCOR v2.0 · Threats & Crypto',
+          q: 'Why does SCOR v2.0 emphasize hybrid post-quantum cryptography (PQC) alongside automated AI threat detection?',
+          options: [
+            'Adversaries "harvest now, decrypt later" asymmetric traffic while AI scales phishing and polymorphic exploitation; PQC resists quantum key-exchange breaks',
+            'PQC disables AES symmetric encryption completely in favor of cleartext GRE',
+            'AI threat engines eliminate the need for access control lists'
+          ],
+          answer: 0,
+          because: 'Lattice-based PQC key encapsulation (e.g., ML-KEM) protects long-lived secrets against future quantum decryption while ML/AI helps SecOps counter machine-speed attacks.'
+        },
+        {
+          id: 'ccnp-sec-drill-containment-acl',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Security Concepts',
+          kind: 'Zero Trust / Containment',
+          q: 'When containing a brute-force source IP probing SSH on an internal bastion that sits behind a shared firewall with public HTTPS apps, what rule order applies?',
+          options: [
+            'Deny the confirmed attacker source to TCP/22 above broader administrative/HTTPS permits, while preserving explicit deny ip any any at the bottom',
+            'Put `permit tcp any any eq 22` at line 10 and the attacker deny at line 50',
+            'Shut down all public HTTP/HTTPS interfaces globally'
+          ],
+          answer: 0,
+          because: 'Specific deny statements must sit ahead of permissive matches in first-match ACL evaluation so attacker traffic drops without disrupting legitimate users.'
+        },
+        {
+          id: 'ccnp-sec-drill-snort-mode',
+          primary: '2.0 Network Security',
+          secondary: '2.0 Network Security',
+          kind: '300-710 SNCF · Snort 3',
+          q: 'A Cisco Secure Firewall FTD sensor has Snort 3 rule `1000101 tcp 80 drop` active, yet exploit probes still reach the target web server. Which condition explains this?',
+          options: [
+            'The Snort sensor is operating in passive IDS mode (alert-only) instead of inline IPS mode',
+            'Snort 3 rules only enforce UDP ports in IPS mode',
+            'TCP port 80 bypasses Snort inspection automatically'
+          ],
+          answer: 0,
+          because: 'In passive/IDS mode, traffic is copied/inspected out-of-band or non-blocking; switching to inline IPS mode enforces `drop` actions on matched packets.'
+        },
+        {
+          id: 'ccnp-sec-drill-asa-sec-level',
+          primary: '2.0 Network Security',
+          secondary: '2.0 Network Security',
+          kind: '300-710 SNCF · ASA/FTD',
+          q: 'On a Cisco ASA firewall with `inside` (security-level 100) and `outside` (security-level 0), how is new inbound traffic from outside to inside handled by default?',
+          options: [
+            'Denied by default unless an explicit inbound ACL on `outside` permits it (and matching NAT exists if translated)',
+            'Permitted automatically because level 0 routes to level 100',
+            'Allowed without inspection whenever CDP is enabled'
+          ],
+          answer: 0,
+          because: 'ASA permits outbound (higher-to-lower) by default and denies lower-to-higher unless explicitly permitted by an ACL on the lower-security ingress interface.'
+        },
+        {
+          id: 'ccnp-sec-drill-svpn-ikev2',
+          primary: '2.0 Network Security',
+          secondary: '2.0 Network Security',
+          kind: '300-730 SVPN · IKEv2 / PKI',
+          q: 'Both IKEv2 VPN peers hold unexpired certificates issued by `SecOps-RootCA`, Phase 1 routing works, yet authentication fails on HQ. What is the likeliest cause?',
+          options: [
+            'HQ lacks `SecOps-RootCA` installed in its trustpoint/trusted-CA store to validate the remote peer certificate chain',
+            'IKEv2 requires matching OSPF area 1 on ISP routers',
+            'Tunnel interfaces must never specify remote endpoint IPs'
+          ],
+          answer: 0,
+          because: 'Certificate-based IKEv2/PKI authentication requires mutual CA trust: both gateways must trust the issuer signing the remote peer identity certificate.'
+        },
+        {
+          id: 'ccnp-sec-drill-cloud-shared-resp',
+          primary: '3.0 Cloud Security',
+          secondary: '3.0 Securing the Cloud',
+          kind: 'Cloud Security',
+          q: 'Under the Cloud Shared Responsibility Model for IaaS workloads, which security duties remain strictly the customer’s responsibility?',
+          options: [
+            'Guest OS patching, virtual firewall/security-group rules, IAM least privilege, data encryption & BGP/ingress filtering',
+            'Physical datacenter locks, hypervisor hardware firmware, and utility power redundancy',
+            'Replacing top-of-rack provider switches'
+          ],
+          answer: 0,
+          because: 'Cloud providers secure physical facilities and underlying virtualization; customers own workload patching, identity, network policies, and data protection.'
+        },
+        {
+          id: 'ccnp-sec-drill-cloud-nat',
+          primary: '3.0 Cloud Security',
+          secondary: '3.0 Securing the Cloud',
+          kind: 'Cloud Edge',
+          q: 'Why expose a cloud microservice behind static PAT (single port 443) rather than 1:1 static NAT without service filtering?',
+          options: [
+            'Static PAT exposes only TCP/443 while keeping administrative ports (SSH/22, Telnet/23) unreachable from external hosts',
+            'Static PAT disables TLS certificate checks on browsers',
+            'Static PAT leaks internal RFC 1918 addresses directly into internet BGP tables'
+          ],
+          answer: 0,
+          because: 'Service-scoped static PAT combined with a strict perimeter ACL shrinks the public attack surface to only approved application ports.'
+        },
+        {
+          id: 'ccnp-sec-drill-sse-ztna',
+          primary: '4.0 Secure Service Edge (SSE)',
+          secondary: '4.0 Content Security',
+          kind: 'SSE · ZTNA / SWG',
+          q: 'How does Zero Trust Network Access (ZTNA) within Cisco Secure Access (SSE) differ from legacy full-tunnel corporate VPN?',
+          options: [
+            'ZTNA grants per-application, identity- and posture-verified access without placing the endpoint onto the internal L3 corporate subnet',
+            'ZTNA forces all endpoints into VLAN 1 across every branch switch',
+            'ZTNA bypasses DNS and TLS inspection altogether'
+          ],
+          answer: 0,
+          because: 'ZTNA brokers least-privilege app-level sessions after verifying user identity + device posture, preventing broad lateral movement across internal LAN subnets.'
+        },
+        {
+          id: 'ccnp-sec-drill-sse-dns',
+          primary: '4.0 Secure Service Edge (SSE)',
+          secondary: '4.0 Content Security',
+          kind: 'SSE · DNS Security',
+          q: 'In Content/DNS security (Umbrella / Secure Access), what is the value of resolving endpoint DNS queries through a cloud recursive security resolver?',
+          options: [
+            'Known malware, C2 callbacks, and phishing domains are intercepted at the DNS query stage before any TCP/TLS socket connects',
+            'Recursive DNS encrypts all Layer 2 ARP frames on access switches',
+            'It replaces firewall ACLs inside the data center'
+          ],
+          answer: 0,
+          because: 'Enforcing security at the DNS layer blocks malicious destinations across all ports/protocols prior to initial payload exchange.'
+        },
+        {
+          id: 'ccnp-sec-drill-edr-telemetry',
+          primary: '5.0 Endpoint Protection and Detection',
+          secondary: '5.0 Endpoint Protection and Detection',
+          kind: 'EDR / XDR',
+          q: 'Why does Cisco XDR correlate endpoint EDR process telemetry with inline IPS alerts and router Syslog/flow logs?',
+          options: [
+            'Correlating host execution with network lateral movement exposes multi-stage attacks faster than isolated siloed alerts',
+            'Correlating logs automatically disables port-security sticky MAC enforcement',
+            'SIEM forwarding replaces endpoint malware prevention signatures'
+          ],
+          answer: 0,
+          because: 'XDR connects endpoint behaviors (malicious child processes) with network telemetry (SMB/445 spikes, DNS C2) into actionable incident timelines.'
+        },
+        {
+          id: 'ccnp-sec-drill-ise-8021x',
+          primary: '6.0 Network Access, Visibility, and Enforcement',
+          secondary: '6.0 Secure Network Access, Visibility, and Enforcement',
+          kind: '802.1X & ISE',
+          q: 'During Cisco ISE 802.1X onboarding, an authenticated workstation receives a downloadable ACL (dACL) and VLAN assignment. Which protocol carries credentials from switch to ISE?',
+          options: [
+            'RADIUS (with EAP over LAN / EAPoL between supplicant and switch authenticator)',
+            'TACACS+ using OSPF multicast hellos',
+            'SNMPv1 community strings over UDP/161'
+          ],
+          answer: 0,
+          because: '802.1X uses EAPoL between client (supplicant) and switch (authenticator), encapsulated in RADIUS between the switch and Cisco ISE.'
+        },
+        {
+          id: 'ccnp-sec-drill-dai-snooping',
+          primary: '6.0 Network Access, Visibility, and Enforcement',
+          secondary: '6.0 Secure Network Access, Visibility, and Enforcement',
+          kind: 'L2 Visibility & Defense',
+          q: 'How does Dynamic ARP Inspection (DAI) stop ARP spoofing on enterprise access switches?',
+          options: [
+            'DAI intercepts ARP packets on untrusted ports and drops any IP-to-MAC mapping that violates the DHCP Snooping binding database',
+            'DAI converts all access ports into 802.1Q trunk links',
+            'DAI disables Gratuitous ARP from the default gateway router'
+          ],
+          answer: 0,
+          because: 'DAI enforces IP-MAC integrity at Layer 2 by checking ARP requests/replies against trusted DHCP Snooping bindings (or static ARP ACLs).'
+        }
+      ]
+    },
+
+    'ccna-sec': {
+      kickerPrefix: 'Cisco Certified Network Associate · Security',
+      heading: 'CCNA Security Learning Centre',
+      subtitle: 'Master security concepts, 802.1X/AAA secure access, IPsec/PKI VPNs, Layer 2 & routing defense, ASA/ZBFW firewalls, Snort 3 IPS, and DNS/SWG content & endpoint security.',
+      badge: 'IINS',
+      defaultVersion: 'iins-210-260',
+      versions: {
+        'iins-210-260': {
+          id: 'iins-210-260',
+          label: '210-260 IINS Blueprint',
+          shortSub: '7 Official Domains · 24 Labs',
+          window: 'Implementing Cisco Network Security · Real-World Labs',
+          domains: [
+            {
+              id: '1.0 Security Concepts',
+              weight: 12,
+              focus: 'CIA triad, attack surface minimization, least-privilege ACL ordering, NTP time-sync & SIEM syslog forensics',
+              summary: 'Builds the core security mindset: protecting Confidentiality, Integrity, and Availability by shrinking attack surfaces (removing Telnet/HTTP), preventing shadowed emergency ACL mistakes, and preserving forensic chain-of-custody across devices via synchronized NTP and centralized Syslog.',
+              studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/guide-ddos-defense.html',
+              studyLabel: 'Cisco Security · Core Security & Hardening Concepts'
+            },
+            {
+              id: '2.0 Secure Access',
+              weight: 14,
+              focus: '802.1X/ISE quarantine VLANs, TACACS+/RADIUS AAA & SSH management-plane control, BYOD guest segmentation',
+              summary: 'Controls who and what can access both infrastructure consoles and enterprise LANs. Contrasts TACACS+ (per-command CLI authorization) with RADIUS (802.1X/EAPoL NAC), Cisco ISE quarantine VLANs and dACLs, dedicated SSH management planes, and strict BYOD guest isolation.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/xe-16/sec-usr-aaa-xe-16-book.html',
+              studyLabel: 'Cisco Docs · AAA, TACACS+, RADIUS & 802.1X'
+            },
+            {
+              id: '3.0 VPN',
+              weight: 17,
+              focus: 'Site-to-site IPsec/GRE overlays, recursive underlay routing, mutual PKI CA trustpoints & remote-access split-DNS',
+              summary: 'Secures site-to-site and remote-access traffic over untrusted WANs. Covers IKE Phase 1/Phase 2 negotiation, matching crypto selectors and tunnel routes, avoiding recursive underlay routing loops, managing X.509 PKI Root CA rollovers, and configuring remote-access split-DNS tunnels.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · IPsec & IKEv2 VPN Fundamentals'
+            },
+            {
+              id: '4.0 Secure Routing and Switching',
+              weight: 18,
+              focus: 'Sticky Port-Security, STP Root Guard defense, VLAN hopping/native VLAN hardening, OSPF passive-interface & eBGP bogon filtering',
+              summary: 'Protects the Layer 2 switching fabric and dynamic routing control plane from insider and neighbor attacks. Covers sticky Port-Security against rogue jacks, STP root-hijack protection, stopping VLAN hopping by fixing native VLAN 999 and access modes, OSPF passive-interface, and eBGP bogon prefix-lists.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg.html',
+              studyLabel: 'Cisco Docs · Catalyst L2 & Routing Security'
+            },
+            {
+              id: '5.0 Cisco Firewall Technologies',
+              weight: 18,
+              focus: 'ASA security-levels & object-groups, DMZ static PAT, outbound NAT overload, VIP pre-DNAT filtering & ZBFW flow isolation',
+              summary: 'Masters stateful perimeter enforcement on Cisco ASA and Zone-Based Firewalls (18% exam weight). Covers `inside`/`dmz`/`outside` security-level directionality, reusable object-groups, DMZ static PAT, outbound SNAT masquerading, NAT/ACL ordering around public VIPs, and ZBFW flow auditing.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · Cisco ASA Firewall & NAT Guide'
+            },
+            {
+              id: '6.0 Intrusion Prevention (IPS)',
+              weight: 9,
+              focus: 'Inline IPS vs passive IDS activation, Snort 3 signature tuning, false-positive SID remediation & lateral SMB/445 blocking',
+              summary: 'Explains signature-based threat detection and active prevention. Learn the operational difference between passive alerting (IDS) and inline blocking (IPS), stopping lateral SMB/445 and Telnet/23 exploits, and surgically tuning false-positive Snort SIDs without dropping global protection.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/intrusion_policies_snort_3.html',
+              studyLabel: 'Cisco Docs · Snort 3 Intrusion Prevention'
+            },
+            {
+              id: '7.0 Content and Endpoint Security',
+              weight: 12,
+              focus: 'DNS resolver hijacking containment, Secure Web Gateway (SWG) HTTPS steering, cleartext HTTP/RDP egress blocking & audit',
+              summary: 'Stops client-side malware, DNS C2 callbacks, and shadow data exfiltration. Covers locking down DNS egress to approved secure resolvers, steering endpoint web sessions through a Secure Web Gateway (SWG) on HTTPS/443, blocking direct HTTP/80 and RDP/3389, and verifying SIEM audit trails.',
+              studyUrl: 'https://docs.umbrella.com/umbrella-user-guide/docs/getting-started-with-umbrella',
+              studyLabel: 'Cisco Umbrella · DNS & Web Content Security'
+            }
+          ]
+        },
+        'iins-practical': {
+          id: 'iins-practical',
+          label: 'SecOps Practical Track',
+          shortSub: '4 Operational Roles · 24 Labs',
+          window: 'Incident Response & Defense-in-Depth Operational View',
+          domains: [
+            {
+              id: '1.0 Perimeter & Firewall Defense',
+              weight: 28,
+              focus: 'Edge ACL minimization, shadowed ACL remediation, ASA security-levels, DMZ PAT, outbound NAT & ZBFW isolation',
+              summary: 'Focuses on edge perimeter operations: reducing exposed services, fixing shadowed ACL drops during live incidents, and configuring stateful ASA zones, object-groups, DMZ static PAT, and outbound NAT safely.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
+              studyLabel: 'Cisco Docs · ASA Perimeter & NAT Operations'
+            },
+            {
+              id: '2.0 Switching & Access Hardening',
+              weight: 28,
+              focus: 'ISE quarantine VLANs, AAA admin plane, BYOD containment, sticky Port-Security, STP root & native VLAN 999 hardening',
+              summary: 'Hardens the campus access layer where endpoints connect: enforcing 802.1X/ISE quarantine policies, TACACS+/SSH management isolation, sticky Port-Security, STP Root Guard, and VLAN hopping defenses.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg.html',
+              studyLabel: 'Cisco Docs · Campus Access & L2 Hardening'
+            },
+            {
+              id: '3.0 VPN & Routing Protection',
+              weight: 24,
+              focus: 'Site-to-site IPsec, underlay recursive fixes, PKI CA rotation, remote-access VPN, OSPF passive-interface & eBGP RFC 1918 hygiene',
+              summary: 'Keeps encrypted WAN overlays and routing protocols resilient: repairing IPsec selectors and underlay routes, managing PKI Root CA rollovers, configuring split-DNS client tunnels, and filtering rogue OSPF/BGP updates.',
+              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
+              studyLabel: 'Cisco Docs · IPsec VPN & Routing Security'
+            },
+            {
+              id: '4.0 IPS, Content & Incident Visibility',
+              weight: 20,
+              focus: 'Forensic NTP & SIEM syslog, Snort 3 inline IPS, false-positive tuning, DNS resolver security & SWG DLP/HTTPS enforcement',
+              summary: 'Equips SecOps responders to detect, correlate, and stop active exploits: maintaining NTP/Syslog forensic accuracy, operating Snort 3 inline IPS, resolving false-positive SIDs, and enforcing DNS/SWG content policies.',
+              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/intrusion_policies_snort_3.html',
+              studyLabel: 'Cisco Docs · Snort 3 IPS & Threat Visibility'
+            }
+          ]
+        }
+      },
+      drills: [
+        {
+          id: 'ccna-sec-drill-shadowed-acl',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '1.0 Security Concepts',
+          q: 'During an incident, you append `deny ip host 198.51.100.77 any` at sequence 30 below `10 permit tcp any any eq 22`. Why does SSH brute-forcing continue?',
+          options: [
+            'ACLs evaluate top-down first-match; sequence 10 matches and permits the attacker before sequence 30 is ever reached',
+            'Extended ACLs only block UDP traffic below sequence 50',
+            'The implicit permit ip any any overrides explicit deny entries'
+          ],
+          answer: 0,
+          because: 'Specific deny entries (containment rules) must always sit at lower sequence numbers above broader permit statements.'
+        },
+        {
+          id: 'ccna-sec-drill-ntp-syslog',
+          primary: '1.0 Security Concepts',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '1.0 Security Concepts',
+          q: 'Why must firewall/router clocks synchronize via authenticated NTP before shipping Syslog records to a SIEM during breach triage?',
+          options: [
+            'Skewed device clocks break cross-device timeline correlation and undermine forensic evidence admissibility',
+            'Syslog packets are dropped by Ethernet switches unless NTP stratum equals 16',
+            'NTP encrypts all SSH management payloads automatically'
+          ],
+          answer: 0,
+          because: 'Accurate synchronized timestamps let SecOps correlate firewall denies, IPS signatures, and endpoint alerts across distributed logs.'
+        },
+        {
+          id: 'ccna-sec-drill-8021x-radius',
+          primary: '2.0 Secure Access',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '2.0 Secure Access',
+          q: 'How do TACACS+ and RADIUS split responsibilities in classic Cisco Secure Access designs?',
+          options: [
+            'TACACS+ excels at device administration (per-command authorization, encrypted TCP/49); RADIUS handles network access control/802.1X & ISE posture (UDP 1812/1813)',
+            'RADIUS provides per-command CLI accounting while TACACS+ handles EAPoL supplicants',
+            'Both protocols require disabling SSH on management VTY lines'
+          ],
+          answer: 0,
+          because: 'TACACS+ encrypts the entire payload and separates AAA cleanly for network device CLI admin; RADIUS is the standard for 802.1X/NAC endpoint onboarding.'
+        },
+        {
+          id: 'ccna-sec-drill-byod-quarantine',
+          primary: '2.0 Secure Access',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '2.0 Secure Access',
+          q: 'An endpoint fails ISE posture verification and is dynamically placed into Quarantine VLAN 99. Which enforcement keeps remediation viable without exposing corporate assets?',
+          options: [
+            'Permit only DHCP, DNS, and HTTPS toward remediation/ISE servers while denying all access to internal production and database subnets',
+            'Place the endpoint on trunk native VLAN 1 with `permit ip any any`',
+            'Disable DHCP snooping so the host can assign itself a server IP'
+          ],
+          answer: 0,
+          because: 'Quarantine dACLs isolate non-compliant endpoints from production LANs while still permitting DHCP/DNS/remediation portal access.'
+        },
+        {
+          id: 'ccna-sec-drill-ipsec-ikev2',
+          primary: '3.0 VPN',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '3.0 VPN · Site-to-Site',
+          q: 'Site-to-site IPsec Phase 1 establishes between HQ and Branch, yet private subnets cannot reach each other across `tun0`. Which two conditions are most critical to inspect?',
+          options: [
+            'Protected traffic selector routes pointing into `tun0` and mutual underlay reachability to the tunnel destination IP',
+            'Disabling static routes on the underlay router and enabling Telnet',
+            'Converting the tunnel to Layer 2 802.1Q trunking'
+          ],
+          answer: 0,
+          because: 'Even when PSK/IKEv2 parameters match, missing routes pointing interesting traffic through `tun0` or broken underlay next-hop resolution stops tunnel forwarding.'
+        },
+        {
+          id: 'ccna-sec-drill-pki-ca-trust',
+          primary: '3.0 VPN',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '3.0 VPN · PKI',
+          q: 'After migrating Branch VPN gateways to a new Root CA (`SecOps-RootCA-v2`), tunnels fail until HQ completes a matching change. What must happen on HQ?',
+          options: [
+            'Install the new CA trust anchor (`SecOps-RootCA-v2`) in HQ’s trusted-CA store so peer certificate validation succeeds',
+            'Delete HQ’s own identity certificate completely',
+            'Lower HQ’s ASA security-level to 0'
+          ],
+          answer: 0,
+          because: 'Mutual PKI authentication requires each peer to trust the Root/Intermediate CA that issued the remote gateway’s certificate.'
+        },
+        {
+          id: 'ccna-sec-drill-port-security',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '4.0 Secure R&S · L2',
+          q: 'Why pair `switchport port-security maximum 1` + `mac-address sticky` with `violation shutdown` on wall jacks in public lobbies?',
+          options: [
+            'Locks the port to the authorized workstation MAC and immediately err-disables the port if an unauthorized device or hub plugs in',
+            'Allows unlimited MAC flooding from rogue hubs without alerting',
+            'Forces access ports to negotiate 802.1Q DTP trunks'
+          ],
+          answer: 0,
+          because: 'Strict max-1 sticky Port-Security with shutdown stops MAC CAM-table flooding and blocks unauthorized physical hardware swaps.'
+        },
+        {
+          id: 'ccna-sec-drill-vlan-hopping',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '2.0 Switching & Access Hardening',
+          kind: '4.0 Secure R&S · Trunking',
+          q: 'Which switch hardening pair mitigates double-tagging and DTP switch-spoofing VLAN hopping attacks?',
+          options: [
+            'Force user ports to `switchport mode access` (with `nonegotiate`/no trunk) and set trunk native VLAN to an unused dedicated ID like 999',
+            'Keep all user ports in `dynamic desirable` and leave native VLAN as VLAN 1',
+            'Allow VLAN 1 on every external DMZ access port'
+          ],
+          answer: 0,
+          because: 'Disabling trunk negotiation on user ports prevents switch spoofing, and moving the trunk native VLAN off VLAN 1 prevents double-tag hopping.'
+        },
+        {
+          id: 'ccna-sec-drill-ospf-passive',
+          primary: '4.0 Secure Routing and Switching',
+          secondary: '3.0 VPN & Routing Protection',
+          kind: '4.0 Secure R&S · Routing',
+          q: 'A pentester injects false default routes by connecting a rogue OSPF router to an office workstation jack. What OSPF hardening feature blocks this?',
+          options: [
+            'Configuring `passive-interface` on user-facing access LAN interfaces so OSPF advertises the subnet without forming adjacencies there',
+            'Enabling OSPF Area 0 on all untrusted guest Wi-Fi ports',
+            'Removing loopback interfaces from OSPF'
+          ],
+          answer: 0,
+          because: '`passive-interface` stops OSPF Hello transmission and ignores incoming Hellos on LAN access segments while still advertising the connected prefix.'
+        },
+        {
+          id: 'ccna-sec-drill-asa-zones',
+          primary: '5.0 Cisco Firewall Technologies',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '5.0 Firewall · ASA',
+          q: 'An ASA firewall has `inside` (`security-level 100`), `dmz` (`security-level 50`), and `outside` (`security-level 0`). Without explicit ACLs, which flows are blocked by default?',
+          options: [
+            'Any connection initiated from a lower security-level toward a higher one (`outside -> dmz`, `outside -> inside`, and `dmz -> inside`)',
+            'Connections from `inside` (100) to `outside` (0)',
+            'All stateful return packets for permitted outbound sessions'
+          ],
+          answer: 0,
+          because: 'ASA permits higher-to-lower security-level initiations by default and blocks lower-to-higher unless explicitly allowed by an ACL.'
+        },
+        {
+          id: 'ccna-sec-drill-pre-dnat-acl',
+          primary: '5.0 Cisco Firewall Technologies',
+          secondary: '1.0 Perimeter & Firewall Defense',
+          kind: '5.0 Firewall · NAT & ACL',
+          q: 'On modern IOS XE / ASA firewalls, why should inbound edge ACLs target the translated server port or public VIP carefully when combined with Static PAT?',
+          options: [
+            'Static PAT only maps approved public ports (e.g., 443 -> 443) while an explicit inbound ACL blocks unauthorized scanners (SSH/22, Telnet/23) at the edge',
+            'NAT overload exposes every internal server port to the Internet automatically',
+            'Pre-NAT ACLs inspect only Layer 2 MAC addresses'
+          ],
+          answer: 0,
+          because: 'Combining minimal static PAT translation with explicit perimeter ACL denies keeps administrative ports unreachable externally.'
+        },
+        {
+          id: 'ccna-sec-drill-ips-vs-ids',
+          primary: '6.0 Intrusion Prevention (IPS)',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '6.0 IPS · Snort 3',
+          q: 'Following a critical Snort 3 signature false positive (`SID 1000443`) dropping valid TLS traffic, why tune/suppress that single SID rather than disabling inline IPS mode globally?',
+          options: [
+            'Removing or tuning only the faulty SID restores legitimate HTTPS immediately while preserving inline protection against active exploits like SMB/445 worms',
+            'Switching IPS to passive IDS continues blocking active exploit packets',
+            'Deleting all firewall ACLs replaces the need for IPS'
+          ],
+          answer: 0,
+          because: 'Surgical signature remediation maintains defense-in-depth coverage while eliminating availability disruption.'
+        },
+        {
+          id: 'ccna-sec-drill-dns-security',
+          primary: '7.0 Content and Endpoint Security',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '7.0 Content & Endpoint',
+          q: 'Workstations are using a rogue external DNS server (`10.77.99.53`) bypassing corporate filtering. Which network control stops DNS-layer C2 callbacks reliably?',
+          options: [
+            'Deny UDP/TCP 53 to unapproved resolvers on the gateway ACL and permit UDP/53 only toward the approved secure DNS resolver',
+            'Allow UDP/53 to any destination so malware domains resolve faster',
+            'Block TCP/443 while keeping rogue UDP/53 open'
+          ],
+          answer: 0,
+          because: 'Forcing all DNS lookups through the controlled security resolver blocks phishing/C2 domains before payload connections establish.'
+        },
+        {
+          id: 'ccna-sec-drill-swg-egress',
+          primary: '7.0 Content and Endpoint Security',
+          secondary: '4.0 IPS, Content & Incident Visibility',
+          kind: '7.0 Content & Endpoint',
+          q: 'Why block outbound plaintext HTTP (`80`) and direct external RDP (`3389`) when steering endpoint web traffic through a Secure Web Gateway (SWG) on HTTPS (`443`)?',
+          options: [
+            'Direct cleartext HTTP and unmanaged RDP bypass proxy DLP/malware inspection and provide covert data-exfiltration channels',
+            'SWG requires external RDP/3389 to transport TLS certificates',
+            'Plaintext HTTP automatically blocks ransomware payloads'
+          ],
+          answer: 0,
+          because: 'Enforcing proxy-steered HTTPS while denying uninspected protocols closes shadow egress and lateral-exfiltration paths.'
+        }
+      ]
+    }
+  };
+
+  function getTrackSpec(trackId) {
+    return CCNP_BLUEPRINTS[trackId] || CCNP_BLUEPRINTS['ccnp-ent'];
+  }
+
+  function domainKeyFor(trackId, mission, versionId) {
+    if (trackId === 'ccnp-ent') {
+      if (versionId === 'enarsi-v1.0') return mission.enarsiDomain || '1.0 Layer 3 Technologies';
+      return mission.domain || '1.0 Architecture';
+    }
+    if (trackId === 'ccna-sec') {
+      if (versionId === 'iins-practical') return mission.opsDomain || '1.0 Perimeter & Firewall Defense';
+      return mission.domain || '1.0 Security Concepts';
+    }
+    if (versionId === 'scor-v1.1') return mission.v1Domain || mission.domain || '1.0 Security Concepts';
+    return mission.domain || '1.0 Security Concepts';
+  }
+
+  function drillDomainFor(trackId, drill, versionId) {
+    if (trackId === 'ccnp-ent') {
+      return versionId === 'enarsi-v1.0' ? drill.secondary : drill.primary;
+    }
+    if (trackId === 'ccna-sec') {
+      return versionId === 'iins-practical' ? drill.secondary : drill.primary;
+    }
+    return versionId === 'scor-v1.1' ? drill.secondary : drill.primary;
+  }
+
+  function computeCCNPReadiness(trackId, chapters, doneMap, drillResults, versionId) {
+    const spec = getTrackSpec(trackId);
+    const activeVer = spec.versions[versionId] ? versionId : spec.defaultVersion;
+    const version = spec.versions[activeVer];
+    const drills = spec.drills;
+
+    const groups = version.domains.map(meta => {
+      const missions = [];
+      chapters.forEach((mission, index) => {
+        if (domainKeyFor(trackId, mission, version.id) === meta.id) missions.push({ mission, index });
+      });
+      const domDrills = drills.filter(d => drillDomainFor(trackId, d, version.id) === meta.id);
+      const labsDone = missions.filter(x => !!(doneMap && doneMap[x.mission.id])).length;
+      const drillsCorrect = domDrills.filter(d => drillResults && drillResults[d.id] && drillResults[d.id].correct).length;
+      const totalItems = missions.length + domDrills.length;
+      const completedItems = labsDone + drillsCorrect;
+      const pct = totalItems ? Math.round((completedItems / totalItems) * 100) : 0;
+      return {
+        id: meta.id,
+        name: meta.id,
+        weight: meta.weight,
+        focus: meta.focus,
+        summary: meta.summary || meta.focus,
+        studyUrl: meta.studyUrl || '',
+        studyLabel: meta.studyLabel || '',
+        missions,
+        drills: domDrills,
+        labsDone,
+        labsTotal: missions.length,
+        drillsCorrect,
+        drillsTotal: domDrills.length,
+        pct
+      };
+    });
+    const totalWeight = groups.reduce((acc, g) => acc + g.weight, 0) || 100;
+    const weightedPct = Math.round(groups.reduce((acc, g) => acc + (g.pct * g.weight) / totalWeight, 0));
+    return { version, groups, weightedPct, drills };
+  }
+
+  function createCCNPInterface(trackId, chapters, PROG, esc, rankFor, reloadMission, showWorkspaceView, $, saveProg) {
+    const spec = getTrackSpec(trackId);
+    let selectedVersion = (PROG.examVersion && spec.versions[PROG.examVersion]) ? PROG.examVersion : spec.defaultVersion;
+    let selectedDomainFilter = 'all';
+    let selectedLabStatus = 'all';
+    let labSearchQuery = '';
+    let activeDashboardDrillId = spec.drills[0].id;
+
+    function persistProgress() {
+      if (typeof saveProg === 'function') saveProg();
+    }
+
+    function ensureDrillStore() {
+      if (!PROG.examDrills || typeof PROG.examDrills !== 'object') PROG.examDrills = {};
+      return PROG.examDrills;
+    }
+
+    function setExamVersion(ver, rerenderView) {
+      selectedVersion = spec.versions[ver] ? ver : spec.defaultVersion;
+      PROG.examVersion = selectedVersion;
+      selectedDomainFilter = 'all';
+      persistProgress();
+      if (rerenderView === 'domains') renderCCNADomains();
+      else if (rerenderView === 'labs') renderCCNALabs();
+      else renderCCNADashboard();
+    }
+
+    function versionToggleHtml(currentView) {
+      const versionKeys = Object.keys(spec.versions);
+      return `<div class="ccna-ver-switch" role="group" aria-label="Exam blueprint version">
+        ${versionKeys.map(v => {
+          const verSpec = spec.versions[v];
+          const active = selectedVersion === v;
+          return `<button type="button" class="ccna-ver-btn${active ? ' is-active' : ''}" data-ccna-ver="${esc(v)}" data-ccna-rerender="${esc(currentView)}" aria-pressed="${active}"><b>${esc(verSpec.label)}</b><small>${esc(verSpec.shortSub)}</small></button>`;
+        }).join('')}
+      </div>`;
+    }
+
+    function wireVersionToggle(root) {
+      root.querySelectorAll('[data-ccna-ver]').forEach(btn => {
+        btn.addEventListener('click', () => setExamVersion(btn.dataset.ccnaVer, btn.dataset.ccnaRerender));
+      });
+    }
+
+    function missionCardHtml(item) {
+      const mission = item.mission, index = item.index, done = !!PROG.done[mission.id];
+      const domainLabel = domainKeyFor(trackId, mission, selectedVersion);
+      const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (mission.enarsiDomain ? ` · ENARSI` : '');
+      return `<article class="ccna-mission-card">
+        <div class="ccna-mission-meta"><span>${esc((mission.ticket && mission.ticket.id) || 'LAB')} · ${esc(domainLabel + badgeExtra)}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div>
+        <h3>${esc(mission.title)}</h3>
+        <p>${esc(mission.objective || mission.story || '')}</p>
+        <button class="btn sm ${done ? '' : 'primary'}" data-ccna-mission="${index}">${done ? 'Review lab' : 'Start lab'} →</button>
+      </article>`;
+    }
+
+    function wireMissionButtons(root) {
+      root.querySelectorAll('[data-ccna-mission]').forEach(button => button.addEventListener('click', () => {
+        const index = Number(button.dataset.ccnaMission);
+        if (Number.isInteger(index) && chapters[index]) reloadMission(index);
+      }));
+    }
+
+    function drillCardHtml(drill, compact) {
+      const drills = ensureDrillStore();
+      const recorded = drills[drill.id];
+      const answered = !!recorded;
+      const domLabel = drillDomainFor(trackId, drill, selectedVersion);
+      return `<article class="ccna-drill-card" data-drill-id="${esc(drill.id)}">
+        <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(domLabel)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
+        <h3>${esc(drill.q)}</h3>
+        ${drill.code ? `<pre class="ccna-drill-code">${esc(drill.code)}</pre>` : ''}
+        <div class="ccna-drill-opts">
+          ${drill.options.map((opt, idx) => {
+            let cls = 'ccna-drill-opt';
+            if (answered) {
+              if (idx === drill.answer) cls += ' is-correct';
+              else if (idx === recorded.selected) cls += ' is-wrong';
+            }
+            return `<button type="button" class="${cls}" data-drill-pick="${esc(drill.id)}:${idx}">${esc(opt)}</button>`;
+          }).join('')}
+        </div>
+        ${answered ? `<div class="ccna-drill-feedback ${recorded.correct ? 'is-ok' : 'is-bad'}"><strong>${recorded.correct ? '✓ Correct.' : '✗ Review this concept:'}</strong> ${esc(drill.because)}</div>` : ''}
+        ${compact ? `<div class="ccna-drill-nav"><button type="button" class="btn sm" data-drill-next="1">Next question →</button><button type="button" class="text-action" data-goto-drills="1">Open all ${spec.drills.length} exam drills →</button></div>` : ''}
+      </article>`;
+    }
+
+    function wireDrillInteractions(root, onAnswered) {
+      root.querySelectorAll('[data-drill-pick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const parts = btn.dataset.drillPick.split(':');
+          const idx = Number(parts.pop());
+          const id = parts.join(':');
+          const drill = spec.drills.find(d => d.id === id);
+          if (!drill) return;
+          const drills = ensureDrillStore();
+          const prev = drills[id];
+          const correct = idx === drill.answer;
+          drills[id] = { correct, selected: idx, answeredAt: new Date().toISOString() };
+          if (correct && !(prev && prev.correct)) PROG.xp = (Number(PROG.xp) || 0) + 25;
+          persistProgress();
+          onAnswered(drill, correct);
+        });
+      });
+    }
+
+    function renderCCNADashboard() {
+      const root = $('#overview'); if (!root) return;
+      const drills = ensureDrillStore();
+      const summary = computeCCNPReadiness(trackId, chapters, PROG.done, drills, selectedVersion);
+      const done = chapters.filter(m => PROG.done[m.id]).length;
+      const drillsCorrect = spec.drills.filter(d => drills[d.id] && drills[d.id].correct).length;
+      const next = chapters.findIndex(m => !PROG.done[m.id]);
+      const pct = chapters.length ? Math.round((done / chapters.length) * 100) : 0;
+      const activeDrill = spec.drills.find(d => d.id === activeDashboardDrillId) || spec.drills.find(d => !(drills[d.id] && drills[d.id].correct)) || spec.drills[0];
+      activeDashboardDrillId = activeDrill.id;
+
+      root.innerHTML = `
+        <div class="ccna-page">
+          <header class="ccna-hero">
+            <div>
+              <span class="ccna-kicker">${esc(spec.kickerPrefix)} · ${esc(summary.version.label)} · ${esc(summary.version.window)}</span>
+              <h1>${esc(spec.heading)}</h1>
+              <p>${esc(spec.subtitle)}</p>
+              <div class="ccna-hero-controls">${versionToggleHtml('dashboard')}</div>
+            </div>
+            <div class="ccna-hero-mark" aria-hidden="true">${esc(spec.badge)}</div>
+          </header>
+
+          <section class="ccna-summary ccna-summary-4">
+            <article><span>Weighted exam readiness</span><strong>${summary.weightedPct}%</strong><div class="ccna-progress"><i style="width:${summary.weightedPct}%"></i></div><small>${esc(summary.version.label)} weights</small></article>
+            <article><span>Practice labs completed</span><strong>${done}<small> / ${chapters.length}</small></strong><div class="ccna-progress"><i style="width:${pct}%"></i></div><small>${pct}% of simulator labs</small></article>
+            <article><span>Exam drills mastered</span><strong>${drillsCorrect}<small> / ${spec.drills.length}</small></strong><div class="ccna-progress"><i style="width:${Math.round((drillsCorrect / spec.drills.length) * 100)}%"></i></div><small>Architecture &amp; CLI checks</small></article>
+            <article><span>Learning points</span><strong>${PROG.xp} XP</strong><small>${esc(rankFor(PROG.xp))}</small></article>
+          </section>
+
+          <div class="ccna-actions">
+            <button class="btn primary" id="ccnaContinue">${next >= 0 ? 'Continue next lab →' : 'Review completed labs →'}</button>
+            <button class="btn" id="ccnaDomains">Explore exam domains &amp; drills</button>
+            <button class="btn" id="ccnaLabs">Browse all ${chapters.length} practice labs</button>
+          </div>
+
+          <section class="ccna-section">
+            <div class="ccna-section-head">
+              <div><span class="ccna-kicker">${esc(summary.version.label)} weighted blueprint</span><h2>Exam domains</h2></div>
+              <button class="text-action" id="ccnaAllDomains">View all domains →</button>
+            </div>
+            <div class="ccna-domain-grid">
+              ${summary.groups.map(group => `
+                <article class="ccna-domain-card ccna-domain-clickable" data-open-domain="${esc(group.id)}" tabindex="0" role="button" aria-label="Open ${esc(group.name)}">
+                  <div class="ccna-domain-top">
+                    <span class="ccna-domain-weight">${group.weight}% exam</span>
+                    <span class="ccna-domain-count">${group.labsDone}/${group.labsTotal} labs · ${group.drillsCorrect}/${group.drillsTotal} drills</span>
+                  </div>
+                  <h3>${esc(group.name)}</h3>
+                  <div class="ccna-progress"><i style="width:${group.pct}%"></i></div>
+                  <p>${esc(group.focus)}</p>
+                  <div class="ccna-domain-card-foot">
+                    <span class="ccna-domain-link">Notes &amp; labs →</span>
+                    ${group.studyUrl ? `<a class="ccna-study-link ccna-study-link-sm" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer" aria-label="In-depth study for ${esc(group.name)}: ${esc(group.studyLabel || 'Guide')}">Study guide ↗</a>` : ''}
+                  </div>
+                </article>`).join('')}
+            </div>
+          </section>
+
+          <div class="ccna-split-grid">
+            <section class="ccna-section">
+              <div class="ccna-section-head"><div><span class="ccna-kicker">Recommended next lab</span><h2>${next >= 0 ? 'Pick up where you left off' : 'All simulator labs completed'}</h2></div></div>
+              ${next >= 0 ? missionCardHtml({ mission: chapters[next], index: next }) : '<article class="ccna-mission-card"><h3>Every simulator lab completed</h3><p>Revisit any domain scenario or drill to reinforce troubleshooting mastery.</p></article>'}
+            </section>
+            <section class="ccna-section">
+              <div class="ccna-section-head"><div><span class="ccna-kicker">Quick exam practice</span><h2>Professional scenario drill</h2></div></div>
+              ${drillCardHtml(activeDrill, true)}
+            </section>
+          </div>
+        </div>`;
+
+      wireVersionToggle(root);
+      wireMissionButtons(root);
+      wireDrillInteractions(root, () => renderCCNADashboard());
+      root.querySelector('#ccnaContinue')?.addEventListener('click', () => reloadMission(next >= 0 ? next : 0));
+      ['ccnaDomains', 'ccnaAllDomains'].forEach(id => root.querySelector('#' + id)?.addEventListener('click', () => { selectedDomainFilter = 'all'; showWorkspaceView('ccna-domains'); }));
+      root.querySelector('#ccnaLabs')?.addEventListener('click', () => showWorkspaceView('ccna-labs'));
+      root.querySelectorAll('[data-open-domain]').forEach(card => {
+        const openDomain = () => { selectedDomainFilter = card.dataset.openDomain; showWorkspaceView('ccna-domains'); };
+        card.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('a')) return; openDomain(); });
+        card.addEventListener('keydown', e => { if (e.target && e.target.closest && e.target.closest('a')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDomain(); } });
+      });
+      root.querySelector('[data-drill-next]')?.addEventListener('click', () => {
+        const i = spec.drills.findIndex(d => d.id === activeDashboardDrillId);
+        activeDashboardDrillId = spec.drills[(i + 1) % spec.drills.length].id;
+        renderCCNADashboard();
+      });
+      root.querySelector('[data-goto-drills]')?.addEventListener('click', () => { selectedDomainFilter = 'all'; showWorkspaceView('ccna-domains'); });
+    }
+
+    function renderCCNADomains() {
+      const root = $('#ccnaDomainsView'); if (!root) return;
+      const drills = ensureDrillStore();
+      const summary = computeCCNPReadiness(trackId, chapters, PROG.done, drills, selectedVersion);
+      if (selectedDomainFilter !== 'all' && !summary.groups.some(g => g.id === selectedDomainFilter)) selectedDomainFilter = 'all';
+      const visibleGroups = selectedDomainFilter === 'all' ? summary.groups : summary.groups.filter(g => g.id === selectedDomainFilter);
+
+      root.innerHTML = `<div class="ccna-page">
+        <header class="ccna-page-heading ccna-head-flex">
+          <div>
+            <span class="ccna-kicker">${esc(summary.version.label)} blueprint · ${esc(summary.version.window)}</span>
+            <h1>Exam domains &amp; professional drills</h1>
+            <p>Each domain pairs multi-device simulator troubleshooting labs with architecture, protocol, and security policy drills.</p>
+          </div>
+          ${versionToggleHtml('domains')}
+        </header>
+
+        <div class="ccna-filter-pills" role="tablist" aria-label="Filter by exam domain">
+          <button type="button" class="ccna-pill${selectedDomainFilter === 'all' ? ' is-active' : ''}" data-dom-filter="all">All domains (${summary.weightedPct}% ready)</button>
+          ${summary.groups.map(g => `<button type="button" class="ccna-pill${selectedDomainFilter === g.id ? ' is-active' : ''}" data-dom-filter="${esc(g.id)}">${esc(g.id.split(' ').slice(0, 2).join(' '))} · ${g.weight}% (${g.pct}%)</button>`).join('')}
+        </div>
+
+        ${visibleGroups.map(group => `
+          <section class="ccna-section ccna-domain-block">
+            <div class="ccna-section-head">
+              <div>
+                <div class="ccna-domain-top"><span class="ccna-domain-weight">${group.weight}% exam weight</span><span>${group.labsDone}/${group.labsTotal} labs · ${group.drillsCorrect}/${group.drillsTotal} drills</span></div>
+                <h2>${esc(group.name)}</h2>
+                <p>${esc(group.focus)}</p>
+              </div>
+              <button type="button" class="btn sm" data-filter-labs-domain="${esc(group.id)}">Filter labs →</button>
+            </div>
+            <div class="ccna-domain-notes">
+              <div class="ccna-domain-notes-head">
+                <span class="ccna-kicker">Domain study notes</span>
+                ${group.studyUrl ? `<a class="ccna-study-link" href="${esc(group.studyUrl)}" target="_blank" rel="noopener noreferrer">In-depth study: ${esc(group.studyLabel || 'Reference guide')} ↗</a>` : ''}
+              </div>
+              <p>${esc(group.summary || group.focus)}</p>
+            </div>
+            <div class="ccna-mission-grid">${group.missions.length ? group.missions.map(missionCardHtml).join('') : '<p class="dim">No simulator labs mapped to this domain yet.</p>'}</div>
+            ${group.drills.length ? `<div class="ccna-subhead"><span class="ccna-kicker">Exam knowledge &amp; design checks</span><h3>Domain drills (${group.drillsCorrect}/${group.drillsTotal} mastered)</h3></div><div class="ccna-drill-grid">${group.drills.map(d => drillCardHtml(d, false)).join('')}</div>` : ''}
+          </section>`).join('')}
+      </div>`;
+
+      wireVersionToggle(root);
+      wireMissionButtons(root);
+      wireDrillInteractions(root, () => renderCCNADomains());
+      root.querySelectorAll('[data-dom-filter]').forEach(btn => {
+        btn.addEventListener('click', () => { selectedDomainFilter = btn.dataset.domFilter; renderCCNADomains(); });
+      });
+      root.querySelectorAll('[data-filter-labs-domain]').forEach(btn => {
+        btn.addEventListener('click', () => { selectedDomainFilter = btn.dataset.filterLabsDomain; showWorkspaceView('ccna-labs'); });
+      });
+    }
+
+    function renderCCNALabs() {
+      const root = $('#ccnaLabsView'); if (!root) return;
+      const summary = computeCCNPReadiness(trackId, chapters, PROG.done, ensureDrillStore(), selectedVersion);
+      const validDomainIds = new Set(summary.groups.map(g => g.id));
+      if (selectedDomainFilter !== 'all' && !validDomainIds.has(selectedDomainFilter)) selectedDomainFilter = 'all';
+
+      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion) }));
+      const query = labSearchQuery.trim().toLowerCase();
+      const filtered = items.filter(x => {
+        if (selectedDomainFilter !== 'all' && x.domain !== selectedDomainFilter) return false;
+        if (selectedLabStatus === 'done' && !x.done) return false;
+        if (selectedLabStatus === 'todo' && x.done) return false;
+        if (query && !(`${x.mission.title} ${x.mission.objective || ''} ${x.mission.concentration || ''} ${(x.mission.ticket && x.mission.ticket.id) || ''} ${x.domain}`).toLowerCase().includes(query)) return false;
+        return true;
+      });
+      const doneCount = items.filter(x => x.done).length;
+
+      root.innerHTML = `<div class="ccna-page">
+        <header class="ccna-page-heading ccna-head-flex">
+          <div>
+            <span class="ccna-kicker">Hands-on simulator practice · ${esc(summary.version.label)}</span>
+            <h1>Practice labs</h1>
+            <p>Investigate the topology, configure devices on the CLI, and verify forwarding, security policy, and operational state.</p>
+          </div>
+          ${versionToggleHtml('labs')}
+        </header>
+
+        <div class="ccna-lab-toolbar ccna-lab-filters">
+          <div class="ccna-filter-controls">
+            <label>Domain <select id="ccnaLabDomain" aria-label="Filter labs by domain"><option value="all">All domains</option>${summary.groups.map(g => `<option value="${esc(g.id)}"${selectedDomainFilter === g.id ? ' selected' : ''}>${esc(g.id)} (${g.weight}%)</option>`).join('')}</select></label>
+            <label>Status <select id="ccnaLabStatus" aria-label="Filter labs by completion status"><option value="all"${selectedLabStatus === 'all' ? ' selected' : ''}>All (${items.length})</option><option value="todo"${selectedLabStatus === 'todo' ? ' selected' : ''}>Remaining (${items.length - doneCount})</option><option value="done"${selectedLabStatus === 'done' ? ' selected' : ''}>Completed (${doneCount})</option></select></label>
+            <label>Search <input id="ccnaLabSearch" type="search" value="${esc(labSearchQuery)}" placeholder="BGP, Snort, ASA, OSPF…"></label>
+            ${(selectedDomainFilter !== 'all' || selectedLabStatus !== 'all' || labSearchQuery) ? '<button type="button" class="btn sm" id="ccnaLabReset">Reset filters</button>' : ''}
+          </div>
+          <span>Showing ${filtered.length} of ${items.length} labs · ${doneCount} completed</span>
+        </div>
+
+        <div class="ccna-mission-grid">
+          ${filtered.length ? filtered.map(missionCardHtml).join('') : '<article class="ccna-mission-card"><h3>No matching labs</h3><p>Clear or adjust your domain, status, or search filter to see available labs.</p></article>'}
+        </div>
+      </div>`;
+
+      wireVersionToggle(root);
+      wireMissionButtons(root);
+      root.querySelector('#ccnaLabDomain')?.addEventListener('change', e => { selectedDomainFilter = e.target.value; renderCCNALabs(); });
+      root.querySelector('#ccnaLabStatus')?.addEventListener('change', e => { selectedLabStatus = e.target.value; renderCCNALabs(); });
+      root.querySelector('#ccnaLabSearch')?.addEventListener('input', e => { labSearchQuery = e.target.value; renderCCNALabs(); });
+      root.querySelector('#ccnaLabReset')?.addEventListener('click', () => { selectedDomainFilter = 'all'; selectedLabStatus = 'all'; labSearchQuery = ''; renderCCNALabs(); });
+    }
+
+    return { renderCCNADashboard, renderCCNADomains, renderCCNALabs };
+  }
+
+  global.createCCNPInterface = createCCNPInterface;
+  global.CCNP_BLUEPRINTS = CCNP_BLUEPRINTS;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { createCCNPInterface, CCNP_BLUEPRINTS, domainKeyFor, drillDomainFor, computeCCNPReadiness };
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -5,6 +5,7 @@ const {
   createCCNAInterface,
   CCNA_VERSIONS,
   CCNA_DRILLS,
+  NETWORK_TIER_NOTES,
   domainKeyFor,
   drillDomainFor,
   computeReadiness
@@ -79,6 +80,11 @@ for (const ver of ['v1.1', 'v2.0']) {
   const spec = CCNA_VERSIONS[ver];
   const weightSum = spec.domains.reduce((sum, d) => sum + d.weight, 0);
   assert(weightSum === 100, ver + ' domain weights must sum to 100, got ' + weightSum);
+  for (const d of spec.domains) {
+    assert(typeof d.summary === 'string' && d.summary.length > 60, ver + ' domain ' + d.id + ' missing summary notes');
+    assert(typeof d.studyUrl === 'string' && d.studyUrl.startsWith('https://'), ver + ' domain ' + d.id + ' missing https studyUrl');
+    assert(typeof d.studyLabel === 'string' && d.studyLabel.length > 5, ver + ' domain ' + d.id + ' missing studyLabel');
+  }
   const validIds = new Set(spec.domains.map(d => d.id));
   for (const m of ccnaChapters) {
     assert(validIds.has(domainKeyFor(m, ver)), m.id + ' mapped to invalid ' + ver + ' domain');
@@ -86,6 +92,11 @@ for (const ver of ['v1.1', 'v2.0']) {
   const summary = computeReadiness(ccnaChapters, {}, {}, ver);
   assert(summary.groups.every(g => g.labsTotal > 0 && g.drillsTotal > 0), ver + ' every domain must have at least 1 lab and 1 drill');
   assert(summary.weightedPct === 0, ver + ' empty progress should yield 0% weighted readiness');
+}
+for (const tid of ['t1', 't2', 't3', 't4', 't5']) {
+  const tn = NETWORK_TIER_NOTES[tid];
+  assert(tn && typeof tn.summary === 'string' && tn.summary.length > 60, 'Network Sysadmin tier ' + tid + ' missing summary notes');
+  assert(tn && typeof tn.studyUrl === 'string' && tn.studyUrl.startsWith('https://') && tn.studyLabel, 'Network Sysadmin tier ' + tid + ' missing studyUrl/studyLabel');
 }
 for (const d of CCNA_DRILLS) {
   assert(d.id && Array.isArray(d.options) && d.options.length >= 2, 'Drill ' + d.id + ' requires options');
@@ -167,10 +178,12 @@ assert(prog.xp === 25 && saveCalls === prevSaves + 1, 'Re-answering the same cor
 
 ui.renderCCNADomains();
 assert(dom['#ccnaDomainsView']._html.includes('Network Fundamentals'), 'v1.1 domains view must include Network Fundamentals');
+assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('In-depth study:'), 'Domains view must render summary notes and study link');
 const v2Btn = dom['#ccnaDomainsView'].querySelectorAll('[data-ccna-ver]').find(b => b.dataset.ccnaVer === 'v2.0');
 v2Btn.listeners.click[0]();
 assert(prog.ccnaVersion === 'v2.0', 'Clicking v2.0 toggle must switch active blueprint version');
 assert(dom['#ccnaDomainsView']._html.includes('Network Infrastructure and Connectivity'), 'v2.0 domains view must render v2.0 domain names');
+assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('https://'), 'v2.0 domains view must render study notes and link');
 
 ui.renderCCNALabs();
 const missionCardCount = (dom['#ccnaLabsView']._html.match(/data-ccna-mission="/g) || []).length;
