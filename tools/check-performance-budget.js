@@ -16,10 +16,13 @@ const targets = [
   {
     label: 'Network Trainer',
     file: 'network-trainer/index.html',
-    // Preserve the 234 KiB ceiling, with a 256-byte tolerance for gzip
-    // metadata/runtime variation at the boundary. Brotli remains the guardrail.
-    gzipBudget: 234 * 1024 + 256,
-    brotliBudget: 186 * 1024
+    // 234 KiB until the CCNP command batches. Batch 1 (+11 KiB gzip, +8 KiB
+    // Brotli) adds the IOS engine module (router bgp, prefix-lists, IOS NAT,
+    // tunnels and crypto, IPv6 routing, interface OSPF) and per-device command
+    // scoping and IOS manual pages. Each later batch raises this by what it adds.
+    // The 256-byte tolerance covers gzip metadata variation at the boundary.
+    gzipBudget: 245 * 1024 + 256,
+    brotliBudget: 194 * 1024
   }
 ];
 

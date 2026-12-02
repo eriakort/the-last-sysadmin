@@ -71,7 +71,7 @@ const recordDiagnosticEvidence = async page => {
   await page.click('#topo .node[data-dev="r1"]'); await page.waitForTimeout(80);
   await page.evaluate(() => { const t = document.querySelector('#terminalRestore'); if (t) t.click(); });
   await page.waitForTimeout(150);
-  await page.fill('#tin', 'ip route add 10.0.3.0/24 via 10.0.12.2'); await page.press('#tin', 'Enter'); await page.waitForTimeout(120);
+  for (const c of ['enable', 'configure terminal', 'ip route 10.0.3.0 255.255.255.0 10.0.12.2', 'end']) { await page.fill('#tin', c); await page.press('#tin', 'Enter'); await page.waitForTimeout(80); }
   // Wrong comms alone must not pass.
   await page.evaluate(() => { const r = document.querySelector('[data-comms="silent"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.waitForTimeout(150);

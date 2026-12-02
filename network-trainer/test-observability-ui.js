@@ -64,7 +64,7 @@ const recordDiagnosticEvidence = async page => {
   if (!/changed state to down/.test(out)) throw new Error('show logging did not surface the system event; got: ' + out.slice(-200));
 
   // Fix it.
-  await run('ip link set eth1 up');
+  for (const c of ['enable', 'configure terminal', 'interface eth1', 'no shutdown', 'end']) await run(c);
 
   await page.click('#check'); await page.waitForTimeout(200);
   if (!/\bok\b/.test(await page.$eval('#status', e => e.className))) {

@@ -37,6 +37,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   }
   await openDeviceConsole('sw1');
   await run('show vlan brief');
+  await run('enable');
+  await run('configure terminal');
   await run('vlan 10');
   await run('vlan 20');
   await run('interface p1');
@@ -46,7 +48,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   await run('interface p2');
   await run('switchport mode access');
   await run('switchport access vlan 20');
-  await run('exit');
+  await run('end');
   const panel = await page.locator('#config').innerText();
   if (!panel.includes('VLAN 20')) throw new Error('switch panel did not reflect configured access VLANs');
   await openDeviceConsole('h1');

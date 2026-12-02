@@ -56,8 +56,8 @@ const recordDiagnosticEvidence = async page => {
   await page.evaluate(() => { const t = document.querySelector('#terminalRestore'); if (t) t.click(); });
   await page.waitForTimeout(150);
   const run = async c => { await page.fill('#tin', c); await page.press('#tin', 'Enter'); await page.waitForTimeout(70); };
-  await run('ip addr add 2001:db8:1::1/64 dev eth0');
-  await run('ip addr add 2001:db8:2::1/64 dev eth1');
+  for (const c of ['enable', 'configure terminal', 'ipv6 unicast-routing', 'interface eth0', 'ipv6 address 2001:db8:1::1/64',
+    'interface eth1', 'ipv6 address 2001:db8:2::1/64', 'end']) await run(c);
 
   await page.click('#check'); await page.waitForTimeout(200);
   if (!/\bok\b/.test(await page.$eval('#status', e => e.className))) {

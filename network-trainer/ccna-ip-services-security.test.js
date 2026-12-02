@@ -51,13 +51,13 @@ for (const serviceId of ['ccna-dhcp-relay', 'ccna-ntp-time-synchronization', 'cc
 
 const ipv6Route = startMission(ccnaChapters.find(m => m.id === 'ccna-ipv6-static-route'));
 assert(!ipv6Route.done(), 'CCNA-022 should begin unresolved');
-run(ipv6Route, 'r1', ['ip route add 2001:db8:20::/64 via 2001:db8:12::2']);
+run(ipv6Route, 'r1', ['enable', 'configure terminal', 'ipv6 route 2001:db8:20::/64 2001:db8:12::2', 'end']);
 assert(ipv6Route.done(), 'CCNA-022 IPv6 static route should restore reachability');
 console.log('  ✓ CCNA-022 configures IPv6 static routing');
 
 const natLab = startMission(ccnaChapters.find(m => m.id === 'ccna-nat-overload-egress'));
 assert(!natLab.done(), 'CCNA-023 should begin unresolved');
-run(natLab, 'r1', ['iptables -t nat -A POSTROUTING -o eth1 -s 10.10.0.0/24 -j MASQUERADE']);
+run(natLab, 'r1', ['enable', 'configure terminal', 'access-list 1 permit 10.10.0.0 0.0.0.255', 'interface eth0', 'ip nat inside', 'interface eth1', 'ip nat outside', 'exit', 'ip nat inside source list 1 interface eth1 overload', 'end']);
 assert(natLab.done(), 'CCNA-023 PAT masquerade should enable external reachability');
 console.log('  ✓ CCNA-023 enables outbound PAT');
 

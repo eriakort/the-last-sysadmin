@@ -13,8 +13,12 @@ const host = (id, address) => ({ id, kind: 'host', ifaces: { eth0: { ip: ip(addr
 const sw = (id, ports) => ({ id, kind: 'switch', ifaces: Object.fromEntries(ports.map(([name, cfg]) => [name, { up: true, ...(cfg || {}) }])) });
 const link = (a, ai, b, bi) => ({ a: [a, ai], b: [b, bi], up: true });
 const connected = (net) => M.ping(net, 'h1', ip('10.0.0.20')).ok;
+// Switches run IOS: a fresh console session starts in user EXEC, so
+// configuration commands are entered from global configuration mode.
 const command = (cli, device, line, expected = 0) => {
-  const result = cli.on(device).run(line);
+  cli.on(device);
+  if (cli.iosMode === 'user' && !/^(show|ping|traceroute|clear)\b/.test(line)) { cli.run('enable'); cli.run('configure terminal'); }
+  const result = cli.run(line);
   assert(result.code === expected, device + '$ ' + line + ' returned ' + result.code + ': ' + result.out);
   return result.out;
 };

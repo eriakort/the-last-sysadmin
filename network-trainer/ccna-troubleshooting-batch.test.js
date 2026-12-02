@@ -103,7 +103,7 @@ const wrongNextHopLab = startMission(wrongNextHop);
 assert(!wrongNextHopLab.done(), 'Static-route next-hop recovery should begin unresolved');
 assert(wrongNextHopLab.results().some(x => !x.ok), 'A route pointing at the transit-only router must not reach the application server');
 run(wrongNextHopLab, 'r1', ['enable', 'show ip route']);
-run(wrongNextHopLab, 'r1', ['ip route replace 10.0.50.0/24 via 10.1.1.2']);
+run(wrongNextHopLab, 'r1', ['enable', 'configure terminal', 'no ip route 10.0.50.0 255.255.255.0 10.1.1.3', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2', 'end']);
 assert(wrongNextHopLab.results().every(x => x.ok), 'Replacing the incorrect next hop with r2 should restore application reachability: ' + wrongNextHopLab.status());
 console.log('  ✓ CCNA-035 corrects a static route that points to the wrong next hop');
 
@@ -115,7 +115,7 @@ const defaultRouteLab = startMission(defaultRoute);
 assert(!defaultRouteLab.done(), 'Default-route recovery should begin unresolved');
 assert(defaultRouteLab.results().some(x => !x.ok), 'Without a default route, the branch must not reach the remote server');
 run(defaultRouteLab, 'r1', ['enable', 'show ip route']);
-run(defaultRouteLab, 'r1', ['ip route add default via 10.1.1.2']);
+run(defaultRouteLab, 'r1', ['enable', 'configure terminal', 'ip route 0.0.0.0 0.0.0.0 10.1.1.2', 'end']);
 assert(defaultRouteLab.results().every(x => x.ok), 'Adding a default route through r2 should restore remote reachability: ' + defaultRouteLab.status());
 console.log('  ✓ CCNA-036 restores a missing default route through the upstream router');
 
@@ -141,7 +141,7 @@ assert(!ospfAreaLab.done(), 'OSPF area-mismatch recovery should begin unresolved
 assert(ospfAreaLab.results().some(x => !x.ok), 'Different transit areas must prevent the neighbor and remote route from forming');
 run(ospfAreaLab, 'r1', ['enable', 'show ip ospf neighbor']);
 run(ospfAreaLab, 'r2', ['enable', 'show ip protocols']);
-run(ospfAreaLab, 'r2', ['enable', 'ospf eth0 area 0']);
+run(ospfAreaLab, 'r2', ['enable', 'configure terminal', 'interface eth0', 'ip ospf 10 area 0', 'end']);
 assert(ospfAreaLab.results().every(x => x.ok), 'Correcting the transit area to 0 should restore adjacency, route, and reachability: ' + ospfAreaLab.status());
 console.log('  ✓ CCNA-038 repairs an OSPF transit-area mismatch');
 
@@ -153,7 +153,7 @@ assert(!bgpRemoteAsLab.done(), 'BGP remote-AS recovery should begin unresolved')
 assert(bgpRemoteAsLab.results().some(x => !x.ok), 'The incorrect remote AS must prevent BGP route exchange and application reachability');
 run(bgpRemoteAsLab, 'r1', ['enable', 'show ip bgp summary', 'ping 10.0.12.2']);
 assert(bgpRemoteAsLab.results().some(x => x.spec.type === 'bgp_session' && !x.ok), 'The BGP session should remain down before correcting the remote AS');
-run(bgpRemoteAsLab, 'r1', ['bgp neighbor 10.0.12.2 remote-as 65020']);
+run(bgpRemoteAsLab, 'r1', ['enable', 'configure terminal', 'router bgp 65010', 'neighbor 10.0.12.2 remote-as 65020', 'end']);
 assert(bgpRemoteAsLab.results().every(x => x.ok), 'Correcting r1 remote-AS to 65020 should establish eBGP, exchange both LAN routes, and restore reachability: ' + bgpRemoteAsLab.status());
 console.log('  ✓ CCNA-039 repairs an eBGP neighbor remote-AS mismatch');
 
@@ -167,7 +167,7 @@ run(routePrefixLab, 'r1', ['enable', 'show ip route']);
 routePrefixLab.on('h1');
 const failedPrefixPing = routePrefixLab.run('ping 10.0.50.200');
 assert(failedPrefixPing.code !== 0 && /no route/.test(failedPrefixPing.out), 'The /25 should leave 10.0.50.200 unreachable before repair');
-run(routePrefixLab, 'r1', ['ip route replace 10.0.50.0/24 via 10.1.1.2']);
+run(routePrefixLab, 'r1', ['enable', 'configure terminal', 'no ip route 10.0.50.0 255.255.255.128 10.1.1.2', 'ip route 10.0.50.0 255.255.255.0 10.1.1.2', 'end']);
 assert(routePrefixLab.results().every(x => x.ok), 'Replacing the undersized /25 with the correct /24 should restore application reachability: ' + routePrefixLab.status());
 console.log('  ✓ CCNA-040 corrects an undersized static-route prefix and restores reachability');
 

@@ -764,7 +764,7 @@ function renderTicket(m) {
   </div>`;
 }
 function isDiagnosticEvidenceCommand(line) {
-  return /^(?:ping\s+\S+|traceroute\s+\S+|trace\s+\S+|ip\s+(?:addr(?:\s+show(?:\s+\S+)*)?|route(?:\s+(?:show|get)(?:\s+\S+)*)?|link(?:\s+show(?:\s+\S+)*)?|neigh(?:\s+show(?:\s+\S+)*)?)(?:\s*$)|nmap\s+\S+|dig\s+\S+|nslookup\s+\S+|arp(?:\s+(?:-a|-n))?$|tcpdump(?:\s|$)|show\s+\S+)/i.test(String(line || '').trim());
+  return /^(?:ping\s+\S+|traceroute\s+\S+|trace\s+\S+|ip\s+(?:addr(?:\s+show(?:\s+\S+)*)?|route(?:\s+(?:show|get)(?:\s+\S+)*)?|link(?:\s+show(?:\s+\S+)*)?|neigh(?:\s+show(?:\s+\S+)*)?)(?:\s*$)|nmap\s+\S+|dig\s+\S+|nslookup\s+\S+|arp(?:\s+(?:-a|-n))?$|tcpdump(?:\s|$)|show\s+\S+|(?:sudo\s+)?cat\s+\/etc\/hosts$|(?:sudo\s+)?(?:cat|tail(?:\s+-n\s*\d+)?)\s+\/var\/log\/syslog$|resolvectl\s+status$|iptables\s+-L)/i.test(String(line || '').trim());
 }
 function renderDiagnose(m) {
   const d = m.diagnose;
@@ -1042,7 +1042,14 @@ function wireEvidenceTools() {
 function runningConfigForDevice(deviceId) {
   if (!deviceId || !RUN || !RUN.net.devices[deviceId] || !RUN.cli) return null;
   const cli=RUN.cli, prior={...cli};
-  try { const result=cli.on(deviceId).run('show running-config'); return result.code===0 ? result.out : null; }
+  // IOS gear reports its running-config; a Linux device's configuration is its
+  // addresses, routes, static host entries and (on firewalls) packet filter.
+  const dev=RUN.net.devices[deviceId], linux=dev.kind==='host'||dev.kind==='server'||(dev.kind==='firewall'&&!dev.firewallOS&&!(BRANDS[dev.brand]&&BRANDS[dev.brand].family!=='linux'));
+  try {
+    if(!linux){ const result=cli.on(deviceId).run('show running-config'); return result.code===0 ? result.out : null; }
+    const parts=['ip addr','ip route','cat /etc/hosts'].concat(dev.kind==='firewall'?['iptables -L']:[]).map(c=>{const r=cli.on(deviceId).run(c);return '# '+c+'\n'+(r.out||'');});
+    return parts.join('\n');
+  }
   finally { Object.assign(cli,prior); }
 }
 function currentRunningConfig() { return runningConfigForDevice(SEL); }
@@ -1231,7 +1238,10 @@ function runMission(m, solvedKey, options = {}) {
   TERM_SESSIONS[SEL] = { history: [], index: -1, output: '' };
   HINTS = 0; LAST_COMMAND = null; SOLVED_NOW = false; DIAGNOSED = !RUN.requiresDiagnosis || !!(solvedKey && PROG.done[solvedKey]); DIAG_EVIDENCE = [];
   startTimer(); $('#brief').innerHTML = renderBrief(); wireBrief(); refresh(); updateHud(); termClear();
-  termEcho(`— ${RUN.mission.title} — you are on ${SEL || '(pick or add a device)'}. Try: ping, traceroute, ip addr, nmap`);
+  { const d = SEL && RUN.net.devices[SEL], b = d && BRANDS[d.brand], fam = !d ? null : d.firewallOS === 'asa' ? 'asa' : b ? b.family : (d.kind === 'router' || d.kind === 'switch') ? 'ios' : 'linux';
+    const tryCmds = { ios: d && d.kind === 'switch' ? 'show vlan brief, show interfaces trunk, ?' : 'show ip interface brief, show ip route, ?', asa: 'show interface ip brief, show access-list, ?',
+      junos: 'show interfaces terse, show route, help', panos: 'show interface all, show routing route, help', snort3: 'show snort status, show snort alerts, help', linux: 'ip addr, ip route, ping, help' }[fam] || 'select a device';
+    termEcho(`— ${RUN.mission.title} — you are on ${SEL || '(pick or add a device)'}. Try: ${tryCmds}`); }
 }
 function reloadMission(i, options = {}) { MODE = 'play'; PLAYING_DBID = null; showWorkspaceView('workbench', options); runMission(chapters[i], chapters[i].id, options); }
 function startTimer() { if (TICK) clearInterval(TICK); TSTART = Date.now(); const t = $('#time'); if (t) t.textContent = '0:00'; TICK = setInterval(() => { const el = $('#time'); if (el && !SOLVED_NOW) el.textContent = fmtTime(Date.now() - TSTART); }, 1000); }
@@ -1240,7 +1250,7 @@ const TC = window.NetTerminal;
 function termPrompt(id) {
   const d = RUN && id && RUN.net.devices[id]; if (!d) return { text: '', sep: '' };
   const c = RUN.cli, b = BRANDS[d.brand];
-  return TC.prompt({ host: d.hostname || id, kind: d.kind, family: b ? b.family : 'linux', active: c.cur === id, iosMode: c.iosMode, asaMode: c.asaMode, cfgMode: c.cfgMode });
+  return TC.prompt({ host: d.hostname || id, kind: d.kind, family: d.firewallOS === 'asa' ? 'asa' : b ? b.family : 'linux', active: c.cur === id, iosMode: c.iosMode, asaMode: c.asaMode, cfgMode: c.cfgMode });
 }
 function termAppend(html) { const o = $('#tout'); o.insertAdjacentHTML('beforeend', html); o.scrollTop = o.scrollHeight; persistTerminalSession(); }
 function termEcho(s, kind) { termAppend(TC.line(s, kind)); }

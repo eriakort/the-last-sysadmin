@@ -56,7 +56,11 @@ const recordDiagnosticEvidence = async page => {
   if (diag) { await diag.click(); await page.waitForTimeout(250); }
   await page.evaluate(() => { const t = document.querySelector('#terminalRestore'); if (t) t.click(); });
   await page.waitForTimeout(120);
-  await page.fill('#tin', 'ip link set eth1 up'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
+  await page.fill('#tin', 'enable'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
+  await page.fill('#tin', 'configure terminal'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
+  await page.fill('#tin', 'interface eth1'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
+  await page.fill('#tin', 'no shutdown'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
+  await page.fill('#tin', 'end'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
   await page.evaluate(() => document.querySelector('#check')?.click()); await page.waitForTimeout(200);
 
   const r = await page.evaluate(() => {

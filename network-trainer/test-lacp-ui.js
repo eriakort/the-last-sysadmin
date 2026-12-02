@@ -59,7 +59,7 @@ const recordDiagnosticEvidence = async page => {
 
   for (const sw of ['sw1', 'sw2']) {
     await onDevice(sw);
-    for (const c of ['interface p3', 'channel-group 1 mode active', 'interface p4', 'channel-group 1 mode active']) await run(c);
+    for (const c of ['enable', 'configure terminal', 'interface p3', 'channel-group 1 mode active', 'interface p4', 'channel-group 1 mode active', 'end']) await run(c);
   }
 
   await page.click('#check'); await page.waitForTimeout(200);
