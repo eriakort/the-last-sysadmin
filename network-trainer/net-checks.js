@@ -321,4 +321,23 @@ function ospfDr(net, devId, iface, expectedDr) {
   return { ok, reason: ok ? `${devId}/${iface} DR is ${expectedDr}` : `${devId}/${iface} DR is ${dr ? (info.role || 'other') : 'none'}, expected ${expectedDr}` };
 }
 
-module.exports = { cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+
+// Root Guard is enabled on a port.
+function rootGuardEnabled(net, devId, port) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const on = !!p.guardRoot;
+  return { ok: on, reason: on ? `${devId}/${port} has Root Guard` : `${devId}/${port} does not have Root Guard` };
+}
+
+// Port security is enabled (optionally with a max MAC limit).
+function portSecurityEnabled(net, devId, port, max) {
+  const d = net.devices[devId], p = d && d.ifaces && d.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const ps = p.portSecurity;
+  if (!ps || !ps.enabled) return { ok: false, reason: `${devId}/${port} does not have port-security enabled` };
+  if (max != null && ps.max !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.max}, expected ${max}` };
+  return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
+}
+
+module.exports = { rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
