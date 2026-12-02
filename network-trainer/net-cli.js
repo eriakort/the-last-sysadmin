@@ -1220,7 +1220,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af'];
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
   const r = runCiscoInner(cli, line);
@@ -1232,7 +1232,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1252,7 +1252,7 @@ function runCiscoMode(cli, line) {
   // IOS commands; IOS gear (Cisco IOS, Arista EOS, generic routers and switches)
   // never accepts Linux tools.
   if (deviceDialect(dev) === 'linux') return runLinux(cli, raw, words, dev);
-  if (cli.iosMode !== 'router-bgp' && isLinuxDialect(words))
+  if (cli.iosMode !== 'router-bgp' && cli.iosMode !== 'router-bgp-af' && isLinuxDialect(words))
     return err('% Invalid input — ' + (dev.hostname || dev.id) + ' runs ' + (brandFamily === 'linux' ? 'Cisco IOS' : brandProfile(dev).label) + '. Use IOS commands (e.g. "show ip interface brief", "configure terminal" then "interface <port>"). Type "?" for the command set.');
   const ctx = { cli, dev, words, raw, lower, h: { iface: ciscoIface, ospfAreaId, applyOspfNetworks } };
   // IOS answers ? and help in every mode without leaving it; show ? lists the show commands.
@@ -1274,6 +1274,7 @@ function runCiscoMode(cli, line) {
   if (lower === 'exit') {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
+    if (cli.iosMode === 'router-bgp-af') { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
@@ -1461,6 +1462,7 @@ function runCiscoMode(cli, line) {
     return err('% Use router-id, network, passive-interface, area, redistribute, default-information originate, auto-cost reference-bandwidth or distance');
   }
   if (cli.iosMode === 'router-bgp') return IOSCMD.routerBgp(ctx);
+  if (cli.iosMode === 'router-bgp-af') return IOSCMD.bgpAfMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
@@ -1811,6 +1813,15 @@ const HELP_SECTIONS = [
     ['router ospf <pid> vrf <name>', 'An OSPF process inside a VRF (its own LSDB, neighbors and routes)', ['router']],
     ['ip route vrf <name> <net> <mask> <next-hop> [global]', 'VRF static route; global resolves the next hop in the global table (route leaking)', ['router']],
     ['ip route <net> <mask> <interface> [next-hop]', 'Static route out an interface, e.g. a global return route into a VRF', ['router']],
+    ['mpls ip (interface) / mpls ldp autoconfig (router ospf)', 'Enable LDP on an interface, or on every OSPF interface', ['router']],
+    ['mpls ldp router-id <interface> [force]', 'LDP router ID; peers need a route to it (the transport address)', ['router']],
+    ['route-target {import | export | both} <ASN:nn>', 'VRF route targets for MPLS L3VPN (vrf definition, address-family ipv4)', ['router']],
+    ['address-family vpnv4 / neighbor <ip> activate', 'Carry VPNv4 routes to another PE (router bgp)', ['router']],
+    ['address-family ipv4 vrf <name> / redistribute connected|static|ospf <pid>', 'Export a VRF\'s routes into VPNv4 (router bgp)', ['router']],
+    ['no bgp default ipv4-unicast', 'Neighbors exchange IPv4 routes only where activated in address-family ipv4', ['router']],
+    ['show mpls ldp neighbor / discovery / bindings', 'LDP sessions, hello sources and label bindings', ['router']],
+    ['show mpls forwarding-table [vrf <name>] / show mpls interfaces', 'Label forwarding table (LFIB) and LDP-enabled interfaces', ['router']],
+    ['show bgp vpnv4 unicast all [summary] / show ip bgp vpnv4 vrf <name>', 'VPNv4 table by route distinguisher, and VPNv4 neighbors', ['router']],
     ['show ip policy', 'Interfaces with policy routing', ['router']],
     ['show ip eigrp neighbors / interfaces [detail]', 'EIGRP adjacencies and enabled interfaces', ['router']],
     ['show ip eigrp topology [all-links]', 'Successors, feasible successors, FD and RD', ['router']],

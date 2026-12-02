@@ -58,9 +58,13 @@ const targets = [
     // CCNP batch 10 (budget +2 KiB gzip, +1 KiB Brotli; it was 0.7 KiB over)
     // adds OSPF per VRF, overlapping VRF addresses, route leaking (global
     // next hops, interface static routes) and one VRF mission.
+    // CCNP batch 11 (+8.3 KiB gzip, +6.2 KiB Brotli) adds MPLS: LDP
+    // (sessions, bindings, LFIB, LSPs), MPLS L3VPN (route targets, VPNv4,
+    // VRF address families, OSPF PE-CE redistribution), the MPLS show
+    // commands and two missions.
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 313 * 1024 + 256,
-    brotliBudget: 247 * 1024
+    gzipBudget: 321 * 1024 + 256,
+    brotliBudget: 253 * 1024
   }
 ];
 

@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -296,7 +296,7 @@ function interfaceConfig(c) {
     return ospfInterface(c, p, neg, a);
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = servicesInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
@@ -374,6 +374,8 @@ function interfaceConfig(c) {
 function routerBgp(c) {
   const { dev, words: w } = c, cfg = ensureBgp(dev);
   const neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] === 'address-family') return neg ? err('% Removing an address family is not simulated; undo its commands instead') : bgpAddressFamily(c);
+  if (a[0] === 'bgp' && a[1] === 'default' && a[2] === 'ipv4-unicast' && a.length === 3) { if (neg) cfg.noDefaultIpv4 = true; else delete cfg.noDefaultIpv4; return ok(''); }
   if (a[0] === 'bgp' && a[1] === 'router-id' && a.length === 3) {
     if (neg) { delete cfg.routerId; return ok(''); }
     const id = v4(a[2]); if (id == null || id === 0) return err('% Invalid router ID'); cfg.routerId = id; return ok('');
@@ -605,7 +607,7 @@ function show(c, q) {
   const { cli, dev } = c, net = cli.net;
   { const r = showSwitching(net, cli.cur, dev, q, c.h.iface) || showAccess(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showDmvpn(net, cli.cur, dev, q); if (r) return r; }
-  if (routingCapable(dev)) { const r = showServices(net, cli.cur, dev, q); if (r) return r; }
+  if (routingCapable(dev)) { const r = showMpls(net, cli.cur, dev, q) || showServices(net, cli.cur, dev, q); if (r) return r; }
   if (routingCapable(dev)) { const r = showRouting(net, cli.cur, dev, q, c.h.iface); if (r) return r; }
   if (q === 'ip nat translations' || q === 'ip nat statistics') {
     if (!routingCapable(dev)) return undefined;
@@ -718,6 +720,7 @@ function externalOptions(words, allowed) {
 }
 function routerOspf(c) {
   const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.ospf;
+  { const r = ospfLdpAutoconfig(c, o, neg, a); if (r) return c.vrfProcess ? err('% mpls ldp autoconfig is configured in the global OSPF process') : r; }
   if (a[0] === 'area' && a.length >= 3) {
     const id = c.h.ospfAreaId(a[1]); if (id == null) return err('% Invalid area ID');
     o.areas = o.areas || {};
@@ -809,6 +812,7 @@ function routerOspf(c) {
 }
 function runConfigOspf(dev) {
   const o = dev.ospf, out = [];
+  if (o.ldpAutoconfig) out.push(' mpls ldp autoconfig' + (o.ldpAutoconfig.area != null ? ' area ' + o.ldpAutoconfig.area : ''));
   if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
   else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
   if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
@@ -1347,6 +1351,220 @@ function runConfigIpv6Interface(p) {
 }
 
 /* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
+/* ---------- MPLS: LDP, labels and L3VPN ---------- */
+const isPeRouter = dev => dev.kind === 'router';
+const RT_RE = /^(\d+:\d+|\d+\.\d+\.\d+\.\d+:\d+)$/;
+function mplsGlobal(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'mpls' || !isPeRouter(dev)) return undefined;
+  if (a[1] === 'label' && a[2] === 'protocol') return a[3] === 'ldp' && a.length === 4 ? ok('') : err('% Only LDP is simulated: mpls label protocol ldp');
+  if (a[1] === 'ip' && a.length === 2) return neg ? err('% Disabling MPLS globally is not simulated; use no mpls ip on interfaces') : ok('');
+  if (a[1] === 'ldp' && a[2] === 'router-id') {
+    dev.mplsLdp = dev.mplsLdp || {};
+    if (neg) { delete dev.mplsLdp.routerId; return ok(''); }
+    const name = c.h.iface(dev, a[3] || ''), rest = a.slice(4);
+    if (!name || rest.some(x => x !== 'force')) return err('% Use mpls ldp router-id <interface> [force]');
+    dev.mplsLdp.routerId = { iface: name, force: rest.includes('force') }; return ok('');
+  }
+  if (a[1] === 'ldp') return err('% Simulated: mpls ldp router-id <interface> [force]; LDP timers, authentication and label filters are not simulated');
+  if (a[1] === 'traffic-eng') return err('% MPLS traffic engineering (RSVP-TE) is not simulated');
+  return err('% Use mpls label protocol ldp | mpls ldp router-id <interface> [force]');
+}
+function mplsInterface(c, p, neg, a) {
+  if (a[0] !== 'mpls' || !isPeRouter(c.dev)) return undefined;
+  if (a[1] === 'ip' && a.length === 2) { if (neg) delete p.mpls; else p.mpls = true; return ok(''); }
+  if (a[1] === 'label' && a[2] === 'protocol') return a[3] === 'ldp' && a.length === 4 ? ok('') : err('% Only LDP is simulated: mpls label protocol ldp');
+  if (a[1] === 'ldp' && a[2] === 'igp' && a[3] === 'autoconfig' && a.length === 4) { if (neg) p.noLdpAutoconfig = true; else delete p.noLdpAutoconfig; return ok(''); }
+  if (a[1] === 'mtu') return err('% MPLS MTU is not simulated');
+  return err('% Use mpls ip, mpls label protocol ldp, or no mpls ldp igp autoconfig');
+}
+function ospfLdpAutoconfig(c, o, neg, a) {
+  if (!(a[0] === 'mpls' && a[1] === 'ldp' && a[2] === 'autoconfig')) return undefined;
+  if (neg) { delete o.ldpAutoconfig; return ok(''); }
+  if (a.length === 3) { o.ldpAutoconfig = {}; return ok(''); }
+  const area = a[3] === 'area' && a.length === 5 ? c.h.ospfAreaId(a[4]) : null;
+  if (area == null) return err('% Use mpls ldp autoconfig [area <area-id>]');
+  o.ldpAutoconfig = { area }; return ok('');
+}
+function vrfRouteTarget(v, neg, a) {
+  if (a[0] !== 'route-target') return undefined;
+  const dir = a.length === 3 ? a[1] : 'both', val = a.length === 3 ? a[2] : a[1];
+  if (!['import', 'export', 'both'].includes(dir) || !RT_RE.test(val || '') || a.length > 3) return err('% Use route-target {import | export | both} <ASN:nn>');
+  v.rt = v.rt || { import: [], export: [] };
+  for (const d of dir === 'both' ? ['import', 'export'] : [dir]) {
+    v.rt[d] = v.rt[d].filter(x => x !== val);
+    if (!neg) v.rt[d].push(val);
+  }
+  return ok('');
+}
+// address-family modes under router bgp: ipv4 [unicast], vpnv4 [unicast], ipv4 vrf <name>
+function bgpAddressFamily(c) {
+  const { dev, cli, words: w } = c, raw = rawWords(c, false), cfg = ensureBgp(dev);
+  if (w[0] !== 'address-family') return undefined;
+  if (w[1] === 'vpnv4' && (w.length === 2 || (w[2] === 'unicast' && w.length === 3))) {
+    if (!isPeRouter(dev)) return undefined;
+    cli.iosBgpAf = 'vpnv4'; cli.iosMode = 'router-bgp-af'; return ok('');
+  }
+  if (w[1] === 'ipv4' && w[2] === 'vrf' && w.length === 4) {
+    if (!isPeRouter(dev)) return undefined;
+    const name = raw[3];
+    if (!(dev.vrfs || {})[name]) return err('% VRF ' + name + ' not configured');
+    if (!dev.vrfs[name].rd) return err('% VRF ' + name + ' does not have an RD configured.');
+    cfg.vrfAf = cfg.vrfAf || {}; cfg.vrfAf[name] = cfg.vrfAf[name] || {};
+    cli.iosBgpAf = 'vrf:' + name; cli.iosMode = 'router-bgp-af'; return ok('');
+  }
+  if (w[1] === 'ipv4' && (w.length === 2 || (w[2] === 'unicast' && w.length === 3))) { cli.iosBgpAf = 'ipv4'; cli.iosMode = 'router-bgp-af'; return ok(''); }
+  if (w[1] === 'ipv6' || w[1] === 'l2vpn' || w[1] === 'vpnv6') return err('% address-family ' + w[1] + ' is not simulated');
+  return err('% Use address-family ipv4 [unicast] | vpnv4 [unicast] | ipv4 vrf <name>');
+}
+function bgpAfMode(c) {
+  const { dev, cli, words: w } = c, cfg = ensureBgp(dev), neg = w[0] === 'no', a = neg ? w.slice(1) : w, af = cli.iosBgpAf || 'ipv4';
+  if (a[0] === 'exit-address-family' && !neg) { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
+  if (a[0] === 'address-family') return bgpAddressFamily(c);
+  const nb = () => { const ip = v4(a[1]); return ip == null ? null : (cfg.neighbors || []).find(x => x.ip === ip); };
+  if (af === 'ipv4') {
+    if (a[0] === 'neighbor' && a[2] === 'activate' && a.length === 3) { const n = nb(); if (!n) return err('% Specify remote-as or peer-group commands first'); n.ipv4Activate = !neg; return ok(''); }
+    return routerBgp(c);
+  }
+  if (af === 'vpnv4') {
+    if (a[0] !== 'neighbor' || !a[1]) return err('% Use neighbor <ip> activate | send-community [extended | both] | route-reflector-client, or exit-address-family');
+    const n = nb(); if (!n) return err('% Specify remote-as or peer-group commands first');
+    if (a[2] === 'activate' && a.length === 3) {
+      if (neg) { delete n.vpnv4; return ok(''); }
+      n.vpnv4 = Object.assign({ sendCommunity: 'extended' }, n.vpnv4, { activate: true }); return ok('');   // IOS adds send-community extended
+    }
+    if (!n.vpnv4) return err('% Activate the neighbor for vpnv4 first: neighbor ' + a[1] + ' activate');
+    if (a[2] === 'send-community') {
+      if (a.length > 4 || (a[3] && !['standard', 'extended', 'both'].includes(a[3]))) return err('% Use neighbor <ip> send-community [standard | extended | both]');
+      if (neg) n.vpnv4.sendCommunity = 'standard'; else n.vpnv4.sendCommunity = a[3] || 'standard';
+      return ok('');
+    }
+    if (a[2] === 'route-reflector-client' && a.length === 3) { if (neg) delete n.vpnv4.rrClient; else n.vpnv4.rrClient = true; return ok(''); }
+    if (a[2] === 'next-hop-self') return err('% next-hop-self is not needed for VPNv4 here: a PE always sets itself as next hop for routes it exports');
+    return err('% Use neighbor <ip> activate | send-community [extended | both] | route-reflector-client');
+  }
+  const vrf = af.slice(4), vaf = (cfg.vrfAf || {})[vrf];
+  if (!vaf) { cli.iosMode = 'router-bgp'; return err('% VRF address family removed'); }
+  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
+    vaf.redistribute = vaf.redistribute || {};
+    if (a[1] === 'ospf') {
+      const pid = num(a[2], 1, 65535); if (pid == null || a.length > 3 + (a[3] === 'match' ? 3 : 0)) return err('% Use redistribute ospf <process-id>');
+      if (!neg && !((dev.ospfVrf || {})[vrf] && dev.ospfVrf[vrf].processId === pid)) return err('% OSPF process ' + pid + ' is not running in VRF ' + vrf);
+      if (neg) delete vaf.redistribute.ospf; else vaf.redistribute.ospf = { pid };
+      return ok('');
+    }
+    if (a.length !== 2) return err('% Use redistribute ' + a[1]);
+    if (neg) delete vaf.redistribute[a[1]]; else vaf.redistribute[a[1]] = {};
+    return ok('');
+  }
+  if (a[0] === 'network' && a[1]) {
+    const addr = v4(a[1]), prefix = a[2] === 'mask' && a.length === 4 ? maskPrefix(a[3]) : null;
+    if (addr == null || prefix == null) return err('% Use network <network> mask <subnet-mask>');
+    const text = M.ipStr(M.networkOf(addr, prefix)) + '/' + prefix;
+    vaf.networks = (vaf.networks || []).filter(x => x !== text);
+    if (!neg) vaf.networks.push(text);
+    return ok('');
+  }
+  if (a[0] === 'neighbor') return err('% PE-CE BGP is not simulated; route to the CE with static routes or OSPF in the VRF');
+  return err('% Use redistribute connected | static | ospf <pid>, network <net> mask <mask>, or exit-address-family');
+}
+function runConfigBgpAf(dev) {
+  const out = [], b = dev.bgp, ip = n => M.ipStr(n.ip);
+  const v4list = (b.neighbors || []).filter(n => n.ipv4Activate != null && n.ipv4Activate === !!b.noDefaultIpv4);
+  if (v4list.length) { out.push(' !', ' address-family ipv4'); for (const n of v4list) out.push((n.ipv4Activate ? '  ' : '  no ') + 'neighbor ' + ip(n) + ' activate'); out.push(' exit-address-family'); }
+  const vpn = (b.neighbors || []).filter(n => n.vpnv4);
+  if (vpn.length) {
+    out.push(' !', ' address-family vpnv4');
+    for (const n of vpn) {
+      out.push('  neighbor ' + ip(n) + ' activate');
+      if (n.vpnv4.sendCommunity !== 'standard') out.push('  neighbor ' + ip(n) + ' send-community ' + n.vpnv4.sendCommunity);
+      if (n.vpnv4.rrClient) out.push('  neighbor ' + ip(n) + ' route-reflector-client');
+    }
+    out.push(' exit-address-family');
+  }
+  for (const [v, af] of Object.entries(b.vrfAf || {})) {
+    out.push(' !', ' address-family ipv4 vrf ' + v);
+    for (const t of af.networks || []) { const n = cidr4(t); out.push('  network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
+    for (const [src, o] of Object.entries(af.redistribute || {})) out.push('  redistribute ' + src + (o.pid != null ? ' ' + o.pid : ''));
+    out.push(' exit-address-family');
+  }
+  return out;
+}
+const pfx = (d, m) => M.ipStr(d) + '/' + m;
+function showMpls(net, devId, dev, q) {
+  if (!isPeRouter(dev)) return null;
+  const MP = M.MPLS;
+  if (q === 'mpls interfaces') {
+    const rows = Object.keys(dev.ifaces).filter(n => MP.ldpOn(dev, n)).map(n => n.padEnd(23) + 'Yes (ldp)     No       No  No     Yes');
+    return ok('Interface              IP            Tunnel   BGP Static Operational\n' + rows.join('\n'));
+  }
+  const rid = () => { const r = MP.ldpRouterId(dev); return r == null ? '0.0.0.0' : M.ipStr(r); };
+  if (q === 'mpls ldp neighbor' || q === 'mpls ldp neighbor detail' || q === 'mpls ldp neighbors') {
+    const ns = MP.neighbors(net, devId).filter(n => n.up);
+    return ok(ns.map(n => '    Peer LDP Ident: ' + M.ipStr(n.peerRid) + ':0; Local LDP Ident ' + rid() + ':0\n' +
+      '        TCP connection: ' + (n.peerRid > n.localRid ? M.ipStr(n.peerRid) + '.646 - ' + M.ipStr(n.localRid) : M.ipStr(n.peerRid) + ' - ' + M.ipStr(n.localRid) + '.646') + '\n' +
+      '        State: Oper; Downstream\n        LDP discovery sources:\n' + n.links.map(l => '          ' + l.iface + ', Src IP addr: ' + M.ipStr(l.peerIp)).join('\n') + '\n' +
+      '        Addresses bound to peer LDP Ident:\n          ' + Object.values(net.devices[n.peer].ifaces).filter(p => p.ip != null && p.up !== false && !p.vrf).map(p => M.ipStr(p.ip).padEnd(16)).join(' ').trim()).join('\n') || '');
+  }
+  if (q === 'mpls ldp discovery' || q === 'mpls ldp discovery detail') {
+    const ns = MP.neighbors(net, devId), lines = [' Local LDP Identifier:', '    ' + rid() + ':0', '    Discovery Sources:', '    Interfaces:'];
+    for (const n of Object.keys(dev.ifaces).filter(x => MP.ldpOn(dev, x))) {
+      lines.push('        ' + n + ' (ldp): xmit' + (ns.some(x => x.links.some(l => l.iface === n)) ? '/recv' : ''));
+      for (const x of ns.filter(y => y.links.some(l => l.iface === n))) lines.push('            LDP Id: ' + M.ipStr(x.peerRid) + ':0' + (x.up ? '' : '; ' + (/no route/.test(x.reason) ? 'no route' : x.reason)) + (x.up ? '' : '\n              (' + x.reason + ')'));
+    }
+    return ok(lines.join('\n'));
+  }
+  if (q === 'mpls ldp bindings') {
+    const nbr = MP.neighbors(net, devId).filter(n => n.up);
+    return ok(MP.bindings(net, devId).map(b => '  lib entry: ' + pfx(b.dest, b.mask) + ', rev 1\n        local binding:  label: ' + b.label + nbr.map(n => {
+      const pb = MP.bindings(net, n.peer).find(x => x.dest === b.dest && x.mask === b.mask);
+      return pb ? '\n        remote binding: lsr: ' + M.ipStr(n.peerRid) + ':0, label: ' + pb.label : '';
+    }).join('')).join('\n'));
+  }
+  const fw = /^mpls forwarding-table(?: vrf (\S+))?$/.exec(q);
+  if (fw) {
+    const head = 'Local      Outgoing   Prefix           Bytes Label   Outgoing   Next Hop\nLabel      Label      or Tunnel Id     Switched      interface\n';
+    const row = (l, o, p, i, h) => String(l).padEnd(11) + String(o).padEnd(11) + (p + ' ').padEnd(17) + '0'.padEnd(14) + String(i).padEnd(11) + h;
+    const vname = fw[1] && Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === fw[1]);
+    if (fw[1] && !vname) return err('% VRF ' + fw[1] + ' not configured');
+    const rows = vname ? [] : MP.lfib(net, devId).map(e => row(e.local, e.out, pfx(e.dest, e.mask), e.iface, M.ipStr(e.via)));
+    for (const e of MP.exported(net, devId).filter(x => !vname || x.vrf === vname)) {
+      const r = (dev.routes || []).find(x => x.vrf === e.vrf && x.dest === e.dest && x.mask === e.mask);
+      rows.push(row(e.label, 'No Label', pfx(e.dest, e.mask) + '[V]', r && r.via != null ? (r.iface || M.vrfRouteLookup(net, devId, M.vrfView(dev, e.vrf), e.vrf, e.dest) && Object.keys(dev.ifaces).find(n => dev.ifaces[n].vrf === e.vrf && dev.ifaces[n].ip != null && M.sameNet(dev.ifaces[n].ip, r.via, dev.ifaces[n].mask)) || '') : 'aggregate/' + e.vrf, r && r.via != null ? M.ipStr(r.via) : ''));
+    }
+    return ok(head + rows.join('\n'));
+  }
+  const vp = /^(?:ip bgp vpnv4|bgp vpnv4 unicast) (all|vrf (\S+))( summary)?$/.exec(q);
+  if (vp) {
+    if (!dev.bgp || dev.bgp.asn == null) return ok('% BGP not active');
+    const brid = M.ipStr(M.BGP.routerId(dev));
+    if (vp[3]) {
+      const ss = MP.vpnSessions(net, devId);
+      return ok('BGP router identifier ' + brid + ', local AS number ' + dev.bgp.asn + '\n\nNeighbor        V           AS  State/PfxRcd\n' +
+        ss.map(s => M.ipStr(s.ip).padEnd(16) + '4' + String(s.remoteAs).padStart(13) + '  ' + (s.vpnUp ? String(s.received) : s.vpnReason)).join('\n'));
+    }
+    const vname = vp[2] && Object.keys(dev.vrfs || {}).find(n => n.toLowerCase() === vp[2]);
+    if (vp[2] && !vname) return err('% VRF ' + vp[2] + ' not configured');
+    const rows = [], byRd = new Map();
+    for (const p of MP.vpnTable(net, devId)) { if (!byRd.has(p.rd)) byRd.set(p.rd, []); byRd.get(p.rd).push(p); }
+    // Imported routes are listed under the RD of the VRF that imports them.
+    for (const [v, vr] of Object.entries(dev.vrfs || {})) {
+      if (!vr.rd) continue;
+      const imp = MP.vrfImports(net, devId, v).map(r => ({ dest: r.dest, mask: r.mask, nextHop: r.nextHop, src: r.vpn.local ? 'local' : 'ibgp', imported: true, metric: r.metric }));
+      const own = (byRd.get(vr.rd) || []).filter(p => p.src === 'local' && p.vrf === v);
+      byRd.set(vr.rd, own.concat(imp, (byRd.get(vr.rd) || []).filter(p => p.src !== 'local')).filter((p, i, l) => l.findIndex(x => x.dest === p.dest && x.mask === p.mask && x.src === p.src) === i));
+    }
+    for (const [rd, list] of byRd) {
+      const v = Object.keys(dev.vrfs || {}).find(n => dev.vrfs[n].rd === rd);
+      if (vname && v !== vname) continue;
+      rows.push('Route Distinguisher: ' + rd + (v ? ' (default for vrf ' + v + ')' : ''));
+      for (const p of list.sort((x, y) => x.dest - y.dest || x.mask - y.mask))
+        rows.push(' *>' + (p.src === 'ibgp' ? 'i ' : '  ') + pfx(p.dest, p.mask).padEnd(17) + (p.nextHop != null && p.src !== 'local' ? M.ipStr(p.nextHop) : '0.0.0.0').padEnd(20) + String(p.metric || 0).padStart(6) + (p.src === 'ibgp' ? '    100' : '       ') + (p.src === 'local' ? '  32768 ?' : '      0 ?'));
+    }
+    return ok('BGP table version is 1, local router ID is ' + brid + '\nStatus codes: * valid, > best, i - internal\nOrigin codes: i - IGP, e - EGP, ? - incomplete\n\n     Network          Next Hop            Metric LocPrf Weight Path\n' + rows.join('\n'));
+  }
+  return null;
+}
 function servicesGlobal(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
   if (a[0] === 'ip' && a[1] === 'sla' && a[2] === 'schedule') {
@@ -1444,7 +1662,7 @@ function ospfVrfMode(c) {
   if (a[0] === 'router-id') { if (neg) { delete proc.routerId; return ok(''); } const id = v4(a[1]); if (id == null || id === 0) return err('% Invalid OSPF router ID'); proc.routerId = id; return ok(''); }
   // Everything else (passive-interface, area ..., redistribute, ...) works as in the global process.
   const view = Object.create(dev); view.ospf = proc;
-  const r = routerOspf(Object.assign({}, c, { dev: view }));
+  const r = routerOspf(Object.assign({}, c, { dev: view, vrfProcess: true }));
   return r || err('% Use network <address> <wildcard> area <id>, router-id, passive-interface, area, redistribute');
 }
 function servicesMode(c) {
@@ -1488,9 +1706,10 @@ function servicesMode(c) {
       v.rd = a[1]; return ok('');
     }
     if (a[0] === 'description') { if (neg) delete v.description; else v.description = raw.slice(1).join(' '); return ok(''); }
+    { const r = vrfRouteTarget(v, neg, a); if (r) return r; }
     if (a[0] === 'address-family' && a[1] === 'ipv4' && (!a[2] || a[2] === 'unicast')) { if (neg) { delete v.ipv4; return ok(''); } v.ipv4 = true; cli.iosMode = 'vrf-af'; return ok(''); }
     if (a[0] === 'exit-address-family' && cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
-    return err('% Use rd, description, address-family ipv4, exit-address-family');
+    return err('% Use rd, route-target {import | export | both} <ASN:nn>, description, address-family ipv4, exit-address-family');
   }
   return undefined;
 }
@@ -1552,10 +1771,10 @@ function showServices(net, devId, dev, q) {
     const view = M.vrfView(dev, name), rows = [];
     for (const [n, p] of Object.entries(view.ifaces)) if (p.ip != null && p.up !== false) rows.push({ dest: M.networkOf(p.ip, p.mask), mask: p.mask, line: 'C        ' + M.ipStr(M.networkOf(p.ip, p.mask)) + '/' + p.mask + ' is directly connected, ' + n });
     for (const r of M.vrfRoutes(net, devId, name)) {
-      const code = r.proto === 'ospf' ? r.code : 'S';
+      const code = r.proto === 'ospf' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
       rows.push({ dest: r.dest, mask: r.mask, line: (r.mask === 0 ? code.replace(/^(\S)\s?/, '$1*') : code).padEnd(9) + M.ipStr(r.dest) + '/' + r.mask + ' [' + M.adminDistance(r) + '/' + (r.metric || 0) + '] via ' + (r.via != null ? M.ipStr(r.via) : r.iface) + (r.global ? ' (global)' : r.iface && r.proto === 'ospf' ? ', ' + r.iface : '') });
     }
-    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static, O - OSPF, IA - OSPF inter area, E2 - OSPF external type 2\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
+    return ok('Routing Table: ' + name + '\nCodes: L - local, C - connected, S - static, B - BGP, O - OSPF, IA - OSPF inter area, E2 - OSPF external type 2\n\n' + rows.sort((x, y) => x.dest - y.dest || x.mask - y.mask).map(r => r.line).join('\n'));
   }
   if (q === 'ip policy') return ok('Interface      Route map\n' + Object.entries(dev.ifaces).filter(([, p]) => p.policyRouteMap).map(([n, p]) => n.padEnd(15) + p.policyRouteMap).join('\n'));
   return null;
@@ -1569,8 +1788,9 @@ function runConfigServices(dev) {
     out.push(...runConfigOspf(dev.ospfVrf ? Object.assign(Object.create(dev), { ospf: o }) : dev), '!');
   }
   for (const [n, v] of Object.entries(dev.vrfs || {})) {
-    if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); }
-    else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4) out.push(' !', ' address-family ipv4', ' exit-address-family'); }
+    const rts = ind => ['export', 'import'].flatMap(d => ((v.rt || {})[d] || []).map(x => ind + 'route-target ' + d + ' ' + x));
+    if (v.style === 'ip') { out.push('ip vrf ' + n); if (v.rd) out.push(' rd ' + v.rd); out.push(...rts(' ')); }
+    else { out.push('vrf definition ' + n); if (v.rd) out.push(' rd ' + v.rd); if (v.description) out.push(' description ' + v.description); if (v.ipv4 || v.rt) out.push(' !', ' address-family ipv4', ...rts('  '), ' exit-address-family'); }
     out.push('!');
   }
   for (const [id, x] of Object.entries(dev.sla || {})) {
@@ -2148,6 +2368,8 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
+  if (p.mpls) out.push(' mpls ip');
+  if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
   return out;
 }
@@ -2160,6 +2382,7 @@ function runConfigGlobal(dev) {
   if (dev.bgp && dev.bgp.asn != null) {
     out.push('!', 'router bgp ' + dev.bgp.asn);
     if (dev.bgp.routerId != null) out.push(' bgp router-id ' + M.ipStr(dev.bgp.routerId));
+    if (dev.bgp.noDefaultIpv4) out.push(' no bgp default ipv4-unicast');
     for (const n of dev.bgp.neighbors || []) {
       out.push(' neighbor ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs);
       if (n.description) out.push(' neighbor ' + M.ipStr(n.ip) + ' description ' + n.description);
@@ -2186,6 +2409,7 @@ function runConfigGlobal(dev) {
     for (const text of dev.bgp.networks || []) { const n = cidr4(text); if (n) out.push(' network ' + M.ipStr(n.net) + ' mask ' + prefixMask(n.prefix)); }
     for (const ag of dev.bgp.aggregates || []) out.push(' aggregate-address ' + M.ipStr(ag.dest) + ' ' + prefixMask(ag.mask) + (ag.asSet ? ' as-set' : '') + (ag.summaryOnly ? ' summary-only' : ''));
     for (const [src, o] of Object.entries(dev.bgp.redistribute || {})) out.push(' redistribute ' + src + (o.pid != null ? ' ' + o.pid : '') + (o.metric != null ? ' metric ' + o.metric : '') + (o.routeMap ? ' route-map ' + o.routeMap : ''));
+    out.push(...runConfigBgpAf(dev));
   }
   for (const [name, ch] of Object.entries(dev.keyChains || {})) {
     out.push('!', 'key chain ' + name);
@@ -2234,4 +2458,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
