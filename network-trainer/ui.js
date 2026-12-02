@@ -83,7 +83,7 @@ let JOURNAL_FILTERS = { query:'', type:'all', range:'all' };
 // Builder controls show while authoring, or while a student plays a build-from-scratch scenario.
 function canBuild() { return MODE === 'build' || !!(RUN && RUN.mission && (RUN.mission.mode === 'design' || (RUN.mission.authored && RUN.mission.mode === 'build'))); }
 const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /* ---------- persistence ---------- */
@@ -3187,18 +3187,21 @@ async function renderClassroom(sb, body) {
   try { const { data } = await sb.from('enrollments').select('class_id, classes(name)').eq('user_id', AUTHUSER.id); enrolled = data || []; } catch (e) {}
   try { const { data } = await sb.from('classes').select('id, name').eq('owner_id', AUTHUSER.id); owned = data || []; } catch (e) {}
   let student = '';
+  // Assigned scenarios stay in memory; the Play button carries only an index
+  // (scenario data written by a teacher never goes into the page's HTML).
+  const assigned = [];
   for (const e of enrolled) {
     let scns = []; try { const { data } = await NC.assignedScenarios(sb, e.class_id); scns = data || []; } catch (_) {}
     const cname = (e.classes && e.classes.name) || 'Class';
     student += `<div class="rlabel">${esc(cname)}</div>` + (scns.length
-      ? scns.map(s => `<div class="cx-item"><span>${esc(s.title)}</span><button class="btn sm playScn" data-id="${esc(s.id)}" data-scn='${esc(JSON.stringify(s.data))}'>▶ Play</button></div>`).join('')
+      ? scns.map(s => `<div class="cx-item"><span>${esc(s.title)}</span><button class="btn sm playScn" data-idx="${assigned.push(s) - 1}">▶ Play</button></div>`).join('')
       : '<p class="dim">No network scenarios assigned yet.</p>');
   }
   let teacher = '';
   if (isTeacher) {
     let mine = []; try { const { data } = await NC.myScenarios(sb, AUTHUSER.id); mine = data || []; } catch (_) {}
-    const scnOpts = mine.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join('') || '<option value="">(save a scenario first)</option>';
-    const clsOpts = owned.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') || '<option value="">(no classes — create one in the Linux game)</option>';
+    const scnOpts = mine.map(s => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('') || '<option value="">(save a scenario first)</option>';
+    const clsOpts = owned.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('') || '<option value="">(no classes — create one in the Linux game)</option>';
     teacher = `<div class="rlabel" style="margin-top:12px">Teach — assign a scenario</div>
       <div class="addrow"><select id="asgScn" class="wide">${scnOpts}</select></div>
       <div class="addrow"><select id="asgCls">${clsOpts}</select><input id="asgTitle" placeholder="assignment title" size="12"/><button class="btn sm" id="doAssign">Assign</button></div>
@@ -3206,7 +3209,7 @@ async function renderClassroom(sb, body) {
   }
   body.innerHTML = (student || '') + (teacher || '') + (!enrolled.length && !isTeacher ? '<p class="dim">Join a class in the Linux Sysadmin game, then return here for assigned scenarios.</p>' : '');
   body.querySelectorAll('.playScn').forEach(b => b.addEventListener('click', () => {
-    try { const scn = JSON.parse(b.dataset.scn); closeModal(); MODE = 'play'; PLAYING_DBID = b.dataset.id || null; runMission(S.toMission(scn)); } catch (e) { flashStatus('Could not open scenario.'); }
+    try { const row = assigned[Number(b.dataset.idx)]; if (!row) throw new Error('missing'); closeModal(); MODE = 'play'; PLAYING_DBID = row.id || null; runMission(S.toMission(JSON.parse(JSON.stringify(row.data)))); } catch (e) { flashStatus('Could not open scenario.'); }
   }));
   const asg = body.querySelector('#doAssign');
   if (asg) asg.addEventListener('click', async () => {
