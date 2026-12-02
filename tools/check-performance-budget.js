@@ -78,9 +78,10 @@ const targets = [
     // and two missions.
     // Build: New build button (+0.7 KiB) and drawing colours and fills
     // (+1.7 KiB gzip, +1.3 KiB Brotli): budget +2 KiB / +1.5 KiB.
+    // CCNA PortFast + BPDU Guard mission (+0.1 KiB gzip, +0.1 KiB Brotli).
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 353 * 1024 + 256,
-    brotliBudget: 279 * 1024
+    gzipBudget: 354 * 1024,
+    brotliBudget: 280 * 1024
   }
 ];
 
