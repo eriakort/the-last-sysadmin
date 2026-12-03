@@ -336,7 +336,7 @@ function portSecurityEnabled(net, devId, port, max) {
   if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
   const ps = p.portSecurity;
   if (!ps || !ps.enabled) return { ok: false, reason: `${devId}/${port} does not have port-security enabled` };
-  if (max != null && ps.max !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.max}, expected ${max}` };
+  if (max != null && ps.maximum !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.maximum}, expected ${max}` };
   return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
 }
 
