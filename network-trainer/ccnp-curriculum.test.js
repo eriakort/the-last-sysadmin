@@ -101,11 +101,23 @@ for (const [trackId, list, versions] of trackDatasets) {
     if (trackId === 'ccnp-ent') {
       const supplementaryDone = Object.fromEntries(list.filter(m => m.examAlignment.supplementary || !(ver === 'enarsi-v1.0' ? m.examAlignment.enarsi.domain : m.examAlignment.encor.domain)).map(m => [m.id, true]));
       assert(computeCCNPReadiness(trackId, list, supplementaryDone, {}, ver).weightedPct === 0, `${ver} supplementary-only completions must not inflate readiness`);
+      const unalignedDrills = Object.fromEntries(spec.drills.filter(d => drillDomainFor(trackId, d, ver) === null).map(d => [d.id, { correct: true, selected: d.answer }]));
+      assert(computeCCNPReadiness(trackId, list, {}, unalignedDrills, ver).weightedPct === 0, `${ver} unaligned-only drill completions must not inflate readiness`);
     }
 
     const fullDone = Object.fromEntries(list.map(m => [m.id, true]));
     const fullDrills = Object.fromEntries(spec.drills.map(d => [d.id, { correct: true, selected: d.answer }]));
     assert(computeCCNPReadiness(trackId, list, fullDone, fullDrills, ver).weightedPct === 100, `${trackId}/${ver} full completion must equal 100%`);
+  }
+
+  if (trackId === 'ccnp-ent') {
+    const byId = Object.fromEntries(list.map(m => [m.id, m]));
+    for (const id of ['ccnp-ent-hsrp-dual-gateway', 'ccnp-ent-stp-root-loop-guard', 'ccnp-ent-lacp-portchannel', 'ccnp-ent-qos-llq-wan', 'ccnp-ent-mst-region', 'ccnp-ent-span-capture', 'ccnp-ent-l3-switch-intervlan', 'ccnp-ent-bpdu-guard-errdisable', 'ccnp-ent-storm-control-access']) {
+      assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === null, `${id} is not an ENARSI exam objective and must not affect readiness`);
+    }
+    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services']]) {
+      assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === expected, `${id} must map to ENARSI ${expected}`);
+    }
   }
 
   for (const d of spec.drills) {
