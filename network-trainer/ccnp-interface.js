@@ -1072,8 +1072,15 @@
 
   function domainKeyFor(trackId, mission, versionId) {
     if (trackId === 'ccnp-ent') {
-      if (versionId === 'enarsi-v1.0') return mission.enarsiDomain || '1.0 Layer 3 Technologies';
-      return mission.domain || '1.0 Architecture';
+      const alignment = mission && mission.examAlignment;
+      if (alignment) {
+        const exam = versionId === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        return alignment.supplementary || !exam || !exam.domain || !Array.isArray(exam.objectives) || !exam.objectives.length
+          ? null
+          : exam.domain;
+      }
+      // Legacy missions are intentionally excluded until explicitly audited.
+      return null;
     }
     if (trackId === 'ccna-sec') {
       if (versionId === 'iins-practical') return mission.opsDomain || '1.0 Perimeter & Firewall Defense';
@@ -1085,7 +1092,12 @@
 
   function drillDomainFor(trackId, drill, versionId) {
     if (trackId === 'ccnp-ent') {
-      return versionId === 'enarsi-v1.0' ? drill.secondary : drill.primary;
+      const alignment = drill && drill.examAlignment;
+      if (alignment) {
+        const exam = versionId === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        return !exam || !exam.domain || !Array.isArray(exam.objectives) || !exam.objectives.length ? null : exam.domain;
+      }
+      return null;
     }
     if (trackId === 'ccna-sec') {
       return versionId === 'iins-practical' ? drill.secondary : drill.primary;
@@ -1389,7 +1401,7 @@
       const validDomainIds = new Set(summary.groups.map(g => g.id));
       if (selectedDomainFilter !== 'all' && !validDomainIds.has(selectedDomainFilter)) selectedDomainFilter = 'all';
 
-      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion) }));
+      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion), supplementary: trackId === 'ccnp-ent' && (!mission.examAlignment || mission.examAlignment.supplementary || !domainKeyFor(trackId, mission, selectedVersion)) }));
       const query = labSearchQuery.trim().toLowerCase();
       const filtered = items.filter(x => {
         if (selectedDomainFilter !== 'all' && x.domain !== selectedDomainFilter) return false;
