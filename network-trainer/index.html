@@ -2926,6 +2926,10 @@ function aclMatch(rule, dir, iface, pkt, dev) {
 function aclDecision(dev, dir, iface, pkt) {
   const binding = dev.ifaces && dev.ifaces[iface] && dev.ifaces[iface].accessGroups && dev.ifaces[iface].accessGroups[dir];
   if (binding) {
+    if (dev.stdAcls && dev.stdAcls[binding]) {
+      for (const e of dev.stdAcls[binding]) if (sameNet(pkt.src, e.net, e.prefix)) return e.action;
+      return 'deny';
+    }
     const rules = (dev.acls || []).filter(r => r.aclName === binding).sort((a,b) => (a.seq || 0) - (b.seq || 0));
     for (const r of rules) if (aclMatch(r, dir, iface, pkt, dev)) { r.hits = (r.hits || 0) + 1; return r.action; }
     return 'deny';
@@ -8435,8 +8439,10 @@ function runCiscoMode(cli, line) {
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'helper-address') { delete p.helperAddress; return ok(''); }
     if (words[0] === 'ip' && words[1] === 'access-group' && words[2] && ['in','out'].includes(words[3])) {
       const name = words[2].toUpperCase();
-      if (!(dev.acls || []).some(r=>r.aclName===name)) return err('% Access list does not exist');
-      p.accessGroups = p.accessGroups || {}; p.accessGroups[words[3]] = name; return ok('');
+      const named = (dev.acls || []).some(r=>r.aclName===name);
+      const std = !!(dev.stdAcls && dev.stdAcls[words[2]]);
+      if (!named && !std) return err('% Access list does not exist');
+      p.accessGroups = p.accessGroups || {}; p.accessGroups[words[3]] = std ? words[2] : name; return ok('');
     }
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'access-group' && words[3] && ['in','out'].includes(words[4])) {
       const groups = p.accessGroups || {}; if (groups[words[4]] === words[3].toUpperCase()) delete groups[words[4]]; return ok('');
@@ -13445,6 +13451,53 @@ const ccnaChapters = [
       ['r2', 'area 1 range 10.1.0.0 255.255.0.0'],
       ['r2', 'end'],
       ['r3', 'show ip route ospf']
+    ]
+  }
+  ,{
+    id: 'ccna-standard-acl',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Block a subnet with a standard ACL',
+    story: 'The guest subnet must not reach the file server. The IT subnet must still reach it. A standard ACL is enough because the filter is based only on source address.',
+    objective: 'Create a standard ACL that denies the guest subnet and permits the IT subnet, apply it inbound on the guest-facing interface, and verify the server is still reachable from IT.',
+    ticket: { id: 'CCNA-059', from: 'Security lab', priority: 'P2', symptom: 'Guest devices can reach the internal file server.' },
+    diagnose: { q: 'Where should a standard ACL that filters by source be placed?', options: ['Close to the destination', 'Close to the source', 'On the access switch'], answer: 0, because: 'Standard ACLs match only the source. Placing them near the destination avoids accidentally blocking legitimate traffic to other networks.' },
+    console: 'r1',
+    hints: [
+      'access-list 10 deny 10.10.20.0 0.0.0.255',
+      'access-list 10 permit 10.10.10.0 0.0.0.255',
+      'interface eth2',
+      'ip access-group 10 out'
+    ],
+    build: () => ({
+      devices: {
+        it: H('it', '10.10.10.10', 24, '10.10.10.1'),
+        guest: H('guest', '10.10.20.10', 24, '10.10.20.1'),
+        srv: SRV('srv', '10.0.50.10', 24, '10.0.50.1', { 445: 'smb' }),
+        r1: R('r1', 'router', {
+          eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24), eth2: iface('10.0.50.1', 24)
+        }),
+        sw1: SW2('sw1'), sw2: SW2('sw2'), sw3: SW2('sw3')
+      },
+      links: [
+        L('it', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('guest', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2'),
+        L('srv', 'eth0', 'sw3', 'p1'), L('r1', 'eth2', 'sw3', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'reachable', a: 'it', b: 'srv' },
+      { type: 'acl_blocks', src: 'guest', dst: '10.0.50.10', proto: 'ip' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'access-list 10 deny 10.10.20.0 0.0.0.255'],
+      ['r1', 'access-list 10 permit 10.10.10.0 0.0.0.255'],
+      ['r1', 'interface eth2'],
+      ['r1', 'ip access-group 10 out'],
+      ['r1', 'end'],
+      ['r1', 'show access-lists']
     ]
   }
 ];

@@ -925,6 +925,10 @@ function aclMatch(rule, dir, iface, pkt, dev) {
 function aclDecision(dev, dir, iface, pkt) {
   const binding = dev.ifaces && dev.ifaces[iface] && dev.ifaces[iface].accessGroups && dev.ifaces[iface].accessGroups[dir];
   if (binding) {
+    if (dev.stdAcls && dev.stdAcls[binding]) {
+      for (const e of dev.stdAcls[binding]) if (sameNet(pkt.src, e.net, e.prefix)) return e.action;
+      return 'deny';
+    }
     const rules = (dev.acls || []).filter(r => r.aclName === binding).sort((a,b) => (a.seq || 0) - (b.seq || 0));
     for (const r of rules) if (aclMatch(r, dir, iface, pkt, dev)) { r.hits = (r.hits || 0) + 1; return r.action; }
     return 'deny';

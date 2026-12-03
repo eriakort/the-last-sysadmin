@@ -2266,6 +2266,54 @@ const ccnaChapters = [
     ]
   }
 
+  ,{
+    id: 'ccna-standard-acl',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Block a subnet with a standard ACL',
+    story: 'The guest subnet must not reach the file server. The IT subnet must still reach it. A standard ACL is enough because the filter is based only on source address.',
+    objective: 'Create a standard ACL that denies the guest subnet and permits the IT subnet, apply it inbound on the guest-facing interface, and verify the server is still reachable from IT.',
+    ticket: { id: 'CCNA-059', from: 'Security lab', priority: 'P2', symptom: 'Guest devices can reach the internal file server.' },
+    diagnose: { q: 'Where should a standard ACL that filters by source be placed?', options: ['Close to the destination', 'Close to the source', 'On the access switch'], answer: 0, because: 'Standard ACLs match only the source. Placing them near the destination avoids accidentally blocking legitimate traffic to other networks.' },
+    console: 'r1',
+    hints: [
+      'access-list 10 deny 10.10.20.0 0.0.0.255',
+      'access-list 10 permit 10.10.10.0 0.0.0.255',
+      'interface eth2',
+      'ip access-group 10 out'
+    ],
+    build: () => ({
+      devices: {
+        it: H('it', '10.10.10.10', 24, '10.10.10.1'),
+        guest: H('guest', '10.10.20.10', 24, '10.10.20.1'),
+        srv: SRV('srv', '10.0.50.10', 24, '10.0.50.1', { 445: 'smb' }),
+        r1: R('r1', 'router', {
+          eth0: iface('10.10.10.1', 24), eth1: iface('10.10.20.1', 24), eth2: iface('10.0.50.1', 24)
+        }),
+        sw1: SW2('sw1'), sw2: SW2('sw2'), sw3: SW2('sw3')
+      },
+      links: [
+        L('it', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('guest', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2'),
+        L('srv', 'eth0', 'sw3', 'p1'), L('r1', 'eth2', 'sw3', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'reachable', a: 'it', b: 'srv' },
+      { type: 'acl_blocks', src: 'guest', dst: '10.0.50.10', proto: 'ip' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'access-list 10 deny 10.10.20.0 0.0.0.255'],
+      ['r1', 'access-list 10 permit 10.10.10.0 0.0.0.255'],
+      ['r1', 'interface eth2'],
+      ['r1', 'ip access-group 10 out'],
+      ['r1', 'end'],
+      ['r1', 'show access-lists']
+    ]
+  }
+
 ];
 
 module.exports = { ccnaChapters };
