@@ -1,13 +1,13 @@
 // Browser regression coverage for compact Linux navigation, tooltips and About.
 const path = require('path');
 const fs = require('fs');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('./tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 const VERSION = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')).version;
 const BUILD = fs.readFileSync(path.join(process.cwd(), 'src/version.txt'), 'utf8').trim();
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

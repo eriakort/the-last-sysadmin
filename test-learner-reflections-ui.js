@@ -1,10 +1,10 @@
 // Exercise learner-authored reflections in the real classroom UI with a stubbed Supabase client.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('./tools/playwright-launch');
 const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

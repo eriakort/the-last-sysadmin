@@ -1,10 +1,10 @@
 // Browser regression coverage for the draggable floating device console and its opener.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

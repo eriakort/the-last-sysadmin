@@ -1,12 +1,10 @@
 // Workbench topology inspection controls: focus, interface labels and pointer-anchored zoom.
 const path=require('path');
-const {chromium,firefox,webkit}=require('playwright');
-const browserName=process.env.PLAYWRIGHT_BROWSER||'chromium';
-const browserType={chromium,firefox,webkit}[browserName];
-if(!browserType)throw new Error('Unsupported PLAYWRIGHT_BROWSER: '+browserName);
+const { getBrowserSelection, launchBrowser } = require('../tools/playwright-launch');
+const { browserName } = getBrowserSelection();
 const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
 (async()=>{
- const browser=await browserType.launch(); const page=await browser.newPage({viewport:{width:1440,height:960}}); const errors=[];
+ const browser=await launchBrowser(); const page=await browser.newPage({viewport:{width:1440,height:960}}); const errors=[];
  page.on('pageerror',e=>errors.push(e.message)); await page.goto(URL,{waitUntil:'load'}); await page.waitForTimeout(150);
  const svg=page.locator('#topo');
  const faces=page.locator('#topo .device-art .iso-top');

@@ -1,6 +1,6 @@
 // Workbench configuration checkpoint and drift review.
-const path=require('path');const {chromium}=require('playwright');const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
-(async()=>{const browser=await chromium.launch();const page=await browser.newPage({viewport:{width:1440,height:960}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(120);await page.locator('#btnBuild').click();await page.locator('#terminalRestore').click();await page.locator('#terminalWindow').waitFor({state:'visible'});
+const path=require('path');const { launchBrowser } = require('../tools/playwright-launch');const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
+(async()=>{const browser=await launchBrowser();const page=await browser.newPage({viewport:{width:1440,height:960}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(120);await page.locator('#btnBuild').click();await page.locator('#terminalRestore').click();await page.locator('#terminalWindow').waitFor({state:'visible'});
 // Configuration checkpoints and drift are an IOS workflow: work on the switch.
 await page.locator('#topo .node[data-dev="sw1"]').click();await page.waitForTimeout(80);
 const tabs=page.locator('#sessionTabs [data-session-device]');if(!(await tabs.count()))errors.push('no device session available');

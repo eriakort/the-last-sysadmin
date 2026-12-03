@@ -1,11 +1,11 @@
 // Browser regression for guided learning, curriculum coverage and mastery gates.
 const path = require('path');
 const fs = require('fs');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('./tools/playwright-launch');
 const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));

@@ -2,11 +2,11 @@
 // authoring panel and in the top-bar Build menu, its confirmation dialog
 // (cancel, start, export first), and that the cleared draft survives a reload.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
 
 (async () => {
-  const browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
+  const browser = await launchBrowser();
   const page = await browser.newPage({ acceptDownloads: true });
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));

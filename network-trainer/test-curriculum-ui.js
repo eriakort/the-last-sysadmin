@@ -3,12 +3,11 @@
 // recommended-next action, that Resume navigates into a mission, and that the
 // mission picker is grouped by tier via <optgroup>.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserType = { firefox, webkit }[process.env.PLAYWRIGHT_BROWSER] || chromium;
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

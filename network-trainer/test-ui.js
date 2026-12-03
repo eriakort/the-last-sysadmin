@@ -4,10 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const { URL: NodeURL } = require('url');
-const { chromium, firefox, webkit } = require('playwright');
-const browserName = process.env.PLAYWRIGHT_BROWSER || 'chromium';
-const browserType = ({ chromium, firefox, webkit })[browserName];
-if (!browserType) throw new Error('Unsupported PLAYWRIGHT_BROWSER: ' + browserName);
+const { launchBrowser } = require('../tools/playwright-launch');
 const root = path.resolve(process.cwd());
 const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.webp':'image/webp' };
 const server = http.createServer((req, res) => {
@@ -28,7 +25,7 @@ let URL;
 (async () => {
   const port = await listen();
   URL = 'http://127.0.0.1:' + port + '/index.html?view=workbench';
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => { console.error('BROWSER PAGEERROR:', e.stack || e.message); errors.push('pageerror: ' + e.message); });

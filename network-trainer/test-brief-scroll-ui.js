@@ -4,8 +4,7 @@
 // (instead of minmax(0,1fr)) previously let the panel grow past the viewport, so
 // the bottom of the feedback was cut off and unscrollable at shorter window heights.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserType = { firefox, webkit }[process.env.PLAYWRIGHT_BROWSER] || chromium;
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 async function gotoMission(page, re) {
@@ -19,7 +18,7 @@ async function gotoMission(page, re) {
 }
 
 (async () => {
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   // A deliberately short window (at the app's min-height floor) is where the bug bit.
   const page = await browser.newPage({ viewport: { width: 1200, height: 620 } });
   const errors = [];

@@ -4,11 +4,11 @@
 // rest of the suite reaches the game. This test forces a non-automation context
 // to assert the gate activates, and confirms the bypass path.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('./tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   // 1) Simulate a real visitor: force navigator.webdriver=false so the gate activates.
   const page = await browser.newPage();

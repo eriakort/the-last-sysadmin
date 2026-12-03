@@ -1,10 +1,10 @@
 // Protocol visual labs use the canonical network model on isolated mission fixtures.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

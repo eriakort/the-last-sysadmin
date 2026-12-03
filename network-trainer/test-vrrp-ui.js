@@ -3,8 +3,7 @@
 // device session between r1 and r2), and the Check passes once r1 is Master,
 // r2 is Backup, and the host reaches the server through the virtual gateway.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserType = { firefox, webkit }[process.env.PLAYWRIGHT_BROWSER] || chromium;
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 async function gotoMission(page, re) {
@@ -18,7 +17,7 @@ async function gotoMission(page, re) {
 }
 
 (async () => {
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
   const errors = [];
 const recordDiagnosticEvidence = async page => {

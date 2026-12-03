@@ -1,11 +1,11 @@
 // Network workstation shell regression: persistent navigation, legacy workflow
 // entry points, and the narrow-screen navigation layout must remain usable.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

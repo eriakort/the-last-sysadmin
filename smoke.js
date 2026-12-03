@@ -8,9 +8,9 @@ const http = require('http');
 const path = require('path');
 
 (async () => {
-  let engines;
-  try { engines = require('playwright'); }
+  try { require.resolve('playwright'); }
   catch { console.error('Playwright not installed — run `npm install` first. Skipping smoke test.'); process.exit(0); }
+  const { getBrowserSelection, launchBrowser } = require('./tools/playwright-launch');
 
   const root = process.cwd();
   if (!fs.existsSync(path.join(root, 'index.html'))) throw new Error('index.html is missing; run npm run build first');
@@ -63,16 +63,10 @@ const path = require('path');
     server.listen(0, '127.0.0.1', resolve);
   });
 
-  const browserName = process.env.PLAYWRIGHT_BROWSER || 'chromium';
-  const engine = engines[browserName];
-  if (!engine) {
-    await new Promise(resolve => server.close(resolve));
-    throw new Error('PLAYWRIGHT_BROWSER must be chromium, firefox, or webkit');
-  }
-
   let browser;
   try {
-    browser = await engine.launch();
+    getBrowserSelection();
+    browser = await launchBrowser();
     const page = await browser.newPage();
     const errors = [];
     const isNetworkNoise = t => /Failed to load resource|ERR_|net::|ERR_TUNNEL|Access-Control-Allow-Origin/i.test(t);

@@ -2,10 +2,8 @@
 const path=require('path');
 const fs=require('fs');
 const http=require('http');
-const {chromium,firefox,webkit}=require('playwright');
-const browserName=process.env.PLAYWRIGHT_BROWSER||'chromium';
-const browserType={chromium,firefox,webkit}[browserName];
-if(!browserType)throw new Error('Unsupported PLAYWRIGHT_BROWSER: '+browserName);
+const { getBrowserSelection, launchBrowser } = require('./tools/playwright-launch');
+const { browserName } = getBrowserSelection();
 const {spawnSync}=require('child_process');
 const axe=require('axe-core');
 const build=spawnSync(process.execPath,[path.join(process.cwd(),'network-trainer','build-ui.js')],{encoding:'utf8'});
@@ -24,7 +22,7 @@ const server=http.createServer((req,res)=>{
  });
 });
 (async()=>{
- const browser=await browserType.launch(),failures=[];
+ const browser=await launchBrowser(),failures=[];
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const baseUrl='http://127.0.0.1:'+server.address().port;
  const rootUrl=baseUrl+'/index.html';

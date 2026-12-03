@@ -1,13 +1,13 @@
 // Headless test for drag-to-reposition: build a small topology, drag a device,
 // and confirm the node moved and its connected links followed it.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
 
 const xformOf = t => { const m = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(t || ''); return m ? [parseFloat(m[1]), parseFloat(m[2])] : null; };
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));

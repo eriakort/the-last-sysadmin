@@ -1,9 +1,9 @@
 // Modal and search-palette accessibility: semantics, focus containment, Escape and restoration.
 const path=require('path');
-const {chromium}=require('playwright');
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
 (async()=>{
- const browser=await chromium.launch(),page=await browser.newPage(),errors=[];
+ const browser=await launchBrowser(),page=await browser.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  const ok=m=>console.log('  ✓ '+m),fail=m=>{console.error('  ✗ '+m);errors.push(m);};
  await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(200);

@@ -1,8 +1,8 @@
 const path=require('path');
-const {chromium}=require('playwright');
+const {launchBrowser}=require('./tools/playwright-launch');
 const URL='file://'+path.join(process.cwd(),'index.html');
 (async()=>{
- const browser=await chromium.launch(),page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
+ const browser=await launchBrowser(),page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(150);
  await page.evaluate(()=>{

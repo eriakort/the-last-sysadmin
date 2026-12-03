@@ -1,11 +1,10 @@
 // Every surface around the console speaks the selected device's language:
 // Command help, the side panel and the command library.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER || 'chromium'];
+const { launchBrowser } = require('../tools/playwright-launch');
 
 (async () => {
-  const browser = await engine.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const fail = m => { throw new Error(m); };

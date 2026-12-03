@@ -1,11 +1,10 @@
 // Device console: live native prompt, coloured command echo and error lines.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER || 'chromium'];
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html?track=ccna');
 
 (async () => {
-  const browser = await engine.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const fail = m => { throw new Error(m); };

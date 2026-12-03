@@ -5,12 +5,11 @@
 // reference topology through the UI (add router, wire both subnets, configure
 // the gateways) and confirms the Check passes.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserType = { firefox, webkit }[process.env.PLAYWRIGHT_BROWSER] || chromium;
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

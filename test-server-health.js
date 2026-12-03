@@ -1,10 +1,10 @@
 // Browser regression for the read-only, simulator-derived Linux health dashboard.
 const path = require('path');
-const { chromium } = require('playwright');
+const { launchBrowser } = require('./tools/playwright-launch');
 const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack || error.message));

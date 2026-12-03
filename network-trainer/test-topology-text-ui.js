@@ -1,12 +1,10 @@
 // Editable, independently movable topology labels and free canvas text.
 const path=require('path');
-const {chromium,firefox,webkit}=require('playwright');
-const browserName=process.env.PLAYWRIGHT_BROWSER||'chromium';
-const browserType={chromium,firefox,webkit}[browserName];
-if(!browserType)throw new Error('Unsupported PLAYWRIGHT_BROWSER: '+browserName);
+const { getBrowserSelection, launchBrowser } = require('../tools/playwright-launch');
+const { browserName } = getBrowserSelection();
 const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
 (async()=>{
- const browser=await browserType.launch();
+ const browser=await launchBrowser();
  const page=await browser.newPage({viewport:{width:1440,height:960}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const ok=m=>console.log('  ✓ '+m);

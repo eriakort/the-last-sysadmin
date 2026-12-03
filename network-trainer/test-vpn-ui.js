@@ -2,8 +2,7 @@
 // real terminal — diagnose, configure the GRE tunnel + PSK + route on r1, and
 // the Check passes once the tunnel establishes and the LANs reach each other.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserType = { firefox, webkit }[process.env.PLAYWRIGHT_BROWSER] || chromium;
+const { launchBrowser } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
 async function gotoMission(page, re) {
@@ -17,7 +16,7 @@ async function gotoMission(page, re) {
 }
 
 (async () => {
-  const browser = await browserType.launch();
+  const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
   const errors = [];
 const recordDiagnosticEvidence = async page => {

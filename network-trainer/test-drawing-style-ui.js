@@ -2,13 +2,11 @@
 // opacity for rectangles and ellipses, applied to new drawings or to the
 // selected one, with undo, coloured arrowheads, and persistence on reload.
 const path = require('path');
-const { chromium, firefox, webkit } = require('playwright');
-const browserName = process.env.PLAYWRIGHT_BROWSER || 'chromium';
-const browserType = { chromium, firefox, webkit }[browserName];
+const { launchBrowserWithMeta } = require('../tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbench';
 
 (async () => {
-  const browser = await browserType.launch(process.env.PW_CHROMIUM_PATH && browserName === 'chromium' ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
+  const { browser, browserName } = await launchBrowserWithMeta();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
