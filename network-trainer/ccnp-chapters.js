@@ -154,7 +154,7 @@
 
       {
         id: 'ccnp-ent-gre-tunnel-overlay',
-        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnel"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-ipsec-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnels"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
@@ -284,7 +284,7 @@
 
       {
         id: 'ccnp-ent-lacp-portchannel',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-tunnels","etherchannel"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnel"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["etherchannel"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -348,7 +348,7 @@
 
       {
         id: 'ccnp-ent-ospf-multi-hop-passive',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -445,7 +445,7 @@
 
       {
         id: 'ccnp-ent-ebgp-route-policy',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing","route-policy"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -641,7 +641,7 @@
 
       {
         id: 'ccnp-ent-flow-telemetry-audit',
-        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["gre-tunnels","flexible-netflow"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnel"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["nat-pat","flexible-netflow"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["netflow"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
@@ -768,7 +768,7 @@
 
       {
         id: 'ccnp-ent-port-security-dhcp-relay',
-        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["port-security","dhcp-services"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security","dhcp-relay-pools"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
@@ -981,7 +981,7 @@
 
       {
         id: 'ccnp-ent-gre-recursive-underlay',
-        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnel"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-ipsec-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["gre-tunnels"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
@@ -1187,7 +1187,7 @@
 
       {
         id: 'ccnp-ent-ospf-area-partition',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1268,7 +1268,7 @@
 
       {
         id: 'ccnp-ent-bgp-hijack-filter',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp","policy-based-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing","route-policy"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1332,7 +1332,7 @@
 
       {
         id: 'ccnp-ent-dhcp-exhaustion-relay',
-        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["dhcp-services"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
@@ -1488,7 +1488,7 @@
       },
       {
         id: 'ccnp-ent-ospf-summary-stub',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1556,7 +1556,7 @@
 
       {
         id: 'ccnp-ent-ospf-adjacency-triage',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1617,7 +1617,7 @@
 
       {
         id: 'ccnp-ent-ospf-reference-bandwidth',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1736,7 +1736,7 @@
 
       {
         id: 'ccnp-ent-ospf-nssa-partner',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1796,7 +1796,7 @@
       },
       {
         id: 'ccnp-ent-ibgp-next-hop-self',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1857,7 +1857,7 @@
 
       {
         id: 'ccnp-ent-bgp-dual-homed-policy',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing","route-policy"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1921,7 +1921,7 @@
 
       {
         id: 'ccnp-ent-bgp-route-reflector',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -1983,7 +1983,7 @@
 
       {
         id: 'ccnp-ent-bgp-transit-leak',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2043,7 +2043,7 @@
       },
       {
         id: 'ccnp-ent-eigrp-variance',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing","nat-pat"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2101,7 +2101,7 @@
 
       {
         id: 'ccnp-ent-eigrp-stub-spokes',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2161,7 +2161,7 @@
 
       {
         id: 'ccnp-ent-eigrp-auth-summary',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2380,7 +2380,7 @@
       },
       {
         id: 'ccnp-ent-ip-sla-failover',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["ip-sla"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["ip-sla"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2445,7 +2445,7 @@
 
       {
         id: 'ccnp-ent-pbr-guest',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["policy-based-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["policy-based-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["route-policy"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["policy-based-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2561,7 +2561,7 @@
       },
       {
         id: 'ccnp-ent-ospfv3-router-id',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf","ipv6-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing","ipv6-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2618,7 +2618,7 @@
 
       {
         id: 'ccnp-ent-eigrpv6-dual-stack',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp","ipv6-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing","ipv6-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2680,7 +2680,7 @@
       },
       {
         id: 'ccnp-ent-ssh-hardening',
-        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["device-access-security"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["secure-management"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["secure-device-access"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["secure-management"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
@@ -2734,7 +2734,7 @@
 
       {
         id: 'ccnp-ent-snmp-monitoring',
-        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["4-0-network-assurance"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["snmp"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["snmp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
@@ -2786,7 +2786,7 @@
       },
       {
         id: 'ccnp-ent-dmvpn-phase1',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp","dmvpn"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels","eigrp-routing"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2849,7 +2849,7 @@
 
       {
         id: 'ccnp-ent-dmvpn-phase3',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["dmvpn"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2909,7 +2909,7 @@
       },
       {
         id: 'ccnp-ent-vrf-ospf-leak',
-        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["vrf-lite","ospf"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing","vrf-lite"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["vrf-lite","ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
@@ -2973,7 +2973,7 @@
       },
       {
         id: 'ccnp-ent-mpls-ldp-core',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["mpls"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn-ldp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3017,7 +3017,7 @@
       },
       {
         id: 'ccnp-ent-mpls-l3vpn-site',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["mpls"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn-ldp"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3108,7 +3108,7 @@
       },
       {
         id: 'ccnp-ent-qos-hqos-shaper',
-        examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["qos","policy-based-routing"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["route-policy","qos"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 1.0 Architecture',
         domain: '1.0 Architecture',
@@ -3197,7 +3197,7 @@
       },
       {
         id: 'ccnp-ent-mst-region',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree","vlan-trunking"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3249,7 +3249,7 @@
       },
       {
         id: 'ccnp-ent-pim-sm-iptv',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["multicast"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ip-multicast"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3309,7 +3309,7 @@
       },
       {
         id: 'ccnp-ent-stp-cost-uplinks',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["vlan-trunking"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3360,7 +3360,7 @@
       },
       {
         id: 'ccnp-ent-pece-as-override',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3413,7 +3413,7 @@
       },
       {
         id: 'ccnp-ent-autorp-listener',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["3-0-infrastructure"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ip-multicast"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3474,7 +3474,7 @@
       },
       {
         id: 'ccnp-ent-span-capture',
-        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["span"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["span-rspan-erspan"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
@@ -3606,7 +3606,7 @@
       },
       {
         id: 'ccnp-ent-ospf-eigrp-redistribution',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf","eigrp","route-redistribution"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing","eigrp-routing","route-redistribution"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing","eigrp-routing","route-redistribution"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing","eigrp-routing","route-redistribution"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3770,7 +3770,7 @@
       },
       {
         id: 'ccnp-ent-storm-control-access',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["multicast","port-security"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ip-multicast","layer2-security"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3830,7 +3830,7 @@
       },
       {
         id: 'ccnp-ent-aaa-ssh-policy',
-        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["device-access-security"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["aaa"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["route-policy","secure-device-access"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["aaa"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
