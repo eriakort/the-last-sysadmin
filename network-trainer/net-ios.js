@@ -2642,24 +2642,6 @@ function switchInterface(c, p, neg, a) {
     if (neg) delete p.daiTrust; else p.daiTrust = true; return ok('');
   }
 
-  
-  if (a[0] === 'switchport' && a[1] === 'port-security') {
-    p.portSecurity = p.portSecurity || { enabled: false, maximum: 1, violation: 'shutdown', secureMacs: [], stickyMacs: [] };
-    if (a.length === 2) { p.portSecurity.enabled = !neg; return ok(''); }
-    if (a[2] === 'maximum') {
-      if (neg) { p.portSecurity.maximum = 1; return ok(''); }
-      const n = num(a[3], 1, 132); if (n == null) return err('% Use switchport port-security maximum <1-132>');
-      p.portSecurity.maximum = n; return ok('');
-    }
-    if (a[2] === 'violation') {
-      if (neg) { p.portSecurity.violation = 'shutdown'; return ok(''); }
-      if (!['shutdown', 'restrict', 'protect'].includes(a[3])) return err('% Use switchport port-security violation shutdown | restrict | protect');
-      p.portSecurity.violation = a[3]; return ok('');
-    }
-    if (a[2] === 'mac-address' && a[3] === 'sticky') { p.portSecurity.sticky = !neg; return ok(''); }
-    return err('% Use switchport port-security [maximum <n> | violation <mode> | mac-address sticky]');
-  }
-
   if (a[0] === 'spanning-tree' && a[1] === 'portfast') {
     const rest = a.slice(2).filter(x => x !== 'edge' && x !== 'trunk');
     if (neg) { delete p.portfast; return ok(''); }
