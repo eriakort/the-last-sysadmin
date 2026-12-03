@@ -1642,8 +1642,10 @@ function runCiscoMode(cli, line) {
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'helper-address') { delete p.helperAddress; return ok(''); }
     if (words[0] === 'ip' && words[1] === 'access-group' && words[2] && ['in','out'].includes(words[3])) {
       const name = words[2].toUpperCase();
-      if (!(dev.acls || []).some(r=>r.aclName===name)) return err('% Access list does not exist');
-      p.accessGroups = p.accessGroups || {}; p.accessGroups[words[3]] = name; return ok('');
+      const named = (dev.acls || []).some(r=>r.aclName===name);
+      const std = !!(dev.stdAcls && dev.stdAcls[words[2]]);
+      if (!named && !std) return err('% Access list does not exist');
+      p.accessGroups = p.accessGroups || {}; p.accessGroups[words[3]] = std ? words[2] : name; return ok('');
     }
     if (words[0] === 'no' && words[1] === 'ip' && words[2] === 'access-group' && words[3] && ['in','out'].includes(words[4])) {
       const groups = p.accessGroups || {}; if (groups[words[4]] === words[3].toUpperCase()) delete groups[words[4]]; return ok('');
