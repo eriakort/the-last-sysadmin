@@ -1240,8 +1240,9 @@
       const recorded = drills[drill.id];
       const answered = !!recorded;
       const domLabel = drillDomainFor(trackId, drill, selectedVersion);
+      const displayDomain = domLabel || (trackId === 'ccnp-ent' ? 'Supplementary practice · not scored' : '');
       return `<article class="ccna-drill-card" data-drill-id="${esc(drill.id)}">
-        <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(domLabel)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
+        <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(displayDomain)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
         <h3>${esc(drill.q)}</h3>
         ${drill.code ? `<pre class="ccna-drill-code">${esc(drill.code)}</pre>` : ''}
         <div class="ccna-drill-opts">
