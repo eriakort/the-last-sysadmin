@@ -3416,6 +3416,422 @@
           ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'ip pim autorp listener'], ['r2', 'end'],
           ['r3', 'enable'], ['r3', 'show ip pim rp mapping']
         ]
+      },
+      {
+        id: 'ccnp-ent-span-capture',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Configure Local SPAN mirroring to a packet probe',
+        story: 'Intermittent microbursts between the application workstation VLAN and the upstream router require a live packet capture without interrupting production traffic forwarding.',
+        objective: 'Create Local SPAN session 1 on sw1 mirroring both p1 (workstation) and p2 (uplink) in both directions to packet-capture probe port p4, then verify session state and host reachability.',
+        ticket: {
+          id: 'CCNP-ENT-056',
+          from: 'Enterprise Assurance · NetOps',
+          priority: 'P2',
+          symptom: 'Capture probe on sw1/p4 receives zero mirrored packets from production ports p1 and p2.'
+        },
+        diagnose: {
+          q: 'Why can a SPAN destination port not simultaneously act as a normal bidirectional access port or source in the same session?',
+          options: [
+            'The switch ASIC dedicates the SPAN destination port solely to emitting mirrored RX/TX copies toward the sniffer',
+            'SPAN destination ports automatically form LACP EtherChannels with probes',
+            'Local SPAN encapsulates every mirrored frame in GRE over OSPF Area 0'
+          ],
+          answer: 0,
+          because: 'A SPAN destination interface leaves normal switching forwarding while transmitting copied ingress/egress frames from source ports directly to the capture appliance.'
+        },
+        console: 'sw1',
+        hints: [
+          'Check current SPAN sessions using `show monitor session all`.',
+          'In global config on sw1, run `monitor session 1 source interface p1` and `monitor session 1 source interface p2`.',
+          'Set the destination probe with `monitor session 1 destination interface p4` and verify `h1` reaches `srv`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.40.0.10', 24, '10.40.0.1'),
+            probe: H('probe', '10.40.0.99', 24),
+            srv: SRV('srv', '10.40.1.10', 24, '10.40.1.1', { 443: 'https' }),
+            sw1: SW('sw1', [{ n: 'p1', v: 40 }, { n: 'p2', v: 40 }, { n: 'p4', v: 40 }], { vlans: [1, 40] }),
+            r1: R('r1', 'router', { eth0: iface('10.40.0.1', 24), eth1: iface('10.40.1.1', 24) }),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'),
+            L('r1', 'eth0', 'sw1', 'p2'),
+            L('probe', 'eth0', 'sw1', 'p4'),
+            L('srv', 'eth0', 'sw2', 'p1'),
+            L('r1', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'span_session', dev: 'sw1', session: 1, sources: ['p1', 'p2'], destination: 'p4' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'monitor session 1 source interface p1'],
+          ['sw1', 'monitor session 1 source interface p2'],
+          ['sw1', 'monitor session 1 destination interface p4'],
+          ['sw1', 'end'],
+          ['sw1', 'show monitor session 1'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-urpf-edge',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Block WAN IP spoofing with Strict uRPF',
+        story: 'Edge router r1 is accepting inbound packets on WAN interface eth1 bearing spoofed internal LAN source addresses (`10.10.0.50`). Enforce Unicast Reverse Path Forwarding so packets whose best reverse route does not exit eth1 are dropped immediately at ingress.',
+        objective: 'Enable strict uRPF (`ip verify unicast source reachable-via rx`) on r1/eth1 so spoofed internal sources from ISP/ext fail ingress verification while legitimate traffic from ext (`203.0.113.2`) reaches srv.',
+        ticket: {
+          id: 'CCNP-ENT-057',
+          from: 'Perimeter Security Operations',
+          priority: 'P1',
+          symptom: 'Spoofed packets carrying internal 10.10.0.0/24 source IPs enter through WAN interface eth1.'
+        },
+        diagnose: {
+          q: 'How does Strict uRPF (`reachable-via rx`) treat a packet arriving on WAN eth1 with a spoofed source address in 10.10.0.0/24?',
+          options: [
+            'It looks up the source IP in the FIB; because the best route back to 10.10.0.0/24 points out eth0 rather than eth1, strict uRPF drops the packet',
+            'It rewrites the source IP to 198.51.100.2 using PAT',
+            'It forwards the packet out eth0 only if loose uRPF is disabled globally'
+          ],
+          answer: 0,
+          because: 'Strict uRPF checks that the receiving interface matches the best FIB exit path back to the source prefix, making it ideal for single-homed edge links.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show ip interface eth1` and `show ip route` on r1.',
+          'Configure `interface eth1` on r1 with `ip verify unicast source reachable-via rx`.',
+          'Verify `ext` can still reach `srv` while spoofed `10.10.0.50` traffic from `ext` is dropped.'
+        ],
+        build: () => ({
+          devices: {
+            ext: H('ext', '203.0.113.2', 30, '203.0.113.1'),
+            isp: R('isp', 'router', {
+              eth0: iface('203.0.113.1', 30),
+              eth1: iface('198.51.100.1', 30)
+            }, [{ dest: ip('10.10.0.0'), mask: 24, via: ip('198.51.100.2') }]),
+            r1: R('r1', 'router', {
+              eth0: iface('10.10.0.1', 24),
+              eth1: iface('198.51.100.2', 30)
+            }, [{ dest: 0, mask: 0, via: ip('198.51.100.1') }]),
+            sw1: SW2('sw1'),
+            srv: SRV('srv', '10.10.0.10', 24, '10.10.0.1', { 443: 'https' })
+          },
+          links: [
+            L('ext', 'eth0', 'isp', 'eth0'),
+            L('isp', 'eth1', 'r1', 'eth1'),
+            L('r1', 'eth0', 'sw1', 'p1'),
+            L('srv', 'eth0', 'sw1', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'urpf_enabled', dev: 'r1', iface: 'eth1', mode: 'rx' },
+          { type: 'spoof_blocked', src: 'ext', spoofSrc: '10.10.0.50', dst: '10.10.0.10', proto: 'tcp', dport: 443 },
+          { type: 'reachable', a: 'ext', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth1'],
+          ['r1', 'ip verify unicast source reachable-via rx'],
+          ['r1', 'end'],
+          ['r1', 'show ip interface eth1'],
+          ['ext', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-ospf-eigrp-redistribution',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Fix OSPF and EIGRP boundary redistribution',
+        story: 'ASBR r2 sits between the campus OSPF Area 0 core (r1) and a legacy EIGRP AS 100 wing (r3). Someone configured `redistribute ospf 1` under EIGRP without a seed metric, leaving r3 without any OSPF prefixes, and r2 is not advertising the branch prefix `10.3.0.0/24` into OSPF as E1.',
+        objective: 'Fix EIGRP redistribution on r2 with explicit seed metric `10000 100 255 1 1500` so r3 learns `10.1.0.0/24` (`D EX`), add a static route on r2 to `10.3.0.0/24` via `10.0.23.2` redistributed into OSPF 1 as `metric-type 1` (`O E1`), and verify end-to-end reachability from h1 to srv.',
+        ticket: {
+          id: 'CCNP-ENT-058',
+          from: 'Core Routing Team',
+          priority: 'P1',
+          symptom: 'EIGRP router r3 lacks campus routes and OSPF router r1 lacks the EIGRP branch subnet.'
+        },
+        diagnose: {
+          q: 'Why does redistributing OSPF routes into EIGRP without a `metric` or `default-metric` advertise zero external prefixes?',
+          options: [
+            'EIGRP assigns redistributed non-EIGRP protocols an infinite seed metric by default unless bandwidth, delay, reliability, load, and MTU are specified',
+            'OSPF LSAs carry native EIGRP K-values that drop over serial links',
+            'EIGRP requires every external prefix to be configured with AD 255 first'
+          ],
+          answer: 0,
+          because: 'Without a seed metric (in `redistribute ospf <pid> metric ...` or `default-metric`), EIGRP treats foreign routes as unreachable (infinite metric).'
+        },
+        console: 'r2',
+        hints: [
+          'Check `show ip route` on r1 and r3, plus `show running-config` on r2.',
+          'Under `router eigrp 100` on r2, apply `redistribute ospf 1 metric 10000 100 255 1 1500`.',
+          'On r2, add `ip route 10.3.0.0 255.255.255.0 10.0.23.2` and under `router ospf 1` configure `redistribute static subnets metric-type 1`.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) });
+          r1.ospf = {
+            processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+            networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+          };
+          const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30) });
+          r2.ospf = {
+            processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [],
+            networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }]
+          };
+          r2.eigrp = {
+            asn: 100,
+            networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }],
+            redistribute: { ospf: { pid: 1 } }
+          };
+          const r3 = R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('10.3.0.1', 24) });
+          r3.eigrp = {
+            asn: 100,
+            networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }, { address: ip('10.3.0.0'), wildcard: ip('0.0.0.255') }],
+            passiveInterfaces: ['eth1']
+          };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.3.0.10', 24, '10.3.0.1', { 443: 'https' }),
+              sw1: SW2('sw1'),
+              sw2: SW2('sw2'),
+              r1, r2, r3
+            },
+            links: [
+              L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+              L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'),
+              L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')
+            ]
+          };
+        },
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r2', peer: 'r3' },
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/24', proto: 'eigrp', code: 'D EX' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', proto: 'ospf', code: 'O E1' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'router eigrp 100'],
+          ['r2', 'redistribute ospf 1 metric 10000 100 255 1 1500'],
+          ['r2', 'exit'],
+          ['r2', 'ip route 10.3.0.0 255.255.255.0 10.0.23.2'],
+          ['r2', 'router ospf 1'],
+          ['r2', 'redistribute static subnets metric-type 1'],
+          ['r2', 'end'],
+          ['r1', 'show ip route ospf'],
+          ['r3', 'show ip route eigrp'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-bpdu-guard-errdisable',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Automate BPDU Guard err-disable recovery & port hardening',
+        story: 'A user plugged a desk mini-switch into sw1/p1, triggering BPDU Guard err-disable. Facilities already removed the mini-switch and reconnected workstation pc1, yet p1 remains err-disabled because errdisable auto-recovery is disabled. Sibling edge port p2 also lacks PortFast and BPDU Guard.',
+        objective: 'Enable `errdisable recovery cause bpduguard` on sw1 so cleared edge port p1 recovers automatically, harden access port p2 with `spanning-tree portfast` and `spanning-tree bpduguard enable`, and verify both pc1 and pc2 reach srv.',
+        ticket: {
+          id: 'CCNP-ENT-059',
+          from: 'Campus Access Engineering',
+          priority: 'P2',
+          symptom: 'Workstation port p1 stays err-disabled after rogue switch removal and p2 lacks BPDU Guard protection.'
+        },
+        diagnose: {
+          q: 'Why does enabling `errdisable recovery cause bpduguard` safely restore service after the rogue bridge is physically removed?',
+          options: [
+            'The switch automatically re-enables bpduguard-disabled ports once BPDUs cease arriving, while re-tripping immediately if another switch is attached',
+            'It permanently disables STP on every trunk and access port',
+            'It turns every access port into a Root Guard uplink'
+          ],
+          answer: 0,
+          because: 'Configuring `errdisable recovery cause bpduguard` automates recovery for cleared edge violations without sacrificing loop protection if BPDUs resume.'
+        },
+        console: 'sw1',
+        hints: [
+          'Run `show interfaces status err-disabled` and `show errdisable recovery` on sw1.',
+          'Configure global `errdisable recovery cause bpduguard` on sw1 to bring cleared port p1 back online.',
+          'Enter `interface p2` and apply `spanning-tree portfast` and `spanning-tree bpduguard enable`.'
+        ],
+        build: () => ({
+          devices: {
+            pc1: H('pc1', '10.60.0.10', 24),
+            pc2: H('pc2', '10.60.0.20', 24),
+            srv: SRV('srv', '10.60.0.50', 24, null, { 443: 'https' }),
+            sw1: {
+              id: 'sw1',
+              kind: 'switch',
+              vlans: [1, 10],
+              ifaces: {
+                p1: { up: true, vlan: 10, accessVlan: 10, portfast: true, bpduGuard: true, errDisabled: true, errReason: 'bpduguard' },
+                p2: { up: true, vlan: 10, accessVlan: 10 },
+                p3: { up: true, vlan: 10, accessVlan: 10 }
+              }
+            }
+          },
+          links: [
+            L('pc1', 'eth0', 'sw1', 'p1'),
+            L('pc2', 'eth0', 'sw1', 'p2'),
+            L('srv', 'eth0', 'sw1', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'errdisable_recovery', dev: 'sw1', cause: 'bpduguard' },
+          { type: 'portfast', dev: 'sw1', port: 'p2' },
+          { type: 'bpdu_guard', dev: 'sw1', port: 'p2' },
+          { type: 'reachable', a: 'pc1', b: 'srv', proto: 'tcp', dport: 443 },
+          { type: 'reachable', a: 'pc2', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'errdisable recovery cause bpduguard'],
+          ['sw1', 'interface p2'],
+          ['sw1', 'spanning-tree portfast'],
+          ['sw1', 'spanning-tree bpduguard enable'],
+          ['sw1', 'end'],
+          ['sw1', 'show errdisable recovery'],
+          ['pc1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-storm-control-access',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Harden access edges with broadcast and multicast storm control',
+        story: 'Multicast video test tools and buggy virtual NICs on floor switch sw1 caused CPU/link saturation across the server VLAN. Apply dual broadcast (<=15%) and multicast (<=20%) storm thresholds with `shutdown` action on edge ports p1 and p2.',
+        objective: 'Configure `storm-control broadcast level 15`, `storm-control multicast level 20`, and `storm-control action shutdown` on sw1 ports p1 and p2 while keeping pc1 and pc2 able to reach srv.',
+        ticket: {
+          id: 'CCNP-ENT-060',
+          from: 'Campus Switching Standards',
+          priority: 'P2',
+          symptom: 'Unbounded broadcast and multicast bursts on edge ports overwhelm shared uplinks.'
+        },
+        diagnose: {
+          q: 'Why combine both broadcast and multicast `storm-control` thresholds with `action shutdown` on edge ports?',
+          options: [
+            'It caps both BUM flood vectors independently and isolates misbehaving edge hosts cleanly by shutting down offending access ports',
+            'It turns edge ports into private VLAN promiscuous trunks',
+            'It disables ARP resolution on downstream workstations'
+          ],
+          answer: 0,
+          because: 'Independent broadcast/multicast rising thresholds protect campus uplinks from both ARP storms and unintended multicast floods.'
+        },
+        console: 'sw1',
+        hints: [
+          'Enter `interface p1` and `interface p2` on `sw1`.',
+          'Configure `storm-control broadcast level 15`, `storm-control multicast level 20`, and `storm-control action shutdown` on each.',
+          'Check status with `show storm-control`.'
+        ],
+        build: () => ({
+          devices: {
+            pc1: H('pc1', '10.65.0.10', 24),
+            pc2: H('pc2', '10.65.0.20', 24),
+            srv: SRV('srv', '10.65.0.50', 24, null, { 443: 'https' }),
+            sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }, { n: 'p3', v: 10 }], { vlans: [1, 10] })
+          },
+          links: [
+            L('pc1', 'eth0', 'sw1', 'p1'),
+            L('pc2', 'eth0', 'sw1', 'p2'),
+            L('srv', 'eth0', 'sw1', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'storm_control', dev: 'sw1', port: 'p1', kind: 'broadcast', maxLevel: 15, action: 'shutdown' },
+          { type: 'storm_control', dev: 'sw1', port: 'p1', kind: 'multicast', maxLevel: 20, action: 'shutdown' },
+          { type: 'storm_control', dev: 'sw1', port: 'p2', kind: 'broadcast', maxLevel: 15, action: 'shutdown' },
+          { type: 'storm_control', dev: 'sw1', port: 'p2', kind: 'multicast', maxLevel: 20, action: 'shutdown' },
+          { type: 'reachable', a: 'pc1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'interface p1'], ['sw1', 'storm-control broadcast level 15'], ['sw1', 'storm-control multicast level 20'], ['sw1', 'storm-control action shutdown'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'storm-control broadcast level 15'], ['sw1', 'storm-control multicast level 20'], ['sw1', 'storm-control action shutdown'], ['sw1', 'end'],
+          ['sw1', 'show storm-control'], ['pc1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-aaa-ssh-policy',
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Enforce AAA authentication list and SSHv2 management lockdown',
+        story: 'Core router r1 was deployed out-of-box with a shared VTY Telnet line password, default hostname, and no `aaa new-model`. Standardize device access using a named AAA login method list (`MGMT`) and SSHv2-only transport.',
+        objective: 'Configure `hostname CORE-R1`, `ip domain-name corp.local`, 2048-bit RSA keys, `ip ssh version 2`, `aaa new-model`, `aaa authentication login MGMT local`, local admin `secops` with `secret Str0ngSec!`, and apply `login authentication MGMT` + `transport input ssh` to `line vty 0 4`.',
+        ticket: {
+          id: 'CCNP-ENT-061',
+          from: 'Infrastructure Hardening Audit',
+          priority: 'P1',
+          symptom: 'Core router accepts unauthenticated/legacy Telnet line logins and lacks AAA method-list control.'
+        },
+        diagnose: {
+          q: 'Why must `aaa new-model` be enabled before binding `login authentication MGMT` under `line vty 0 4`?',
+          options: [
+            'Named AAA authentication method lists require `aaa new-model` globally before VTY lines can reference them instead of legacy `login` / `login local`',
+            '`aaa new-model` automatically unlocks cleartext Telnet on port 23',
+            'SSHv2 replaces `username` credentials with SNMPv2c community strings'
+          ],
+          answer: 0,
+          because: 'Enabling `aaa new-model` switches IOS from legacy line passwords to centralized named AAA authentication lists like `MGMT`.'
+        },
+        console: 'r1',
+        hints: [
+          'Set `hostname CORE-R1`, `ip domain-name corp.local`, `crypto key generate rsa modulus 2048`, and `ip ssh version 2`.',
+          'Enable `aaa new-model`, `aaa authentication login MGMT local`, and `username secops privilege 15 secret Str0ngSec!`.',
+          'Under `line vty 0 4`, configure `login authentication MGMT` and `transport input ssh`.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', { eth0: iface('10.50.0.1', 24) });
+          r1.hostname = 'Router';
+          r1.vty = { range: [0, 4], login: 'line', password: 'cisco', transportInput: ['telnet'] };
+          return {
+            devices: {
+              secjump: H('secjump', '10.50.0.10', 24, '10.50.0.1'),
+              r1,
+              sw1: SW2('sw1')
+            },
+            links: [L('secjump', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2')]
+          };
+        },
+        success: [
+          { type: 'login', from: 'secjump', ip: '10.50.0.1', proto: 'ssh', user: 'secops', expect: true },
+          { type: 'login', from: 'secjump', ip: '10.50.0.1', proto: 'telnet', user: 'secops', expect: false }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'hostname CORE-R1'],
+          ['r1', 'ip domain-name corp.local'],
+          ['r1', 'crypto key generate rsa modulus 2048'],
+          ['r1', 'ip ssh version 2'],
+          ['r1', 'aaa new-model'],
+          ['r1', 'aaa authentication login MGMT local'],
+          ['r1', 'username secops privilege 15 secret Str0ngSec!'],
+          ['r1', 'line vty 0 4'],
+          ['r1', 'login authentication MGMT'],
+          ['r1', 'transport input ssh'],
+          ['r1', 'end'],
+          ['r1', 'show ip ssh']
+        ]
       }
     ];
 

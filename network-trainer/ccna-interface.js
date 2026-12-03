@@ -131,7 +131,46 @@
     'ccna-static-pat-publishing': '4.0 Network Services and Security',
     'ccna-vpn-pki-trust': '4.0 Network Services and Security',
     'ccna-edge-acl-service-policy': '4.0 Network Services and Security',
-    'ccna-automation-baseline': '5.0 AI and Network Operations and Management'
+    'ccna-automation-baseline': '5.0 AI and Network Operations and Management',
+    'ccna-ospf-passive-interface-recovery': '3.0 IP Routing',
+    'ccna-dhcp-relay-target-recovery': '4.0 Network Services and Security',
+    'ccna-trunk-native-vlan-recovery': '2.0 Switching and Network Access',
+    'ccna-access-vlan-misassignment-recovery': '2.0 Switching and Network Access',
+    'ccna-missing-vlan-database-recovery': '2.0 Switching and Network Access',
+    'ccna-trunk-allowed-vlan-recovery': '2.0 Switching and Network Access',
+    'ccna-access-port-mode-recovery': '2.0 Switching and Network Access',
+    'ccna-etherchannel-member-recovery': '2.0 Switching and Network Access',
+    'ccna-admin-down-access-port-recovery': '2.0 Switching and Network Access',
+    'ccna-static-route-next-hop-recovery': '3.0 IP Routing',
+    'ccna-default-route-recovery': '3.0 IP Routing',
+    'ccna-ospf-network-advertisement-recovery': '3.0 IP Routing',
+    'ccna-ospf-area-mismatch-recovery': '3.0 IP Routing',
+    'ccna-bgp-remote-as-recovery': '3.0 IP Routing',
+    'ccna-static-route-prefix-recovery': '3.0 IP Routing',
+    'ccna-dhcp-default-gateway-recovery': '4.0 Network Services and Security',
+    'ccna-dhcp-dns-server-recovery': '4.0 Network Services and Security',
+    'ccna-ntp-server-recovery': '4.0 Network Services and Security',
+    'ccna-dhcp-pool-capacity-recovery': '4.0 Network Services and Security',
+    'ccna-dhcp-excluded-range-recovery': '4.0 Network Services and Security',
+    'ccna-syslog-collector-recovery': '4.0 Network Services and Security',
+    'ccna-syslog-severity-threshold-recovery': '4.0 Network Services and Security',
+    'ccna-portfast-bpdu-guard': '2.0 Switching and Network Access',
+    'ccna-cdp-lldp-discovery': '2.0 Switching and Network Access',
+    'ccna-ospf-dr-election': '3.0 IP Routing',
+    'ccna-snmp-community': '4.0 Network Services and Security',
+    'ccna-root-guard': '2.0 Switching and Network Access',
+    'ccna-ospf-passive-interface': '3.0 IP Routing',
+    'ccna-ipv6-basic-addressing': '1.0 Network Infrastructure and Connectivity',
+    'ccna-dhcp-snooping-dai': '4.0 Network Services and Security',
+    'ccna-port-security': '4.0 Network Services and Security',
+    'ccna-ospfv3-adjacency': '3.0 IP Routing',
+    'ccna-ospf-area-range': '3.0 IP Routing',
+    'ccna-standard-acl': '4.0 Network Services and Security',
+    'ccna-intervlan-svi-routing': '2.0 Switching and Network Access',
+    'ccna-floating-static-route': '3.0 IP Routing',
+    'ccna-ssh-management-hardening': '4.0 Network Services and Security',
+    'ccna-storm-control-access': '2.0 Switching and Network Access',
+    'ccna-automation-drift-remediation': '5.0 AI and Network Operations and Management'
   };
 
   const CCNA_DRILLS = [
@@ -317,6 +356,126 @@
       options: ['Predictive ML forecasts anomalies and capacity saturation from telemetry, while generative AI assists with troubleshooting summaries and config/policy synthesis', 'Predictive AI replaces OSPF SPF calculations inside ASICs', 'Generative AI eliminates the need to verify config diffs or run post-change checks', 'ML/AI models run inside 802.1Q frame headers'],
       answer: 0,
       because: 'Predictive ML detects baseline deviations and failure trends in telemetry, whereas generative AI accelerates operator workflows — always paired with human/automated verification.'
+    },
+    {
+      id: 'drill-media-copper-fiber',
+      v1: '1.0 Network Fundamentals',
+      v2: '1.0 Network Infrastructure and Connectivity',
+      kind: 'Physical Layer',
+      q: 'An uplink port shows `up/up` with rising CRC errors and late collisions while one side reports `100Mb/s` half-duplex and the peer reports `100Mb/s` full-duplex. What is the root cause and fix?',
+      options: [
+        'A speed/duplex mismatch occurred because one side was hardcoded full-duplex while the peer autonegotiated half-duplex; enable `duplex auto` / `speed auto` on both sides',
+        'Single-mode fiber was plugged into a 1000BASE-SX SFP; replace the patch cord with Cat5e',
+        'STP blocked the root port due to superior BPDUs; enable PortFast on the uplink',
+        'OSPF hello timers are mismatched; set `ip ospf hello-interval 10`'
+      ],
+      answer: 0,
+      because: 'When one end forces 100/Full and disables autonegotiation, the autonegotiating peer senses speed via parallel detection and defaults to half-duplex, causing late collisions and CRC errors.'
+    },
+    {
+      id: 'drill-virtualization-cloud',
+      v1: '1.0 Network Fundamentals',
+      v2: '1.0 Network Infrastructure and Connectivity',
+      kind: 'Virtualization',
+      q: 'In an enterprise campus migrating workloads to virtualized servers, how does a Type-1 hypervisor vSwitch differ from physical access switches?',
+      options: [
+        'A Type-1 hypervisor runs directly on bare metal and uses an internal vSwitch to bridge VMs onto physical NIC uplinks carrying 802.1Q VLAN trunks',
+        'A Type-1 hypervisor runs inside Windows or macOS as a guest application without hardware NIC access',
+        'VMs connected to a vSwitch cannot share a VLAN trunk to an upstream Catalyst switch',
+        'vSwitches require OSPF Area 0 adjacencies with each guest VM'
+      ],
+      answer: 0,
+      because: 'Bare-metal Type-1 hypervisors (ESXi, KVM) switch frame traffic between vNICs internally and forward tagged 802.1Q frames up trunked pNICs to Top-of-Rack switches.'
+    },
+    {
+      id: 'drill-wireless-wlc-bands',
+      v1: '2.0 Network Access',
+      v2: '2.0 Switching and Network Access',
+      kind: 'Wireless Fundamentals',
+      q: 'Why do enterprise 2.4 GHz wireless deployments restrict AP cells to channels 1, 6, and 11 while favoring 5 GHz / 6 GHz for high-density offices?',
+      options: [
+        'Channels 1, 6, and 11 are the three non-overlapping 20 MHz channels in 2.4 GHz, whereas 5 GHz/6 GHz offer far more non-overlapping channels and wider bandwidth with less co-channel interference',
+        'Channels 2 through 5 are reserved exclusively for CAPWAP control tunnels',
+        '2.4 GHz supports 160 MHz bonded channels without adjacent-channel interference',
+        '5 GHz signals penetrate concrete walls farther than 2.4 GHz at equal transmit power'
+      ],
+      answer: 0,
+      because: 'Only channels 1, 6, and 11 do not overlap in 2.4 GHz; 5 GHz (UNII bands) and 6 GHz provide dozens of non-overlapping channels for dense enterprise AP cells.'
+    },
+    {
+      id: 'drill-wlc-capwap-splitmac',
+      v1: '2.0 Network Access',
+      v2: '2.0 Switching and Network Access',
+      kind: 'WLC Architecture',
+      q: 'In a Cisco split-MAC lightweight AP deployment, what protocols and UDP ports form the CAPWAP control and data tunnels to the WLC?',
+      options: [
+        'DTLS-encrypted control on UDP 5246 and CAPWAP data forwarding on UDP 5247',
+        'TCP port 22 for RF beacons and TCP port 443 for Ethernet bridging',
+        'UDP port 67 for beacons and GRE protocol 47 for management frames',
+        'UDP port 161 for lightweight AP association and TCP 179 for roaming'
+      ],
+      answer: 0,
+      because: 'Lightweight APs terminate real-time 802.11 management frames locally while building CAPWAP UDP 5246 (DTLS control) and UDP 5247 (data) tunnels to the WLC.'
+    },
+    {
+      id: 'drill-ospf-dr-routerid',
+      v1: '3.0 IP Connectivity',
+      v2: '3.0 IP Routing',
+      kind: 'OSPF Election',
+      q: 'Router R1 has Loopback0 `1.1.1.1/32` and Ethernet0/0 `10.0.0.10/24` (priority 1). Router R2 has no loopbacks, Ethernet0/0 `10.0.0.20/24`, and `ip ospf priority 100`. Both reboot together. Which router becomes DR and what is R1 Router-ID?',
+      options: [
+        'R2 becomes DR due to higher interface priority (100 > 1); R1 Router-ID is 1.1.1.1 (highest loopback)',
+        'R1 becomes DR because its loopback IP overrides R2 interface priority',
+        'R1 becomes DR because 10.0.0.10 is lower than 10.0.0.20',
+        'No DR is elected on Ethernet multi-access segments'
+      ],
+      answer: 0,
+      because: 'OSPF selects Router-ID via explicit `router-id`, then highest loopback IP (`1.1.1.1`), then highest active physical IP. DR election checks highest non-zero OSPF interface priority first (R2 = 100), then highest Router-ID.'
+    },
+    {
+      id: 'drill-qos-dscp-phb',
+      v1: '4.0 IP Services',
+      v2: '4.0 Network Services and Security',
+      kind: 'QoS Marking',
+      q: 'Which DSCP marking represents Expedited Forwarding (EF) for VoIP bearer traffic and should receive strict low-latency queuing?',
+      options: [
+        'DSCP EF (decimal 46) for voice RTP, distinct from AF41 (34) for interactive video and CS0 (0) best-effort',
+        'DSCP CS0 (decimal 0) for voice RTP so routers apply tail-drop',
+        'DSCP AF11 (decimal 10) for low-latency voice media',
+        'CoS 0 inside Layer 3 IPv4 headers across routed WAN links'
+      ],
+      answer: 0,
+      because: 'RFC 3246 assigns DSCP 46 (EF) to latency-sensitive voice RTP streams so priority queuing (LLQ) services voice ahead of bulk TCP transfers.'
+    },
+    {
+      id: 'drill-aaa-wireless-wpa3',
+      v1: '5.0 Security Fundamentals',
+      v2: '4.0 Network Services and Security',
+      kind: 'AAA & Wireless Security',
+      q: 'When hardening enterprise Wi-Fi and switch device access, how do WPA3-Enterprise and TACACS+ complement each other?',
+      options: [
+        'WPA3-Enterprise uses 802.1X/RADIUS (EAP) with GCMP/PMF to authenticate wireless clients, while TACACS+ encrypts full CLI packets and separates device-admin authentication, authorization, and accounting',
+        'WPA3-Personal shares a single PSK while TACACS+ encapsulates 802.11 frames over UDP 49',
+        'RADIUS encrypts the entire packet payload while TACACS+ only encrypts the password field',
+        'Both WPA3-Enterprise and TACACS+ disable mutual authentication to speed up roaming'
+      ],
+      answer: 0,
+      because: 'RADIUS (UDP 1812/1813) powers 802.1X wireless/wired NAC (WPA2/WPA3-Enterprise), whereas TACACS+ (TCP 49) encrypts the entire payload and supports granular per-command CLI authorization.'
+    },
+    {
+      id: 'drill-json-yang-sdn',
+      v1: '6.0 Automation and Programmability',
+      v2: '5.0 AI and Network Operations and Management',
+      kind: 'REST & Data Models',
+      q: 'A controller RESTCONF GET returns `{"ietf-interfaces:interface": [{"name": "Gi0/1", "enabled": true, "ipv4": {"address": [{"ip": "10.1.0.1"}]}}]}`. Which HTTP method updates a single leaf idempotently without overwriting siblings, and what syntax is the payload?',
+      options: [
+        'HTTP PATCH (or PUT for full resource replacement) carrying structured JSON key-value pairs and arrays',
+        'HTTP GET carrying SNMP OIDs in plain CSV lines',
+        'HTTP DELETE carrying an XML schema without TLS',
+        'HTTP POST carrying raw CLI `show running-config` text'
+      ],
+      answer: 0,
+      because: 'RESTCONF exchanges YANG-modeled data encoded in JSON (arrays `[]`, objects `{}`) over HTTPS, using PUT to replace a resource idempotently or PATCH to merge specific fields.'
     }
   ];
 

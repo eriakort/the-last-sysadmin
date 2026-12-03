@@ -5,6 +5,7 @@ const {
   createCCNAInterface,
   CCNA_VERSIONS,
   CCNA_DRILLS,
+  V2_DOMAIN_MAP,
   NETWORK_TIER_NOTES,
   domainKeyFor,
   drillDomainFor,
@@ -75,6 +76,27 @@ run(autoLab, 'r1', ['enable', 'configure terminal', 'router ospf 10', 'router-id
 assert(autoLab.done(), 'CCNA-025 automation baseline should establish OSPF, NTP, Syslog, and reachability');
 console.log('  ✓ CCNA-025 deploys standardized OSPF, NTP & Syslog baseline');
 
+for (const newId of [
+  'ccna-intervlan-svi-routing',
+  'ccna-floating-static-route',
+  'ccna-ssh-management-hardening',
+  'ccna-storm-control-access',
+  'ccna-automation-drift-remediation'
+]) {
+  const m = ccnaChapters.find(x => x.id === newId);
+  assert(m, 'Missing new CCNA lab: ' + newId);
+  const lab = startMission(m);
+  assert(!lab.done(), m.ticket.id + ' should begin unresolved');
+  for (const [dev, cmd] of m.solution) {
+    lab.on(dev);
+    const res = lab.run(cmd);
+    assert(res && (res.code === 0 || cmd.startsWith('ping ')), m.ticket.id + ' solution failed on ' + dev + '$ ' + cmd + ': ' + (res && res.out));
+  }
+  const failedChecks = lab.results().filter(x => !x.ok).map(x => x.spec.type + ': ' + x.reason).join('; ');
+  assert(lab.done(), m.ticket.id + ' failed checks: ' + failedChecks);
+  console.log('  ✓ ' + m.ticket.id + ' (' + m.id + ') verified');
+}
+
 // 3. Exam blueprint weights, drills, and UI rendering logic
 for (const ver of ['v1.1', 'v2.0']) {
   const spec = CCNA_VERSIONS[ver];
@@ -87,6 +109,9 @@ for (const ver of ['v1.1', 'v2.0']) {
   }
   const validIds = new Set(spec.domains.map(d => d.id));
   for (const m of ccnaChapters) {
+    if (ver === 'v2.0') {
+      assert(Object.prototype.hasOwnProperty.call(V2_DOMAIN_MAP, m.id), m.ticket.id + ' (' + m.id + ') missing explicit V2_DOMAIN_MAP entry');
+    }
     assert(validIds.has(domainKeyFor(m, ver)), m.id + ' mapped to invalid ' + ver + ' domain');
   }
   const summary = computeReadiness(ccnaChapters, {}, {}, ver);

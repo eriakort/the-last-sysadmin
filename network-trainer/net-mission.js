@@ -60,6 +60,11 @@ function evalCheck(net, s) {
     case 'syslog_received':return C.syslogReceived(net, s.collector, s.source);
     case 'vpn_up':         return C.vpnUp(net, s.dev, s.iface);
     case 'cert_valid':     return C.certValid(net, s.dev, s.peer);
+    case 'span_session':   return C.spanSession(net, s.dev, s.session, s.sources, s.destination);
+    case 'storm_control':  return C.stormControl(net, s.dev, s.port, s.kind || 'broadcast', s.maxLevel, s.action);
+    case 'errdisable_recovery': return C.errdisableRecovery(net, s.dev, s.cause);
+    case 'urpf_enabled':   return C.urpfEnabled(net, s.dev, s.iface, s.mode);
+    case 'spoof_blocked':  return C.spoofBlocked(net, s.src, s.spoofSrc, s.dst, { proto: s.proto, dport: s.dport });
     default:               return { ok: false, reason: `unknown check type: ${s.type}` };
   }
 }

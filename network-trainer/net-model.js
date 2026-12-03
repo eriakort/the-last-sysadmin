@@ -1044,8 +1044,26 @@ function forward(net, srcDev, pktIn, opts = {}) {
     const ep = l2Domain(net, cur, eg).find(([d, i]) => (net.devices[d].ifaces[i].ip === targetIp || ownsVirtualIp(net, d, targetIp)) && net.devices[d].ifaces[i].up !== false);
     if (!ep) return { ok: false, path, reason: viaRoute ? 'gateway ' + ipStr(viaRoute.via) + ' unreachable' : 'no host with that address on the segment', at: cur };
     const [nd, ni] = ep;
-    if (aclDecision(net.devices[nd], 'in', ni, pkt) === 'deny') return { ok: false, path: path.concat(nd), reason: 'blocked by ACL', at: nd };
-    if (!viaRoute && !net.devices[nd].nat) return { ok: true, path: path.concat(nd), reason: 'delivered', pkt };
+    const ndDev = net.devices[nd], ndIf = ndDev && ndDev.ifaces && ndDev.ifaces[ni];
+    if (ndIf && ndIf.urpf && isL3(ndDev)) {
+      const ndView = hasVrfs(ndDev) ? vrfView(ndDev, ndIf.vrf || null) : ndDev;
+      const dg = directIface(ndView, pkt.src);
+      let urpfOk = false;
+      if (dg) urpfOk = ndIf.urpf === 'any' || dg === ni;
+      else {
+        const rr = ndIf.vrf ? vrfRouteLookup(net, nd, ndView, ndIf.vrf, pkt.src) : routeLookupReachable(net, nd, pkt.src);
+        if (rr) {
+          if (ndIf.urpf === 'any') urpfOk = true;
+          else {
+            const reg = rr.iface && ndDev.ifaces[rr.iface] ? rr.iface : directIface(rr.global ? globalView(ndDev) : ndView, rr.via);
+            urpfOk = reg === ni;
+          }
+        }
+      }
+      if (!urpfOk) return { ok: false, path: path.concat(nd), reason: 'dropped by uRPF on ' + ni, at: nd };
+    }
+    if (aclDecision(ndDev, 'in', ni, pkt) === 'deny') return { ok: false, path: path.concat(nd), reason: 'blocked by ACL', at: nd };
+    if (!viaRoute && !ndDev.nat) return { ok: true, path: path.concat(nd), reason: 'delivered', pkt };
     cur = nd; ingressIface = ni;                 // remember the ASA ingress interface for security-level policy
   }
   return { ok: false, path, reason: 'TTL exceeded (routing loop?)' };

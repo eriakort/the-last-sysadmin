@@ -340,6 +340,14 @@ function interfaceConfig(c) {
     const key = a[1] === 'split-horizon' ? 'eigrpNoSplitHorizon' : 'eigrpNoNextHopSelf';
     if (neg) { p[key] = true; p[key + 'Asn'] = Number(a[3]); } else { delete p[key]; delete p[key + 'Asn']; } return ok('');
   }
+  if (a[0] === 'ip' && a[1] === 'verify' && a[2] === 'unicast') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.urpf; return ok(''); }
+    if (a[3] === 'source' && a[4] === 'reachable-via' && ['rx', 'any'].includes(a[5]) && a.length === 6) {
+      p.urpf = a[5]; return ok('');
+    }
+    return err('% Use ip verify unicast source reachable-via rx | any');
+  }
   if (a[0] === 'ip' && a[1] === 'tcp' && a[2] === 'adjust-mss') { if (neg) { delete p.adjustMss; return ok(''); } const n = num(a[3], 500, 1460); if (n == null) return err('% Use ip tcp adjust-mss <500-1460>'); p.adjustMss = n; return ok(''); }
   // tunnel source / destination / mode (Tunnel interfaces only)
   if (a[0] === 'tunnel') {
@@ -3152,6 +3160,7 @@ function runConfigInterface(dev, name, p) {
   out.push(...runConfigQosIface(p), ...runConfigMcastIface(p));
   if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
   if (p.natRole) out.push(' ip nat ' + p.natRole);
+  if (p.urpf) out.push(' ip verify unicast source reachable-via ' + p.urpf);
   return out;
 }
 function runConfigGlobal(dev) {

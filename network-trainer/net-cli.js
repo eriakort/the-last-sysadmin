@@ -249,7 +249,8 @@ function ciscoShow(cli, words) {
     return ok(name + ' is ' + (dev.ifaces[name].up === false ? 'administratively down' : 'up') +
       '\n  Inbound access list is ' + (groups.in || 'not set') +
       '\n  Outbound access list is ' + (groups.out || 'not set') +
-      '\n  DHCP relay is ' + (dev.ifaces[name].helperAddress == null ? 'not configured' : M.ipStr(dev.ifaces[name].helperAddress)));
+      '\n  DHCP relay is ' + (dev.ifaces[name].helperAddress == null ? 'not configured' : M.ipStr(dev.ifaces[name].helperAddress)) +
+      '\n  IP verify source reachable-via is ' + (dev.ifaces[name].urpf || 'disabled'));
   }
   if (q === 'port-security' || q.startsWith('port-security interface ')) {
     if (dev.kind !== 'switch') return err('% Port security is available on switches only');

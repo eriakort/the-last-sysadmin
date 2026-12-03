@@ -366,4 +366,57 @@ function dhcpBinding(net, switchId, hostId) {
   return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
 }
 
-module.exports = { ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+// SPAN monitor session has required sources and an active destination port.
+function spanSession(net, devId, sessionId, sources, destination) {
+  const dev = net.devices[devId];
+  if (!dev) return { ok: false, reason: `no device ${devId}` };
+  const sess = dev.span && dev.span[sessionId];
+  if (!sess) return { ok: false, reason: `${devId} has no SPAN monitor session ${sessionId}` };
+  if (sess.destination !== destination) return { ok: false, reason: `${devId} session ${sessionId} destination is ${sess.destination || 'none'}, expected ${destination}` };
+  const dstIf = dev.ifaces && dev.ifaces[destination];
+  if (!dstIf || dstIf.up === false) return { ok: false, reason: `${devId}/${destination} destination port is not up` };
+  for (const req of sources || []) {
+    const iface = typeof req === 'string' ? req : req.iface;
+    const dir = typeof req === 'string' ? 'both' : (req.dir || 'both');
+    const hit = (sess.sources || []).find(s => s.iface === iface && (s.dir === dir || s.dir === 'both'));
+    if (!hit) return { ok: false, reason: `${devId} session ${sessionId} is missing source ${iface} (${dir})` };
+  }
+  return { ok: true, reason: `${devId} SPAN session ${sessionId} mirrors to ${destination}` };
+}
+
+// Storm control is configured on an access port.
+function stormControl(net, devId, port, kind, maxLevel, action) {
+  const dev = net.devices[devId], p = dev && dev.ifaces && dev.ifaces[port];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
+  const sc = p.stormControl;
+  if (!sc || sc[kind] == null) return { ok: false, reason: `${devId}/${port} has no storm-control ${kind} level configured` };
+  if (maxLevel != null && sc[kind] > maxLevel) return { ok: false, reason: `${devId}/${port} storm-control ${kind} level ${sc[kind]}% exceeds ${maxLevel}%` };
+  if (action && sc.action !== action) return { ok: false, reason: `${devId}/${port} storm-control action is ${sc.action || 'none'}, expected ${action}` };
+  return { ok: true, reason: `${devId}/${port} storm-control ${kind} at ${sc[kind]}%${sc.action ? ' (' + sc.action + ')' : ''}` };
+}
+
+// Errdisable auto-recovery is enabled for a cause.
+function errdisableRecovery(net, devId, cause) {
+  const dev = net.devices[devId], r = dev && dev.errdisableRecovery;
+  const ok = !!(r && Array.isArray(r.causes) && (r.causes.includes(cause) || r.causes.includes('all')));
+  return { ok, reason: ok ? `${devId} errdisable recovery enabled for ${cause}` : `${devId} errdisable recovery is not enabled for ${cause}` };
+}
+
+// uRPF is enabled on an interface.
+function urpfEnabled(net, devId, iface, mode) {
+  const dev = net.devices[devId], p = dev && dev.ifaces && dev.ifaces[iface];
+  if (!p) return { ok: false, reason: `no interface ${devId}/${iface}` };
+  const ok = !!p.urpf && (!mode || p.urpf === mode);
+  return { ok, reason: ok ? `${devId}/${iface} has uRPF (${p.urpf}) enabled` : `${devId}/${iface} has uRPF ${p.urpf || 'disabled'}, expected ${mode || 'enabled'}` };
+}
+
+// A packet arriving with a spoofed source IP is dropped by uRPF.
+function spoofBlocked(net, srcId, spoofSrcIp, dstIp, pkt = {}) {
+  const dst = typeof dstIp === 'number' ? dstIp : M.ip(dstIp);
+  const src = typeof spoofSrcIp === 'number' ? spoofSrcIp : M.ip(spoofSrcIp);
+  const r = M.forward(net, srcId, { src, dst, proto: pkt.proto || 'icmp', dport: pkt.dport });
+  const blocked = !r.ok && /uRPF/.test(r.reason);
+  return { ok: blocked, reason: blocked ? `spoofed source ${spoofSrcIp} was blocked (${r.reason} at ${r.at})` : `spoofed source ${spoofSrcIp} was NOT blocked (${r.reason})` };
+}
+
+module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

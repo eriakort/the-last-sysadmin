@@ -139,5 +139,34 @@ test('STP mode, voice VLAN, storm-control and SPAN configuration', () => {
   for (const l of ['spanning-tree mode rapid-pvst', ' switchport voice vlan 150', ' storm-control broadcast level 20.00', 'monitor session 1 source interface p1', 'monitor session 1 destination interface p3']) has(run, l, 'running-config keeps ' + l);
 });
 
+test('uRPF strict/loose CLI, forwarding anti-spoofing, and assurance/security checks', () => {
+  const C = require('./net-checks');
+  const net = {
+    devices: {
+      ext: host('ext', '203.0.113.10', '203.0.113.1'),
+      r1: {
+        id: 'r1', kind: 'router',
+        ifaces: { eth0: { ip: ip('10.10.0.1'), mask: 24, up: true }, eth1: { ip: ip('203.0.113.1'), mask: 24, up: true } },
+        routes: [], acls: []
+      },
+      srv: host('srv', '10.10.0.10', '10.10.0.1')
+    },
+    links: [link('ext', 'eth0', 'r1', 'eth1'), link('srv', 'eth0', 'r1', 'eth0')]
+  };
+  const c = lab(net.devices, net.links);
+  eq(C.spoofBlocked(c.net, 'ext', '10.10.0.50', '10.10.0.10').ok, false, 'without uRPF spoofed source passes');
+  c.cfg('r1', ['interface eth1', 'ip verify unicast source reachable-via rx']);
+  has(c.show('r1', 'show ip interface eth1'), 'IP verify source reachable-via is rx', 'show ip interface displays uRPF');
+  has(c.show('r1', 'show running-config'), ' ip verify unicast source reachable-via rx', 'running-config persists uRPF');
+  eq(C.urpfEnabled(c.net, 'r1', 'eth1', 'rx').ok, true, 'urpfEnabled check passes');
+  eq(C.spoofBlocked(c.net, 'ext', '10.10.0.50', '10.10.0.10').ok, true, 'strict uRPF drops spoofed internal source');
+  eq(C.spoofBlocked(c.net, 'ext', '192.0.2.50', '10.10.0.10').ok, true, 'strict uRPF drops unroutable source');
+  eq(M.ping(c.net, 'ext', ip('10.10.0.10')).ok, true, 'legitimate source still reaches srv');
+  c.cfg('r1', ['interface eth1', 'no ip verify unicast source reachable-via rx', 'ip verify unicast source reachable-via any']);
+  eq(C.urpfEnabled(c.net, 'r1', 'eth1', 'any').ok, true, 'loose mode uRPF verified');
+  eq(C.spoofBlocked(c.net, 'ext', '10.10.0.50', '10.10.0.10').ok, false, 'loose uRPF permits any FIB-reachable prefix regardless of ingress iface');
+  eq(C.spoofBlocked(c.net, 'ext', '192.0.2.50', '10.10.0.10').ok, true, 'loose uRPF still drops completely unroutable source');
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);

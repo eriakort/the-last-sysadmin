@@ -2312,6 +2312,315 @@ const ccnaChapters = [
       ['r1', 'end'],
       ['r1', 'show access-lists']
     ]
+  },
+
+  {
+    id: 'ccna-intervlan-svi-routing',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Configure Layer 3 SVI inter-VLAN routing',
+    story: 'Workstations in VLAN 10 and servers in VLAN 20 terminate on multilayer switch sw1. Access ports are correctly assigned, but the switch has no SVI gateways and Layer 3 IP routing is disabled.',
+    objective: 'Enable global IP routing on sw1, configure and bring up SVI interfaces Vlan10 (10.10.0.1/24) and Vlan20 (10.20.0.1/24), and verify h1 reaches srv.',
+    ticket: { id: 'CCNA-060', from: 'Campus switching team', priority: 'P1', symptom: 'Hosts in VLAN 10 cannot reach application servers in VLAN 20 on the distribution switch.' },
+    diagnose: {
+      q: 'What two elements are mandatory for a multilayer switch to route directly between VLAN 10 and VLAN 20?',
+      options: [
+        'Global `ip routing` enabled plus active (`no shutdown`) `interface vlan` SVIs in each VLAN',
+        'Converting all host access ports to 802.1Q trunks',
+        'Configuring `ip default-gateway` with Layer 3 routing disabled'
+      ],
+      answer: 0,
+      because: 'A Layer 3 switch stays Layer-2 only until `ip routing` is enabled, and each SVI begins administratively down until `no shutdown` with an active VLAN port up.'
+    },
+    console: 'sw1',
+    hints: [
+      'Run `show ip interface brief` and `show running-config` on sw1 to confirm SVIs and `ip routing` are missing.',
+      'Enable `ip routing` globally, then enter `interface vlan 10` and `interface vlan 20`.',
+      'Assign 10.10.0.1 255.255.255.0 and 10.20.0.1 255.255.255.0 with `no shutdown` on each SVI.'
+    ],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 20 }]);
+      sw1.vlans = [1, 10, 20];
+      return {
+        devices: {
+          h1: H('h1', '10.10.0.10', 24, '10.10.0.1'),
+          srv: SRV('srv', '10.20.0.10', 24, '10.20.0.1', { 443: 'https' }),
+          sw1
+        },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('srv', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [
+      { type: 'subnet_correct', dev: 'sw1', iface: 'Vlan10', cidr: '10.10.0.0/24' },
+      { type: 'subnet_correct', dev: 'sw1', iface: 'Vlan20', cidr: '10.20.0.0/24' },
+      { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+    ],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'ip routing'],
+      ['sw1', 'interface vlan 10'], ['sw1', 'ip address 10.10.0.1 255.255.255.0'], ['sw1', 'no shutdown'], ['sw1', 'exit'],
+      ['sw1', 'interface vlan 20'], ['sw1', 'ip address 10.20.0.1 255.255.255.0'], ['sw1', 'no shutdown'], ['sw1', 'end'],
+      ['sw1', 'show ip route'], ['h1', 'ping srv -p tcp --dport 443']
+    ]
+  },
+
+  {
+    id: 'ccna-floating-static-route',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Deploy a floating static backup route',
+    story: 'Branch router r1 uses a primary fiber link via r2 (10.0.12.2) to reach HQ network 172.16.50.0/24. You must add a backup LTE/WAN static route via r3 (10.0.13.2) that activates only if the primary path fails.',
+    objective: 'Configure a floating static route on r1 for 172.16.50.0/24 via 10.0.13.2 with administrative distance 200 while keeping primary traffic forwarding through r2.',
+    ticket: { id: 'CCNA-061', from: 'WAN engineering', priority: 'P2', symptom: 'Branch HQ connectivity has no backup route configured if the primary WAN circuit fails.' },
+    diagnose: {
+      q: 'Why must the backup static route use a higher administrative distance than 1?',
+      options: [
+        'Lower AD is preferred; AD 200 stays out of the RIB until the primary AD-1 route withdraws',
+        'Higher AD causes equal-cost load sharing across primary and backup WAN links',
+        'Static routes require AD 200 to traverse Layer 2 switches'
+      ],
+      answer: 0,
+      because: 'A floating static route sets an administrative distance worse than the primary route (AD 1) so it remains dormant until the primary next hop goes down.'
+    },
+    console: 'r1',
+    hints: [
+      'Inspect `show ip route` on r1 to see the existing primary static route via 10.0.12.2.',
+      'Append administrative distance `200` at the end of `ip route 172.16.50.0 255.255.255.0 10.0.13.2 200`.',
+      'Verify `r1` still routes to `srv` through `r2` while the primary link is up.'
+    ],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.10.0.10', 24, '10.10.0.1'),
+        srv: SRV('srv', '172.16.50.10', 24, '172.16.50.1', { 443: 'https' }),
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2'),
+        r1: R('r1', 'router', {
+          eth0: iface('10.10.0.1', 24),
+          eth1: iface('10.0.12.1', 30),
+          eth2: iface('10.0.13.1', 30)
+        }, [{ dest: ip('172.16.50.0'), mask: 24, via: ip('10.0.12.2') }]),
+        r2: R('r2', 'router', {
+          eth0: iface('10.0.12.2', 30),
+          eth1: iface('10.0.24.1', 30)
+        }, [
+          { dest: ip('10.10.0.0'), mask: 24, via: ip('10.0.12.1') },
+          { dest: ip('172.16.50.0'), mask: 24, via: ip('10.0.24.2') }
+        ]),
+        r3: R('r3', 'router', {
+          eth0: iface('10.0.13.2', 30),
+          eth1: iface('10.0.34.1', 30)
+        }, [
+          { dest: ip('10.10.0.0'), mask: 24, via: ip('10.0.13.1') },
+          { dest: ip('172.16.50.0'), mask: 24, via: ip('10.0.34.2') }
+        ]),
+        core: R('core', 'router', {
+          eth0: iface('10.0.24.2', 30),
+          eth1: iface('10.0.34.2', 30),
+          eth2: iface('172.16.50.1', 24)
+        }, [
+          { dest: ip('10.10.0.0'), mask: 24, via: ip('10.0.24.1') }
+        ])
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth0'), L('r1', 'eth2', 'r3', 'eth0'),
+        L('r2', 'eth1', 'core', 'eth0'), L('r3', 'eth1', 'core', 'eth1'),
+        L('srv', 'eth0', 'sw2', 'p1'), L('core', 'eth2', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'route_selected', dev: 'r1', cidr: '172.16.50.0/24', proto: 'static', via: '10.0.12.2' },
+      { type: 'static_configured', dev: 'r1', cidr: '172.16.50.0/24', via: '10.0.13.2', minAd: 200 },
+      { type: 'reachable_via', a: 'h1', b: 'srv', via: 'r2', avoid: 'r3' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'ip route 172.16.50.0 255.255.255.0 10.0.13.2 200'],
+      ['r1', 'end'], ['r1', 'show ip route static']
+    ]
+  },
+
+  {
+    id: 'ccna-ssh-management-hardening',
+    chapter: C4,
+    track: T,
+    domain: D4,
+    title: 'Harden device VTY access with SSHv2',
+    story: 'A security audit flagged router r1 for still accepting unencrypted Telnet logins with a shared line password and default hostname. Replace Telnet with SSH version 2 and local user credentials.',
+    objective: 'Set hostname BRANCH-R1 and ip domain-name lab.local, generate 2048-bit RSA keys, enable ip ssh version 2, create local user netops with secret Cisco123!, and configure VTY lines 0-4 for login local and transport input ssh.',
+    ticket: { id: 'CCNA-062', from: 'Infrastructure compliance', priority: 'P1', symptom: 'Remote CLI management uses cleartext Telnet and lacks SSHv2.' },
+    diagnose: {
+      q: 'Why does `crypto key generate rsa modulus 2048` fail on a freshly reset router?',
+      options: [
+        'IOS requires both a non-default hostname and an `ip domain-name` before generating RSA host keys',
+        'SSHv2 requires OSPF Area 0 to run on the management port',
+        'Line VTY must accept `transport input telnet` first'
+      ],
+      answer: 0,
+      because: 'IOS names the RSA keypair `<hostname>.<domain-name>`, so configuring a unique hostname and IP domain-name is a prerequisite.'
+    },
+    console: 'r1',
+    hints: [
+      'Configure `hostname BRANCH-R1` and `ip domain-name lab.local` before `crypto key generate rsa modulus 2048`.',
+      'Create `username netops privilege 15 secret Cisco123!` and set `ip ssh version 2`.',
+      'Under `line vty 0 4`, apply `login local` and `transport input ssh`.'
+    ],
+    build: () => {
+      const r1 = R('r1', 'router', { eth0: iface('10.10.0.1', 24) });
+      r1.hostname = 'Router';
+      r1.vty = { range: [0, 4], login: 'line', password: 'cisco', transportInput: ['telnet'] };
+      return {
+        devices: {
+          admin: H('admin', '10.10.0.50', 24, '10.10.0.1'),
+          r1,
+          sw1: SW2('sw1')
+        },
+        links: [L('admin', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2')]
+      };
+    },
+    success: [
+      { type: 'login', from: 'admin', ip: '10.10.0.1', proto: 'ssh', user: 'netops', expect: true },
+      { type: 'login', from: 'admin', ip: '10.10.0.1', proto: 'telnet', user: 'netops', expect: false }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'hostname BRANCH-R1'],
+      ['r1', 'ip domain-name lab.local'],
+      ['r1', 'crypto key generate rsa modulus 2048'],
+      ['r1', 'ip ssh version 2'],
+      ['r1', 'username netops privilege 15 secret Cisco123!'],
+      ['r1', 'line vty 0 4'],
+      ['r1', 'login local'],
+      ['r1', 'transport input ssh'],
+      ['r1', 'end'],
+      ['r1', 'show ip ssh']
+    ]
+  },
+
+  {
+    id: 'ccna-storm-control-access',
+    chapter: C2,
+    track: T,
+    domain: D2,
+    title: 'Protect access ports with broadcast storm control',
+    story: 'A faulty NIC in the operations wing periodically floods the access VLAN with broadcast frames, starving uplinks and nearby workstations. Enforce Layer 2 broadcast storm thresholds on user access ports.',
+    objective: 'Configure `storm-control broadcast level 20` and `storm-control action shutdown` on sw1 ports p1 and p2 while maintaining normal connectivity to srv.',
+    ticket: { id: 'CCNA-063', from: 'Campus operations', priority: 'P2', symptom: 'Periodic broadcast storms saturate the floor access switch.' },
+    diagnose: {
+      q: 'What happens when a switchport exceeds its configured `storm-control broadcast level` with `storm-control action shutdown`?',
+      options: [
+        'Excess traffic triggers port shutdown (err-disabled) to isolate the broadcast storm from the VLAN',
+        'The switch silently upgrades the port to an 802.1Q trunk',
+        'All multicast routes are purged from the upstream router'
+      ],
+      answer: 0,
+      because: 'Storm control monitors rising broadcast/multicast/unicast rates per interval and either filters excess frames or shuts down the offending port.'
+    },
+    console: 'sw1',
+    hints: [
+      'Enter `interface p1` and `interface p2` on `sw1`.',
+      'Apply `storm-control broadcast level 20` and `storm-control action shutdown` on both access ports.',
+      'Verify thresholds using `show storm-control`.'
+    ],
+    build: () => ({
+      devices: {
+        h1: H('h1', '10.30.0.10', 24),
+        h2: H('h2', '10.30.0.20', 24),
+        srv: SRV('srv', '10.30.0.50', 24, null, { 80: 'http' }),
+        sw1: SW('sw1', [{ n: 'p1', v: 30 }, { n: 'p2', v: 30 }, { n: 'p3', v: 30 }])
+      },
+      links: [L('h1', 'eth0', 'sw1', 'p1'), L('h2', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw1', 'p3')]
+    }),
+    success: [
+      { type: 'storm_control', dev: 'sw1', port: 'p1', kind: 'broadcast', maxLevel: 20, action: 'shutdown' },
+      { type: 'storm_control', dev: 'sw1', port: 'p2', kind: 'broadcast', maxLevel: 20, action: 'shutdown' },
+      { type: 'reachable', a: 'h1', b: 'srv' },
+      { type: 'reachable', a: 'h2', b: 'srv' }
+    ],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p1'], ['sw1', 'storm-control broadcast level 20'], ['sw1', 'storm-control action shutdown'], ['sw1', 'exit'],
+      ['sw1', 'interface p2'], ['sw1', 'storm-control broadcast level 20'], ['sw1', 'storm-control action shutdown'], ['sw1', 'end'],
+      ['sw1', 'show storm-control'], ['h1', 'ping srv']
+    ]
+  },
+
+  {
+    id: 'ccna-automation-drift-remediation',
+    chapter: C6,
+    track: T,
+    domain: D6,
+    title: 'Remediate golden-intent telemetry drift',
+    story: 'Your controller drift report flagged branch router r1 as out of compliance against the JSON golden baseline: legacy TEST-NET management IPs (`192.0.2.*`) replaced the production ops node (`10.2.0.10`), and the read-only SNMP community `NETOPS-RO` was wiped during a manual edit.',
+    objective: 'Reconcile r1 with the golden operational intent pointing DNS (`ip name-server`), NTP (`ntp server`), and Syslog (`logging host`) to `10.2.0.10`, restore SNMP read-only community `NETOPS-RO`, and save startup configuration.',
+    ticket: { id: 'CCNA-064', from: 'NetDevOps compliance pipeline', priority: 'P2', symptom: 'Branch r1 drifted from controller intent across DNS, NTP, Syslog, and SNMP.' },
+    diagnose: {
+      q: 'What does idempotent intent remediation require when legacy telemetry targets remain in a device running config?',
+      options: [
+        'Remove drifted legacy hosts/servers and converge DNS, NTP, Syslog, and SNMP settings to the single golden state before saving',
+        'Disable OSPF routing so the controller reaches loopback only',
+        'Leave drifted entries intact because IOS always ignores older commands'
+      ],
+      answer: 0,
+      because: 'Intent-based automation eliminates configuration drift by pruning obsolete entries and reconciling running/startup state to match the source of truth.'
+    },
+    console: 'r1',
+    hints: [
+      'Inspect `show running-config`, `show ntp associations`, and `show logging` on r1 to spot the stale `192.0.2.*` addresses.',
+      'Configure `ip name-server 10.2.0.10`, remove `192.0.2.123` / `192.0.2.51`, add `ntp server 10.2.0.10` and `logging host 10.2.0.10`.',
+      'Add `snmp-server community NETOPS-RO ro`, end, and run `write memory`.'
+    ],
+    build: () => {
+      const ops = {
+        ...SRV('ops', '10.2.0.10', 24, '10.2.0.1', { 53: 'dns', 123: 'ntp', 514: 'syslog' }),
+        ntp: { master: true, stratum: 3 },
+        syslogCollector: true,
+        dns: { 'nms.corp.local': ip('10.2.0.10') }
+      };
+      const r1 = R('r1', 'router', {
+        eth0: Object.assign(iface('10.1.0.1', 24), { ospf: '0' }),
+        eth1: Object.assign(iface('10.12.0.1', 30), { ospf: '0' })
+      });
+      r1.ospf = {
+        processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+        networks: [{ address: ip('10.12.0.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+      };
+      r1.resolver = ip('192.0.2.53');
+      r1.ntp = { servers: [ip('192.0.2.123')] };
+      r1.syslog = { enabled: true, hosts: [ip('192.0.2.51')], severity: 6, local: [], forwarded: 0 };
+      const r2 = R('r2', 'router', {
+        eth0: Object.assign(iface('10.2.0.1', 24), { ospf: '0' }),
+        eth1: Object.assign(iface('10.12.0.2', 30), { ospf: '0' })
+      });
+      r2.ospf = {
+        processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'],
+        networks: [{ address: ip('10.12.0.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.2.0.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+      };
+      return {
+        devices: { h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), ops, r1, r2, sw1: SW2('sw1'), sw2: SW2('sw2') },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth1'), L('ops', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')]
+      };
+    },
+    success: [
+      { type: 'resolves', dev: 'r1', name: 'nms.corp.local', ip: '10.2.0.10' },
+      { type: 'ntp_sync', dev: 'r1' },
+      { type: 'syslog_received', collector: 'ops', source: 'r1' },
+      { type: 'snmp_poll', from: 'ops', ip: '10.1.0.1', community: 'NETOPS-RO', expect: true },
+      { type: 'reachable', a: 'h1', b: 'ops' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'ip name-server 10.2.0.10'],
+      ['r1', 'no ntp server 192.0.2.123'],
+      ['r1', 'ntp server 10.2.0.10'],
+      ['r1', 'no logging host 192.0.2.51'],
+      ['r1', 'logging host 10.2.0.10'],
+      ['r1', 'snmp-server community NETOPS-RO ro'],
+      ['r1', 'end'],
+      ['r1', 'write memory']
+    ]
   }
 
 ];

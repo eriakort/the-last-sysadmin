@@ -387,6 +387,76 @@
           ],
           answer: 0,
           because: 'Key (`match`) fields determine flow cache tuple identity; non-key (`collect`) fields record bytes, packets, timestamps, or flags for those flows.'
+        },
+        {
+          id: 'ccnp-ent-drill-span-erspan',
+          primary: '4.0 Network Assurance',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'SPAN / ERSPAN',
+          q: 'Which statement accurately differentiates Local SPAN, RSPAN, and ERSPAN for packet capture across an enterprise campus?',
+          options: [
+            'Local SPAN mirrors ports on the same switch; RSPAN carries mirrored frames over an intermediate trunk via a dedicated RSPAN VLAN; ERSPAN encapsulates mirrored traffic inside GRE over Layer 3 routed networks',
+            'Local SPAN requires MP-BGP VPNv4 peering while ERSPAN only operates within a single switch ASIC',
+            'RSPAN encrypts mirrored packets with IKEv2 IPsec tunnels automatically'
+          ],
+          answer: 0,
+          because: 'SPAN stays local, RSPAN extends L2 mirroring using a special `remote-span` VLAN across trunks, and ERSPAN transports mirrored frames across L3 hops using GRE.'
+        },
+        {
+          id: 'ccnp-ent-drill-bfd-timers',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'BFD Failover',
+          q: 'Why do enterprise WAN/core designs enable Bidirectional Forwarding Detection (BFD) alongside OSPF or BGP rather than relying solely on sub-second routing protocol hellos?',
+          options: [
+            'BFD offloads lightweight sub-second link-liveness detection to the forwarding plane and notifies all registered protocols rapidly when a silent L2/transport failure occurs',
+            'BFD replaces TCP 179 for BGP NLRI exchange',
+            'BFD automatically summarizes Type-3 OSPF LSAs at every ABR'
+          ],
+          answer: 0,
+          because: 'BFD provides low-overhead sub-second failure detection shared across OSPF, EIGRP, BGP, and static routes without overloading the control-plane CPU.'
+        },
+        {
+          id: 'ccnp-ent-drill-named-eigrp',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'Named EIGRP',
+          q: 'How does EIGRP Named Mode (`router eigrp <NAME>`) differ structurally from classic numbered `router eigrp <AS>` configuration?',
+          options: [
+            'Named Mode centralizes IPv4/IPv6 address-families with `af-interface` and `topology base` submodes and automatically uses 64-bit wide metrics (`rib-scale 128`)',
+            'Named Mode removes support for Feasibility Condition loop prevention',
+            'Named Mode encapsulates EIGRP updates inside OSPF Area 0 LSAs'
+          ],
+          answer: 0,
+          because: 'EIGRP Named Mode unifies IPv4 and IPv6 instances under named virtual instances, separates interface (`af-interface`) from topology (`topology base`) policies, and scales composite metrics to 64 bits.'
+        },
+        {
+          id: 'ccnp-ent-drill-eem-applet',
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'EEM Applets',
+          q: 'An Embedded Event Manager (EEM) applet defines `event syslog pattern "LINEPROTO-5-UPDOWN.*down"`. What happens when the matching event fires on IOS?',
+          options: [
+            'The switch/router runs the configured `action` steps (CLI commands, syslog emission, or SNMP traps) locally on-box without waiting for an external controller',
+            'The device erases its startup-config and reloads into ROMMON',
+            'The EEM daemon converts all syslog hosts to NETCONF over SSH port 830'
+          ],
+          answer: 0,
+          because: 'EEM applets monitor on-box detectors (`event syslog`, `event track`, `event timer`) and execute deterministic remediation or alerting `action` sequences locally.'
+        },
+        {
+          id: 'ccnp-ent-drill-ipsec-ikev2-gre',
+          primary: '2.0 Virtualization',
+          secondary: '2.0 VPN Technologies',
+          kind: 'IPsec / DMVPN',
+          q: 'When protecting DMVPN or GRE tunnels with IPsec transport mode instead of tunnel mode, why is transport mode preferred?',
+          options: [
+            'GRE already adds the outer delivery IP header, so IPsec transport mode avoids redundant double IP header overhead and preserves tunnel MTU efficiency',
+            'IPsec transport mode eliminates the need for NHRP or dynamic routing protocols',
+            'Tunnel mode cannot encrypt multicast OSPF or EIGRP packets inside GRE'
+          ],
+          answer: 0,
+          because: 'Because GRE supplies the outer public IP header, encrypting the GRE payload in IPsec transport mode saves 20 bytes per packet of duplicate outer IP encapsulation.'
         }
       ]
     },
