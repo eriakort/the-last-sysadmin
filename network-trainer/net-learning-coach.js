@@ -140,6 +140,86 @@ const GUIDES = {
     next: 'After verifying a controlled change, compare show startup-config and save only when the result is correct.',
     challenge: 'The running configuration contains the repair, but it disappears after a simulated restart. What should you check?',
     answer: 'The active configuration may not have been saved. Verify startup-config and use the supported save command after validating the change.'
+  },
+  'show ip bgp summary': {
+    purpose: 'Inspect eBGP/iBGP neighbor session status, remote AS numbers and received prefix counts.',
+    runOn: 'Edge, route-reflector or PE routers peering via BGP.',
+    lookFor: 'Peers in an Established numeric prefix-count state rather than Idle or Active, plus the expected remote AS.',
+    interpret: 'An Idle/Active peer points to remote-AS mismatches, ACL/TCP-179 blocks, missing update-source loopback config or missing ebgp-multihop.',
+    pitfall: 'An Established session does not guarantee routes pass inbound/outbound prefix-lists or next-hop-self reachability checks.',
+    next: 'Inspect show ip bgp neighbors and show ip bgp for policy filtering, AS-path rejection or unreachable next hops.',
+    challenge: 'Two iBGP loopbacks are reachable via OSPF, yet show ip bgp summary stays Active. What neighbor setting is missing?',
+    answer: 'Both routers likely lack update-source Loopback0, causing TCP packets to source from the physical interface IP instead of the peered loopback.'
+  },
+  'show ip eigrp neighbors': {
+    purpose: 'Verify established EIGRP adjacencies, outgoing interfaces and hold timers.',
+    runOn: 'Routers sharing an EIGRP autonomous system.',
+    lookFor: 'Expected peer IP addresses, outgoing interfaces and healthy hold timers without flapping.',
+    interpret: 'A missing neighbor indicates an AS mismatch, subnet mismatch, passive-interface, K-value mismatch or MD5 key-chain mismatch.',
+    pitfall: 'Even with neighbors up, a route may remain unused unless DUAL satisfies the feasibility condition (RD < FD) or matches variance.',
+    next: 'Inspect show ip eigrp topology for successors, feasible successors and stub filters, plus show ip route eigrp.',
+    challenge: 'EIGRP routers on the same subnet have matching AS numbers and key chains, yet form no neighbor. What global config stops adjacency?',
+    answer: 'Either one interface is marked passive-interface or their metric weights (K-values) do not match.'
+  },
+  'show ipv6 ospf neighbor': {
+    purpose: 'Inspect OSPFv3 IPv6 neighbor adjacencies, 32-bit router IDs and DR/BDR elections.',
+    runOn: 'Dual-stack or IPv6-only routers running OSPFv3.',
+    lookFor: 'Neighbor router IDs, FULL states and interface assignments.',
+    interpret: 'OSPFv3 peers over IPv6 link-local addresses and still requires a valid 32-bit router-id when no IPv4 interface exists.',
+    pitfall: 'Interfaces without IPv6 enabled or missing passive-interface exceptions will silently fail to form OSPFv3 neighbors.',
+    next: 'Check show ipv6 protocols, show ipv6 interface brief and show ipv6 route ospf.',
+    challenge: 'An IPv6-only router has ipv6 ospf 1 area 0 on eth0, yet OSPFv3 never starts. Why?',
+    answer: 'OSPFv3 requires a 32-bit router ID; without any IPv4 addresses on the device, you must configure router-id <a.b.c.d> explicitly.'
+  },
+  'show ip vrf': {
+    purpose: 'List virtual routing and forwarding (VRF) instances, route distinguishers and member interfaces.',
+    runOn: 'Multi-tenant routers, PE nodes or VRF-Lite gateways.',
+    lookFor: 'Exact VRF names, expected RDs and every interface assigned to each tenant table.',
+    interpret: 'An interface omitted from a VRF defaults to the global routing table, breaking isolation or tenant reachability.',
+    pitfall: 'Enabling vrf forwarding on an interface strips its existing IPv4 address until you re-apply it inside the VRF.',
+    next: 'Follow up with show ip route vrf <name> and ping vrf <name> <target>.',
+    challenge: 'After adding vrf forwarding TENANT-A to eth0, clients lose their default gateway even though the VRF shows eth0. Why?',
+    answer: 'Assigning an interface to a VRF removes its prior IPv4 address on IOS; re-configure the IP address and subnet mask afterward.'
+  },
+  'show dmvpn': {
+    purpose: 'Review dynamic multipoint GRE (mGRE) tunnel peers, NBMA mappings and tunnel states.',
+    runOn: 'DMVPN hub and spoke routers terminating Tunnel interfaces.',
+    lookFor: 'Registered spoke tunnel/NBMA pairs in UP state and dynamic spoke-to-spoke entries under Phase 3.',
+    interpret: 'No entries or missing NHRP mappings indicate tunnel source/key mismatches, unreachable NBMA underlays or wrong NHRP NHS config.',
+    pitfall: 'Phase 3 direct spoke-to-spoke shortcuts require both ip nhrp redirect on the hub and ip nhrp shortcut on spokes.',
+    next: 'Check show ip nhrp and routing protocol neighbors over the tunnel (such as show ip eigrp neighbors).',
+    challenge: 'Spokes reach the hub over DMVPN, but spoke-to-spoke traffic still hairpins via the hub in Phase 3. What NHRP command is missing on spokes?',
+    answer: 'Spokes need ip nhrp shortcut on their tunnel interface to act on hub NHRP redirect messages and build direct tunnels.'
+  },
+  'show mpls ldp neighbor': {
+    purpose: 'Verify MPLS Label Distribution Protocol TCP sessions and transport router IDs across core links.',
+    runOn: 'MPLS P and PE label-switching routers.',
+    lookFor: 'Operational LDP peer IDs and every expected core interface listed under each neighbor.',
+    interpret: 'A missing peer or non-operational session means mpls ip is missing on an interface or routers lack an IGP route to the peer LDP transport address.',
+    pitfall: 'MP-BGP VPNv4 routes can sit in the VRF table while customer traffic drops if the core LSP has no outer LDP label.',
+    next: 'Inspect show mpls interfaces and show mpls forwarding-table to verify end-to-end label bindings.',
+    challenge: 'VPNv4 routes appear on pe1 via loopback 2.2.2.2, yet customer pings fail across core router p. What should you check on p?',
+    answer: 'Verify show mpls ldp neighbor and show mpls interfaces on p; a BGP-free core cannot build the outer LSP without LDP labels.'
+  },
+  'show policy-map interface': {
+    purpose: 'Inspect MQC service-policy attachments, class-map match counts, queueing rates and drops.',
+    runOn: 'Routers enforcing marking, policing, LLQ/CBWFQ or hierarchical shaping.',
+    lookFor: 'Active input/output policy-maps, offered vs. dropped rates per class and parent shaper behavior.',
+    interpret: 'Zero drops on a gigabit LAN handoff with poor WAN call quality often mean the ISP policer upstream is congesting before your router.',
+    pitfall: 'DSCP marking alone never protects voice; queuing activates only when congestion occurs at your own router or inside a parent shaper.',
+    next: 'Verify class-map DSCP/ACL match rules and ensure parent shape average wraps child LLQ/CBWFQ policies on high-speed handoffs.',
+    challenge: 'Voice phones mark EF, yet calls break up whenever backups saturate a 1 Gbps Ethernet port capped to a 2 Mbps ISP CIR. Why?',
+    answer: 'Without a parent shape average 2000000 policy on egress, the 1 Gbps port never congests locally, so the ISP policer drops voice and bulk traffic alike.'
+  },
+  'show ip mroute': {
+    purpose: 'Inspect multicast (*,G) shared trees, (S,G) source trees, incoming RPF interfaces and outgoing interfaces.',
+    runOn: 'PIM routers forwarding multicast streams between senders and receivers.',
+    lookFor: 'Valid (*,G) or (S,G) entries with the expected Incoming RPF interface and populated Outgoing interface lists.',
+    interpret: 'Absent (S,G) entries point to missing PIM on an interface, missing RP agreement or unicast RPF path failures.',
+    pitfall: 'In pure sparse mode, Auto-RP announcements (224.0.1.39/40) will not flood unless ip pim autorp listener is enabled.',
+    next: 'Inspect show ip pim neighbor, show ip pim rp mapping and verify unicast routes back toward sources and RPs.',
+    challenge: 'Every interface runs ip pim sparse-mode with Auto-RP configured, yet leaf routers show no RP mapping. What command fixes this?',
+    answer: 'Enable ip pim autorp listener globally so sparse-mode interfaces can flood the dense-mode Auto-RP discovery groups 224.0.1.39 and 224.0.1.40.'
   }
 };
 

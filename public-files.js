@@ -20,6 +20,7 @@ const PUBLIC_FILES = [
   'network-trainer/index.html',
   'network-trainer/workstation.css',
   'network-trainer/ai-assist.js',
+  'network-trainer/ccna-chapters.js',
   'network-trainer/ccna-interface.js',
   'network-trainer/ccna-sec-chapters.js',
   'network-trainer/ccnp-chapters.js',

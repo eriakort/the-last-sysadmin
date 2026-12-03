@@ -5,7 +5,10 @@ const commands = [
   'ip addr', 'ip route', 'ping 192.0.2.1', 'traceroute 192.0.2.1',
   'show vlan brief', 'show interfaces status', 'show interfaces trunk',
   'show spanning-tree', 'show mac address-table', 'show ip interface brief',
-  'show ip route', 'show ip ospf neighbor', 'show access-lists', 'show running-config'
+  'show ip route', 'show ip ospf neighbor', 'show ip bgp summary',
+  'show ip eigrp neighbors', 'show ipv6 ospf neighbor', 'show ip vrf',
+  'show dmvpn', 'show mpls ldp neighbor', 'show policy-map interface',
+  'show ip mroute', 'show access-lists', 'show running-config'
 ];
 const validation = validateGuides(commands.map(cmd => ({ cmd })));
 assert.strictEqual(validation.ok, true, 'every published command has a guide');

@@ -27,8 +27,10 @@ const CROSS_TRACK_MISSION_IDS = Object.freeze({
 });
 if (ACTIVE_TRACK_ID === 'ccna') {
   try {
-    const { ccnaChapters } = require('./ccna-chapters');
-    chapters = ccnaChapters;
+    const ccna = typeof window !== 'undefined' && typeof window.createCCNACurriculum === 'function'
+      ? window.createCCNACurriculum(M)
+      : require('./ccna-chapters');
+    chapters = ccna.ccnaChapters;
   } catch (e) { console.warn('CCNA chapters not available', e); }
 } else if (ACTIVE_TRACK_ID === 'ccna-sec') {
   try {
@@ -2219,6 +2221,14 @@ const KNOWLEDGE_COMMANDS = [
   {cmd:'show ip interface brief',cat:'Cisco IOS · routing',desc:'Review router interface addressing and operational state.'},
   {cmd:'show ip route',cat:'Cisco IOS · routing',desc:'Inspect connected, static and learned routes.'},
   {cmd:'show ip ospf neighbor',cat:'Cisco IOS · routing',desc:'Verify OSPF neighbour adjacencies.'},
+  {cmd:'show ip bgp summary',cat:'Cisco IOS · routing',desc:'Check eBGP/iBGP peer state, remote AS and learned prefix counts.'},
+  {cmd:'show ip eigrp neighbors',cat:'Cisco IOS · routing',desc:'Verify EIGRP adjacencies, hold timers and interface bindings.'},
+  {cmd:'show ipv6 ospf neighbor',cat:'Cisco IOS · routing',desc:'Verify OSPFv3 IPv6 neighbor states, router IDs and DR/BDR roles.'},
+  {cmd:'show ip vrf',cat:'Cisco IOS · virtualization',desc:'Inspect configured VRFs, route distinguishers and assigned interfaces.'},
+  {cmd:'show dmvpn',cat:'Cisco IOS · virtualization',desc:'Check mGRE tunnel NHRP peers, NBMA addresses and Phase 1/3 tunnels.'},
+  {cmd:'show mpls ldp neighbor',cat:'Cisco IOS · mpls',desc:'Verify MPLS LDP transport sessions and peer router IDs.'},
+  {cmd:'show policy-map interface',cat:'Cisco IOS · qos',desc:'Inspect MQC QoS classes, LLQ/CBWFQ/shaper rates and packet drops.'},
+  {cmd:'show ip mroute',cat:'Cisco IOS · multicast',desc:'Check multicast (*,G) and (S,G) trees, RPF interfaces and OILs.'},
   {cmd:'show access-lists',cat:'Cisco IOS · security',desc:'Review configured access-control entries.'},
   {cmd:'show running-config',cat:'Cisco IOS · verification',desc:'Inspect active device configuration.'}
 ];

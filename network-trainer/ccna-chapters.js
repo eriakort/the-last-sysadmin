@@ -1,9 +1,9 @@
-// CCNA 200-301 Practice Track — initial missions
-// Structured like net-chapters.js for reuse of the existing mission engine.
-// Focused on high-weight domains: Network Fundamentals, Network Access, IP Connectivity.
+(function (global) {
+  'use strict';
 
-const M = require('./net-model');
-const { ip } = M;
+  function createCCNACurriculum(M) {
+    // CCNA 200-301 Practice Track — missions across all 6 domains
+    const { ip } = M;
 
 const H = (id, a, p, gw) => ({ id, kind: 'host', ifaces: { eth0: a ? { ip: ip(a), mask: p, up: true } : { up: true } }, routes: gw ? [{ dest: 0, mask: 0, via: ip(gw) }] : [] });
 const SRV = (id, a, p, gw, services) => ({ ...H(id, a, p, gw), services });
@@ -2316,4 +2316,14 @@ const ccnaChapters = [
 
 ];
 
-module.exports = { ccnaChapters };
+    return { ccnaChapters };
+  }
+
+  global.createCCNACurriculum = createCCNACurriculum;
+
+  if (typeof module !== 'undefined' && module.exports) {
+    const M = require('./net-model');
+    const built = createCCNACurriculum(M);
+    module.exports = { createCCNACurriculum, ...built };
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
