@@ -1216,9 +1216,12 @@
     function missionCardHtml(item) {
       const mission = item.mission, index = item.index, done = !!PROG.done[mission.id];
       const domainLabel = domainKeyFor(trackId, mission, selectedVersion);
-      const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (mission.enarsiDomain ? ` · ENARSI` : '');
+      const supplementary = trackId === 'ccnp-ent' && !domainLabel;
+      const displayDomain = domainLabel || 'Supplementary practice';
+      const enarsiAligned = trackId === 'ccnp-ent' && !!(mission.examAlignment && mission.examAlignment.enarsi && mission.examAlignment.enarsi.domain);
+      const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (enarsiAligned ? ` · ENARSI aligned` : (supplementary ? ' · Not scored' : ''));
       return `<article class="ccna-mission-card">
-        <div class="ccna-mission-meta"><span>${esc((mission.ticket && mission.ticket.id) || 'LAB')} · ${esc(domainLabel + badgeExtra)}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div>
+        <div class="ccna-mission-meta"><span>${esc((mission.ticket && mission.ticket.id) || 'LAB')} · ${esc(displayDomain + badgeExtra)}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div>
         <h3>${esc(mission.title)}</h3>
         <p>${esc(mission.objective || mission.story || '')}</p>
         <button class="btn sm ${done ? '' : 'primary'}" data-ccna-mission="${index}">${done ? 'Review lab' : 'Start lab'} →</button>
