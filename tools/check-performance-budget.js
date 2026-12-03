@@ -82,9 +82,10 @@ const targets = [
     // Extra 1 KiB margin for CI zlib variation.
     // CCNA Root Guard / OSPF passive / IPv6 batch (+1.2 KiB gzip).
     // DHCP Snooping + DAI (+0.3 KiB).
+    // OSPFv3 adjacency mission (+0.2 KiB gzip).
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
-    gzipBudget: 358 * 1024,
-    brotliBudget: 283 * 1024
+    gzipBudget: 359 * 1024,
+    brotliBudget: 284 * 1024
   }
 ];
 
