@@ -3732,7 +3732,7 @@ function portSecurityEnabled(net, devId, port, max) {
   if (!p) return { ok: false, reason: `no interface ${devId}/${port}` };
   const ps = p.portSecurity;
   if (!ps || !ps.enabled) return { ok: false, reason: `${devId}/${port} does not have port-security enabled` };
-  if (max != null && ps.max !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.max}, expected ${max}` };
+  if (max != null && ps.maximum !== max) return { ok: false, reason: `${devId}/${port} port-security max is ${ps.maximum}, expected ${max}` };
   return { ok: true, reason: `${devId}/${port} has port-security${max != null ? ' max ' + max : ''}` };
 }
 function dhcpSnoopingOn(net, devId, vlan) {
@@ -13279,6 +13279,54 @@ const ccnaChapters = [
       ['sw1', 'ip arp inspection trust'],
       ['sw1', 'end'],
       ['h1', 'dhclient eth0']
+    ]
+  }
+  ,{
+    id: 'ccna-port-security',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Limit MACs on an access port with port-security',
+    story: 'An access port should allow only one MAC address. Enable port-security with a maximum of 1 and the shutdown violation mode so a second device err-disables the port.',
+    objective: 'Enable port-security on the host port with maximum 1 and verify the host can still reach the gateway.',
+    ticket: { id: 'CCNA-056', from: 'Campus security', priority: 'P2', symptom: 'Access ports allow unlimited MAC addresses.' },
+    diagnose: { q: 'What does switchport port-security maximum 1 do?', options: ['Allows only one MAC address on the port', 'Limits the port to 1 Mbps', 'Allows only one VLAN'], answer: 0, because: 'Port-security maximum sets the number of secure MAC addresses permitted. The default violation mode is shutdown (err-disable).' },
+    console: 'sw1',
+    hints: [
+      'switchport mode access',
+      'switchport port-security',
+      'switchport port-security maximum 1',
+      'switchport port-security violation shutdown'
+    ],
+    build: () => ({
+      devices: {
+        sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }]),
+        h1: H('h1', '10.10.10.10', 24, '10.10.10.1'),
+        gw: R('gw', 'router', { eth0: iface('10.10.10.1', 24) })
+      },
+      links: [
+        L('h1', 'eth0', 'sw1', 'p1'),
+        L('gw', 'eth0', 'sw1', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'port_security', dev: 'sw1', port: 'p1', max: 1 },
+      { type: 'reachable', a: 'h1', b: 'gw' }
+    ],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'vlan 10'], ['sw1', 'exit'],
+      ['sw1', 'interface p1'],
+      ['sw1', 'switchport mode access'],
+      ['sw1', 'switchport access vlan 10'],
+      ['sw1', 'switchport port-security'],
+      ['sw1', 'switchport port-security maximum 1'],
+      ['sw1', 'switchport port-security violation shutdown'],
+      ['sw1', 'exit'],
+      ['sw1', 'interface p2'],
+      ['sw1', 'switchport mode access'],
+      ['sw1', 'switchport access vlan 10'],
+      ['sw1', 'end']
     ]
   }
 ];
