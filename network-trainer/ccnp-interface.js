@@ -109,6 +109,7 @@
       drills: [
         {
           id: 'ccnp-ent-drill-hsrp-track',
+          examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["hsrp-track"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '1.0 Architecture',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'Architecture',
@@ -123,6 +124,7 @@
         },
         {
           id: 'ccnp-ent-drill-sdwan-planes',
+          examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["sdwan-planes"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '1.0 Architecture',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'SD-WAN',
@@ -137,6 +139,7 @@
         },
         {
           id: 'ccnp-ent-drill-vrf-vxlan',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["vrf-vxlan"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '2.0 Virtualization',
           secondary: '2.0 VPN Technologies',
           kind: 'Virtualization',
@@ -151,6 +154,7 @@
         },
         {
           id: 'ccnp-ent-drill-lisp-roles',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["lisp-roles"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '2.0 Virtualization',
           secondary: '2.0 VPN Technologies',
           kind: 'Virtualization',
@@ -165,6 +169,7 @@
         },
         {
           id: 'ccnp-ent-drill-bgp-attributes',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bgp-attributes"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-attributes"]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'BGP Best Path',
@@ -180,6 +185,7 @@
         },
         {
           id: 'ccnp-ent-drill-ospf-dr',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-dr"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-dr"]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'OSPF',
@@ -194,6 +200,7 @@
         },
         {
           id: 'ccnp-ent-drill-mst-stp',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["mst-stp"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '3.0 Infrastructure',
           secondary: '4.0 Infrastructure Services',
           kind: 'Switching',
@@ -208,6 +215,7 @@
         },
         {
           id: 'ccnp-ent-drill-netflow-syslog',
+          examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["netflow-syslog"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["netflow-syslog"]}},
           primary: '4.0 Network Assurance',
           secondary: '4.0 Infrastructure Services',
           kind: 'Assurance',
@@ -222,6 +230,7 @@
         },
         {
           id: 'ccnp-ent-drill-ai-assurance',
+          examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["ai-assurance"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '4.0 Network Assurance',
           secondary: '4.0 Infrastructure Services',
           kind: 'Telemetry',
@@ -236,6 +245,7 @@
         },
         {
           id: 'ccnp-ent-drill-copp-aaa',
+          examAlignment: {"encor":{"domain":"5.0 Security","objectives":["copp-aaa"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["copp-aaa"]}},
           primary: '5.0 Security',
           secondary: '3.0 Infrastructure Security',
           kind: 'Infrastructure Security',
@@ -250,6 +260,7 @@
         },
         {
           id: 'ccnp-ent-drill-urpf',
+          examAlignment: {"encor":{"domain":"5.0 Security","objectives":["urpf"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["urpf"]}},
           primary: '5.0 Security',
           secondary: '3.0 Infrastructure Security',
           kind: 'Infrastructure Security',
@@ -264,6 +275,7 @@
         },
         {
           id: 'ccnp-ent-drill-restconf-yang',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["restconf-yang"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '6.0 Automation and Artificial Intelligence',
           secondary: '4.0 Infrastructure Services',
           kind: 'Automation & AI',
@@ -278,6 +290,7 @@
         },
         {
           id: 'ccnp-ent-drill-qos-llq-shaper',
+          examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["qos-llq-shaper"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '1.0 Architecture',
           secondary: '4.0 Infrastructure Services',
           kind: 'QoS · LLQ & HQoS',
@@ -292,6 +305,7 @@
         },
         {
           id: 'ccnp-ent-drill-vrf-forwarding',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["vrf-forwarding"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["vrf-forwarding"]}},
           primary: '2.0 Virtualization',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'VRF-Lite',
@@ -306,6 +320,7 @@
         },
         {
           id: 'ccnp-ent-drill-dmvpn-phase3',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["dmvpn-phase3"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-phase3"]}},
           primary: '2.0 Virtualization',
           secondary: '2.0 VPN Technologies',
           kind: 'DMVPN · NHRP',
@@ -320,6 +335,7 @@
         },
         {
           id: 'ccnp-ent-drill-eigrp-dual-variance',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-dual-variance"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-dual-variance"]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'EIGRP · DUAL',
@@ -334,6 +350,7 @@
         },
         {
           id: 'ccnp-ent-drill-mpls-ldp-l3vpn',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["mpls-ldp-l3vpn"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-ldp-l3vpn"]}},
           primary: '3.0 Infrastructure',
           secondary: '2.0 VPN Technologies',
           kind: 'MPLS L3VPN',
@@ -348,6 +365,7 @@
         },
         {
           id: 'ccnp-ent-drill-pece-as-override',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["pece-as-override"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["pece-as-override"]}},
           primary: '3.0 Infrastructure',
           secondary: '2.0 VPN Technologies',
           kind: 'MPLS PE-CE BGP',
@@ -362,6 +380,7 @@
         },
         {
           id: 'ccnp-ent-drill-pim-rpf-autorp',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["pim-rpf-autorp"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'IP Multicast',
@@ -376,6 +395,7 @@
         },
         {
           id: 'ccnp-ent-drill-fnf-record',
+          examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["fnf-record"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["fnf-record"]}},
           primary: '4.0 Network Assurance',
           secondary: '4.0 Infrastructure Services',
           kind: 'Flexible NetFlow',
@@ -390,6 +410,7 @@
         },
         {
           id: 'ccnp-ent-drill-span-erspan',
+          examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["span-erspan"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '4.0 Network Assurance',
           secondary: '4.0 Infrastructure Services',
           kind: 'SPAN / ERSPAN',
@@ -404,6 +425,7 @@
         },
         {
           id: 'ccnp-ent-drill-bfd-timers',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bfd-timers"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bfd-timers"]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'BFD Failover',
@@ -418,6 +440,7 @@
         },
         {
           id: 'ccnp-ent-drill-named-eigrp',
+          examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["named-eigrp"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["named-eigrp"]}},
           primary: '3.0 Infrastructure',
           secondary: '1.0 Layer 3 Technologies',
           kind: 'Named EIGRP',
@@ -432,6 +455,7 @@
         },
         {
           id: 'ccnp-ent-drill-eem-applet',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["eem-applet"]},"enarsi":{"domain":null,"objectives":[]}},
           primary: '6.0 Automation and Artificial Intelligence',
           secondary: '4.0 Infrastructure Services',
           kind: 'EEM Applets',
@@ -446,6 +470,7 @@
         },
         {
           id: 'ccnp-ent-drill-ipsec-ikev2-gre',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["ipsec-ikev2-gre"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["ipsec-ikev2-gre"]}},
           primary: '2.0 Virtualization',
           secondary: '2.0 VPN Technologies',
           kind: 'IPsec / DMVPN',
@@ -1072,8 +1097,15 @@
 
   function domainKeyFor(trackId, mission, versionId) {
     if (trackId === 'ccnp-ent') {
-      if (versionId === 'enarsi-v1.0') return mission.enarsiDomain || '1.0 Layer 3 Technologies';
-      return mission.domain || '1.0 Architecture';
+      const alignment = mission && mission.examAlignment;
+      if (alignment) {
+        const exam = versionId === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        return alignment.supplementary || !exam || !exam.domain || !Array.isArray(exam.objectives) || !exam.objectives.length
+          ? null
+          : exam.domain;
+      }
+      // Legacy missions are intentionally excluded until explicitly audited.
+      return null;
     }
     if (trackId === 'ccna-sec') {
       if (versionId === 'iins-practical') return mission.opsDomain || '1.0 Perimeter & Firewall Defense';
@@ -1085,7 +1117,12 @@
 
   function drillDomainFor(trackId, drill, versionId) {
     if (trackId === 'ccnp-ent') {
-      return versionId === 'enarsi-v1.0' ? drill.secondary : drill.primary;
+      const alignment = drill && drill.examAlignment;
+      if (alignment) {
+        const exam = versionId === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        return !exam || !exam.domain || !Array.isArray(exam.objectives) || !exam.objectives.length ? null : exam.domain;
+      }
+      return null;
     }
     if (trackId === 'ccna-sec') {
       return versionId === 'iins-practical' ? drill.secondary : drill.primary;
@@ -1179,9 +1216,12 @@
     function missionCardHtml(item) {
       const mission = item.mission, index = item.index, done = !!PROG.done[mission.id];
       const domainLabel = domainKeyFor(trackId, mission, selectedVersion);
-      const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (mission.enarsiDomain ? ` · ENARSI` : '');
+      const supplementary = trackId === 'ccnp-ent' && !domainLabel;
+      const displayDomain = domainLabel || 'Supplementary practice';
+      const enarsiAligned = trackId === 'ccnp-ent' && !!(mission.examAlignment && mission.examAlignment.enarsi && mission.examAlignment.enarsi.domain);
+      const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (enarsiAligned ? ` · ENARSI aligned` : (supplementary ? ' · Not scored' : ''));
       return `<article class="ccna-mission-card">
-        <div class="ccna-mission-meta"><span>${esc((mission.ticket && mission.ticket.id) || 'LAB')} · ${esc(domainLabel + badgeExtra)}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div>
+        <div class="ccna-mission-meta"><span>${esc((mission.ticket && mission.ticket.id) || 'LAB')} · ${esc(displayDomain + badgeExtra)}</span><span class="ccna-state ${done ? 'is-done' : ''}">${done ? 'Completed' : 'Not completed'}</span></div>
         <h3>${esc(mission.title)}</h3>
         <p>${esc(mission.objective || mission.story || '')}</p>
         <button class="btn sm ${done ? '' : 'primary'}" data-ccna-mission="${index}">${done ? 'Review lab' : 'Start lab'} →</button>
@@ -1200,8 +1240,9 @@
       const recorded = drills[drill.id];
       const answered = !!recorded;
       const domLabel = drillDomainFor(trackId, drill, selectedVersion);
+      const displayDomain = domLabel || (trackId === 'ccnp-ent' ? 'Supplementary practice · not scored' : '');
       return `<article class="ccna-drill-card" data-drill-id="${esc(drill.id)}">
-        <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(domLabel)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
+        <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(displayDomain)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
         <h3>${esc(drill.q)}</h3>
         ${drill.code ? `<pre class="ccna-drill-code">${esc(drill.code)}</pre>` : ''}
         <div class="ccna-drill-opts">
@@ -1389,7 +1430,7 @@
       const validDomainIds = new Set(summary.groups.map(g => g.id));
       if (selectedDomainFilter !== 'all' && !validDomainIds.has(selectedDomainFilter)) selectedDomainFilter = 'all';
 
-      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion) }));
+      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion), supplementary: trackId === 'ccnp-ent' && (!mission.examAlignment || mission.examAlignment.supplementary || !domainKeyFor(trackId, mission, selectedVersion)) }));
       const query = labSearchQuery.trim().toLowerCase();
       const filtered = items.filter(x => {
         if (selectedDomainFilter !== 'all' && x.domain !== selectedDomainFilter) return false;

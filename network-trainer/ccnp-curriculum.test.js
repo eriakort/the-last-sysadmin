@@ -77,28 +77,64 @@ for (const [trackId, list, versions] of trackDatasets) {
 
     const validIds = new Set(vSpec.domains.map(d => d.id));
     for (const m of list) {
-      if (trackId === 'ccnp-ent') {
-        assert(typeof m.domain === 'string' && m.domain.length > 0, `${m.ticket.id} (${m.id}) missing explicit ENCOR domain`);
-        assert(typeof m.enarsiDomain === 'string' && m.enarsiDomain.length > 0, `${m.ticket.id} (${m.id}) missing explicit enarsiDomain`);
-      }
       const dom = domainKeyFor(trackId, m, ver);
-      assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
+      if (trackId === 'ccnp-ent') {
+        const alignment = m.examAlignment;
+        assert(alignment && typeof alignment.supplementary === 'boolean', `${m.id} missing explicit examAlignment metadata`);
+        const exam = ver === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        assert(exam && Array.isArray(exam.objectives), `${m.id} missing ${ver} objective list`);
+        if (alignment.supplementary || !exam.domain) {
+          assert(dom === null && exam.objectives.length === 0, `${m.id} out-of-scope mission must not map or score for ${ver}`);
+        } else {
+          assert(validIds.has(exam.domain) && dom === exam.domain, `${m.id} mapped to invalid ${ver} domain: ${dom}`);
+          assert(exam.objectives.length > 0, `${m.id} mapped to ${ver} without objective identifiers`);
+        }
+      } else {
+        assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
+      }
     }
 
     const emptySummary = computeCCNPReadiness(trackId, list, {}, {}, ver);
-    assert(emptySummary.groups.every(g => g.labsTotal > 0 && g.drillsTotal > 0), `${trackId}/${ver} every domain requires >= 1 lab and >= 1 drill`);
+    assert(emptySummary.groups.every(g => g.labsTotal + g.drillsTotal > 0), `${trackId}/${ver} every weighted domain requires aligned assessment content`);
     assert(emptySummary.weightedPct === 0, `${trackId}/${ver} empty progress should yield 0%`);
+
+    if (trackId === 'ccnp-ent') {
+      const supplementaryDone = Object.fromEntries(list.filter(m => m.examAlignment.supplementary || !(ver === 'enarsi-v1.0' ? m.examAlignment.enarsi.domain : m.examAlignment.encor.domain)).map(m => [m.id, true]));
+      assert(computeCCNPReadiness(trackId, list, supplementaryDone, {}, ver).weightedPct === 0, `${ver} supplementary-only completions must not inflate readiness`);
+      const unalignedDrills = Object.fromEntries(spec.drills.filter(d => drillDomainFor(trackId, d, ver) === null).map(d => [d.id, { correct: true, selected: d.answer }]));
+      assert(computeCCNPReadiness(trackId, list, {}, unalignedDrills, ver).weightedPct === 0, `${ver} unaligned-only drill completions must not inflate readiness`);
+    }
 
     const fullDone = Object.fromEntries(list.map(m => [m.id, true]));
     const fullDrills = Object.fromEntries(spec.drills.map(d => [d.id, { correct: true, selected: d.answer }]));
     assert(computeCCNPReadiness(trackId, list, fullDone, fullDrills, ver).weightedPct === 100, `${trackId}/${ver} full completion must equal 100%`);
   }
 
+  if (trackId === 'ccnp-ent') {
+    const byId = Object.fromEntries(list.map(m => [m.id, m]));
+    for (const id of ['ccnp-ent-hsrp-dual-gateway', 'ccnp-ent-stp-root-loop-guard', 'ccnp-ent-lacp-portchannel', 'ccnp-ent-qos-llq-wan', 'ccnp-ent-mst-region', 'ccnp-ent-span-capture', 'ccnp-ent-l3-switch-intervlan', 'ccnp-ent-bpdu-guard-errdisable', 'ccnp-ent-storm-control-access']) {
+      assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === null, `${id} is not an ENARSI exam objective and must not affect readiness`);
+    }
+    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services']]) {
+      assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === expected, `${id} must map to ENARSI ${expected}`);
+    }
+  }
+
   for (const d of spec.drills) {
     assert(d.id && Array.isArray(d.options) && d.options.length >= 2, `Drill ${d.id} requires options`);
     assert(Number.isInteger(d.answer) && d.answer >= 0 && d.answer < d.options.length, `Drill ${d.id} answer out of range`);
     for (const ver of versions) {
-      assert(spec.versions[ver].domains.some(x => x.id === drillDomainFor(trackId, d, ver)), `Invalid ${ver} domain on drill ${d.id}`);
+      const domain = drillDomainFor(trackId, d, ver);
+      if (trackId === 'ccnp-ent') {
+        const alignment = d.examAlignment;
+        assert(alignment, `Drill ${d.id} missing explicit examAlignment metadata`);
+        const exam = ver === 'enarsi-v1.0' ? alignment.enarsi : alignment.encor;
+        assert(exam && Array.isArray(exam.objectives), `Drill ${d.id} missing ${ver} objective list`);
+        if (!exam.domain) assert(domain === null && exam.objectives.length === 0, `Unaligned drill ${d.id} must not count for ${ver}`);
+        else assert(spec.versions[ver].domains.some(x => x.id === domain) && exam.objectives.length > 0, `Invalid ${ver} alignment on drill ${d.id}`);
+      } else {
+        assert(spec.versions[ver].domains.some(x => x.id === domain), `Invalid ${ver} domain on drill ${d.id}`);
+      }
     }
   }
 }
