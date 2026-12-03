@@ -13386,6 +13386,66 @@ const ccnaChapters = [
       ['r2', 'interface eth1'], ['r2', 'ipv6 ospf 1 area 0'], ['r2', 'end'],
       ['r1', 'show ipv6 ospf neighbor']
     ]
+  },
+  {
+    id: 'ccna-ospf-area-range',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Summarize an OSPF area at the ABR',
+    story: 'Area 1 is advertising two LAN prefixes into the backbone. Collapse them into one summary at the ABR so area 0 sees 10.1.0.0/16 and the component routes disappear, while the hosts stay reachable.',
+    objective: 'On the ABR, summarize area 1 as 10.1.0.0/16. Area 0 should learn only the summary, and hq must still reach both LANs.',
+    ticket: { id: 'CCNA-058', from: 'Routing lab', priority: 'P2', symptom: 'The backbone is learning every area 1 subnet instead of one summary.' },
+    diagnose: { q: 'Which router, and which command, replaces several area prefixes with one inter-area route?', options: ['The ABR, with area range', 'Any internal router, with a static route', 'The ASBR, with summary-address only'], answer: 0, because: 'An ABR summarizes routes leaving an area with area <id> range. The summary is advertised into other areas and the more-specifics are suppressed.' },
+    console: 'r2',
+    hints: [
+      'r2 is the ABR: area 1 on eth0, area 0 on eth1.',
+      'router ospf 1',
+      'area 1 range 10.1.0.0 255.255.0.0',
+      'On r3, show ip route ospf should show 10.1.0.0/16 and not 10.1.1.0/24 or 10.1.2.0/24.'
+    ],
+    build: () => {
+      const ospf = (area) => ({ ospf: String(area) });
+      const rif = (addr, area) => Object.assign(iface(addr, 24), ospf(area));
+      const proc = { processId: 1, networks: [], passiveInterfaces: [] };
+      return {
+        devices: {
+          h1: H('h1', '10.1.1.10', 24, '10.1.1.1'),
+          h2: H('h2', '10.1.2.10', 24, '10.1.2.1'),
+          hq: H('hq', '10.0.0.10', 24, '10.0.0.1'),
+          r1: Object.assign(R('r1', 'router', {
+            eth0: rif('10.0.12.1', 1), eth1: rif('10.1.1.1', 1), eth2: rif('10.1.2.1', 1)
+          }), { ospf: { ...proc } }),
+          r2: Object.assign(R('r2', 'router', {
+            eth0: rif('10.0.12.2', 1), eth1: rif('10.0.23.2', 0)
+          }), { ospf: { ...proc } }),
+          r3: Object.assign(R('r3', 'router', {
+            eth0: rif('10.0.23.3', 0), eth1: rif('10.0.0.1', 0)
+          }), { ospf: { ...proc } })
+        },
+        links: [
+          L('h1', 'eth0', 'r1', 'eth1'),
+          L('h2', 'eth0', 'r1', 'eth2'),
+          L('r1', 'eth0', 'r2', 'eth0'),
+          L('r2', 'eth1', 'r3', 'eth0'),
+          L('hq', 'eth0', 'r3', 'eth1')
+        ]
+      };
+    },
+    success: [
+      { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/16', proto: 'ospf', code: 'O IA' },
+      { type: 'route_selected', dev: 'r3', cidr: '10.1.1.0/24', proto: 'ospf', absent: true },
+      { type: 'route_selected', dev: 'r3', cidr: '10.1.2.0/24', proto: 'ospf', absent: true },
+      { type: 'reachable', a: 'hq', b: 'h1' },
+      { type: 'reachable', a: 'hq', b: 'h2' }
+    ],
+    solution: [
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'router ospf 1'],
+      ['r2', 'area 1 range 10.1.0.0 255.255.0.0'],
+      ['r2', 'end'],
+      ['r3', 'show ip route ospf']
+    ]
   }
 ];
 module.exports = { ccnaChapters };
