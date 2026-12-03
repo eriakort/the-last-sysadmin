@@ -18,6 +18,7 @@ function evalCheck(net, s) {
     case 'service_up':     return C.serviceUp(net, s.dev, s.port);
     case 'resolves':       return C.resolves(net, s.dev, s.name, s.ip);
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
+    case 'ospf6_neighbor': return C.ospf6Neighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
     case 'ldp_neighbor':   return C.ldpNeighbor(net, s.dev, s.peer);
     case 'flow_quality':   return C.flowQuality(net, s.flow, { maxLossPct: s.maxLossPct, minKbps: s.minKbps, lowDelay: s.lowDelay });

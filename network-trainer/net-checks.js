@@ -68,6 +68,11 @@ function ospfNeighbor(net, devId, peerId) {
   const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
+function ospf6Neighbor(net, devId, peerId) {
+  const ns = (M.V6R && M.V6R.o3Neighbors(net, devId)) || [];
+  const hit = ns.some(n => !peerId || n.id === peerId);
+  return { ok: hit, reason: hit ? `${devId} has OSPFv3 neighbor ${peerId || ns.map(n => n.id).join(',')}` : `${devId} has no OSPFv3 neighbor${peerId ? ' ' + peerId : ''}` };
+}
 function mcastDelivered(net, source, group, receiver) {
   const d = M.MCAST.deliver(net, source, M.ip(group)).find(x => x.receiver === receiver && !x.skip);
   return { ok: !!(d && d.ok), reason: d ? (d.ok ? receiver + ' receives ' + group + ' from ' + source + ' (' + d.mode + ')' : receiver + ' does not receive ' + group + ': ' + d.reason) : receiver + ' has not joined ' + group + ' on a multicast router' };
@@ -361,4 +366,4 @@ function dhcpBinding(net, switchId, hostId) {
   return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
 }
 
-module.exports = { dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

@@ -3493,6 +3493,11 @@ function ospfNeighbor(net, devId, peerId) {
   const hit = ns.some(n => (!peerId || n.id === peerId) && n.state !== 'EXSTART');
   return { ok: hit, reason: hit ? `${devId} has OSPF neighbor ${peerId || ns.map(n=>n.id).join(',')}` : `${devId} has no OSPF neighbor${peerId ? ' ' + peerId : ''}` };
 }
+function ospf6Neighbor(net, devId, peerId) {
+  const ns = (M.V6R && M.V6R.o3Neighbors(net, devId)) || [];
+  const hit = ns.some(n => !peerId || n.id === peerId);
+  return { ok: hit, reason: hit ? `${devId} has OSPFv3 neighbor ${peerId || ns.map(n => n.id).join(',')}` : `${devId} has no OSPFv3 neighbor${peerId ? ' ' + peerId : ''}` };
+}
 function mcastDelivered(net, source, group, receiver) {
   const d = M.MCAST.deliver(net, source, M.ip(group)).find(x => x.receiver === receiver && !x.skip);
   return { ok: !!(d && d.ok), reason: d ? (d.ok ? receiver + ' receives ' + group + ' from ' + source + ' (' + d.mode + ')' : receiver + ' does not receive ' + group + ': ' + d.reason) : receiver + ' has not joined ' + group + ' on a multicast router' };
@@ -3749,7 +3754,7 @@ function dhcpBinding(net, switchId, hostId) {
   const b = sw && sw.dhcpBindings && sw.dhcpBindings[hostId];
   return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
 }
-module.exports = { dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -9465,6 +9470,7 @@ function evalCheck(net, s) {
     case 'service_up':     return C.serviceUp(net, s.dev, s.port);
     case 'resolves':       return C.resolves(net, s.dev, s.name, s.ip);
     case 'ospf_neighbor':  return C.ospfNeighbor(net, s.dev, s.peer);
+    case 'ospf6_neighbor': return C.ospf6Neighbor(net, s.dev, s.peer);
     case 'ospf_route':     return C.ospfRoute(net, s.dev, s.cidr);
     case 'ldp_neighbor':   return C.ldpNeighbor(net, s.dev, s.peer);
     case 'flow_quality':   return C.flowQuality(net, s.flow, { maxLossPct: s.maxLossPct, minKbps: s.minKbps, lowDelay: s.lowDelay });
@@ -13327,6 +13333,58 @@ const ccnaChapters = [
       ['sw1', 'switchport mode access'],
       ['sw1', 'switchport access vlan 10'],
       ['sw1', 'end']
+    ]
+  },
+  {
+    id: 'ccna-ospfv3-adjacency',
+    chapter: C3,
+    track: T,
+    domain: D3,
+    title: 'Form an OSPFv3 adjacency',
+    story: 'Two IPv6 routers already have addresses, but each LAN is only known locally. Enable OSPFv3 so the sites learn each other and the hosts can reach across the link.',
+    objective: 'Enable IPv6 routing and OSPFv3 on both routers, set router IDs, and verify the adjacency and end-to-end IPv6 reachability.',
+    ticket: { id: 'CCNA-057', from: 'IPv6 routing lab', priority: 'P2', symptom: 'Sites have IPv6 addresses but no dynamic route between them.' },
+    diagnose: { q: 'An IPv6-only router will not form an OSPFv3 adjacency until which value is set?', options: ['A 32-bit OSPFv3 router ID', 'An IPv4 default route', 'A link-local address only'], answer: 0, because: 'OSPFv3 still uses a 32-bit router ID. Without one, and without an IPv4 address to borrow, the process does not form neighbors.' },
+    console: 'r1',
+    hints: [
+      'ipv6 unicast-routing',
+      'ipv6 router ospf 1 then router-id 1.1.1.1',
+      'On each IPv6 interface: ipv6 ospf 1 area 0',
+      'show ipv6 ospf neighbor'
+    ],
+    build: () => {
+      const i6 = (a) => ({ ip6: a, mask6: 64, up: true });
+      return {
+        devices: {
+          h1: { id: 'h1', kind: 'host', ifaces: { eth0: i6('2001:db8:1::10') }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:1::1' }] },
+          h2: { id: 'h2', kind: 'host', ifaces: { eth0: i6('2001:db8:2::10') }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:2::1' }] },
+          r1: { id: 'r1', kind: 'router', ifaces: { eth0: i6('2001:db8:12::1'), eth1: i6('2001:db8:1::1') }, routes6: [] },
+          r2: { id: 'r2', kind: 'router', ifaces: { eth0: i6('2001:db8:12::2'), eth1: i6('2001:db8:2::1') }, routes6: [] },
+          sw1: SW2('sw1'), sw2: SW2('sw2')
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'),
+          L('r1', 'eth0', 'r2', 'eth0'),
+          L('h2', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+        ]
+      };
+    },
+    success: [
+      { type: 'ospf6_neighbor', dev: 'r1', peer: 'r2' },
+      { type: 'reachable6', a: 'h1', b: 'h2' }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'ipv6 unicast-routing'],
+      ['r1', 'ipv6 router ospf 1'], ['r1', 'router-id 1.1.1.1'], ['r1', 'exit'],
+      ['r1', 'interface eth0'], ['r1', 'ipv6 ospf 1 area 0'], ['r1', 'exit'],
+      ['r1', 'interface eth1'], ['r1', 'ipv6 ospf 1 area 0'], ['r1', 'end'],
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'ipv6 unicast-routing'],
+      ['r2', 'ipv6 router ospf 1'], ['r2', 'router-id 2.2.2.2'], ['r2', 'exit'],
+      ['r2', 'interface eth0'], ['r2', 'ipv6 ospf 1 area 0'], ['r2', 'exit'],
+      ['r2', 'interface eth1'], ['r2', 'ipv6 ospf 1 area 0'], ['r2', 'end'],
+      ['r1', 'show ipv6 ospf neighbor']
     ]
   }
 ];
