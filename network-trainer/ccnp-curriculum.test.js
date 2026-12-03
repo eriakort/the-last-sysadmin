@@ -77,6 +77,10 @@ for (const [trackId, list, versions] of trackDatasets) {
 
     const validIds = new Set(vSpec.domains.map(d => d.id));
     for (const m of list) {
+      if (trackId === 'ccnp-ent') {
+        assert(typeof m.domain === 'string' && m.domain.length > 0, `${m.ticket.id} (${m.id}) missing explicit ENCOR domain`);
+        assert(typeof m.enarsiDomain === 'string' && m.enarsiDomain.length > 0, `${m.ticket.id} (${m.id}) missing explicit enarsiDomain`);
+      }
       const dom = domainKeyFor(trackId, m, ver);
       assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
     }

@@ -275,6 +275,118 @@
           ],
           answer: 0,
           because: 'YANG provides the structured schema; NETCONF offers transaction locks/rollbacks over SSH/XML, and RESTCONF exposes HTTP REST operations with JSON/XML.'
+        },
+        {
+          id: 'ccnp-ent-drill-qos-llq-shaper',
+          primary: '1.0 Architecture',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'QoS · LLQ & HQoS',
+          q: 'An enterprise branch connects via a 1 Gbps Ethernet handoff with a 2 Mbps ISP CIR. Why must a parent `shape average` policy wrap a child LLQ `priority` queue?',
+          options: [
+            'Shaping creates backpressure at 2 Mbps on the edge router so LLQ prioritizes EF voice before the ISP policer drops packets indiscriminately',
+            'LLQ priority commands are ignored on Ethernet ports unless BGP is configured',
+            'A parent shaper clears all DSCP markings so the ISP treats every packet equally'
+          ],
+          answer: 0,
+          because: 'Queuing only activates during congestion; shaping on your router forces the bottleneck locally so child LLQ/CBWFQ drops bulk flows instead of voice.'
+        },
+        {
+          id: 'ccnp-ent-drill-vrf-forwarding',
+          primary: '2.0 Virtualization',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'VRF-Lite',
+          q: 'When moving an active router interface into a VRF with `vrf forwarding TENANT-A`, why must you re-enter its IPv4 address afterward?',
+          options: [
+            'Assigning an interface to a VRF strips its existing IP address because the address belongs to a separate routing/forwarding table',
+            'VRF interfaces require IPv6 link-local addresses before IPv4 can operate',
+            'IOS automatically converts VRF interfaces into Layer 2 switchports'
+          ],
+          answer: 0,
+          because: 'IOS removes existing IPv4 addresses when an interface joins a VRF to prevent accidental route-table leakage before you reassign the IP inside that VRF.'
+        },
+        {
+          id: 'ccnp-ent-drill-dmvpn-phase3',
+          primary: '2.0 Virtualization',
+          secondary: '2.0 VPN Technologies',
+          kind: 'DMVPN · NHRP',
+          q: 'How does DMVPN Phase 3 eliminate hub traffic hair-pinning between branch spokes without statically meshing every spoke?',
+          options: [
+            'The hub sends `ip nhrp redirect` toward spokes, and spokes use `ip nhrp shortcut` to resolve and build dynamic direct spoke-to-spoke tunnels',
+            'Phase 3 removes mGRE interfaces and requires dedicated point-to-point leased lines',
+            'Phase 3 forces every spoke packet through the hub even after NHRP registration completes'
+          ],
+          answer: 0,
+          because: 'DMVPN Phase 3 uses NHRP Redirect on the hub and NHRP Shortcut on spokes so summarized hub routes still allow direct dynamic spoke-to-spoke tunnels.'
+        },
+        {
+          id: 'ccnp-ent-drill-eigrp-dual-variance',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'EIGRP · DUAL',
+          q: 'Before EIGRP `variance <n>` can load-share traffic over a backup path, what DUAL Feasibility Condition must that backup path satisfy?',
+          options: [
+            'Its Reported Distance (RD) from the neighbor must be strictly less than the current Successor Feasible Distance (FD)',
+            'Its Reported Distance must be exactly double the Successor metric',
+            'The backup interface must run OSPF Area 0 simultaneously'
+          ],
+          answer: 0,
+          because: 'Only loop-free Feasible Successors (RD < FD) appear in the topology table as eligible backups and can participate in `variance` unequal-cost load sharing.'
+        },
+        {
+          id: 'ccnp-ent-drill-mpls-ldp-l3vpn',
+          primary: '3.0 Infrastructure',
+          secondary: '2.0 VPN Technologies',
+          kind: 'MPLS L3VPN',
+          q: 'Across a BGP-free MPLS L3VPN core, what distinct roles do the Route Distinguisher (RD), Route Target (RT), and LDP transport labels play?',
+          options: [
+            'RD makes overlapping customer IPv4 prefixes unique in VPNv4; RT controls VRF import/export policy; LDP supplies the outer label across P routers',
+            'RD switches packets on P routers while LDP translates customer NAT addresses',
+            'Every P core router must join all customer VRFs and peer in MP-BGP VPNv4'
+          ],
+          answer: 0,
+          because: 'P routers only inspect the outer LDP label toward the egress PE loopback, while PEs use RD for uniqueness and RT extended communities for VRF membership.'
+        },
+        {
+          id: 'ccnp-ent-drill-pece-as-override',
+          primary: '3.0 Infrastructure',
+          secondary: '2.0 VPN Technologies',
+          kind: 'MPLS PE-CE BGP',
+          q: 'Two customer branch sites run eBGP using the same ASN (`65100`) to an MPLS provider (`AS 65000`), and each site rejects the other site’s prefixes. What provider-side PE feature fixes this?',
+          options: [
+            'Configure `neighbor <ce-ip> as-override` under `address-family ipv4 vrf` on the PE so the customer ASN in AS_PATH is replaced with the provider ASN',
+            'Enable `ebgp-multihop 255` on the P core router',
+            'Delete the VRF route-target export statements on both PEs'
+          ],
+          answer: 0,
+          because: 'eBGP rejects updates containing its own ASN in AS_PATH; `as-override` on the PE rewrites the peer customer ASN to the provider ASN (alternative: `allowas-in` on CE).'
+        },
+        {
+          id: 'ccnp-ent-drill-pim-rpf-autorp',
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'IP Multicast',
+          q: 'Why do routers running pure `ip pim sparse-mode` fail to discover an Auto-RP Rendezvous Point unless `ip pim autorp listener` is enabled?',
+          options: [
+            'Auto-RP floods `224.0.1.39` and `224.0.1.40` in dense mode; pure sparse interfaces drop dense-flooded groups when no RP is known yet',
+            'Auto-RP requires static routes pointing every multicast group to Null0',
+            'PIM sparse mode blocks all unicast RPF lookups automatically'
+          ],
+          answer: 0,
+          because: '`ip pim autorp listener` permits dense-mode flooding solely for `224.0.1.39/40` across sparse-mode interfaces, solving the Auto-RP chicken-and-egg bootstrap problem.'
+        },
+        {
+          id: 'ccnp-ent-drill-fnf-record',
+          primary: '4.0 Network Assurance',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Flexible NetFlow',
+          q: 'In a Cisco Flexible NetFlow `flow record`, what separates `match` statements from `collect` statements?',
+          options: [
+            '`match` defines key fields that uniquely identify each flow entry, while `collect` specifies non-key counters/attributes accumulated per flow',
+            '`match` sends UDP packets to the collector while `collect` drops local traffic',
+            '`collect` replaces `flow exporter` destination IP configuration'
+          ],
+          answer: 0,
+          because: 'Key (`match`) fields determine flow cache tuple identity; non-key (`collect`) fields record bytes, packets, timestamps, or flags for those flows.'
         }
       ]
     },
