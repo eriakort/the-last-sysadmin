@@ -96,7 +96,7 @@
         chapter: 'CCNP Enterprise · 1.0 Architecture',
         domain: '1.0 Architecture',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Engineer tracked HSRP first-hop redundancy',
         story: 'A two-tier branch distribution pair serves the 10.20.0.0/24 user segment. Clients point to 10.20.0.1, which currently fails during an upstream WAN outage because the standby router never takes ownership of the active gateway role.',
         objective: 'Configure HSRP group 10 with virtual IP 10.20.0.1 on r1 and r2, set preempt with priorities 110 and 100, track r1 eth1 with decrement 30, shut r1 eth1 to validate failover, and verify h1 reaches app.',
@@ -225,8 +225,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Deterministic STP root placement in campus distribution',
         story: 'After a switch replacement, the triangular distribution topology in VLAN 20 elected sw1 as root bridge instead of distribution switch sw3, creating suboptimal traffic forwarding across access uplinks.',
         objective: 'Elect sw3 as the STP root bridge for VLAN 20 (priority 4096), verify sw2/p1 assumes alternate/blocking state, generate traffic between h1 and srv so MACs populate sw1, and confirm reachability.',
@@ -289,7 +289,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Aggregate distribution uplinks with LACP EtherChannel',
         story: 'Parallel uplinks p3 and p4 between sw1 and sw2 currently run as separate links, causing STP to block one member and cutting aggregated throughput in half.',
         objective: 'Bundle p3 and p4 on both sw1 and sw2 into LACP Port-Channel 1 (`mode active`) and verify the aggregated bundle and host-to-server reachability.',
@@ -846,7 +846,7 @@
         chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
         domain: '6.0 Automation and Artificial Intelligence',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Deploy an idempotent Day-1 enterprise golden baseline',
         story: 'A standardized Ansible/RESTCONF rollout profile defines Day-1 intent across edge and core routers: OSPFv2 process 20 in area 0 with passive LAN interfaces, centralized NTP & Syslog (10.80.2.10), and internal DNS resolution for app.ent.local.',
         objective: 'Configure OSPFv2 process 20 on r1 and r2, set NTP/Syslog/DNS on r1 pointing to 10.80.2.10, save running configs, and verify full OSPF, NTP, Syslog, DNS, and end-to-end compliance.',
@@ -918,7 +918,7 @@
         chapter: 'CCNP Enterprise · 1.0 Architecture',
         domain: '1.0 Architecture',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Resolve VRRP gateway blackhole after upstream link loss',
         story: 'Incident postmortem pattern (DC First-Hop Blackhole): r1 serves virtual gateway 10.21.0.1 for VLAN 20 at priority 110, while r2 sits at priority 100. When r1 eth1 failed upstream, r1 kept advertising priority 110 and remained VRRP Master because interface tracking and backup preemption were omitted—blackholing all branch traffic despite a healthy r2 path.',
         objective: 'Configure VRRP group 20 tracking on r1 eth0 (`vrrp 20 track eth1 decrement 30`) and enable preempt on r2 eth0 (`vrrp 20 preempt`), failing r2 cleanly into Master and restoring h1 -> app reachability.',
@@ -1057,8 +1057,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Remediate STP root bridge hijack on campus access switch',
         story: 'Real-world Campus L2 Postmortem: during switch staging, access switch sw3 retained priority 4096 on VLAN 30. sw3 hijacked Root Bridge ownership from core1, forcing VLAN 30 core traffic to hairpin through an edge switch and blocking the direct core1<->core2 trunk.',
         objective: 'Elect core1 as VLAN 30 root bridge (`spanning-tree vlan 30 priority 0`), normalize sw3 priority (`32768`), verify `stp_root` on core1, `stp_blocked` on sw3/p2, and reachability between h1 and srv.',
@@ -1124,7 +1124,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Repair half-configured LACP EtherChannel & trunk allow-list',
         story: 'Cisco TAC EtherChannel Outage Pattern: after hardware replacement on dist2, port-channel 5 was built only on dist1 while dist2 member links remained unbundled with VLAN 40 stripped from the trunk allow-list—degrading redundancy and isolating VLAN 40 hosts.',
         objective: 'Bundle dist2 p2 and p3 into `channel-group 5 mode active`, allow VLANs `1,40` on dist2 trunk members p2 and p3, and verify Port-Channel 5 UP plus h1 -> srv reachability.',
@@ -1334,10 +1334,10 @@
         id: 'ccnp-ent-dhcp-exhaustion-relay',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
-        domain: '4.0 Network Assurance',
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Recover branch from DHCP pool starvation & stale relay IP',
         story: 'Branch DHCP Starvation Postmortem: clients in 10.82.1.0/24 dropped to APIPA after two compounding mistakes—r1 eth0 holds an obsolete `ip helper-address 10.82.2.99` and core DHCP server r2 mistakenly excluded the entire `10.82.1.1 10.82.1.254` block.',
         objective: 'Point r1 eth0 `ip helper-address` to `10.82.2.1`, remove the full-subnet exclusion on r2 (leaving `.1 - .9` reserved), renew `h1` with `dhclient eth0`, and verify lease, DNS lookup, and app reachability.',
@@ -1410,7 +1410,7 @@
         chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
         domain: '6.0 Automation and Artificial Intelligence',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Remediate failed CI/CD NetOps pipeline drift on core router',
         story: 'Real-world NetOps Pipeline Postmortem: an automated template push partially ran against r1 before timing out—leaving eth1 shutdown, OSPF transit missing, and assurance telemetry pointed at stale host 10.85.2.99. Roll forward the idempotent golden intent manually to restore operations.',
         objective: 'Bring up r1 eth1 (`no shutdown`), align OSPF area 0 transit (`10.85.12.0/30`), point NTP and Syslog (`trap informational`) on r1 to assurance server `10.85.2.10`, save config (`write memory`), and verify end-to-end reachability.',
@@ -1493,7 +1493,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Summarise a branch area and make it totally stubby',
         story: 'Change request: the core router r3 carries every branch /24 and the small branch router r1 carries every core prefix and external route. Summarise branch area 1 at the ABR and shrink the branch table to a single default route.',
         objective: 'On ABR r2, advertise area 1 into the backbone as 10.1.0.0/22 only (`area 1 range`), and make area 1 totally stubby (`area 1 stub no-summary` on r2, `area 1 stub` on r1). r3 must see only the /22; r1 must reach the core through an O*IA default.',
@@ -1741,7 +1741,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Convert a stub area to NSSA for a partner connection',
         story: 'Project: branch router r3 now connects a partner network and redistributes it into OSPF, but area 2 is a stub area. Stub areas cannot carry external routes, so headquarters never learns the partner network.',
         objective: 'Make area 2 a not-so-stubby area on r2 and r3 so the partner network 192.168.50.0/24 reaches r1 as an external route, and have ABR r2 originate an NSSA default route into area 2.',
@@ -1801,7 +1801,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Bring up iBGP between loopbacks and fix the next hop',
         story: 'Migration: the branch router r1 and the edge router r2 were moved to iBGP peering between loopbacks, so the session survives a link failure. The session never came up, and once it does, internet routes still will not install on r1.',
         objective: 'Bring up the iBGP session between loopbacks 1.1.1.1 (r1) and 2.2.2.2 (r2) and make r1 install the provider route 203.0.113.0/24, so h1 reaches srv.',
@@ -1926,7 +1926,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Replace an iBGP full mesh with a route reflector',
         story: 'Design change: the two site routers c1 and c2 only peer with the core router rr, to avoid a full iBGP mesh. Neither site learns the other site\'s prefix, because iBGP routers do not pass iBGP-learned routes to other iBGP peers.',
         objective: 'Make rr a route reflector for c1 and c2 so each site learns the other site\'s LAN, and confirm h1 reaches srv.',
@@ -2048,7 +2048,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Load-share over an unequal-cost EIGRP path',
         story: 'Capacity request: the 100 Mbit/s direct circuit r1–r3 sits idle while all traffic to the data-centre LAN goes the long way round through r2. EIGRP can share load over unequal paths, but only over feasible successors.',
         objective: 'Confirm on r1 that the direct path to 10.3.0.0/24 is a feasible successor, then set the smallest variance that installs it alongside the successor, so r1 forwards over both paths.',
@@ -2106,7 +2106,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Stop branch routers acting as transit with EIGRP stub',
         story: 'Incident review: while the hub–branch3 circuit was down for maintenance, headquarters traffic for branch 3 flowed through branch 2 over the slow inter-branch backup link and saturated it. Branch routers must never be transit paths for the hub.',
         objective: 'Configure both branch routers r2 and r3 as EIGRP stub routers advertising connected and summary routes, so the hub no longer reaches branch 3 through branch 2 while keeping its route to branch 2.',
@@ -2166,7 +2166,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Restore EIGRP authentication and summarise a branch',
         story: 'Change follow-up: after EIGRP MD5 authentication was rolled out, branch router r2 lost its neighbor. The same change was supposed to summarise the four branch LANs 10.20.0.0–10.20.3.0/24 toward the core.',
         objective: 'Fix the authentication so r1 and r2 become EIGRP neighbors again (the agreed key is key 1, key-string Br4nch-Key), then summarise the branch LANs as 10.20.0.0/22 on r2\'s uplink so r1 holds only the summary.',
@@ -2227,8 +2227,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Turn an access switch into the inter-VLAN router',
         story: 'Refresh project: the old router-on-a-stick is gone and distribution switch dsw1 must route between the user VLAN 10 and the server VLAN 20 itself. The SVIs were pre-staged by a script, but nothing routes.',
         objective: 'Make dsw1 route between VLAN 10 and VLAN 20 with its SVIs (10.10.0.1 and 10.20.0.1), so h1 reaches srv.',
@@ -2280,8 +2280,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Fix an inter-switch link that never became a trunk',
         story: 'New closet: the link between sw1 and sw2 was left with both ends in dynamic auto. The voice VLAN 20 phones on sw2 cannot reach the call server on sw1, although VLAN 1 traffic crosses the link.',
         objective: 'Make the sw1–sw2 link (port p4 on both) a trunk without negotiation: set it to trunk on both sides and turn DTP off with nonegotiate. Then confirm phone reaches callmgr in VLAN 20.',
@@ -2333,8 +2333,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Protect the root bridge with root guard',
         story: 'Incident: a test switch in the lab, configured with bridge priority 0, was patched into access switch acc on port p2. It became the spanning-tree root for VLAN 1 and pulled the tree through the lab.',
         objective: 'Keep the core switch as root bridge for VLAN 1 by enabling root guard on acc port p2, the port facing the lab, and confirm the lab port is blocked as root-inconsistent while h1 still reaches srv.',
@@ -2382,8 +2382,8 @@
         id: 'ccnp-ent-ip-sla-failover',
         examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["ip-sla"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["ip-sla"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
         enarsiDomain: '4.0 Infrastructure Services',
         exams: ['350-401 ENCOR', '300-410 ENARSI'],
         title: 'Fail over to the backup ISP when the primary breaks upstream',
@@ -2450,7 +2450,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Send guest Wi-Fi traffic out the cheap ISP with PBR',
         story: 'Policy: guest Wi-Fi (10.2.0.0/24) must leave through the low-cost ISP-B link, while staff (10.3.0.0/24) keep using ISP-A through the normal default route.',
         objective: 'On r1, create ACL GUEST matching 10.2.0.0/24, a route-map GUEST-PBR that matches it and sets next hop 10.0.2.2, and apply it with ip policy on the guest interface eth2. Guest traffic must reach srv through ispB; staff traffic stays on ispA.',
@@ -2623,7 +2623,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Finish an EIGRP for IPv6 dual-stack rollout',
         story: 'Dual-stack rollout: IPv4 already works end to end, and EIGRP AS 10 for IPv6 was pushed to r1, r2 and r3 by a template. IPv6 from h1 still cannot reach h3, and two leftovers from the template are to blame.',
         objective: 'Make EIGRP for IPv6 carry h3\'s LAN 2001:db8:3::/64 to r1: enable ipv6 eigrp 10 on r2\'s link to r3 (eth1) and bring the IPv6 EIGRP process on r3 out of shutdown. h1 must reach h3 over IPv6.',
@@ -2788,10 +2788,10 @@
         id: 'ccnp-ent-dmvpn-phase1',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels","eigrp-routing"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
         enarsiDomain: '2.0 VPN Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Bring up EIGRP over a DMVPN hub',
         story: 'New DMVPN: two branch spokes registered with the hub over the Internet, but EIGRP never formed over the tunnel. Once it does, branch 1 still has no route to branch 2.',
         objective: 'On the hub Tunnel0, let NHRP send multicast to registered spokes (ip nhrp map multicast dynamic) so EIGRP 100 forms with both spokes, and disable EIGRP split horizon so each spoke learns the other spoke\'s LAN. h1 must reach h2.',
@@ -2851,10 +2851,10 @@
         id: 'ccnp-ent-dmvpn-phase3',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
         enarsiDomain: '2.0 VPN Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Move a DMVPN to phase 3 so spokes talk directly',
         story: 'Voice quality complaint: calls between branch 1 and branch 2 cross the hub and pick up extra delay. The spokes already run mGRE, and the hub must keep advertising itself as the next hop so it can send spokes a summary later.',
         objective: 'Enable DMVPN phase 3: NHRP redirect on the hub tunnel and NHRP shortcut on both spoke tunnels, so traffic from h1 to h2 goes spoke to spoke without crossing the hub.',
@@ -2975,10 +2975,10 @@
         id: 'ccnp-ent-mpls-ldp-core',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn-ldp"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
         enarsiDomain: '2.0 VPN Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Bring LDP up across the MPLS core',
         story: 'Change review: the core router p was replaced last night. Customer A\'s VPNv4 routes are back in both PEs and OSPF is up everywhere, yet the customer\'s two sites still cannot reach each other.',
         objective: 'Make p label-switch again: run LDP on both of its core links so it has LDP sessions with pe1 and pe2, and h1 reaches h2 through p.',
@@ -3019,10 +3019,10 @@
         id: 'ccnp-ent-mpls-l3vpn-site',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["mpls-l3vpn-ldp"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
         enarsiDomain: '2.0 VPN Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Connect a customer site over MPLS L3VPN',
         story: 'Onboarding: customer A\'s new site hangs off pe1. The CE link is in VRF A and the static route to the site LAN is in place, but pe1 neither exports the site into VPNv4 nor imports A\'s other site. Customer B on pe2 must stay separate.',
         objective: 'On pe1, give VRF A route target 65000:1 (import and export), activate the iBGP neighbor 2.2.2.2 for VPNv4, and export VRF A\'s connected and static routes, so h1 reaches h2 over the core while hb (customer B) stays unreachable.',
@@ -3157,7 +3157,7 @@
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR'],
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
         title: 'Find the top talker with Flexible NetFlow',
         story: 'Capacity review: the branch WAN runs hot every evening and the NMS team wants per-flow data. The collector nms (10.9.0.10) listens for NetFlow v9 on UDP 2055.',
         objective: 'On r1, build Flexible NetFlow: a record keyed on source and destination address, destination port and DSCP that collects bytes and packets, an exporter to 10.9.0.10 UDP 2055, and a monitor using both, applied to traffic entering eth0. Then read the cache to see which flow fills the link.',
@@ -3362,10 +3362,10 @@
         id: 'ccnp-ent-pece-as-override',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
         track: ENT_TRACK,
-        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
-        domain: '3.0 Infrastructure',
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
         enarsiDomain: '2.0 VPN Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Run BGP to CEs that share one AS',
         story: 'Migration: customer A\'s two sites, ce1 and ce2, now run eBGP to their PEs instead of static routes. Both sites use AS 65100. Site 2 sees site 1, but ce1 has no route to site 2.',
         objective: 'Without changing the customer routers, make ce1 learn 172.16.2.0/24 over BGP so h1 reaches h2 across the MPLS core, while customer B stays separate.',
@@ -3479,7 +3479,7 @@
         chapter: 'CCNP Enterprise · 4.0 Network Assurance',
         domain: '4.0 Network Assurance',
         enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['350-401 ENCOR'],
         title: 'Configure Local SPAN mirroring to a packet probe',
         story: 'Intermittent microbursts between the application workstation VLAN and the upstream router require a live packet capture without interrupting production traffic forwarding.',
         objective: 'Create Local SPAN session 1 on sw1 mirroring both p1 (workstation) and p2 (uplink) in both directions to packet-capture probe port p4, then verify session state and host reachability.',
@@ -3543,7 +3543,7 @@
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
         enarsiDomain: '3.0 Infrastructure Security',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Block WAN IP spoofing with Strict uRPF',
         story: 'Edge router r1 is accepting inbound packets on WAN interface eth1 bearing spoofed internal LAN source addresses (`10.10.0.50`). Enforce Unicast Reverse Path Forwarding so packets whose best reverse route does not exit eth1 are dropped immediately at ingress.',
         objective: 'Enable strict uRPF (`ip verify unicast source reachable-via rx`) on r1/eth1 so spoofed internal sources from ISP/ext fail ingress verification while legitimate traffic from ext (`203.0.113.2`) reaches srv.',
@@ -3611,7 +3611,7 @@
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
         enarsiDomain: '1.0 Layer 3 Technologies',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        exams: ['300-410 ENARSI'],
         title: 'Fix OSPF and EIGRP boundary redistribution',
         story: 'ASBR r2 sits between the campus OSPF Area 0 core (r1) and a legacy EIGRP AS 100 wing (r3). Someone configured `redistribute ospf 1` under EIGRP without a seed metric, leaving r3 without any OSPF prefixes, and r2 is not advertising the branch prefix `10.3.0.0/24` into OSPF as E1.',
         objective: 'Fix EIGRP redistribution on r2 with explicit seed metric `10000 100 255 1 1500` so r3 learns `10.1.0.0/24` (`D EX`), add a static route on r2 to `10.3.0.0/24` via `10.0.23.2` redistributed into OSPF 1 as `metric-type 1` (`O E1`), and verify end-to-end reachability from h1 to srv.',
@@ -3701,8 +3701,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '3.0 Infrastructure Security',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Automate BPDU Guard err-disable recovery & port hardening',
         story: 'A user plugged a desk mini-switch into sw1/p1, triggering BPDU Guard err-disable. Facilities already removed the mini-switch and reconnected workstation pc1, yet p1 remains err-disabled because errdisable auto-recovery is disabled. Sibling edge port p2 also lacks PortFast and BPDU Guard.',
         objective: 'Enable `errdisable recovery cause bpduguard` on sw1 so cleared edge port p1 recovers automatically, harden access port p2 with `spanning-tree portfast` and `spanning-tree bpduguard enable`, and verify both pc1 and pc2 reach srv.',
@@ -3774,8 +3774,8 @@
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
-        enarsiDomain: '3.0 Infrastructure Security',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
         title: 'Harden access edges with broadcast and multicast storm control',
         story: 'Multicast video test tools and buggy virtual NICs on floor switch sw1 caused CPU/link saturation across the server VLAN. Apply dual broadcast (<=15%) and multicast (<=20%) storm thresholds with `shutdown` action on edge ports p1 and p2.',
         objective: 'Configure `storm-control broadcast level 15`, `storm-control multicast level 20`, and `storm-control action shutdown` on sw1 ports p1 and p2 while keeping pc1 and pc2 able to reach srv.',
@@ -3892,6 +3892,270 @@
           ['r1', 'transport input ssh'],
           ['r1', 'end'],
           ['r1', 'show ip ssh']
+        ]
+      },
+      {
+        id: 'ccnp-ent-bgp-community-tag',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing","route-policy"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Prevent internal BGP prefix leaks with no-export communities',
+        story: 'Production BGP Leak Pattern (ENARSI 1.11.e): branch router r1 advertises internal management network 10.92.0.0/24 alongside public block 198.51.100.0/24 over iBGP to aggregation hub r2. Route-map TAG-INTERNAL on r1 already stamps 10.92.0.0/24 with `set community no-export`, yet upstream ISP r3 still sees 10.92.0.0/24 in its BGP table because communities were never transmitted.',
+        objective: 'Enable community propagation (`neighbor 10.92.12.2 send-community`) on r1 toward iBGP hub r2 so r2 retains internal prefix 10.92.0.0/24 while withholding it from eBGP ISP r3. Verify 198.51.100.0/24 stays reachable end-to-end.',
+        ticket: {
+          id: 'CCNP-ENT-062',
+          from: 'WAN Routing Engineering · BGP Leak',
+          priority: 'P1',
+          symptom: 'Upstream ISP r3 receives internal prefix 10.92.0.0/24 even though route-map TAG-INTERNAL sets no-export.'
+        },
+        diagnose: {
+          q: 'Why is ISP r3 still learning 10.92.0.0/24 even though r1 applies `set community no-export` in its outbound route-map?',
+          options: [
+            'Cisco IOS strips BGP communities by default until `neighbor <ip> send-community` is explicitly configured on the advertising speaker',
+            'iBGP peers automatically drop `198.51.100.0/24` unless OSPF area 0 carries all communities',
+            'The `no-export` community only suppresses routes between iBGP peers in the same AS'
+          ],
+          answer: 0,
+          because: 'BGP community attributes are NOT sent to neighbors by default in IOS; `neighbor ... send-community` must be configured so `r2` receives `no-export` and blocks re-advertising the prefix across eBGP.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show ip bgp 10.92.0.0` on r2 and r3, then check `show running-config` on r1.',
+          'Under `router bgp 65100` on r1, configure `neighbor 10.92.12.2 send-community`.',
+          'Re-check `show ip bgp` on r2 (still learns 10.92.0.0/24) and r3 (10.92.0.0/24 absent, 198.51.100.0/24 present).'
+        ],
+        build: () => ({
+          devices: {
+            pub_srv: SRV('pub_srv', '198.51.100.10', 24, '198.51.100.1', { 443: 'https' }),
+            isp_host: H('isp_host', '203.0.113.10', 24, '203.0.113.1'),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.92.0.1', 24), eth1: iface('198.51.100.1', 24), eth2: iface('10.92.12.1', 30) }),
+              bgp: {
+                asn: 65100,
+                neighbors: [{ ip: ip('10.92.12.2'), remoteAs: 65100, outRouteMap: 'TAG-INTERNAL' }],
+                networks: ['10.92.0.0/24', '198.51.100.0/24'],
+                prefixLists: {
+                  'INTERNAL-PFX': [{ seq: 10, action: 'permit', dest: ip('10.92.0.0'), mask: 24 }]
+                }
+              },
+              routeMaps: {
+                'TAG-INTERNAL': [
+                  { seq: 10, action: 'permit', match: { prefixList: 'INTERNAL-PFX' }, set: { community: { values: ['no-export'], additive: false } } },
+                  { seq: 20, action: 'permit', match: {}, set: {} }
+                ]
+              }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.92.12.2', 30), eth1: iface('10.92.23.1', 30) }),
+              bgp: {
+                asn: 65100,
+                neighbors: [{ ip: ip('10.92.12.1'), remoteAs: 65100, nextHopSelf: true }, { ip: ip('10.92.23.2'), remoteAs: 65000 }],
+                networks: [],
+                prefixLists: {}
+              }
+            },
+            r3: {
+              ...R('r3', 'router', { eth0: iface('10.92.23.2', 30), eth1: iface('203.0.113.1', 24) }),
+              bgp: {
+                asn: 65000,
+                neighbors: [{ ip: ip('10.92.23.1'), remoteAs: 65100 }],
+                networks: ['203.0.113.0/24'],
+                prefixLists: {}
+              }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('pub_srv', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'),
+            L('r1', 'eth2', 'r2', 'eth0'),
+            L('r2', 'eth1', 'r3', 'eth0'),
+            L('isp_host', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'bgp_route', dev: 'r2', cidr: '10.92.0.0/24' },
+          { type: 'bgp_route', dev: 'r3', cidr: '198.51.100.0/24' },
+          { type: 'bgp_route_absent', dev: 'r3', cidr: '10.92.0.0/24' },
+          { type: 'reachable', a: 'pub_srv', b: 'isp_host' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'router bgp 65100'],
+          ['r1', 'neighbor 10.92.12.2 send-community'],
+          ['r1', 'end'],
+          ['r3', 'show ip bgp'],
+          ['pub_srv', 'ping isp_host']
+        ]
+      },
+      {
+        id: 'ccnp-ent-copp-acl-policing',
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["copp","access-control-lists"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["copp","ipv4-acls"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Shield management plane from ICMP flood via ACL policing',
+        story: 'Edge router r1 sits in front of core control server ctrl_srv across a constrained 2 Mbit/s transit link (r1 eth1). A 4 Mbit/s ICMP probe flood from the access subnet saturates the link and starves critical SSH management sessions (`mgmt` flow loses over 50% of traffic).',
+        objective: 'On r1, match ICMP traffic via extended ACL `ICMP-FLOOD` and class-map `CM-ICMP-FLOOD`, rate-limit it to `500000` bps (`exceed-action drop`) inside policy-map `PM-EDGE-POLICE`, and attach it as an ingress service-policy on `eth0` so SSH management passes cleanly with zero delay.',
+        ticket: {
+          id: 'CCNP-ENT-063',
+          from: 'SecOps · Infrastructure Policing',
+          priority: 'P1',
+          symptom: 'SSH management sessions to ctrl_srv drop packets during an unthrottled ICMP flood.'
+        },
+        diagnose: {
+          q: 'Why does an ingress MQC policer matching an ICMP ACL restore SSH management health?',
+          options: [
+            'Policing ICMP at ingress `eth0` discards excess flood datagrams at 500 kbps before they ever compete for buffer/serialization on congested egress `eth1`',
+            'Policing disables all IPv4 routing on `eth1`',
+            'An extended ACL automatically encrypts SSH sessions without policing'
+          ],
+          answer: 0,
+          because: 'Applying CoPP-style ACL classification and ingress policing drops abusive flood classes early so legitimate control/management traffic has unobstructed egress capacity.'
+        },
+        console: 'r1',
+        hints: [
+          'Check `show policy-map interface eth0` and `eth1` on r1.',
+          'Create `ip access-list extended ICMP-FLOOD` -> `permit icmp any any`, and `class-map match-any CM-ICMP-FLOOD` -> `match access-group name ICMP-FLOOD`.',
+          'Under `policy-map PM-EDGE-POLICE` -> `class CM-ICMP-FLOOD`: `police 500000 conform-action transmit exceed-action drop`, then apply `service-policy input PM-EDGE-POLICE` on `eth0`.'
+        ],
+        build: () => ({
+          devices: {
+            ops_pc: H('ops_pc', '10.93.0.10', 24, '10.93.0.1'),
+            probe: H('probe', '10.93.0.20', 24, '10.93.0.1'),
+            ctrl_srv: SRV('ctrl_srv', '10.93.2.10', 24, '10.93.2.1', { 22: 'ssh', 514: 'syslog' }),
+            r1: R('r1', 'router', { eth0: iface('10.93.0.1', 24), eth1: iface('10.93.12.1', 30, { rateKbps: 2000 }) },
+              [{ dest: ip('10.93.2.0'), mask: 24, via: ip('10.93.12.2') }]),
+            r2: R('r2', 'router', { eth0: iface('10.93.12.2', 30), eth1: iface('10.93.2.1', 24) },
+              [{ dest: ip('10.93.0.0'), mask: 24, via: ip('10.93.12.1') }]),
+            sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('ops_pc', 'eth0', 'sw1', 'p1'), L('probe', 'eth0', 'sw1', 'p2'), L('r1', 'eth0', 'sw1', 'p3'),
+            L('r1', 'eth1', 'r2', 'eth0'),
+            L('ctrl_srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+          ],
+          traffic: [
+            { id: 'mgmt', src: 'ops_pc', dst: 'ctrl_srv', proto: 'tcp', dport: 22, dscp: 24, kbps: 400 },
+            { id: 'icmp_flood', src: 'probe', dst: 'ctrl_srv', proto: 'icmp', dscp: 0, kbps: 4000 }
+          ]
+        }),
+        success: [
+          { type: 'flow_quality', flow: 'mgmt', maxLossPct: 1, lowDelay: true },
+          { type: 'reachable', a: 'ops_pc', b: 'ctrl_srv', proto: 'tcp', dport: 22 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended ICMP-FLOOD'],
+          ['r1', 'permit icmp any any'],
+          ['r1', 'exit'],
+          ['r1', 'class-map match-any CM-ICMP-FLOOD'],
+          ['r1', 'match access-group name ICMP-FLOOD'],
+          ['r1', 'exit'],
+          ['r1', 'policy-map PM-EDGE-POLICE'],
+          ['r1', 'class CM-ICMP-FLOOD'],
+          ['r1', 'police 500000 conform-action transmit exceed-action drop'],
+          ['r1', 'exit'],
+          ['r1', 'exit'],
+          ['r1', 'interface eth0'],
+          ['r1', 'service-policy input PM-EDGE-POLICE'],
+          ['r1', 'end'],
+          ['r1', 'show policy-map interface eth0']
+        ]
+      },
+      {
+        id: 'ccnp-ent-netops-telemetry-intent',
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["snmp","ntp","syslog"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["snmp","ntp","syslog"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Reconcile NetOps SNMP, NTP & Syslog telemetry drift',
+        story: 'Post-Playbook Assurance Audit (ENCOR 4.0 / ENARSI 4.1): an automated provisioning pipeline brought up OSPFv2 between r1 and r2, but closed-loop telemetry verification flagged three configuration drifts on r1: default community `public` was left exposed without an NMS ACL, NTP points to decommissioned host `10.94.2.99`, and Syslog logging stops at severity `errors` (3) instead of `informational` (6).',
+        objective: 'On r1, replace `public` with ACL-restricted `netops-ro` (`access-list 10 permit host 10.94.2.10` + `snmp-server community netops-ro RO 10`), point NTP and Syslog (`trap informational`) to NMS `10.94.2.10`, save the config (`write memory`), and confirm rogue LAN hosts cannot poll SNMP.',
+        ticket: {
+          id: 'CCNP-ENT-064',
+          from: 'Catalyst Center · Telemetry Assurance',
+          priority: 'P2',
+          symptom: 'Intent compliance check reports weak SNMP community `public`, unsynchronized NTP clock, and missing informational Syslog events.'
+        },
+        diagnose: {
+          q: 'Why does closed-loop NetOps assurance assert both ACL-scoped SNMP access and `informational` syslog severity after config push?',
+          options: [
+            'Leaving default `public` exposes device MIBs to arbitrary LAN hosts, while severity `errors` (3) drops link/config notifications (severity 5–6) needed for telemetry correlation',
+            'Setting `logging trap informational` disables NTP time synchronization automatically',
+            'YANG telemetry requires removing OSPF router-IDs'
+          ],
+          answer: 0,
+          because: 'Closed-loop automation checks operational telemetry state and least-privilege MIB access—requiring an ACL-bound community string, valid NTP server, and severity 6 (informational) event export.'
+        },
+        console: 'r1',
+        hints: [
+          'Remove `no snmp-server community public`, add `access-list 10 permit host 10.94.2.10`, and set `snmp-server community netops-ro RO 10`.',
+          'Fix time and events: `no ntp server 10.94.2.99`, `ntp server 10.94.2.10`, `no logging host 10.94.2.99`, `logging host 10.94.2.10`, `logging trap informational`.',
+          'Finish with `write memory` so syslog records configuration intent cleanly.'
+        ],
+        build: () => ({
+          devices: {
+            rogue_lan: H('rogue_lan', '10.94.1.50', 24, '10.94.1.1'),
+            nms: Object.assign(SRV('nms', '10.94.2.10', 24, '10.94.2.1', { 123: 'ntp', 161: 'snmp', 514: 'syslog', 443: 'https' }), {
+              ntp: { master: true, stratum: 2 },
+              syslogCollector: true
+            }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.94.1.1', 24, { ospf: '0' }), eth1: iface('10.94.12.1', 30, { ospf: '0' }) }),
+              hostname: 'EDGE-R1',
+              ospf: {
+                processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+                networks: [{ address: ip('10.94.1.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.94.12.0'), wildcard: ip('0.0.0.3'), area: '0' }]
+              },
+              snmp: { communities: { public: { mode: 'ro', acl: null } } },
+              ntp: { servers: [ip('10.94.2.99')] },
+              syslog: { hosts: [ip('10.94.2.99')], severity: 3, enabled: true, local: [], forwarded: 0 }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.94.2.1', 24, { ospf: '0' }), eth1: iface('10.94.12.2', 30, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'],
+                networks: [{ address: ip('10.94.2.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.94.12.0'), wildcard: ip('0.0.0.3'), area: '0' }]
+              }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('rogue_lan', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth1'),
+            L('nms', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'snmp_poll', from: 'nms', ip: '10.94.1.1', community: 'netops-ro' },
+          { type: 'snmp_poll', from: 'nms', ip: '10.94.1.1', community: 'public', expect: false },
+          { type: 'snmp_poll', from: 'rogue_lan', ip: '10.94.1.1', community: 'netops-ro', expect: false },
+          { type: 'ntp_sync', dev: 'r1' },
+          { type: 'syslog_received', collector: 'nms', source: 'r1' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'no snmp-server community public'],
+          ['r1', 'access-list 10 permit host 10.94.2.10'],
+          ['r1', 'snmp-server community netops-ro RO 10'],
+          ['r1', 'no ntp server 10.94.2.99'],
+          ['r1', 'ntp server 10.94.2.10'],
+          ['r1', 'no logging host 10.94.2.99'],
+          ['r1', 'logging host 10.94.2.10'],
+          ['r1', 'logging trap informational'],
+          ['r1', 'end'],
+          ['r1', 'write memory'],
+          ['nms', 'snmpget -v 2c -c netops-ro 10.94.1.1 sysName.0']
         ]
       }
     ];

@@ -34,32 +34,32 @@
             {
               id: '3.0 Infrastructure',
               weight: 30,
-              focus: 'Rapid PVST+/MST STP, LACP EtherChannel, OSPFv2 multi-hop/passive, eBGP neighbor policy, IPv6 dual-stack & FHRP',
-              summary: 'The core switching and routing engine of CCNP Enterprise (30% weight). Covers scaling STP with Rapid PVST+ and MSTP instances, diagnosing LACP 802.3ad EtherChannels, configuring multi-area OSPFv2/v3 with LSA optimization and passive interfaces, steering eBGP path selection (Weight, Local_Pref, AS-Path), and dual-stack IPv6/FHRP transit.',
+              focus: 'Rapid PVST+/MST STP, Root/BPDU Guard, LACP, OSPFv2/v3, eBGP neighbor policy, PIM-SM multicast, NTP & FHRP',
+              summary: 'The core switching and routing engine of ENCOR (30% weight). Covers scaling STP with Rapid PVST+ and MSTP instances, Root Guard/BPDU Guard/Loop Guard protection, LACP 802.3ad EtherChannels, OSPFv2/v3 multi-area design and passive interfaces, EIGRP concepts, eBGP path selection (Weight, Local_Pref, AS-Path), PIM-SM/Auto-RP multicast, and IP Services (NTP, NAT/PAT, HSRP/VRRP).',
               studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/13753-25.html',
               studyLabel: 'Cisco Docs · BGP Best-Path & OSPF Routing'
             },
             {
               id: '4.0 Network Assurance',
               weight: 10,
-              focus: 'Syslog severity & collectors, NTP sync, Flexible NetFlow, SNMP, packet/flow auditing & AI-assisted assurance',
-              summary: 'Covers full-stack observability for rapid fault isolation and capacity planning. Learn to correlate synchronized NTP timestamps with Syslog severities, export Flexible NetFlow/IPFIX 5-tuple accounting records, secure SNMPv3/streaming telemetry, inspect path behavior via IP SLA, and leverage ML baselines to cut false-positive alert fatigue.',
+              focus: 'Syslog, NTP sync, SNMP, SPAN/RSPAN/ERSPAN, Flexible NetFlow, IP SLA & Catalyst Center assurance',
+              summary: 'Covers full-stack observability for rapid fault isolation and capacity planning. Learn to correlate synchronized NTP timestamps with Syslog severities, capture packets with Local SPAN, RSPAN, and ERSPAN, export Flexible NetFlow/IPFIX 5-tuple accounting records, verify path SLAs with IP SLA, secure SNMP, and leverage Catalyst Center ML baselines to cut alert fatigue.',
               studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/fnetflow/configuration/xe-16/fnf-xe-16-book.html',
               studyLabel: 'Cisco Docs · Flexible NetFlow & Assurance'
             },
             {
               id: '5.0 Security',
               weight: 20,
-              focus: 'Infrastructure ACLs, CoPP, TACACS+/RADIUS AAA, Layer 2 port-security & threat defense',
-              summary: 'Hardens routing, switching, and management planes against control-plane and perimeter abuse. Covers Control Plane Policing (CoPP) to shield router CPUs, strict/loose uRPF anti-spoofing, TACACS+/RADIUS AAA device access control, infrastructure ACLs, Layer 2 Port-Security/DHCP Snooping/DAI, and campus threat containment.',
+              focus: 'AAA (TACACS+/RADIUS), infrastructure ACLs & CoPP, REST API & wireless security, TrustSec/MACsec & L2 defense',
+              summary: 'Hardens routing, switching, wireless, and programmable planes against abuse. Covers local & TACACS+/RADIUS AAA device access control, infrastructure ACLs, Control Plane Policing (CoPP), REST API token/TLS security, WPA2/WPA3 & 802.1X wireless security, Layer 2 Port-Security/DHCP Snooping/DAI, and campus segmentation via Cisco TrustSec SGTs and 802.1AE MACsec.',
               studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/copp-best-practices.html',
               studyLabel: 'Cisco Docs · CoPP & Infrastructure Security'
             },
             {
               id: '6.0 Automation and Artificial Intelligence',
               weight: 15,
-              focus: 'RESTCONF/NETCONF/YANG data models, Python/Ansible idempotency, EEM & AI/ML NetOps workflows',
-              summary: 'Shifts operational workflows from ad-hoc CLI to API-driven automation. Covers structured YANG schemas (OpenConfig, IETF, Cisco native), NETCONF over SSH/XML transactional rollbacks vs RESTCONF HTTPS/JSON, idempotent Ansible/Python golden-config pipelines, Embedded Event Manager (EEM) applets, and AI-assisted NetOps verification.',
+              focus: 'Python, JSON/XML, YANG, NETCONF/RESTCONF, Catalyst Center/SD-WAN APIs, EEM, Ansible & AI/ML NetOps',
+              summary: 'Shifts operational workflows from ad-hoc CLI to API-driven automation. Covers interpreting Python scripts and JSON/XML payloads, structured YANG models, NETCONF/SSH vs RESTCONF/HTTPS operations, Catalyst Center and SD-WAN Manager REST APIs/HTTP response codes, Embedded Event Manager (EEM) applets, agent vs agentless Ansible orchestration, and predictive/generative AI in NetOps.',
               studyUrl: 'https://developer.cisco.com/docs/ios-xe/',
               studyLabel: 'Cisco DevNet · NETCONF, RESTCONF & YANG'
             }
@@ -67,41 +67,41 @@
         },
         'enarsi-v1.0': {
           id: 'enarsi-v1.0',
-          label: '300-410 ENARSI',
+          label: '300-410 ENARSI v1.1',
           shortSub: 'Concentration · 90 min',
-          window: 'Implementing Cisco Enterprise Advanced Routing & Services',
+          window: 'Implementing Cisco Enterprise Advanced Routing & Services (v1.1)',
           domains: [
             {
               id: '1.0 Layer 3 Technologies',
               weight: 35,
-              focus: 'Troubleshoot OSPFv2/OSPFv3 areas & passive interfaces, eBGP route filtering/prefix-lists, IPv6 static/dynamic transit & FHRP',
-              summary: 'Deep diagnostic dive into enterprise routing outages (35% weight). Covers isolating OSPF area partitions, router-ID conflicts, and unintended passive interfaces; repairing eBGP neighbor policies, AS-path filtering, and route-maps; validating IPv6 transit reachability; and troubleshooting VRRP/HSRP gateway blackholes.',
+              focus: 'Redistribution, route-maps, summarization, PBR, VRF-Lite, BFD, classic/named EIGRP, OSPFv2/v3 & BGP/RR/communities',
+              summary: 'Deep diagnostic dive into enterprise Layer 3 routing outages (35% weight). Covers administrative distance, route-map filtering, redistribution loops, summarization, PBR, VRF-Lite route leaking, BFD fast failover, classic and named EIGRP (IPv4/IPv6, stub, variance), multi-area OSPFv2/v3 (stub/NSSA), and full BGP troubleshooting (eBGP, iBGP, route reflectors, and communities).',
               studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/26634-bgp-toc.html',
               studyLabel: 'Cisco Docs · Advanced BGP & OSPF Troubleshooting'
             },
             {
               id: '2.0 VPN Technologies',
               weight: 20,
-              focus: 'Troubleshoot MPLS L3VPN concepts, DMVPN, GRE tunnels & site-to-site overlay steering',
-              summary: 'Focuses on diagnosing WAN overlay breaks across encrypted and provider-backed tunnels. Covers MPLS L3VPN VRF/MP-BGP concepts, DMVPN Phase 1–3/NHRP signaling, and resolving GRE recursive-routing loops and broken underlay next-hop resolution.',
+              focus: 'Troubleshoot MPLS LDP, MPLS L3VPN (RD/RT/MP-BGP), DMVPN Phase 1–3, NHRP, mGRE & IPsec',
+              summary: 'Focuses on diagnosing WAN overlay breaks across encrypted and provider-backed tunnels. Covers MPLS LDP label binding across P/PE cores, MPLS L3VPN RD/RT VRF import/export and PE-CE BGP (`as-override`), DMVPN Phase 1–3 NHRP redirect/shortcut signaling, and resolving GRE/IPsec recursive-routing loops.',
               studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
-              studyLabel: 'Cisco Docs · GRE, DMVPN & IPsec Overlays'
+              studyLabel: 'Cisco Docs · MPLS L3VPN, DMVPN & GRE'
             },
             {
               id: '3.0 Infrastructure Security',
               weight: 20,
-              focus: 'AAA, uRPF, edge infrastructure ACLs, port-security recovery & DHCP relay hardening',
-              summary: 'Targets troubleshooting control-plane and edge-access defenses without breaking legitimate traffic. Covers AAA authentication fallback locks, asymmetric-routing pitfalls with uRPF, edge ACL sequence troubleshooting, recovering err-disabled Port-Security links, and securing DHCP relays.',
+              focus: 'AAA & CoPP, IPv4/IPv6 ACL traffic filters, Strict/Loose uRPF & IPv6 First-Hop Security',
+              summary: 'Targets troubleshooting control-plane and edge-access defenses without breaking legitimate traffic. Covers AAA authentication/authorization troubleshooting, Control Plane Policing (CoPP) drops, IPv4 ACL and IPv6 traffic filter evaluation order, uRPF Strict/Loose asymmetric-routing pitfalls, and IPv6 First-Hop Security (RA Guard, DHCPv6 Guard).',
               studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
               studyLabel: 'Cisco Docs · Infrastructure ACLs & Access Hardening'
             },
             {
               id: '4.0 Infrastructure Services',
               weight: 25,
-              focus: 'EtherChannel, NAT/PAT overload, DHCP, NTP synchronization, Syslog & NetFlow/flow troubleshooting',
-              summary: 'Covers repairing the core operational services every branch and campus relies on. Diagnoses asymmetric LACP port-channels, NAT/PAT exhaustion and inside/outside interface flips, DHCP relay/pool starvation, drifted NTP peers, missing Syslog traps, and NetFlow collector gaps.',
+              focus: 'SNMP, Syslog, Flexible NetFlow, NTP, IP SLA, EEM, DHCP relay/pools, NAT/PAT & Catalyst Center assurance',
+              summary: 'Covers repairing the core operational services every branch and campus relies on. Diagnoses SNMP ACL/community failures, Syslog severity/reachability gaps, Flexible NetFlow exporters, drifted NTP peers, IP SLA track failover and EEM applets, DHCP relay/pool starvation, NAT/PAT overload issues, and Catalyst Center assurance workflows.',
               studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/dynamic-host-configuration-protocol-dhcp/27470-100.html',
-              studyLabel: 'Cisco Docs · DHCP, NAT, NTP & Services Triage'
+              studyLabel: 'Cisco Docs · DHCP, NAT, NetFlow & Services Triage'
             }
           ]
         }
@@ -482,6 +482,187 @@
           ],
           answer: 0,
           because: 'Because GRE supplies the outer public IP header, encrypting the GRE payload in IPsec transport mode saves 20 bytes per packet of duplicate outer IP encapsulation.'
+        },
+        {
+          id: 'ccnp-ent-drill-wlan-models',
+          examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["wlan-deployment-models"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '1.0 Architecture',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'Wireless Architecture · 1.3',
+          q: 'When designing enterprise branch Wi-Fi over a WAN link that must keep local corporate WLAN traffic switched at the site if WAN connectivity drops, which AP deployment mode fits best?',
+          options: [
+            'FlexConnect mode: CAPWAP control stays centralized on the WLC while designated branch SSIDs switch traffic locally even during WAN outages',
+            'Autonomous mode: APs require zero configuration and use BGP to peer with campus distribution switches',
+            'Centralized Local mode only: all data traffic is tunneled to HQ even when the WAN link is down'
+          ],
+          answer: 0,
+          because: 'FlexConnect (formerly H-REAP) lets branch APs switch local SSIDs directly to branch VLANs while surviving WAN disconnects, whereas Centralized mode drops data if CAPWAP to the WLC fails.'
+        },
+        {
+          id: 'ccnp-ent-drill-cef-fib',
+          examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["cef-switching"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '1.0 Architecture',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'Packet Switching · 1.7',
+          q: 'In Cisco Express Forwarding (CEF), what roles do the FIB and the Adjacency Table play when forwarding IP packets in hardware?',
+          options: [
+            'The FIB mirrors RIB longest-prefix routing decisions, while the Adjacency Table pre-stores Layer 2 rewrite headers (MAC/encapsulation) per next hop',
+            'The FIB runs Spanning Tree BPDUs while the Adjacency Table filters SNMPv3 traps',
+            'CEF punts every single packet in a TCP flow to the route-processor CPU'
+          ],
+          answer: 0,
+          because: 'CEF pre-builds the Forwarding Information Base (from the RIB) and Adjacency Table (from ARP/ND) so ASICs rewrite and forward transit packets without per-packet CPU interrupts.'
+        },
+        {
+          id: 'ccnp-ent-drill-hypervisor-vswitch',
+          examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["hypervisors-vms"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '2.0 Virtualization',
+          secondary: '2.0 VPN Technologies',
+          kind: 'Virtualization · 2.1',
+          q: 'Why do enterprise data centers deploy Type 1 (bare-metal) hypervisors with virtual switches rather than Type 2 hypervisors for production network functions?',
+          options: [
+            'Type 1 hypervisors run directly on physical server hardware without a host OS layer, giving virtual switches and VNF/VM workloads lower latency and deterministic resource isolation',
+            'Type 2 hypervisors replace IEEE 802.1Q VLAN tagging with Token Ring frames',
+            'Type 1 hypervisors cannot connect VMs to physical NIC trunks'
+          ],
+          answer: 0,
+          because: 'Bare-metal Type 1 hypervisors (ESXi, KVM) schedule CPU/memory and vSwitch NIC uplinks directly on hardware without general-purpose host OS overhead.'
+        },
+        {
+          id: 'ccnp-ent-drill-trustsec-macsec',
+          examAlignment: {"encor":{"domain":"5.0 Security","objectives":["trustsec-macsec"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '5.0 Security',
+          secondary: '3.0 Infrastructure Security',
+          kind: 'Security Design · 5.4',
+          q: 'How do Cisco TrustSec (SGTs) and IEEE 802.1AE MACsec complement each other on an enterprise campus fabric?',
+          options: [
+            'TrustSec decouples role-based segmentation from IP subnets via Security Group Tags (SGTs), while MACsec encrypts Layer 2 Ethernet frames hop-by-hop on physical links',
+            'MACsec replaces BGP ASN routing while TrustSec disables 802.1X authentication',
+            'TrustSec runs only on wireless clients and cannot pass inside VXLAN headers'
+          ],
+          answer: 0,
+          because: 'SGTs enforce IP-agnostic micro-segmentation policies (SGACLs), whereas 802.1AE MACsec provides wire-speed Layer 2 AES-GCM confidentiality and integrity on uplinks.'
+        },
+        {
+          id: 'ccnp-ent-drill-wireless-aaa-sec',
+          examAlignment: {"encor":{"domain":"5.0 Security","objectives":["wireless-security-aaa"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '5.0 Security',
+          secondary: '3.0 Infrastructure Security',
+          kind: 'Wireless & AAA · 5.1/5.3',
+          q: 'What distinguishes TACACS+ vs RADIUS for enterprise AAA, and how does WPA3-Enterprise strengthen 802.1X wireless access?',
+          options: [
+            'TACACS+ uses TCP/49 encrypting the entire payload with granular per-command authorization (ideal for device admin), whereas RADIUS uses UDP for 802.1X/network access; WPA3-Enterprise adds PMF (802.11w) and stronger 192-bit CNSA/GCMP crypto',
+            'RADIUS runs over TCP/49 to authorize every IOS show command individually, while WPA3 removes EAP authentication',
+            'TACACS+ replaces 802.1X supplicants on endpoints with clear-text WEP keys'
+          ],
+          answer: 0,
+          because: 'ENCOR pairs TACACS+ (TCP, full-packet encryption, independent A/A/A command control) for CLI admin with RADIUS (UDP) + 802.1X/EAP and mandatory Protected Management Frames under WPA3-Enterprise.'
+        },
+        {
+          id: 'ccnp-ent-drill-python-json',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["python-json"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Automation · Python/JSON',
+          q: 'A NetOps script queries RESTCONF and receives a JSON body. Which Python snippet parses the response string and extracts the primary interface name?',
+          code: 'payload = \'{"ietf-interfaces:interface": [{"name": "GigabitEthernet1", "enabled": true}]}\'',
+          options: [
+            'data = json.loads(payload); name = data["ietf-interfaces:interface"][0]["name"]',
+            'data = json.dumps(payload); name = data["interface"][1]',
+            'name = xml.parse(payload).root["name"]'
+          ],
+          answer: 0,
+          because: '`json.loads()` deserializes JSON text into Python dicts/lists; the value under `"ietf-interfaces:interface"` is a list whose first item (`[0]`) is a dict containing `"name"`.'
+        },
+        {
+          id: 'ccnp-ent-drill-rest-http-codes',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["rest-apis"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'REST APIs · Catalyst Center',
+          q: 'When automating Cisco Catalyst Center or SD-WAN Manager REST APIs, what distinguishes HTTP `200/201/202` vs `401/403` vs `409` responses?',
+          options: [
+            '`2xx` confirms accepted/created intent (`202` async task); `401/403` indicates invalid token or RBAC failure; `409` signals resource state conflict',
+            '`401` means payload syntax succeeded while `200` means TLS handshake failed',
+            '`409` indicates BGP graceful restart is active on the APIC'
+          ],
+          answer: 0,
+          because: 'REST API orchestration checks HTTP status families: `202 Accepted` returns an async task URL, `401/403` fail authentication/authorization, and `409` flags conflicting concurrent edits.'
+        },
+        {
+          id: 'ccnp-ent-drill-ansible-agentless',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["ansible-agentless"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'Ansible · NetOps',
+          q: 'Why does Ansible classify as an agentless automation tool for Cisco IOS XE switches compared to Puppet/Chef agent architectures?',
+          options: [
+            'Ansible pushes idempotent playbooks from a control node directly over SSH/NETCONF/RESTCONF without installing daemon software on managed switches',
+            'Ansible requires installing Python agents inside every switch supervisor ROMMON',
+            'Ansible transmits raw CLI changes over unauthenticated CDP frames'
+          ],
+          answer: 0,
+          because: 'Agentless tools like Ansible and Terraform interact with network devices over standard APIs or SSH/NETCONF without running persistent onboard agent daemons.'
+        },
+        {
+          id: 'ccnp-ent-drill-ai-ml-netops',
+          examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["ai-ml-netops"]},"enarsi":{"domain":null,"objectives":[]}},
+          primary: '6.0 Automation and Artificial Intelligence',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'AI in NetOps · ENCOR v1.2',
+          q: 'Under ENCOR v1.2 Domain 6.0, what separates predictive AI/ML analytics from generative AI assistants in enterprise NetOps, and what safeguard applies before pushing changes?',
+          options: [
+            'Predictive ML detects telemetry anomalies and capacity trends, while generative AI drafts CLI/API templates or RCA summaries—requiring human-in-the-loop validation and dry-run checks before production commit',
+            'Generative AI replaces BGP route reflectors automatically without verification',
+            'Predictive ML writes raw IOS XE firmware binaries directly onto switch flash'
+          ],
+          answer: 0,
+          because: 'ENCOR v1.2 distinguishes statistical anomaly forecasting (predictive AI) from LLM-assisted configuration/triage drafting (generative AI), emphasizing pre-commit validation and guardrails.'
+        },
+        {
+          id: 'ccnp-ent-drill-bgp-communities',
+          examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-communities"]}},
+          primary: '3.0 Infrastructure',
+          secondary: '1.0 Layer 3 Technologies',
+          kind: 'BGP Communities',
+          q: 'A regional router tags prefix `10.92.0.0/24` with `set community no-export` outbound toward a peer in the same AS, yet the route leaks to external eBGP ISPs anyway. What two checks solve this?',
+          options: [
+            'Verify `neighbor <ip> send-community` is enabled on the iBGP speaker (stripped by default on IOS) and confirm `no-export` suppresses advertisement outside the AS',
+            'Change `no-export` to `internet` and disable `route-reflector-client`',
+            'Replace BGP with static routes redistributed into RIPv2'
+          ],
+          answer: 0,
+          because: 'Cisco IOS does NOT transmit standard BGP communities unless `neighbor ... send-community` is explicitly configured; once received, `no-export` blocks advertising the route to eBGP peers.'
+        },
+        {
+          id: 'ccnp-ent-drill-ipv6-fhs',
+          examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["ipv6-first-hop-security"]}},
+          primary: '5.0 Security',
+          secondary: '3.0 Infrastructure Security',
+          kind: 'IPv6 First-Hop Security',
+          q: 'A rogue laptop on an access VLAN sends forged ICMPv6 Router Advertisements, redirecting client IPv6 default gateways. Which ENARSI 3.3 feature blocks this on edge switchports?',
+          options: [
+            'IPv6 RA Guard (`ipv6 nd raguard`) blocking Router Advertisement messages on untrusted host-facing ports',
+            'Enable `ipv6 unicast-routing` globally on every Layer 2 access port',
+            'Disable Neighbor Discovery DAD completely across VLAN 1'
+          ],
+          answer: 0,
+          because: 'IPv6 First-Hop Security features—RA Guard and DHCPv6 Guard—inspect ICMPv6/DHCPv6 messages on access ports and drop rogue router or DHCPv6 server advertisements.'
+        },
+        {
+          id: 'ccnp-ent-drill-dhcp-relay-opt82',
+          examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp-relay-triage"]}},
+          primary: '4.0 Network Assurance',
+          secondary: '4.0 Infrastructure Services',
+          kind: 'DHCP Relay · ENARSI 4.2',
+          q: 'After configuring `ip helper-address 10.10.50.5` on a Layer 3 SVI with DHCP Snooping active on access switches, client DHCPDISCOVER packets are silently dropped by the relay router. What is the classic IOS cause?',
+          options: [
+            'Access switches insert Option 82 with `giaddr = 0.0.0.0`, and the IOS relay router drops untrusted packets carrying Option 82 + zero giaddr unless `ip dhcp relay information trust-all` or `no ip dhcp snooping information option` is configured',
+            'DHCP relays require `ip helper-address` to point to `255.255.255.255`',
+            'OSPF Area 0 strips UDP port 67 from unicast relay packets'
+          ],
+          answer: 0,
+          because: 'When a L2 switch runs DHCP Snooping, it injects Option 82 while `giaddr` is still `0.0.0.0`; upstream IOS relay routers drop such frames by default unless configured to trust Option 82.'
         }
       ]
     },
