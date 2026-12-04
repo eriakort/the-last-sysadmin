@@ -254,9 +254,9 @@ test('multi-protocol redistribution incident rejects the loop and preserves an u
   const M = require('./net-model');
   const s = startMission(mission);
   const routes = () => M.allRoutes(s.net, 'r1');
-  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+  assert(routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.16.0.0') && r.mask === 16),
     'the broken permit-all policy should feed the tagged branch summary back into EIGRP');
-  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.17.1.1/32'),
+  assert(routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.17.1.1') && r.mask === 32),
     'the unrelated OSPF loopback should initially be redistributed too');
   assert(s.done() === false, 'the feedback loop must leave the incident unresolved');
 
