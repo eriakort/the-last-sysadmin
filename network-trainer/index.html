@@ -2096,16 +2096,39 @@ function create(H) {
     sysName: ['1.3.6.1.2.1.1.5.0', d => 'STRING: ' + hostName(d)],
     sysLocation: ['1.3.6.1.2.1.1.6.0', d => 'STRING: ' + ((d.snmp && d.snmp.location) || '')],
   };
-  function snmp(net, srcId, targetText, community, oids) {
+  function snmp(net, srcId, targetText, authOrCommunity, oids) {
     const dstIp = H.resolve(net, srcId, targetText);
     const timeout = { ok: false, out: `Timeout: No Response from ${targetText}` };
     if (dstIp == null) return { ok: false, out: `${targetText}: Unknown host` };
     const r = H.ping(net, srcId, dstIp, { proto: 'udp', dport: 161 });
     const devId = H.deviceOwning(net, dstIp), dev = devId && net.devices[devId];
     if (!dev || !r.ok || !iosGear(dev)) return Object.assign(timeout, { reason: r.ok ? 'no SNMP agent' : r.reason });
-    const c = ((dev.snmp && dev.snmp.communities) || {})[community];
-    if (!c) return Object.assign(timeout, { reason: 'community not configured (agents ignore wrong communities)' });
-    if (c.acl && !H.aclPermits(dev, c.acl, { src: H.sourceIpToward(net, srcId, dstIp), dst: dstIp, proto: 'udp', dport: 161 }, null)) return Object.assign(timeout, { reason: 'community ACL ' + c.acl + ' denies the manager' });
+    const srcIp = H.sourceIpToward(net, srcId, dstIp);
+    if (authOrCommunity && typeof authOrCommunity === 'object' && authOrCommunity.version === '3') {
+      const a = authOrCommunity;
+      const u = ((dev.snmp && dev.snmp.users) || {})[a.user || ''];
+      if (!u) return Object.assign(timeout, { reason: 'unknown SNMPv3 user ' + (a.user || '') });
+      const g = ((dev.snmp && dev.snmp.groups) || {})[u.group || ''];
+      if (!g) return Object.assign(timeout, { reason: 'SNMPv3 group ' + (u.group || '(none)') + ' is not configured' });
+      const lvl = v => ({ noauthnopriv: 0, noauth: 0, authnopriv: 1, auth: 1, authpriv: 2, priv: 2 })[String(v || 'noauth').toLowerCase()];
+      const reqLvl = lvl(a.level), grpLvl = lvl(g.level);
+      if (reqLvl == null || reqLvl < grpLvl) return Object.assign(timeout, { reason: 'SNMPv3 authorizationError: security level below group ' + u.group + ' minimum (' + g.level + ')' });
+      if (reqLvl >= 1) {
+        if (!u.authProto || String(a.authProto || '').toLowerCase() !== String(u.authProto).toLowerCase() || a.authPass !== u.authPass)
+          return { ok: false, out: 'snmp: Authentication failure (incorrect digest, community or key)', reason: 'SNMPv3 authentication mismatch (protocol or password)' };
+      }
+      const normPriv = p => String(p || '').toLowerCase().replace(/^aes128$/, 'aes');
+      if (reqLvl >= 2) {
+        if (!u.privProto || normPriv(a.privProto) !== normPriv(u.privProto) || a.privPass !== u.privPass)
+          return { ok: false, out: 'snmp: Decryption error', reason: 'SNMPv3 privacy mismatch (protocol or password)' };
+      }
+      if (g.acl && !H.aclPermits(dev, g.acl, { src: srcIp, dst: dstIp, proto: 'udp', dport: 161 }, null))
+        return Object.assign(timeout, { reason: 'SNMPv3 group ACL ' + g.acl + ' denies the manager' });
+    } else {
+      const c = ((dev.snmp && dev.snmp.communities) || {})[authOrCommunity];
+      if (!c) return Object.assign(timeout, { reason: 'community not configured (agents ignore wrong communities)' });
+      if (c.acl && !H.aclPermits(dev, c.acl, { src: srcIp, dst: dstIp, proto: 'udp', dport: 161 }, null)) return Object.assign(timeout, { reason: 'community ACL ' + c.acl + ' denies the manager' });
+    }
     const rows = [];
     for (const o of oids) {
       const name = String(o).replace(/^SNMPv2-MIB::/, '').replace(/^iso\./, '1.');
@@ -2115,12 +2138,112 @@ function create(H) {
     }
     return { ok: true, out: rows.join('\n') };
   }
+  function ipv4MaskStr(prefix) {
+    const n = prefix === 0 ? 0 : ((0xffffffff << (32 - Number(prefix))) >>> 0);
+    return H.ipStr(n);
+  }
+  function parseIpv4(s) {
+    if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(String(s || ''))) return null;
+    const p = s.split('.').map(Number); if (p.some(x => x > 255)) return null;
+    return (((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3]) >>> 0;
+  }
+  function prefixOfMask(maskStr) {
+    const n = parseIpv4(maskStr); if (n == null) return null;
+    const bits = n.toString(2).padStart(32, '0');
+    return /^1*0*$/.test(bits) ? (bits.indexOf('0') < 0 ? 32 : bits.indexOf('0')) : null;
+  }
+  function restconf(net, srcId, req = {}) {
+    const method = String(req.method || 'GET').toUpperCase();
+    const mUrl = /^(https?):\/\/([^/:]+)(?::(\d+))?(\/.*)?$/i.exec(String(req.url || ''));
+    if (!mUrl) return { ok: false, status: 0, out: `curl: (3) URL rejected: ${req.url || ''}` };
+    const [, scheme, host, portStr, rawPath = '/'] = mUrl;
+    const port = portStr ? Number(portStr) : (scheme.toLowerCase() === 'https' ? 443 : 80);
+    const dstIp = H.resolve(net, srcId, host);
+    if (dstIp == null) return { ok: false, status: 0, out: `curl: (6) Could not resolve host: ${host}` };
+    const reach = H.ping(net, srcId, dstIp, { proto: 'tcp', dport: port });
+    const devId = H.deviceOwning(net, dstIp), dev = devId && net.devices[devId];
+    if (!dev || !reach.ok) return { ok: false, status: 0, out: `curl: (7) Failed to connect to ${host} port ${port}: ${reach.reason || 'Connection timed out'}` };
+    if (scheme.toLowerCase() !== 'https' || port !== 443 || !iosGear(dev) || !dev.httpsServer)
+      return { ok: false, status: 0, out: `curl: (7) Failed to connect to ${host} port ${port}: Connection refused` };
+    const cleanPath = rawPath.split('?')[0];
+    const rec = (status, ok, body) => {
+      dev.restconfLog = (dev.restconfLog || []).concat([{ from: srcId, method, path: cleanPath, status, ok }]);
+      if (dev.restconfLog.length > 25) dev.restconfLog.shift();
+      return { ok, status, data: body, out: typeof body === 'string' ? body : JSON.stringify(body, null, 2) };
+    };
+    const yangErr = (tag, msg) => ({ errors: { error: [{ 'error-type': 'application', 'error-tag': tag, 'error-message': msg }] } });
+    if (!dev.restconf) return rec(404, false, yangErr('invalid-value', 'RESTCONF agent is not enabled (enable with restconf in global config)'));
+    const u = (dev.users || {})[req.user || ''];
+    const pass = u && (u.secret != null ? u.secret : u.password);
+    if (!u || req.pass !== pass) return rec(401, false, yangErr('access-denied', 'HTTP 401 Unauthorized: invalid credentials'));
+    if (method !== 'GET' && (u.privilege == null ? 1 : u.privilege) < 15) return rec(403, false, yangErr('access-denied', 'Privilege 15 required for write operations'));
+    const path = cleanPath.replace(/^\/restconf\/data\/?/, '');
+    const ifJson = (n, p) => ({
+      name: n,
+      ...(p.description ? { description: p.description } : {}),
+      type: p.kind === 'loopback' ? 'iana-if-type:softwareLoopback' : 'iana-if-type:ethernetCsmacd',
+      enabled: p.up !== false,
+      ...(p.ip != null ? { 'ietf-ip:ipv4': { address: [{ ip: H.ipStr(p.ip), netmask: ipv4MaskStr(p.mask) }] } } : {})
+    });
+    if (path === 'ietf-interfaces:interfaces' && method === 'GET')
+      return rec(200, true, { 'ietf-interfaces:interfaces': { interface: Object.entries(dev.ifaces || {}).map(([n, p]) => ifJson(n, p)) } });
+    const mIf = /^ietf-interfaces:interfaces\/interface=(.+)$/.exec(path);
+    if (mIf) {
+      const targetName = decodeURIComponent(mIf[1]);
+      const realName = Object.keys(dev.ifaces || {}).find(k => k === targetName || k.toLowerCase() === targetName.toLowerCase());
+      if (!realName) return rec(404, false, yangErr('data-missing', `Interface ${targetName} does not exist`));
+      const p = dev.ifaces[realName];
+      if (method === 'GET') return rec(200, true, { 'ietf-interfaces:interface': ifJson(realName, p) });
+      if (method === 'PATCH' || method === 'PUT') {
+        let parsed = req.body;
+        if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch (e) { return rec(400, false, yangErr('malformed-message', 'Invalid JSON payload')); } }
+        const obj = parsed && (parsed['ietf-interfaces:interface'] || parsed.interface || parsed);
+        if (!obj || typeof obj !== 'object') return rec(400, false, yangErr('malformed-message', 'Expected ietf-interfaces:interface object'));
+        if (typeof obj.enabled === 'boolean') { p.up = obj.enabled; if (obj.enabled) p.errDisabled = false; }
+        if (typeof obj.description === 'string') p.description = obj.description;
+        const addrs = obj['ietf-ip:ipv4'] && obj['ietf-ip:ipv4'].address;
+        if (Array.isArray(addrs) && addrs[0]) {
+          const ipNum = parseIpv4(addrs[0].ip), pfx = addrs[0].netmask ? prefixOfMask(addrs[0].netmask) : (addrs[0].prefixLength != null ? Number(addrs[0].prefixLength) : null);
+          if (ipNum == null || pfx == null) return rec(400, false, yangErr('invalid-value', 'Invalid IPv4 address or netmask'));
+          p.ip = ipNum; p.mask = pfx;
+        }
+        return rec(204, true, '');
+      }
+    }
+    if (path === 'ietf-routing:routing' && method === 'GET') {
+      return rec(200, true, {
+        'ietf-routing:routing': {
+          'routing-instance': [{
+            name: 'default',
+            'routing-protocols': {
+              static: (dev.routes || []).filter(r => !r.vrf).map(r => ({ dest: H.ipStr(r.dest) + '/' + r.mask, nextHop: r.via != null ? H.ipStr(r.via) : r.iface })),
+              ...(dev.ospf ? { ospf: { processId: dev.ospf.processId, areas: [...new Set(Object.values(dev.ifaces || {}).map(f => f.ospf).filter(Boolean))] } } : {}),
+              ...(dev.bgp && dev.bgp.asn != null ? { bgp: { asn: dev.bgp.asn, neighbors: (dev.bgp.neighbors || []).length } } : {})
+            }
+          }]
+        }
+      });
+    }
+    if ((path === 'Cisco-IOS-XE-native:native' || path === 'Cisco-IOS-XE-native:native/hostname') && ['GET', 'PATCH', 'PUT'].includes(method)) {
+      if (method === 'GET') {
+        const data = { hostname: hostName(dev), restconf: !!dev.restconf, 'netconf-yang': !!dev.netconfYang };
+        return rec(200, true, path.endsWith('/hostname') ? { 'Cisco-IOS-XE-native:hostname': hostName(dev) } : { 'Cisco-IOS-XE-native:native': data });
+      }
+      let parsed = req.body;
+      if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch (e) { return rec(400, false, yangErr('malformed-message', 'Invalid JSON payload')); } }
+      const hVal = parsed && (parsed['Cisco-IOS-XE-native:hostname'] || (parsed['Cisco-IOS-XE-native:native'] && parsed['Cisco-IOS-XE-native:native'].hostname) || parsed.hostname);
+      if (typeof hVal !== 'string' || !hVal.trim()) return rec(400, false, yangErr('invalid-value', 'Expected non-empty hostname'));
+      dev.hostname = hVal.trim();
+      return rec(204, true, '');
+    }
+    return rec(404, false, yangErr('data-missing', `YANG resource not found: /restconf/data/${path}`));
+  }
   const XLAT = 'dsfd;kfoA,.iyewrkldJKDHSUBsgvca69834ncxv9873254k;fg87';
   function type7(text) {
     let seed = 0; for (const ch of text) seed = (seed + ch.charCodeAt(0)) % 16;
     return String(seed).padStart(2, '0') + [...text].map((ch, i) => (ch.charCodeAt(0) ^ XLAT.charCodeAt((seed + i) % XLAT.length)).toString(16).toUpperCase().padStart(2, '0')).join('');
   }
-  return { login, snmp, type7, iosGear };
+  return { login, snmp, restconf, type7, iosGear };
 }
 module.exports = { create };
 
@@ -2865,7 +2988,7 @@ function igpRoutes(net, devId) {
 }
 function netFingerprint(net) {
   return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
-    (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
+    (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
@@ -3337,8 +3460,29 @@ function routeLookup6Net(net, devId, dst) {
   for (const r of allRoutes6(net, devId)) if (sameNet6(d, ip6(r.dest), r.prefix)) if (!best || r.prefix > best.prefix) best = r;
   return best;
 }
-function forward6(net, srcDev, dst) {
+function acl6Match(r, pkt6) {
+  if (r.proto && r.proto !== 'ipv6' && r.proto !== pkt6.proto) return false;
+  if (r.dport != null && r.dport !== pkt6.dport) return false;
+  if (r.src && r.src !== 'any') {
+    const s = pkt6.src != null ? ip6(pkt6.src) : null;
+    if (s == null || !sameNet6(s, ip6(r.src.net), r.src.prefix)) return false;
+  }
+  if (r.dst && r.dst !== 'any') {
+    const d = pkt6.dst != null ? ip6(pkt6.dst) : null;
+    if (d == null || !sameNet6(d, ip6(r.dst.net), r.dst.prefix)) return false;
+  }
+  return true;
+}
+function acl6Decision(dev, dir, iface, pkt6) {
+  const name = dev && dev.ifaces && dev.ifaces[iface] && dev.ifaces[iface].trafficFilter6 && dev.ifaces[iface].trafficFilter6[dir];
+  if (!name) return 'allow';
+  const rules = ((dev.acls6 && dev.acls6[name]) || []).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  for (const r of rules) if (acl6Match(r, pkt6)) { r.hits = (r.hits || 0) + 1; return r.action; }
+  return 'deny';
+}
+function forward6(net, srcDev, dst, opts = {}) {
   let cur = srcDev; const path = [];
+  const pkt6 = { src: opts.src || sourceIp6Toward(net, srcDev, dst), dst, proto: opts.proto || 'icmp', dport: opts.dport };
   for (let hop = 0; hop < 32; hop++) {
     const dev = net.devices[cur]; if (!dev) return { ok: false, path, reason: 'unknown device' };
     path.push(cur);
@@ -3350,8 +3494,10 @@ function forward6(net, srcDev, dst) {
       via = r.via; eg = r.iface || directIface6(dev, via); if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet' };
       target = via;
     }
+    if (acl6Decision(dev, 'out', eg, pkt6) === 'deny') return { ok: false, path, reason: 'blocked by IPv6 ACL', at: cur };
     const ep = l2Domain(net, cur, eg).find(([d, i]) => { const f = net.devices[d].ifaces[i]; return f && f.up !== false && (eq6(f.ip6, target) || (via != null && ip6(V6R.linkLocal(net, d, i)) === ip6(target))); });
     if (!ep) return { ok: false, path, reason: via ? 'gateway ' + via + ' unreachable' : 'no host with that IPv6 address on the segment' };
+    if (acl6Decision(net.devices[ep[0]], 'in', ep[1], pkt6) === 'deny') return { ok: false, path: path.concat(ep[0]), reason: 'blocked by IPv6 ACL', at: ep[0] };
     if (ep[0] === cur) return { ok: true, path, reason: 'delivered' };
     cur = ep[0];
   }
@@ -3364,15 +3510,22 @@ function sourceIp6Toward(net, devId, dst) {
   for (const n in d.ifaces) if (d.ifaces[n].ip6 != null) return d.ifaces[n].ip6;
   return null;
 }
-function ping6(net, srcDev, dst) {
-  const fwd = forward6(net, srcDev, dst);
+function ping6(net, srcDev, dst, opts = {}) {
+  const srcIp = opts.src || sourceIp6Toward(net, srcDev, dst);
+  const fwd = forward6(net, srcDev, dst, { src: srcIp, proto: opts.proto, dport: opts.dport });
   if (!fwd.ok) return { ok: false, dir: 'request', reason: fwd.reason, forward: fwd };
   const dstDev = deviceOwning6(net, dst);
   if (!dstDev) return { ok: false, dir: 'request', reason: 'no such host' };
-  const srcIp = sourceIp6Toward(net, srcDev, dst);
   if (srcIp == null) return { ok: false, dir: 'reply', reason: 'source has no IPv6 address' };
-  const rev = forward6(net, dstDev, srcIp);
+  const rev = forward6(net, dstDev, srcIp, { src: dst, proto: opts.proto, dport: opts.dport });
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : 'reply: ' + rev.reason, forward: fwd, reply: rev };
+}
+function ipv6FhsBlocks(net, switchId, port, kind) {
+  const sw = net.devices[switchId], p = sw && sw.ifaces && sw.ifaces[port];
+  if (!p) return false;
+  if (kind === 'ra') return !!(p.raguard && p.raguard.enabled !== false && p.raguard.role !== 'router');
+  if (kind === 'dhcpv6') return !!(p.dhcpGuard && p.dhcpGuard.enabled !== false && p.dhcpGuard.role !== 'server');
+  return false;
 }
 function deviceOwning6(net, addr) { for (const id in net.devices) if (ownsIp6(net.devices[id], addr)) return id; return null; }
 function packetJourney(net, srcDev, destination, opts = {}) {
@@ -3447,15 +3600,49 @@ function daiAllows(net, switchId, port, srcIp, srcMac) {
   }
   return false;
 }
+function bfdNeighbors(net, devId) {
+  const dev = net.devices[devId]; if (!dev) return [];
+  const rows = [];
+  for (const n of ospfNeighbors(net, devId)) {
+    const p = dev.ifaces && dev.ifaces[n.via], peer = net.devices[n.id];
+    const q = peer && peer.ifaces && peer.ifaces[n.iface];
+    const localOn = !!(((dev.ospf && dev.ospf.bfdAll) || (p && p.ospfBfd)) && !(p && p.ospfBfd === false));
+    if (!localOn) continue;
+    const peerOn = !!(peer && (((peer.ospf && peer.ospf.bfdAll) || (q && q.ospfBfd)) && !(q && q.ospfBfd === false)));
+    const reason = n.state === 'EXSTART' ? 'OSPF adjacency not FULL' : !p || !p.bfd ? 'no bfd interval on ' + n.via : !peerOn ? peer.id + ' OSPF BFD disabled' : !q || !q.bfd ? 'no bfd interval on ' + n.id + '/' + n.iface : null;
+    rows.push({
+      peer: n.id, addr: ipStr(n.ip), iface: n.via, proto: 'OSPF',
+      state: reason ? 'Down' : 'Up', reason: reason || 'Up',
+      interval: p && p.bfd ? p.bfd.interval : null, minRx: p && p.bfd ? p.bfd.minRx : null, multiplier: p && p.bfd ? p.bfd.multiplier : null
+    });
+  }
+  for (const s of bgpSessions(net, devId)) {
+    const localOn = !!(s.localNeighbor && s.localNeighbor.bfd);
+    if (!localOn) continue;
+    const peer = net.devices[s.peer];
+    const r = directIface(dev, s.ip) || (routeLookupReachable(net, devId, s.ip) && directIface(dev, routeLookupReachable(net, devId, s.ip).via)) || faceToward(net, devId, s.peer);
+    const p = r && dev.ifaces && dev.ifaces[r];
+    const pr = peer && (directIface(peer, s.localIp) || faceToward(net, s.peer, devId));
+    const q = pr && peer.ifaces && peer.ifaces[pr];
+    const peerOn = !!(s.peerNeighbor && s.peerNeighbor.bfd);
+    const reason = !s.up ? 'BGP session not Established' : !p || !p.bfd ? 'no bfd interval on ' + (r || 'egress') : !peerOn ? s.peer + ' neighbor fall-over bfd not configured' : !q || !q.bfd ? 'no bfd interval on peer interface' : null;
+    rows.push({
+      peer: s.peer, addr: ipStr(s.ip), iface: r || '-', proto: 'BGP',
+      state: reason ? 'Down' : 'Up', reason: reason || 'Up',
+      interval: p && p.bfd ? p.bfd.interval : null, minRx: p && p.bfd ? p.bfd.minRx : null, multiplier: p && p.bfd ? p.bfd.multiplier : null
+    });
+  }
+  return rows;
+}
 module.exports = {
   isMst, mstInstanceOf, mstRegionKey, stpPortCost, stpDefaultCost,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
-  ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, deviceOwning6, directIface6, ownsIp6,
+  ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, acl6Decision, ipv6FhsBlocks, deviceOwning6, directIface6, ownsIp6,
   neighbor, l2Domain, arpResolve, switchAccessVlan, switchNativeVlan, switchPortAllowsVlan, switchVlanExists, spanningTree, switchMacTable, stableMac, learnMacOnSegment, ownsIp, directIface, routeLookup, routeLookupReachable, deviceOwning,
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
@@ -3584,7 +3771,8 @@ function loginCheck(net, fromId, target, proto, user, expect) {
 }
 function snmpPoll(net, fromId, target, community, expect) {
   const r = M.ACCESS.snmp(net, fromId, target, community, ['sysName.0']), want = expect !== false;
-  return { ok: r.ok === want, reason: `SNMP poll from ${fromId} to ${target} with community ${community}: ${r.ok ? 'answered' : 'no response' + (r.reason ? ' (' + r.reason + ')' : '')}` };
+  const label = community && typeof community === 'object' ? 'SNMPv3 user ' + (community.user || '?') : 'community ' + community;
+  return { ok: r.ok === want, reason: `SNMP poll from ${fromId} to ${target} with ${label}: ${r.ok ? 'answered' : 'no response' + (r.reason ? ' (' + r.reason + ')' : '')}` };
 }
 function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
   const c = M.cidr(cidrStr), dev = net.devices[devId];
@@ -3611,11 +3799,11 @@ function logEvent(net, devId, pattern, present) {
   const ok = hit === want;
   return { ok, reason: ok ? `${devId} system log ${want ? 'shows' : 'is clear of'} "${pattern}"` : (want ? `${devId} system log has no event matching "${pattern}"` : `${devId} still logs "${pattern}" — the fault is not cleared`) };
 }
-function reachable6(net, aId, bId) {
+function reachable6(net, aId, bId, opt = {}) {
   const bdev = net.devices[bId];
   const target = bdev && Object.values(bdev.ifaces || {}).map(f => f.ip6).find(x => x != null);
   if (target == null) return { ok: false, reason: `${bId} has no IPv6 address configured` };
-  const r = M.ping6(net, aId, target);
+  const r = M.ping6(net, aId, target, opt);
   return { ok: r.ok, reason: r.ok ? `${aId} can reach ${bId} over IPv6 (${target})` : `${aId} cannot reach ${bId} over IPv6 — ${r.reason}` };
 }
 function etherchannelUp(net, devId, group) {
@@ -3776,21 +3964,48 @@ function dhcpBinding(net, switchId, hostId) {
   const b = sw && sw.dhcpBindings && sw.dhcpBindings[hostId];
   return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
 }
-function spanSession(net, devId, sessionId, sources, destination) {
+function spanSession(net, devId, sessionId, sources, destination, opt = {}) {
   const dev = net.devices[devId];
   if (!dev) return { ok: false, reason: `no device ${devId}` };
   const sess = dev.span && dev.span[sessionId];
   if (!sess) return { ok: false, reason: `${devId} has no SPAN monitor session ${sessionId}` };
-  if (sess.destination !== destination) return { ok: false, reason: `${devId} session ${sessionId} destination is ${sess.destination || 'none'}, expected ${destination}` };
-  const dstIf = dev.ifaces && dev.ifaces[destination];
-  if (!dstIf || dstIf.up === false) return { ok: false, reason: `${devId}/${destination} destination port is not up` };
   for (const req of sources || []) {
     const iface = typeof req === 'string' ? req : req.iface;
     const dir = typeof req === 'string' ? 'both' : (req.dir || 'both');
     const hit = (sess.sources || []).find(s => s.iface === iface && (s.dir === dir || s.dir === 'both'));
     if (!hit) return { ok: false, reason: `${devId} session ${sessionId} is missing source ${iface} (${dir})` };
   }
-  return { ok: true, reason: `${devId} SPAN session ${sessionId} mirrors to ${destination}` };
+  if (opt && opt.erspan) {
+    if (sess.type !== 'erspan-source') return { ok: false, reason: `${devId} session ${sessionId} is not erspan-source` };
+    if (sess.shutdown) return { ok: false, reason: `${devId} ERSPAN session ${sessionId} is shutdown (run no shutdown)` };
+    const er = sess.erspan || {}, want = opt.erspan;
+    if (want.id != null && er.id !== Number(want.id)) return { ok: false, reason: `${devId} session ${sessionId} erspan-id is ${er.id || 'unset'}, expected ${want.id}` };
+    if (want.dstIp && er.dstIp !== want.dstIp) return { ok: false, reason: `${devId} session ${sessionId} ERSPAN destination IP is ${er.dstIp || 'unset'}, expected ${want.dstIp}` };
+    if (want.originIp && er.originIp !== want.originIp) return { ok: false, reason: `${devId} session ${sessionId} ERSPAN origin IP is ${er.originIp || 'unset'}, expected ${want.originIp}` };
+    if (want.reachable !== false) {
+      if (!er.dstIp) return { ok: false, reason: `${devId} session ${sessionId} has no ERSPAN destination IP` };
+      const reach = M.ping(net, devId, M.ip(er.dstIp));
+      if (!reach.ok) return { ok: false, reason: `${devId} cannot reach ERSPAN collector ${er.dstIp}: ${reach.reason}` };
+    }
+    return { ok: true, reason: `${devId} ERSPAN session ${sessionId} mirrors to ${er.dstIp || 'collector'} (id ${er.id})` };
+  }
+  if (opt && opt.remoteVlan != null) {
+    const vid = Number(opt.remoteVlan);
+    if (!(dev.rspanVlans || []).includes(vid)) return { ok: false, reason: `${devId} VLAN ${vid} is not configured as remote-span` };
+    if (sess.remoteVlan !== vid) return { ok: false, reason: `${devId} session ${sessionId} destination remote vlan is ${sess.remoteVlan || 'unset'}, expected ${vid}` };
+    return { ok: true, reason: `${devId} RSPAN source session ${sessionId} outputs to RSPAN VLAN ${vid}` };
+  }
+  if (opt && opt.sourceRemoteVlan != null) {
+    const vid = Number(opt.sourceRemoteVlan);
+    if (!(dev.rspanVlans || []).includes(vid)) return { ok: false, reason: `${devId} VLAN ${vid} is not configured as remote-span` };
+    if (sess.sourceRemoteVlan !== vid) return { ok: false, reason: `${devId} session ${sessionId} source remote vlan is ${sess.sourceRemoteVlan || 'unset'}, expected ${vid}` };
+  }
+  if (destination != null) {
+    if (sess.destination !== destination) return { ok: false, reason: `${devId} session ${sessionId} destination is ${sess.destination || 'none'}, expected ${destination}` };
+    const dstIf = dev.ifaces && dev.ifaces[destination];
+    if (!dstIf || dstIf.up === false) return { ok: false, reason: `${devId}/${destination} destination port is not up` };
+  }
+  return { ok: true, reason: `${devId} SPAN session ${sessionId} mirrors to ${destination || 'RSPAN VLAN ' + (opt.sourceRemoteVlan || '')}` };
 }
 function stormControl(net, devId, port, kind, maxLevel, action) {
   const dev = net.devices[devId], p = dev && dev.ifaces && dev.ifaces[port];
@@ -3819,7 +4034,75 @@ function spoofBlocked(net, srcId, spoofSrcIp, dstIp, pkt = {}) {
   const blocked = !r.ok && /uRPF/.test(r.reason);
   return { ok: blocked, reason: blocked ? `spoofed source ${spoofSrcIp} was blocked (${r.reason} at ${r.at})` : `spoofed source ${spoofSrcIp} was NOT blocked (${r.reason})` };
 }
-module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+function ipv6AclBlocks(net, srcId, dstIp6, pkt = {}) {
+  const r = M.forward6(net, srcId, dstIp6, { proto: pkt.proto || 'icmp', dport: pkt.dport });
+  const blocked = !r.ok && /IPv6 ACL/.test(r.reason);
+  return { ok: blocked, reason: blocked ? `IPv6 traffic to ${dstIp6} is blocked (${r.reason} at ${r.at})` : `IPv6 traffic to ${dstIp6} was NOT blocked (${r.reason})` };
+}
+function ipv6Fhs(net, devId, port, kind = 'ra') {
+  const ok = M.ipv6FhsBlocks(net, devId, port, kind);
+  const what = kind === 'dhcpv6' ? 'DHCPv6 server messages' : 'IPv6 Router Advertisements';
+  return { ok, reason: ok ? `${devId}/${port} blocks untrusted ${what}` : `${devId}/${port} does not enforce ${kind === 'dhcpv6' ? 'DHCPv6 Guard' : 'RA Guard'}` };
+}
+function bfdNeighbor(net, devId, peerId, proto) {
+  const ns = M.bfdNeighbors(net, devId);
+  const up = ns.find(n => n.state === 'Up' && (!peerId || n.peer === peerId) && (!proto || n.proto.toUpperCase() === String(proto).toUpperCase()));
+  if (up) return { ok: true, reason: `${devId} has BFD Up session with ${up.peer} (${up.proto})` };
+  const down = ns.find(n => (!peerId || n.peer === peerId) && (!proto || n.proto.toUpperCase() === String(proto).toUpperCase()));
+  return { ok: false, reason: down ? `${devId} BFD with ${down.peer} (${down.proto}) is Down: ${down.reason}` : `${devId} has no active BFD session${peerId ? ' with ' + peerId : ''}${proto ? ' (' + proto + ')' : ''}` };
+}
+function eemApplet(net, devId, name, want = {}) {
+  const dev = net.devices[devId];
+  const ap = dev && dev.eem && dev.eem[name];
+  if (!ap) return { ok: false, reason: `${devId} has no EEM applet ${name}` };
+  if (want.eventType && (!ap.event || ap.event.type !== want.eventType)) {
+    return { ok: false, reason: `${devId} applet ${name} event is ${ap.event ? ap.event.type : 'none'}, expected ${want.eventType}` };
+  }
+  if (want.pattern) {
+    const p = ap.event && ap.event.type === 'syslog' ? String(ap.event.pattern || '') : '';
+    let matched = p.toLowerCase().includes(String(want.pattern).toLowerCase());
+    if (!matched) { try { matched = new RegExp(want.pattern, 'i').test(p); } catch {} }
+    if (!matched) return { ok: false, reason: `${devId} applet ${name} syslog pattern "${p}" does not match "${want.pattern}"` };
+  }
+  if (want.track != null && (!ap.event || ap.event.type !== 'track' || Number(ap.event.track) !== Number(want.track))) {
+    return { ok: false, reason: `${devId} applet ${name} does not track object ${want.track}` };
+  }
+  if (want.state && (!ap.event || ap.event.state !== want.state)) {
+    return { ok: false, reason: `${devId} applet ${name} track trigger state is ${ap.event ? ap.event.state : 'unset'}, expected ${want.state}` };
+  }
+  if (want.actionCmd) {
+    const hit = (ap.actions || []).some(a => a.kind === 'cli' && String(a.command || '').toLowerCase().includes(String(want.actionCmd).toLowerCase()));
+    if (!hit) return { ok: false, reason: `${devId} applet ${name} lacks CLI action "${want.actionCmd}"` };
+  }
+  if (want.actionMsg) {
+    const hit = (ap.actions || []).some(a => a.kind === 'syslog' && String(a.msg || '').toLowerCase().includes(String(want.actionMsg).toLowerCase()));
+    if (!hit) return { ok: false, reason: `${devId} applet ${name} lacks syslog action "${want.actionMsg}"` };
+  }
+  if (want.minRuns != null && (ap.runCount || 0) < want.minRuns) {
+    return { ok: false, reason: `${devId} applet ${name} has run ${ap.runCount || 0} time(s), expected at least ${want.minRuns}` };
+  }
+  return { ok: true, reason: `${devId} EEM applet ${name} is configured and active` };
+}
+function restconfCall(net, devId, want = {}) {
+  const dev = net.devices[devId];
+  if (!dev) return { ok: false, reason: `no device ${devId}` };
+  if (!dev.httpsServer) return { ok: false, reason: `${devId} does not have ip http secure-server enabled` };
+  if (!dev.restconf) return { ok: false, reason: `${devId} does not have restconf enabled` };
+  if (want.netconfYang && !dev.netconfYang) return { ok: false, reason: `${devId} does not have netconf-yang enabled` };
+  if (want.requireCall === false) return { ok: true, reason: `${devId} RESTCONF service is active` };
+  const log = dev.restconfLog || [];
+  const wantOk = want.ok != null ? !!want.ok : (want.status == null ? true : undefined);
+  const hit = log.some(e =>
+    (!want.method || String(e.method).toUpperCase() === String(want.method).toUpperCase()) &&
+    (!want.path || e.path === want.path) &&
+    (!want.pathIncludes || String(e.path || '').includes(want.pathIncludes)) &&
+    (want.status == null || e.status === Number(want.status)) &&
+    (wantOk === undefined || e.ok === wantOk) &&
+    (!want.from || e.from === want.from)
+  );
+  return { ok: hit, reason: hit ? `${devId} handled matching RESTCONF ${want.method || 'API'} request` : `${devId} has no matching RESTCONF request recorded yet` };
+}
+module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -4086,6 +4369,13 @@ function interfaceConfig(c) {
     const n = num(a[2], 68, 9216); if (n == null || a.length !== 3) return err('% Use ip mtu <68-9216>');
     p.mtu = n; return ok('');
   }
+  if (a[0] === 'bfd' && a[1] === 'interval') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.bfd; return ok(''); }
+    const iv = num(a[2], 50, 999), mr = a[3] === 'min_rx' ? num(a[4], 50, 999) : null, mult = a[5] === 'multiplier' ? num(a[6], 3, 50) : null;
+    if (iv == null || mr == null || mult == null || a.length !== 7) return err('% Use bfd interval <50-999> min_rx <50-999> multiplier <3-50>');
+    p.bfd = { interval: iv, minRx: mr, multiplier: mult }; return ok('');
+  }
   if (a[0] === 'ipv6' && a[1] === 'address') {
     if (neg) { if (p.ip6 == null) return err('% No IPv6 address on ' + name); delete p.ip6; delete p.mask6; return ok(''); }
     if (a.length !== 3) return err('% Use ipv6 address <address>/<prefix-length>');
@@ -4240,6 +4530,7 @@ function bgpNeighborLines(list, ind) {
     if (n.outFilterList) out.push(nb + ' filter-list ' + n.outFilterList + ' out');
     if (n.asOverride) out.push(nb + ' as-override');
     if (n.allowasIn) out.push(nb + ' allowas-in' + (n.allowasIn !== 3 ? ' ' + n.allowasIn : ''));
+    if (n.bfd) out.push(nb + ' fall-over bfd');
   }
   return out;
 }
@@ -4292,8 +4583,12 @@ function bgpNeighborOption(c, n, neg, a) {
       if (neg) { delete n.password; return ok(''); }
       if (a.length < 4) return err('% Use neighbor <ip> password <key>');
       n.password = raw.slice(3).join(' '); return ok('');
+    case 'fall-over':
+      if (a[3] !== 'bfd' || a.length !== 4) return err('% Use neighbor <ip> fall-over bfd');
+      if (neg) delete n.bfd; else n.bfd = true;
+      return ok('');
   }
-  return err('% Neighbor options: remote-as, update-source, ebgp-multihop, next-hop-self, route-reflector-client, send-community, route-map, filter-list, prefix-list, weight, default-originate, password, soft-reconfiguration, description, shutdown');
+  return err('% Neighbor options: remote-as, update-source, ebgp-multihop, next-hop-self, route-reflector-client, send-community, route-map, filter-list, prefix-list, weight, default-originate, password, soft-reconfiguration, fall-over bfd, description, shutdown');
 }
 const WELL_KNOWN = ['no-export', 'no-advertise', 'local-as', 'internet'];
 function community(v) {
@@ -4302,6 +4597,12 @@ function community(v) {
   if (m && Number(m[1]) <= 65535 && Number(m[2]) <= 65535) return Number(m[1]) + ':' + Number(m[2]);
   m = /^\d{1,10}$/.exec(v);
   if (m && Number(v) <= 4294967295) return (Number(v) >>> 16) + ':' + (Number(v) & 65535);
+  if (q === 'ipv6 access-lists' || q.startsWith('ipv6 access-lists ')) {
+    const want = q.split(' ')[2] && q.split(' ')[2].toUpperCase();
+    const acls = Object.entries(dev.acls6 || {}).filter(([n]) => !want || n === want);
+    if (!acls.length) return ok(want ? '% IPv6 access list ' + want + ' not found' : '');
+    return ok(acls.map(([n, rules]) => 'IPv6 access list ' + n + '\n' + rules.map(r => '    ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + acl6EndStr(r.src) + ' ' + acl6EndStr(r.dst) + (r.dport != null ? ' eq ' + r.dport : '') + ' sequence ' + r.seq).join('\n')).join('\n'));
+  }
   return null;
 }
 function routeMapEntry(c) {
@@ -4502,8 +4803,13 @@ function ospfInterface(c, p, neg, a) {
     case 'mtu-ignore':
       if (a.length !== 3) return err('% Use ip ospf mtu-ignore');
       if (neg) delete p.ospfMtuIgnore; else p.ospfMtuIgnore = true; return ok('');
+    case 'bfd':
+      if (neg) { delete p.ospfBfd; return ok(''); }
+      if (a.length === 3) { p.ospfBfd = true; return ok(''); }
+      if (a.length === 4 && a[3] === 'disable') { p.ospfBfd = false; return ok(''); }
+      return err('% Use ip ospf bfd [disable]');
   }
-  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore');
+  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore | bfd');
 }
 function externalOptions(words, allowed) {
   const cfg = {};
@@ -4607,6 +4913,10 @@ function routerOspf(c) {
     if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
     return ok('');
   }
+  if (a[0] === 'bfd' && a[1] === 'all-interfaces' && a.length === 2) {
+    if (neg) delete o.bfdAll; else o.bfdAll = true;
+    return ok('');
+  }
   return undefined;
 }
 function runConfigOspf(dev) {
@@ -4614,6 +4924,7 @@ function runConfigOspf(dev) {
   if (o.ldpAutoconfig) out.push(' mpls ldp autoconfig' + (o.ldpAutoconfig.area != null ? ' area ' + o.ldpAutoconfig.area : ''));
   if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
   else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
+  if (o.bfdAll) out.push(' bfd all-interfaces');
   if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
   for (const [id, A] of Object.entries(o.areas || {})) {
     if (A.auth) out.push(' area ' + id + ' authentication' + (A.auth === 'md5' ? ' message-digest' : ''));
@@ -4696,6 +5007,22 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
     }
     return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
+  }
+  if (q === 'bfd neighbors' || q === 'bfd neighbors details') {
+    const list = M.bfdNeighbors(net, devId);
+    if (!list.length) return ok('');
+    if (q === 'bfd neighbors details') {
+      return ok(list.map(n => {
+        const up = n.state === 'Up', p = dev.ifaces[n.iface], c = (p && p.bfd) || { interval: 50, minRx: 50, multiplier: 3 };
+        return ['NeighAddr'.padEnd(18) + 'LD/RD'.padEnd(12) + 'RH/RS'.padEnd(12) + 'State     Int',
+          n.addr.padEnd(18) + '1/1'.padEnd(12) + n.state.padEnd(12) + n.state.padEnd(10) + n.iface,
+          'Session state is ' + (up ? 'UP' : 'DOWN (' + n.reason + ')') + ' and using echo function with ' + c.interval + ' ms interval.',
+          'Registered protocols: ' + n.proto,
+          'MinTxInt: ' + (c.interval * 1000) + ', MinRxInt: ' + (c.minRx * 1000) + ', Multiplier: ' + c.multiplier].join('\n');
+      }).join('\n\n'));
+    }
+    return ok('NeighAddr         LD/RD       RH/RS       State     Int\n' +
+      list.map(n => n.addr.padEnd(18) + '1/1'.padEnd(12) + n.state.padEnd(12) + n.state.padEnd(10) + n.iface).join('\n'));
   }
   { const r = showBgp(net, devId, dev, q) || showEigrp(net, devId, dev, q); if (r) return r; }
   if (!/^ip ospf\b/.test(q)) return undefined;
@@ -4892,6 +5219,42 @@ function accessGlobal(c) {
       const mode = a[3] || 'ro'; if (!['ro', 'rw'].includes(mode) || a.length > 5) return err('% Use snmp-server community <string> ro | rw [<acl>]');
       dev.snmp.communities[raw[2]] = { mode, acl: raw[4] ? (/^\d+$/.test(raw[4]) ? raw[4] : raw[4].toUpperCase()) : null }; return ok('');
     }
+    if (a[1] === 'group' && raw[2]) {
+      dev.snmp.groups = dev.snmp.groups || {};
+      if (neg) { delete dev.snmp.groups[raw[2]]; return ok(''); }
+      if (a[3] !== 'v3' || !['noauth', 'auth', 'priv'].includes(a[4])) return err('% Use snmp-server group <name> v3 noauth | auth | priv [read <view>] [access <acl>]');
+      const g = { secModel: 'v3', level: a[4] };
+      for (let i = 5; i < a.length; i += 2) {
+        if (a[i] === 'read' && raw[i + 1]) g.read = raw[i + 1];
+        else if (a[i] === 'access' && raw[i + 1]) g.acl = /^\d+$/.test(raw[i + 1]) ? raw[i + 1] : raw[i + 1].toUpperCase();
+        else return err('% Use snmp-server group <name> v3 noauth | auth | priv [read <view>] [access <acl>]');
+      }
+      dev.snmp.groups[raw[2]] = g; return ok('');
+    }
+    if (a[1] === 'user' && raw[2]) {
+      dev.snmp.users = dev.snmp.users || {};
+      if (neg) { delete dev.snmp.users[raw[2]]; return ok(''); }
+      if (!raw[3] || a[4] !== 'v3') return err('% Use snmp-server user <user> <group> v3 [auth md5|sha <pass> [priv des|aes 128 <pass>]]');
+      const grpName = raw[3], grp = dev.snmp.groups && dev.snmp.groups[grpName];
+      if (!grp) return err('% SNMP group ' + grpName + ' not found; configure snmp-server group first');
+      const u = { group: grpName };
+      let i = 5;
+      if (a[i] === 'encrypted') i++;
+      if (a[i] === 'auth') {
+        if (!['md5', 'sha'].includes(a[i + 1]) || !raw[i + 2]) return err('% Use auth md5 | sha <password>');
+        u.authProto = a[i + 1].toUpperCase(); u.authPass = raw[i + 2]; i += 3;
+      }
+      if (a[i] === 'priv') {
+        const alg = a[i + 1];
+        if (!['des', 'aes', '3des'].includes(alg)) return err('% Use priv des | aes 128 <password>');
+        i += 2;
+        if (alg === 'aes' && a[i] === '128') i++;
+        if (!raw[i]) return err('% Use priv des | aes 128 <password>');
+        u.privProto = alg === 'aes' ? 'AES' : alg.toUpperCase(); u.privPass = raw[i]; i++;
+      }
+      if (i < a.length) return err('% Invalid SNMPv3 user parameters');
+      dev.snmp.users[raw[2]] = u; return ok('');
+    }
     if (a[1] === 'location' || a[1] === 'contact') { if (neg) delete dev.snmp[a[1]]; else dev.snmp[a[1]] = raw.slice(2).join(' '); return ok(''); }
     if (a[1] === 'host') {
       const h = v4(a[2]); if (h == null) return err('% Use snmp-server host <address> [version 1 | 2c] <community>');
@@ -4900,9 +5263,67 @@ function accessGlobal(c) {
       return ok('');
     }
     if (a[1] === 'enable' && a[2] === 'traps') { if (neg) delete dev.snmp.traps; else dev.snmp.traps = a.slice(3).length ? a.slice(3) : ['all']; return ok(''); }
-    return err('% Use snmp-server community | location | contact | host | enable traps');
+    return err('% Use snmp-server community | group | user | location | contact | host | enable traps');
+  }
+  if (a[0] === 'ip' && a[1] === 'http' && a[2] === 'secure-server' && a.length === 3) {
+    if (neg) delete dev.httpsServer; else dev.httpsServer = true; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'http' && a[2] === 'authentication' && ['local', 'aaa'].includes(a[3]) && a.length === 4) {
+    if (neg) delete dev.httpAuth; else dev.httpAuth = a[3]; return ok('');
+  }
+  if (a[0] === 'restconf' && a.length === 1) {
+    if (neg) delete dev.restconf; else dev.restconf = true; return ok('');
+  }
+  if (a[0] === 'netconf-yang' && a.length === 1) {
+    if (neg) delete dev.netconfYang; else dev.netconfYang = true; return ok('');
+  }
+  if (a[0] === 'event' && a[1] === 'manager' && a[2] === 'applet' && raw[3] && a.length === 4) {
+    dev.eem = dev.eem || {};
+    if (neg) { delete dev.eem[raw[3]]; return ok(''); }
+    dev.eem[raw[3]] = dev.eem[raw[3]] || { event: null, actions: [] };
+    cli.iosEem = raw[3]; cli.iosMode = 'eem'; return ok('');
   }
   return undefined;
+}
+function eemMode(c) {
+  const { dev, cli, words: w, raw: fullRaw } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const ap = (dev.eem || {})[cli.iosEem];
+  if (!ap) { cli.iosMode = 'config'; return err('% Applet no longer exists'); }
+  const qStr = s => { const m = /"([^"]*)"/.exec(s) || /'([^']*)'/.exec(s); return m ? m[1] : null; };
+  if (a[0] === 'event') {
+    if (neg) { ap.event = null; return ok(''); }
+    if (a[1] === 'syslog' && a[2] === 'pattern') {
+      const pat = qStr(fullRaw) || raw.slice(3).join(' ');
+      if (!pat) return err('% Use event syslog pattern "<regex>"');
+      try { new RegExp(pat, 'i'); } catch { return err('% Invalid regular expression pattern'); }
+      ap.event = { type: 'syslog', pattern: pat }; return ok('');
+    }
+    if (a[1] === 'track' && a[3] === 'state' && ['up', 'down', 'any'].includes(a[4]) && a.length === 5) {
+      const t = num(a[2], 1, 1000); if (t == null) return err('% Use event track <1-1000> state up | down | any');
+      ap.event = { type: 'track', track: t, state: a[4] }; return ok('');
+    }
+    if (a[1] === 'none' && a.length === 2) { ap.event = { type: 'none' }; return ok(''); }
+    return err('% Use event syslog pattern "<regex>" | event track <n> state up|down|any | event none');
+  }
+  if (a[0] === 'action' && raw[1]) {
+    const label = raw[1];
+    ap.actions = ap.actions || [];
+    if (neg) { ap.actions = ap.actions.filter(x => x.label !== label); return ok(''); }
+    if (a[2] === 'cli' && a[3] === 'command') {
+      const cmd = qStr(fullRaw) || raw.slice(4).join(' ');
+      if (!cmd) return err('% Use action <label> cli command "<ios-command>"');
+      ap.actions = ap.actions.filter(x => x.label !== label).concat([{ label, kind: 'cli', command: cmd }]).sort((x, y) => x.label.localeCompare(y.label));
+      return ok('');
+    }
+    if (a[2] === 'syslog' && a[3] === 'msg') {
+      const msg = qStr(fullRaw) || raw.slice(4).join(' ');
+      if (!msg) return err('% Use action <label> syslog msg "<text>"');
+      ap.actions = ap.actions.filter(x => x.label !== label).concat([{ label, kind: 'syslog', msg }]).sort((x, y) => x.label.localeCompare(y.label));
+      return ok('');
+    }
+    return err('% Use action <label> cli command "<cmd>" | syslog msg "<text>"');
+  }
+  return err('% Use event syslog pattern | event track | event none | action <label> cli command | syslog msg');
 }
 function lineMode(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
@@ -4953,8 +5374,32 @@ function showAccess(net, devId, dev, q) {
     return ok('% Key pair was generated at: (not simulated)\nKey name: ' + (dev.hostname || dev.id) + '.' + dev.domainName + '\nKey type: RSA KEYS\n Storage Device: not specified\n Usage: General Purpose Key\n Key is not exportable.\n Key size: ' + dev.ssh.keyBits + ' bits\n Key Data: (not simulated)');
   }
   if (q === 'snmp community') return ok(Object.entries((dev.snmp && dev.snmp.communities) || {}).map(([n, x]) => '\nCommunity name: ' + n + '\nCommunity Index: ' + n + '\nCommunity SecurityName: ' + n + '\nstorage-type: nonvolatile        active\naccess: ' + (x.mode === 'rw' ? 'read-write' : 'read-only') + (x.acl ? '   access-list: ' + x.acl : '')).join('\n'));
+  if (q === 'snmp user') {
+    const us = Object.entries((dev.snmp && dev.snmp.users) || {});
+    return ok(us.map(([n, u]) => 'User name: ' + n + '\nEngine ID: 800000090300AABBCCDDEE01\nstorage-type: nonvolatile        active\nAuthentication Protocol: ' + (u.authProto || 'None') + '\nPrivacy Protocol: ' + (u.privProto === 'AES' ? 'AES128' : u.privProto || 'None') + '\nGroup-name: ' + u.group).join('\n\n'));
+  }
+  if (q === 'snmp group') {
+    const gs = Object.entries((dev.snmp && dev.snmp.groups) || {});
+    return ok(gs.map(([n, g]) => 'groupname: ' + n + '                 security model:v3 ' + g.level + '\ncontextname: <no context specified>       storage-type: nonvolatile\nreadview : ' + (g.read || 'v1default') + '                     writeview: <no writeview specified>' + (g.acl ? '\naccess-list: ' + g.acl : '')).join('\n\n'));
+  }
   if (q === 'snmp location' || q === 'snmp contact') return ok((dev.snmp && dev.snmp[q.split(' ')[1]]) || '');
   if (q === 'snmp host') return ok(((dev.snmp && dev.snmp.hosts) || []).map(h => 'Notification host: ' + M.ipStr(h.ip) + '\tudp-port: 162\ttype: trap\nuser: ' + h.community + '\tsecurity model: ' + (h.version === '2c' ? 'v2c' : 'v1')).join('\n\n'));
+  if (q === 'platform software yang-management process') {
+    const net = !!dev.netconfYang, rc = !!dev.restconf, hs = !!dev.httpsServer;
+    return ok('confd            : ' + (net || rc ? 'Running' : 'Not Running') +
+      '\nnesd             : ' + (net || rc ? 'Running' : 'Not Running') +
+      '\nnginx/https      : ' + (hs ? 'Running' : 'Not Running') +
+      '\nrestconfd        : ' + (rc && hs ? 'Running' : rc ? 'Running (HTTPS server disabled)' : 'Not Running'));
+  }
+  if (q === 'event manager policy registered') {
+    const rows = Object.entries(dev.eem || {});
+    if (!rows.length) return ok('No.  Class     Type    Event Type          Trap  Time Registered           Name');
+    return ok('No.  Class     Type    Event Type          Time Registered           Name\n' +
+      rows.map(([n, ap], i) => {
+        const ev = !ap.event ? 'none' : ap.event.type === 'syslog' ? 'syslog pattern "' + ap.event.pattern + '"' : ap.event.type === 'track' ? 'track ' + ap.event.track + ' ' + ap.event.state : 'none';
+        return String(i + 1).padEnd(5) + 'applet    user    ' + ev.padEnd(20) + 'runs:' + String(ap.runCount || 0).padEnd(20) + n;
+      }).join('\n'));
+  }
   if (q === 'debugging' || q === 'debug') return ok((dev.debugs || []).length ? 'Debugging is on for:\n' + dev.debugs.map(d => '  ' + DEBUGS[d]).join('\n') : '');
   if (q === 'line vty 0 4' || q === 'line vty' || q === 'users') {
     const v = dev.vty || {};
@@ -4973,10 +5418,28 @@ function runConfigAccess(dev) {
   for (const [n, u] of Object.entries(dev.users || {})) out.push('username ' + n + (u.privilege !== 1 ? ' privilege ' + u.privilege : '') + (u.secret != null ? ' secret 9 (hashed)' : ' password ' + enc(u.password)));
   const s = dev.snmp || {};
   for (const [n, x] of Object.entries(s.communities || {})) out.push('snmp-server community ' + n + ' ' + x.mode.toUpperCase() + (x.acl ? ' ' + x.acl : ''));
+  for (const [n, g] of Object.entries(s.groups || {})) out.push('snmp-server group ' + n + ' v3 ' + g.level + (g.read ? ' read ' + g.read : '') + (g.acl ? ' access ' + g.acl : ''));
+  for (const [n, u] of Object.entries(s.users || {})) out.push('snmp-server user ' + n + ' ' + u.group + ' v3' + (u.authProto ? ' auth ' + u.authProto.toLowerCase() + ' ' + u.authPass : '') + (u.privProto ? ' priv ' + (u.privProto === 'AES' ? 'aes 128' : u.privProto.toLowerCase()) + ' ' + u.privPass : ''));
   if (s.location) out.push('snmp-server location ' + s.location);
   if (s.contact) out.push('snmp-server contact ' + s.contact);
   if (s.traps) out.push('snmp-server enable traps' + (s.traps[0] === 'all' ? '' : ' ' + s.traps.join(' ')));
   for (const h of s.hosts || []) out.push('snmp-server host ' + M.ipStr(h.ip) + (h.version === '2c' ? ' version 2c' : '') + ' ' + h.community);
+  if (dev.httpsServer) out.push('ip http secure-server');
+  if (dev.httpAuth) out.push('ip http authentication ' + dev.httpAuth);
+  if (dev.restconf) out.push('restconf');
+  if (dev.netconfYang) out.push('netconf-yang');
+  for (const [n, ap] of Object.entries(dev.eem || {})) {
+    out.push('!', 'event manager applet ' + n);
+    if (ap.event) {
+      if (ap.event.type === 'syslog') out.push(' event syslog pattern "' + ap.event.pattern + '"');
+      else if (ap.event.type === 'track') out.push(' event track ' + ap.event.track + ' state ' + ap.event.state);
+      else if (ap.event.type === 'none') out.push(' event none');
+    }
+    for (const act of ap.actions || []) {
+      if (act.kind === 'cli') out.push(' action ' + act.label + ' cli command "' + act.command + '"');
+      else if (act.kind === 'syslog') out.push(' action ' + act.label + ' syslog msg "' + act.msg + '"');
+    }
+  }
   for (const kind of ['console', 'vty']) {
     const l = dev[kind]; if (!l) continue;
     out.push('!', kind === 'vty' ? 'line vty ' + (l.range || [0, 4]).join(' ') : 'line con 0');
@@ -5003,7 +5466,57 @@ function ipv6Global(c) {
     cli.iosMode = a[2] === 'ospf' ? 'router-ospf6' : 'router-eigrp6'; return ok('');
   }
   if (a[0] === 'router' && a[1] === 'ospfv3') return err('% OSPFv3 address-family mode is not simulated; use ipv6 router ospf <process-id>');
+  if (a[0] === 'ipv6' && a[1] === 'access-list' && c.raw.trim().split(/\s+/)[neg ? 3 : 2] && a.length === 3) {
+    const name = rawWords(c, neg)[2].toUpperCase();
+    dev.acls6 = dev.acls6 || {};
+    if (neg) { delete dev.acls6[name]; return ok(''); }
+    dev.acls6[name] = dev.acls6[name] || [];
+    cli.iosAcl6 = name; cli.iosMode = 'acl6'; return ok('');
+  }
   return undefined;
+}
+const ACL6_PORTS = { www: 80, http: 80, https: 443, ssh: 22, domain: 53, telnet: 23, snmp: 161 };
+function acl6Endpoint(words, at) {
+  const t = words[at]; if (!t) return null;
+  if (t === 'any') return { val: 'any', next: at + 1 };
+  if (t === 'host') {
+    const v = M.ip6(words[at + 1]); return v == null ? null : { val: { net: M.ip6Str(v), prefix: 128 }, next: at + 2 };
+  }
+  const c6 = M.cidr6(t);
+  return c6 ? { val: { net: M.ip6Str(c6.net), prefix: c6.prefix }, next: at + 1 } : null;
+}
+function acl6EndStr(e) { return e === 'any' ? 'any' : e.prefix === 128 ? 'host ' + e.net : e.net + '/' + e.prefix; }
+function ipv6AclMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  dev.acls6 = dev.acls6 || {};
+  const list = dev.acls6[cli.iosAcl6] = dev.acls6[cli.iosAcl6] || [];
+  if (neg && /^\d+$/.test(a[0] || '') && a.length === 1) {
+    const seq = Number(a[0]);
+    dev.acls6[cli.iosAcl6] = list.filter(r => r.seq !== seq);
+    return ok('');
+  }
+  if (neg) return err('% Use no <sequence> to remove an IPv6 ACL entry');
+  let i = 0, seq = null;
+  if (/^\d+$/.test(w[0] || '')) { seq = Number(w[0]); i++; }
+  else if (w[0] === 'sequence' && /^\d+$/.test(w[1] || '')) { seq = Number(w[1]); i += 2; }
+  const action = w[i++], proto = w[i++];
+  if (!['permit', 'deny'].includes(action) || !['ipv6', 'tcp', 'udp', 'icmp', 'icmpv6'].includes(proto))
+    return err('% Use [sequence <n>] permit|deny ipv6|tcp|udp|icmpv6 <src> <dst> [eq <port>]');
+  const src = acl6Endpoint(w, i); if (!src) return err('% Invalid IPv6 source address (use any, host <addr>, or <prefix>/<len>)'); i = src.next;
+  const dst = acl6Endpoint(w, i); if (!dst) return err('% Invalid IPv6 destination address (use any, host <addr>, or <prefix>/<len>)'); i = dst.next;
+  let dport = null;
+  if (w[i] === 'eq' && ['tcp', 'udp'].includes(proto)) {
+    const pv = ACL6_PORTS[w[i + 1]] != null ? ACL6_PORTS[w[i + 1]] : num(w[i + 1], 1, 65535);
+    if (pv == null || i + 2 !== w.length) return err('% Invalid port after eq');
+    dport = pv; i += 2;
+  }
+  if (i !== w.length) return err('% Use [sequence <n>] permit|deny ipv6|tcp|udp|icmpv6 <src> <dst> [eq <port>]');
+  if (seq == null) seq = Math.max(0, ...list.map(r => r.seq || 0)) + 10;
+  if (list.some(r => r.seq === seq)) return err('% Sequence number ' + seq + ' already exists; remove it with no ' + seq);
+  const rule = { seq, action: action === 'deny' ? 'deny' : 'allow', proto: proto === 'icmpv6' ? 'icmp' : proto, src: src.val, dst: dst.val };
+  if (dport != null) rule.dport = dport;
+  list.push(rule); list.sort((x, y) => x.seq - y.seq);
+  return ok('');
 }
 function ipv6RouterMode(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
@@ -5057,6 +5570,12 @@ function ipv6Interface(c, p, neg, a) {
     const asn = num(a[2], 1, 65535); if (asn == null) return err('% Use ipv6 eigrp <as>');
     if (c.dev.ipv6Routing !== true) return err('% IPv6 routing not enabled');
     p.eigrp6 = asn; return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'traffic-filter' && a[2] && ['in', 'out'].includes(a[3]) && a.length === 4) {
+    const name = rawWords(c, neg)[2].toUpperCase();
+    if (neg) { if (p.trafficFilter6 && p.trafficFilter6[a[3]] === name) delete p.trafficFilter6[a[3]]; return ok(''); }
+    if (!c.dev.acls6 || !c.dev.acls6[name]) return err('% IPv6 access-list ' + name + ' does not exist');
+    p.trafficFilter6 = p.trafficFilter6 || {}; p.trafficFilter6[a[3]] = name; return ok('');
   }
   return undefined;
 }
@@ -5138,6 +5657,7 @@ function runConfigIpv6Interface(p) {
   if (p.ospf6) out.push(' ipv6 ospf ' + p.ospf6.pid + ' area ' + p.ospf6.area);
   if (p.ospf6Cost != null) out.push(' ipv6 ospf cost ' + p.ospf6Cost);
   if (p.eigrp6 != null) out.push(' ipv6 eigrp ' + p.eigrp6);
+  for (const dir of ['in', 'out']) if (p.trafficFilter6 && p.trafficFilter6[dir]) out.push(' ipv6 traffic-filter ' + p.trafficFilter6[dir] + ' ' + dir);
   return out;
 }
 const isGroup = a => a != null && (a >>> 28) === 14;
@@ -6277,6 +6797,7 @@ function switchGlobal(c) {
     else { dev.dai.enabled = true; dev.dai.vlans = Array.from(new Set((dev.dai.vlans || []).concat(list))); }
     return ok('');
   }
+  { const r = monitorGlobal(c); if (r) return r; }
   if (dev.kind !== 'switch') {
     return undefined;
   }
@@ -6319,26 +6840,96 @@ function switchGlobal(c) {
     if (a[2] === 'interval') { if (neg) { delete r.interval; return ok(''); } const n = num(a[3], 30, 86400); if (n == null) return err('% Use errdisable recovery interval <30-86400>'); r.interval = n; return ok(''); }
     return err('% Use errdisable recovery cause bpduguard | psecure-violation | all, or errdisable recovery interval <seconds>');
   }
-  if (a[0] === 'monitor' && a[1] === 'session') {
-    const id = num(a[2], 1, 66); if (id == null) return err('% Use monitor session <1-66> source|destination interface <if>');
-    dev.span = dev.span || {};
-    if (neg && a.length === 3) { delete dev.span[id]; return ok(''); }
-    const sess = dev.span[id] = dev.span[id] || { sources: [], destination: null };
-    const name = c.h.iface(dev, a[4] || '');
-    if (a[3] === 'source' && a[4] === 'interface' || (a[3] === 'source' && name)) {
-      const ifn = c.h.iface(dev, a[5] || ''); const dir = a[6] || 'both';
-      if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use monitor session <n> source interface <if> [rx | tx | both]');
-      sess.sources = sess.sources.filter(x => x.iface !== ifn); if (!neg) sess.sources.push({ iface: ifn, dir });
+  return undefined;
+}
+function monitorGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'monitor' || a[1] !== 'session') return undefined;
+  const id = num(a[2], 1, 66); if (id == null) return err('% Use monitor session <1-66> ...');
+  dev.span = dev.span || {};
+  if (neg && a.length === 3) { delete dev.span[id]; return ok(''); }
+  if (a[3] === 'type' && a[4] === 'erspan-source' && a.length === 5) {
+    if (neg) { delete dev.span[id]; return ok(''); }
+    const sx = dev.span[id] = dev.span[id] || { type: 'erspan-source', sources: [], erspan: {}, shutdown: true };
+    sx.type = 'erspan-source'; sx.sources = sx.sources || []; sx.erspan = sx.erspan || {};
+    if (sx.shutdown == null) sx.shutdown = true;
+    cli.iosSpanId = id; cli.iosMode = 'erspan-src'; return ok('');
+  }
+  const sess = dev.span[id] = dev.span[id] || { sources: [], destination: null };
+  if (a[3] === 'source' && a[4] === 'remote' && a[5] === 'vlan' && a.length === 7) {
+    if (dev.kind !== 'switch') return err('% RSPAN remote VLAN is supported on switches only');
+    const vid = num(a[6], 2, 4094); if (vid == null) return err('% Invalid RSPAN VLAN ID (2-4094)');
+    if (neg) { delete sess.sourceRemoteVlan; return ok(''); }
+    if (!(dev.rspanVlans || []).includes(vid)) return err('% VLAN ' + vid + ' is not configured with remote-span');
+    sess.sourceRemoteVlan = vid; return ok('');
+  }
+  if (a[3] === 'destination' && a[4] === 'remote' && a[5] === 'vlan' && a.length === 7) {
+    if (dev.kind !== 'switch') return err('% RSPAN remote VLAN is supported on switches only');
+    const vid = num(a[6], 2, 4094); if (vid == null) return err('% Invalid RSPAN VLAN ID (2-4094)');
+    if (neg) { delete sess.remoteVlan; return ok(''); }
+    if (!(dev.rspanVlans || []).includes(vid)) return err('% VLAN ' + vid + ' is not configured with remote-span');
+    sess.remoteVlan = vid; return ok('');
+  }
+  const name = c.h.iface(dev, a[4] || '');
+  if ((a[3] === 'source' && a[4] === 'interface') || (a[3] === 'source' && name)) {
+    const ifn = a[4] === 'interface' ? c.h.iface(dev, a[5] || '') : name;
+    const dir = (a[4] === 'interface' ? a[6] : a[5]) || 'both';
+    if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use monitor session <n> source interface <if> [rx | tx | both]');
+    sess.sources = (sess.sources || []).filter(x => x.iface !== ifn); if (!neg) sess.sources.push({ iface: ifn, dir });
+    return ok('');
+  }
+  if (a[3] === 'destination' && a[4] === 'interface') {
+    const ifn = c.h.iface(dev, a[5] || ''); if (!ifn) return err('% Use monitor session <n> destination interface <if>');
+    if ((sess.sources || []).some(x => x.iface === ifn)) return err('% Interface ' + ifn + ' is already a source in this session');
+    sess.destination = neg ? null : ifn; return ok('');
+  }
+  return err('% Use monitor session <n> source|destination interface <if>, remote vlan <vid>, or type erspan-source');
+}
+function erspanMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const sx = (dev.span || {})[cli.iosSpanId];
+  if (!sx) { cli.iosMode = 'config'; return err('% Monitor session no longer exists'); }
+  sx.erspan = sx.erspan || {}; sx.sources = sx.sources || [];
+  if (cli.iosMode === 'erspan-dst') {
+    if (a[0] === 'erspan-id') {
+      if (neg) { delete sx.erspan.id; return ok(''); }
+      const id = num(a[1], 1, 1023); if (id == null || a.length !== 2) return err('% Use erspan-id <1-1023>');
+      sx.erspan.id = id; return ok('');
+    }
+    if (a[0] === 'ip' && a[1] === 'address') {
+      if (neg) { delete sx.erspan.dstIp; return ok(''); }
+      const ip = v4(a[2]); if (ip == null || a.length !== 3) return err('% Use ip address <destination-ip>');
+      sx.erspan.dstIp = M.ipStr(ip); return ok('');
+    }
+    if (a[0] === 'origin' && a[1] === 'ip' && a[2] === 'address') {
+      if (neg) { delete sx.erspan.originIp; return ok(''); }
+      const ip = v4(a[3]); if (ip == null || a.length !== 4) return err('% Use origin ip address <source-ip>');
+      sx.erspan.originIp = M.ipStr(ip); return ok('');
+    }
+    if (a[0] === 'mtu') {
+      if (neg) { delete sx.erspan.mtu; return ok(''); }
+      const n = num(a[1], 64, 1500); if (n == null || a.length !== 2) return err('% Use mtu <64-1500>');
+      sx.erspan.mtu = n; return ok('');
+    }
+    if (a[0] === 'vrf' && raw[1] && a.length === 2) {
+      if (neg) delete sx.erspan.vrf; else sx.erspan.vrf = raw[1];
       return ok('');
     }
-    if (a[3] === 'destination' && a[4] === 'interface') {
-      const ifn = c.h.iface(dev, a[5] || ''); if (!ifn) return err('% Use monitor session <n> destination interface <if>');
-      if (sess.sources.some(x => x.iface === ifn)) return err('% Interface ' + ifn + ' is already a source in this session');
-      sess.destination = neg ? null : ifn; return ok('');
-    }
-    return err('% Use monitor session <n> source interface <if> [rx|tx|both] | destination interface <if>');
+    return err('% Use erspan-id <1-1023>, ip address <dst>, origin ip address <src>, mtu <64-1500>, vrf <name>');
   }
-  return undefined;
+  if (a[0] === 'shutdown' && a.length === 1) { sx.shutdown = !neg; return ok(''); }
+  if (a[0] === 'description') { if (neg) delete sx.description; else sx.description = raw.slice(1).join(' '); return ok(''); }
+  if (a[0] === 'destination' && a.length === 1) {
+    if (neg) { sx.erspan = {}; return ok(''); }
+    cli.iosMode = 'erspan-dst'; return ok('');
+  }
+  if (a[0] === 'source' && a[1] === 'interface') {
+    const ifn = c.h.iface(dev, a[2] || ''), dir = a[3] || 'both';
+    if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use source interface <if> [rx | tx | both]');
+    sx.sources = sx.sources.filter(x => x.iface !== ifn); if (!neg) sx.sources.push({ iface: ifn, dir });
+    return ok('');
+  }
+  return err('% Use no shutdown | source interface <if> | destination | description');
 }
 function switchInterface(c, p, neg, a) {
   const { dev } = c;
@@ -6433,6 +7024,20 @@ function switchInterface(c, p, neg, a) {
     if (a[1] === 'action' && ['shutdown', 'trap'].includes(a[2])) { if (neg) delete p.stormControl.action; else p.stormControl.action = a[2]; return ok(''); }
     return err('% Use storm-control broadcast | multicast | unicast level <percent>, or storm-control action shutdown | trap');
   }
+  if (a[0] === 'ipv6' && a[1] === 'nd' && a[2] === 'raguard') {
+    if (neg) { delete p.raguard; return ok(''); }
+    const rw = rawWords(c, neg), pol = a[3] === 'attach-policy' && rw[4] ? rw[4] : 'host-default';
+    if (a.length > 3 && (a[3] !== 'attach-policy' || !rw[4] || a.length !== 5)) return err('% Use ipv6 nd raguard [attach-policy <policy>]');
+    p.raguard = { enabled: true, role: /router/i.test(pol) ? 'router' : 'host', policy: pol };
+    return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'dhcp' && a[2] === 'guard') {
+    if (neg) { delete p.dhcpGuard; return ok(''); }
+    const rw = rawWords(c, neg), pol = a[3] === 'attach-policy' && rw[4] ? rw[4] : 'client-default';
+    if (a.length > 3 && (a[3] !== 'attach-policy' || !rw[4] || a.length !== 5)) return err('% Use ipv6 dhcp guard [attach-policy <policy>]');
+    p.dhcpGuard = { enabled: true, role: /server/i.test(pol) ? 'server' : 'client', policy: pol };
+    return ok('');
+  }
   return undefined;
 }
 function showSwitching(net, devId, dev, q, ifaceOf) {
@@ -6457,6 +7062,34 @@ function showSwitching(net, devId, dev, q, ifaceOf) {
   if (q === 'lldp neighbors' || q === 'lldp neighbor') return dev.lldp ? ok(nbTable('lldp')) : err('% LLDP is not enabled');
   if (q === 'lldp neighbors detail') return dev.lldp ? ok(detail('lldp')) : err('% LLDP is not enabled');
   if (q === 'lldp') return ok(dev.lldp ? 'Global LLDP Information:\n    Status: ACTIVE\n    LLDP advertisements are sent every 30 seconds\n    LLDP hold time advertised is 120 seconds' : '% LLDP is not enabled');
+  const mon = /^monitor(?: session (\d+|all))?$/.exec(q);
+  if (mon) {
+    const ids = Object.keys(dev.span || {}).filter(id => !mon[1] || mon[1] === 'all' || id === mon[1]);
+    if (mon[1] && mon[1] !== 'all' && !ids.length) return ok('% Session ' + mon[1] + ' not configured');
+    return ok(ids.map(id => {
+      const sx = dev.span[id], src = d => (sx.sources || []).filter(x => x.dir === d || x.dir === 'both').map(x => x.iface).join(',') || 'None';
+      if (sx.type === 'erspan-source') {
+        const er = sx.erspan || {};
+        return ['Session ' + id, '---------',
+          'Type                   : ERSPAN Source Session',
+          'Status                 : ' + (sx.shutdown ? 'Admin Shutdown' : 'Admin Enabled'),
+          'Source Ports           :',
+          '    RX Only            : ' + src('rx'),
+          '    TX Only            : ' + src('tx'),
+          '    Both               : ' + ((sx.sources || []).filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None'),
+          'Destination IP Address : ' + (er.dstIp || 'None'),
+          'Origin IP Address      : ' + (er.originIp || 'None'),
+          'ERSPAN ID              : ' + (er.id != null ? er.id : 'None'),
+          'MTU                    : ' + (er.mtu || 1500)].join('\n');
+      }
+      const kind = sx.remoteVlan && !(sx.sources || []).length ? 'Remote Destination Session' : sx.remoteVlan ? 'Remote Source Session' : sx.sourceRemoteVlan ? 'Remote Destination Session' : 'Local Session';
+      return 'Session ' + id + '\n---------\nType                   : ' + kind +
+        '\nSource Ports           :\n    RX Only            : ' + src('rx') + '\n    TX Only            : ' + src('tx') + '\n    Both               : ' + ((sx.sources || []).filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None') +
+        (sx.sourceRemoteVlan ? '\nSource RSPAN VLAN      : ' + sx.sourceRemoteVlan : '') +
+        '\nDestination Ports      : ' + (sx.destination || 'None') +
+        (sx.remoteVlan ? '\nDestination RSPAN VLAN : ' + sx.remoteVlan : '');
+    }).join('\n\n'));
+  }
   if (dev.kind !== 'switch') return null;
   if (q === 'interfaces status err-disabled' || q === 'int status err-disabled') {
     const rows = Object.entries(dev.ifaces).filter(([, p]) => p.errDisabled).map(([n, p]) => n.padEnd(10) + ''.padEnd(19) + 'err-disabled ' + (p.errReason || 'unknown'));
@@ -6485,14 +7118,13 @@ function showSwitching(net, devId, dev, q, ifaceOf) {
       .flatMap(([n, p]) => ['broadcast', 'multicast', 'unicast'].filter(t => p.stormControl[t] != null).map(t => n.padEnd(10) + t.padEnd(11) + (p.stormControl[t].toFixed(2) + '%').padEnd(10) + (p.stormControl.action || 'filter')));
     return ok('Interface Type       Upper     Action\n' + rows.join('\n') + '\n(Thresholds are configuration only: traffic rates are not simulated.)');
   }
-  const mon = /^monitor(?: session (\d+|all))?$/.exec(q);
-  if (mon) {
-    const ids = Object.keys(dev.span || {}).filter(id => !mon[1] || mon[1] === 'all' || id === mon[1]);
-    if (mon[1] && mon[1] !== 'all' && !ids.length) return ok('% Session ' + mon[1] + ' not configured');
-    return ok(ids.map(id => {
-      const sx = dev.span[id], src = d => sx.sources.filter(x => x.dir === d || x.dir === 'both').map(x => x.iface).join(',') || 'None';
-      return 'Session ' + id + '\n---------\nType                   : Local Session\nSource Ports           :\n    RX Only            : ' + src('rx') + '\n    TX Only            : ' + src('tx') + '\n    Both               : ' + (sx.sources.filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None') + '\nDestination Ports      : ' + (sx.destination || 'None');
-    }).join('\n\n'));
+  if (q === 'ipv6 nd raguard' || q === 'ipv6 nd raguard policy') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.raguard && p.raguard.enabled).map(([n, p]) => n.padEnd(16) + (p.raguard.policy || 'host-default').padEnd(20) + (p.raguard.role === 'router' ? 'Router' : 'Host'));
+    return ok('Interface       Policy              Device Role\n' + (rows.join('\n') || '(none)'));
+  }
+  if (q === 'ipv6 dhcp guard' || q === 'ipv6 dhcp guard policy') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.dhcpGuard && p.dhcpGuard.enabled).map(([n, p]) => n.padEnd(16) + (p.dhcpGuard.policy || 'client-default').padEnd(20) + (p.dhcpGuard.role === 'server' ? 'Server' : 'Client'));
+    return ok('Interface       Policy              Device Role\n' + (rows.join('\n') || '(none)'));
   }
   if (q === 'spanning-tree summary') {
     const st = dev.stp || {};
@@ -6530,8 +7162,24 @@ function runConfigSwitching(dev) {
   const r = dev.errdisableRecovery;
   if (r) { for (const x of r.causes || []) out.push('errdisable recovery cause ' + x); if (r.interval) out.push('errdisable recovery interval ' + r.interval); }
   for (const [id, sx] of Object.entries(dev.span || {})) {
-    for (const x of sx.sources) out.push('monitor session ' + id + ' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
-    if (sx.destination) out.push('monitor session ' + id + ' destination interface ' + sx.destination);
+    if (sx.type === 'erspan-source') {
+      const er = sx.erspan || {};
+      out.push('!', 'monitor session ' + id + ' type erspan-source');
+      if (sx.description) out.push(' description ' + sx.description);
+      out.push(sx.shutdown ? ' shutdown' : ' no shutdown');
+      for (const x of sx.sources || []) out.push(' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
+      out.push(' destination');
+      if (er.id != null) out.push('  erspan-id ' + er.id);
+      if (er.dstIp) out.push('  ip address ' + er.dstIp);
+      if (er.originIp) out.push('  origin ip address ' + er.originIp);
+      if (er.mtu) out.push('  mtu ' + er.mtu);
+      if (er.vrf) out.push('  vrf ' + er.vrf);
+    } else {
+      for (const x of sx.sources || []) out.push('monitor session ' + id + ' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
+      if (sx.sourceRemoteVlan) out.push('monitor session ' + id + ' source remote vlan ' + sx.sourceRemoteVlan);
+      if (sx.destination) out.push('monitor session ' + id + ' destination interface ' + sx.destination);
+      if (sx.remoteVlan) out.push('monitor session ' + id + ' destination remote vlan ' + sx.remoteVlan);
+    }
   }
   return out;
 }
@@ -6554,6 +7202,8 @@ function runConfigSwitchPort(p) {
   }
   for (const t of ['broadcast', 'multicast', 'unicast']) if (p.stormControl && p.stormControl[t] != null) out.push(' storm-control ' + t + ' level ' + p.stormControl[t].toFixed(2));
   if (p.stormControl && p.stormControl.action) out.push(' storm-control action ' + p.stormControl.action);
+  if (p.raguard && p.raguard.enabled) out.push(' ipv6 nd raguard' + (p.raguard.policy && p.raguard.policy !== 'host-default' ? ' attach-policy ' + p.raguard.policy : ''));
+  if (p.dhcpGuard && p.dhcpGuard.enabled) out.push(' ipv6 dhcp guard' + (p.dhcpGuard.policy && p.dhcpGuard.policy !== 'client-default' ? ' attach-policy ' + p.dhcpGuard.policy : ''));
   if (p.cdp === false) out.push(' no cdp enable');
   if (p.lldpTransmit === false) out.push(' no lldp transmit');
   if (p.lldpReceive === false) out.push(' no lldp receive');
@@ -6880,6 +7530,8 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
+  if (p.ospfBfd === true) out.push(' ip ospf bfd'); else if (p.ospfBfd === false) out.push(' ip ospf bfd disable');
+  if (p.bfd) out.push(' bfd interval ' + p.bfd.interval + ' min_rx ' + p.bfd.minRx + ' multiplier ' + p.bfd.multiplier);
   if (p.mpls) out.push(' mpls ip');
   out.push(...runConfigQosIface(p), ...runConfigMcastIface(p));
   if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
@@ -6948,9 +7600,13 @@ function runConfigGlobal(dev) {
   for (const s of dev.iosNat && dev.iosNat.statics || []) out.push('ip nat inside source static ' + s.proto + ' ' + M.ipStr(s.local) + ' ' + s.port + ' interface ' + s.oif + ' ' + s.port);
   for (const [name, p] of Object.entries(dev.ifaces || {})) if (p.kind === 'tunnel' && p.remote) out.push('ip route ' + M.ipStr(p.remote.net) + ' ' + prefixMask(p.remote.prefix) + ' ' + name);
   for (const r of dev.routes6 || []) out.push('ipv6 route ' + (r.prefix === 0 ? '::' : r.dest) + '/' + r.prefix + ' ' + r.via);
+  for (const [name, rules] of Object.entries(dev.acls6 || {})) {
+    out.push('!', 'ipv6 access-list ' + name);
+    for (const r of rules) out.push(' sequence ' + r.seq + ' ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + acl6EndStr(r.src) + ' ' + acl6EndStr(r.dst) + (r.dport != null ? ' eq ' + r.dport : ''));
+  }
   return out;
 }
-module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
 
 });
 __def("./net-cli", function(module, exports, require){
@@ -7085,7 +7741,7 @@ function ciscoRunConfig(dev) {
     lines.push(p.up === false ? ' shutdown' : ' no shutdown');
   }
   { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
-  for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
+  for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : '') + ((dev.rspanVlans || []).includes(id) ? '\n remote-span' : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
   { const sv = IOSCMD.runConfigServices(dev).concat(dev.kind === 'router' ? IOSCMD.runConfigMcastGlobal(dev).concat(IOSCMD.runConfigQos(dev)) : []); if (sv.length) lines.splice(1, 0, '!', ...sv); }
   { const ac = IOSCMD.runConfigAccess(dev); if (ac.length) lines.push('!', ...ac); }
@@ -7172,10 +7828,15 @@ function ciscoShow(cli, words) {
   if (q === 'access-lists' || q.startsWith('access-lists ')) {
     const wanted = words[1] && words[1].toUpperCase();
     const names = [...new Set((dev.acls || []).filter(r => r.aclName && (!wanted || r.aclName === wanted)).map(r => r.aclName))];
-    if (wanted && !names.length) return ok('% No access lists found');
-    return ok(names.map(name => 'Extended IP access list ' + name + '\n' +
+    const names6 = Object.keys(dev.acls6 || {}).filter(n => !wanted || n === wanted);
+    if (wanted && !names.length && !names6.length) return ok('% No access lists found');
+    const out4 = names.map(name => 'Extended IP access list ' + name + '\n' +
       (dev.acls || []).filter(r => r.aclName === name).sort((a,b)=>(a.seq||0)-(b.seq||0))
-        .map(r => ' ' + ciscoAclRuleText(r) + ' (' + (r.hits || 0) + ' matches)').join('\n')).join('\n') || '% No access lists configured');
+        .map(r => ' ' + ciscoAclRuleText(r) + ' (' + (r.hits || 0) + ' matches)').join('\n'));
+    const fmt6End = e => e === 'any' ? 'any' : e.prefix === 128 ? 'host ' + e.net : e.net + '/' + e.prefix;
+    const out6 = names6.map(name => 'IPv6 access list ' + name + '\n' +
+      (dev.acls6[name] || []).map(r => '    ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + fmt6End(r.src) + ' ' + fmt6End(r.dst) + (r.dport != null ? ' eq ' + r.dport : '') + ' sequence ' + r.seq).join('\n'));
+    return ok([...out4, ...out6].join('\n') || '% No access lists configured');
   }
   if (q.startsWith('ip interface ') && q !== 'ip interface brief') {
     const name = ciscoIface(dev, words[2]);
@@ -7709,7 +8370,7 @@ function deviceDialect(dev) {
   if (fam !== 'linux') return fam;
   return dev.kind === 'router' || dev.kind === 'switch' ? 'ios' : 'linux';
 }
-const LINUX_TOOLS = ['dnsmasq', 'ip', 'ping', 'ping6', 'traceroute', 'dig', 'dhclient', 'resolvectl', 'nmap', 'iptables', 'tcpdump', 'arp', 'fault', 'review', 'help', '?', 'man'];
+const LINUX_TOOLS = ['dnsmasq', 'ip', 'ping', 'ping6', 'traceroute', 'dig', 'dhclient', 'resolvectl', 'nmap', 'iptables', 'tcpdump', 'arp', 'curl', 'fault', 'review', 'help', '?', 'man'];
 function linuxEtcHosts(dev, raw) {
   if (/^cat\s+\/etc\/hosts$/i.test(raw)) {
     const rows = Object.entries(dev.hosts || {}).map(([n, a]) => M.ipStr(a) + '\t' + n);
@@ -7801,7 +8462,19 @@ function linuxIperf(cli, args) {
   }
   return ok(head + '\n[ ID] Interval           Transfer     Bitrate\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  sender\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  receiver\n\n(modelled: TCP takes the share the lab\'s traffic and QoS leave it)\n\niperf Done.');
 }
-function linuxAccessClient(cli, args) {
+function shellSplit(s) {
+  const out = []; let cur = '', q = null, has = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) { if (ch === q) q = null; else cur += ch; continue; }
+    if (ch === '\'' || ch === '"') { q = ch; has = true; continue; }
+    if (/\s/.test(ch)) { if (has || cur.length) { out.push(cur); cur = ''; has = false; } continue; }
+    cur += ch; has = true;
+  }
+  if (has || cur.length) out.push(cur);
+  return out;
+}
+function linuxAccessClient(cli, args, rawLine) {
   const cmd = (args[0] || '').toLowerCase();
   if (cmd === 'ssh' || cmd === 'telnet') {
     let user = null, target = null;
@@ -7812,25 +8485,64 @@ function linuxAccessClient(cli, args) {
     return r.ok ? ok(r.out) : err(r.out + (r.reason ? '\n(' + r.reason + ')' : ''));
   }
   if (cmd === 'snmpget' || cmd === 'snmpwalk') {
-    let community = null, version = null; const rest = [];
-    for (let i = 1; i < args.length; i++) { const x = args[i]; if (x === '-c') community = args[++i]; else if (x === '-v') version = args[++i]; else if (/^-c./.test(x)) community = x.slice(2); else if (/^-v./.test(x)) version = x.slice(2); else rest.push(x); }
-    if (!community || !version || !rest.length) return err('usage: ' + cmd + ' -v 1|2c -c <community> <host> ' + (cmd === 'snmpget' ? '<oid> [oid ...]' : '[oid]'));
-    if (version === '3') return err(cmd + ': SNMPv3 is not simulated; use -v 2c');
+    const targs = rawLine ? shellSplit(rawLine) : args;
+    let community = null, version = null, user = null, level = null, authProto = null, authPass = null, privProto = null, privPass = null;
+    const rest = [];
+    for (let i = 1; i < targs.length; i++) {
+      const x = targs[i], val = () => x.length > 2 ? x.slice(2) : targs[++i];
+      if (/^-c/.test(x)) community = val();
+      else if (/^-v/.test(x)) version = val();
+      else if (/^-u/.test(x)) user = val();
+      else if (/^-l/.test(x)) level = val();
+      else if (/^-a/.test(x)) authProto = val();
+      else if (/^-A/.test(x)) authPass = val();
+      else if (/^-x/.test(x)) privProto = val();
+      else if (/^-X/.test(x)) privPass = val();
+      else rest.push(x);
+    }
+    if (!version || !rest.length) return err('usage: ' + cmd + ' -v 2c -c <community> <host> | -v 3 -u <user> -l <level> ... <host> [oid]');
     const host = rest[0], oids = rest.slice(1).length ? rest.slice(1) : (cmd === 'snmpwalk' ? ['system'] : []);
-    if (!oids.length) return err('usage: snmpget -v 2c -c <community> <host> <oid> [oid ...]');
+    if (!oids.length) return err('usage: ' + cmd + ' -v 2c|3 ... <host> <oid>');
+    if (version === '3') {
+      if (!user) return err('usage: ' + cmd + ' -v 3 -u <user> -l <noAuthNoPriv|authNoPriv|authPriv> [-a MD5|SHA -A <pass>] [-x DES|AES -X <pass>] <host> [oid]');
+      const r = M.ACCESS.snmp(cli.net, cli.cur, host, { version: '3', user, level: level || 'noAuthNoPriv', authProto, authPass, privProto, privPass }, cmd === 'snmpwalk' && oids[0] === 'system' ? ['system'] : oids);
+      return r.ok ? ok(r.out) : err(r.out + (r.reason ? '\n(' + r.reason + ')' : ''));
+    }
+    if (!community) return err('usage: ' + cmd + ' -v 1|2c -c <community> <host> ' + (cmd === 'snmpget' ? '<oid> [oid ...]' : '[oid]'));
     const r = M.ACCESS.snmp(cli.net, cli.cur, host, community, cmd === 'snmpwalk' && oids[0] === 'system' ? ['system'] : oids);
     return r.ok ? ok(r.out) : err(r.out);
+  }
+  if (cmd === 'curl') {
+    const targs = rawLine ? shellSplit(rawLine) : args;
+    let method = 'GET', user = null, pass = null, body = null, url = null, includeHeaders = false;
+    const headers = {};
+    for (let i = 1; i < targs.length; i++) {
+      const x = targs[i];
+      if (x === '-k' || x === '--insecure' || x === '-s' || x === '--silent') continue;
+      if (x === '-i' || x === '--include' || x === '-v') { includeHeaders = true; continue; }
+      if (x === '-X' || x === '--request') { method = targs[++i] || 'GET'; continue; }
+      if (/^-X.+/.test(x)) { method = x.slice(2); continue; }
+      if (x === '-u' || x === '--user') { const c = (targs[++i] || '').split(':'); user = c[0]; pass = c.slice(1).join(':'); continue; }
+      if (x === '-H' || x === '--header') { const h = targs[++i] || '', j = h.indexOf(':'); if (j > 0) headers[h.slice(0, j).trim().toLowerCase()] = h.slice(j + 1).trim(); continue; }
+      if (x === '-d' || x === '--data' || x === '--data-raw') { body = targs[++i]; continue; }
+      if (!x.startsWith('-')) url = x;
+    }
+    if (!url) return err('usage: curl [-k] [-i] [-X GET|PATCH|PUT] [-u user:pass] [-H hdr] [-d json] https://<host>/restconf/data/...');
+    const r = M.ACCESS.restconf(cli.net, cli.cur, { method, url, user, pass, headers, body });
+    const txt = (includeHeaders && r.status ? 'HTTP/1.1 ' + r.status + '\n' : '') + r.out;
+    return r.ok ? ok(txt) : err(txt);
   }
   return null;
 }
 function runLinux(cli, raw, words, dev) {
   const etc = linuxEtcHosts(dev, raw) || linuxSyslogFile(dev, raw.trim().replace(/^sudo\s+/, '')); if (etc) return etc;
+  const rawClean = raw.trim().replace(/^sudo\s+/i, '');
   const sudo = words[0] === 'sudo', args = raw.trim().split(/\s+/).slice(sudo ? 1 : 0);
   if ((args[0] || '').toLowerCase() === 'dnsmasq') return linuxDnsmasq(dev, args.slice(1), sudo);
   if (sudo) return args.length ? runLinux(cli, args.join(' '), words.slice(1), dev) : err('usage: sudo <command>');
   if (words[0] === 'show' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);   // simulator connection log
   if (words[0] === 'clear' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);
-  { const r = linuxAccessClient(cli, args) || linuxIperf(cli, args); if (r) return r; }
+  { const r = linuxAccessClient(cli, args, rawClean) || linuxIperf(cli, args); if (r) return r; }
   if (!LINUX_TOOLS.includes(words[0])) return err(raw.split(/\s+/)[0] + ': command not found');
   return dispatch(cli, raw);
 }
@@ -8137,11 +8849,60 @@ function runSnort3(cli, line) {
   if (lower[0] === 'snort' && lower[1] === 'alerts' && lower[2] === 'clear') { cfg.alerts = []; return ok('Snort alert log cleared'); }
   return err('unknown Snort command — type help');
 }
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+function trackSnap(net, devId) {
+  const d = net.devices[devId], out = {};
+  if (d && d.tracks) for (const id of Object.keys(d.tracks)) out[id] = M.trackUp(net, devId, id) ? 'up' : 'down';
+  return out;
+}
+function runEemApplet(cli, dev, name) {
+  const ap = dev && dev.eem && dev.eem[name];
+  if (!ap) return err('% EEM applet ' + name + ' not found');
+  if (dev._eemRunning) return ok('');
+  dev._eemRunning = true;
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  try {
+    cli.iosMode = 'privileged'; cli.iosIface = null;
+    for (const act of ap.actions || []) {
+      if (act.kind === 'cli' && act.command) {
+        const w0 = act.command.trim().toLowerCase();
+        if (w0 === 'enable' && cli.iosMode !== 'user') continue;
+        runCiscoInner(cli, act.command);
+      } else if (act.kind === 'syslog' && act.msg) {
+        M.recordSyslog(cli.net, cli.cur, '%HA_EM-6-LOG: ' + name + ': ' + act.msg, 6);
+      }
+    }
+    ap.runCount = (ap.runCount || 0) + 1; ap.lastRun = true;
+  } finally {
+    Object.assign(cli, saved);
+    delete dev._eemRunning;
+  }
+  return ok('');
+}
+function evalEem(cli, dev, beforeLogs, beforeTracks) {
+  if (!dev || !dev.eem || dev._eemRunning) return;
+  const newLogs = ((dev.syslog && dev.syslog.local) || []).slice(beforeLogs).map(e => e.message || '');
+  const nowTracks = trackSnap(cli.net, cli.cur);
+  for (const [name, ap] of Object.entries(dev.eem)) {
+    if (!ap || !ap.event) continue;
+    let hit = false;
+    if (ap.event.type === 'syslog' && ap.event.pattern && newLogs.length) {
+      try { const re = new RegExp(ap.event.pattern, 'i'); hit = newLogs.some(m => re.test(m)); } catch {}
+    } else if (ap.event.type === 'track' && ap.event.track != null) {
+      const k = String(ap.event.track), prev = beforeTracks[k], cur = nowTracks[k];
+      if (cur && prev !== cur && (ap.event.state === 'any' || ap.event.state === cur)) hit = true;
+    }
+    if (hit) runEemApplet(cli, dev, name);
+  }
+}
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
+  const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
+  const beforeLogs = (dev && dev.syslog && dev.syslog.local && dev.syslog.local.length) || 0;
+  const beforeTracks = dev && !dev._eemRunning ? trackSnap(cli.net, cli.cur) : {};
   const r = runCiscoInner(cli, line);
   M.syncSwitchState(cli.net);
+  if (dev && !dev._eemRunning) evalEem(cli, dev, beforeLogs, beforeTracks);
   return r;
 }
 function runCiscoInner(cli, line) {
@@ -8149,7 +8910,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -8190,6 +8951,8 @@ function runCiscoMode(cli, line) {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
     if (cli.iosMode === 'router-bgp-af') { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
+    if (cli.iosMode === 'erspan-dst') { cli.iosMode = 'erspan-src'; return ok(''); }
+    if (['acl6', 'erspan-src', 'eem'].includes(cli.iosMode)) { cli.iosMode = 'config'; cli.iosAcl6 = null; cli.iosSpanId = null; cli.iosEem = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
@@ -8384,6 +9147,9 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'line') return IOSCMD.lineMode(ctx);
   if (cli.iosMode === 'router-ospf-vrf') return IOSCMD.ospfVrfMode(ctx);
   if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
+  if (cli.iosMode === 'acl6') return IOSCMD.ipv6AclMode(ctx);
+  if (cli.iosMode === 'erspan-src' || cli.iosMode === 'erspan-dst') return IOSCMD.erspanMode(ctx);
+  if (cli.iosMode === 'eem') return IOSCMD.eemMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
     dev.dhcp = dev.dhcp || { excluded: [], bindings: {} };
@@ -8425,8 +9191,8 @@ function runCiscoMode(cli, line) {
     { const r = IOSCMD.interfaceConfig(ctx); if (r) return r; }
     const p = dev.ifaces[cli.iosIface];
     if (!p) return err('% Interface context no longer exists');
-    if (lower === 'shutdown') { p.up = false; return ok(''); }
-    if (lower === 'no shutdown' || lower === 'no shut') { p.up = true; p.errDisabled = false; return ok(''); }
+    if (lower === 'shutdown') { p.up = false; M.recordSyslog(cli.net, cli.cur, '%LINK-5-CHANGED: Interface ' + cli.iosIface + ', changed state to administratively down', 5); return ok(''); }
+    if (lower === 'no shutdown' || lower === 'no shut') { p.up = true; p.errDisabled = false; M.recordSyslog(cli.net, cli.cur, '%LINK-3-UPDOWN: Interface ' + cli.iosIface + ', changed state to up', 3); return ok(''); }
     if (words[0] === 'switchport' && words[1] === 'port-security' && dev.kind === 'switch') {
       if (words.length === 2) { p.portSecurity = { ...(p.portSecurity || {}), enabled: true, maximum: Number(p.portSecurity && p.portSecurity.maximum || 1), violation: p.portSecurity && p.portSecurity.violation || 'shutdown', sticky: !!(p.portSecurity && p.portSecurity.sticky), secureMacs: p.portSecurity && p.portSecurity.secureMacs || [], stickyMacs: p.portSecurity && p.portSecurity.stickyMacs || [], violations: Number(p.portSecurity && p.portSecurity.violations || 0) }; return ok('Port security enabled'); }
       if (words[2] === 'maximum' && words.length === 4) { const n=Number(words[3]); if(!Number.isInteger(n)||n<1||n>50)return err('% Port-security maximum must be 1-50'); p.portSecurity=p.portSecurity||{enabled:true,violation:'shutdown',secureMacs:[],stickyMacs:[],violations:0}; p.portSecurity.enabled=true; p.portSecurity.maximum=n; return ok('Maximum secure MAC addresses: '+n); }
@@ -8554,7 +9320,16 @@ function runCiscoMode(cli, line) {
   }
   if (cli.iosMode === 'vlan') {
     if (words[0] === 'name' && words[1]) { dev.vlanNames = dev.vlanNames || {}; dev.vlanNames[cli.iosVlan] = raw.split(/\s+/).slice(1).join(' '); return ok(''); }
-    return err('% Invalid input in VLAN configuration mode');
+    if (words[0] === 'remote-span' && words.length === 1) {
+      if (cli.iosVlan === 1) return err('% VLAN 1 cannot be configured as a remote-span VLAN');
+      dev.rspanVlans = [...new Set([...(dev.rspanVlans || []), cli.iosVlan])].sort((a, b) => a - b);
+      return ok('');
+    }
+    if (words[0] === 'no' && words[1] === 'remote-span' && words.length === 2) {
+      dev.rspanVlans = (dev.rspanVlans || []).filter(v => v !== cli.iosVlan);
+      return ok('');
+    }
+    return err('% Invalid input in VLAN configuration mode (use name <text> or remote-span)');
   }
   if ((words[0] === 'debug' || words[0] === 'undebug' || (words[0] === 'no' && words[1] === 'debug')) && ['privileged'].includes(cli.iosMode) && deviceDialect(dev) === 'ios' && ['router', 'switch', 'firewall'].includes(dev.kind)) return IOSCMD.debugCommand(cli.net, cli.cur, dev, words);
   if ((words[0] === 'ssh' || words[0] === 'telnet') && ['user', 'privileged'].includes(cli.iosMode) && deviceDialect(dev) === 'ios') {
@@ -8572,6 +9347,8 @@ function runCiscoMode(cli, line) {
     if (!okTarget || !okRest) return err('% Use clear ip bgp * | <neighbor-address> [soft] [in | out]');
     return ok('');
   }
+  if (words[0] === 'event' && words[1] === 'manager' && words[2] === 'run' && words[3] && cli.iosMode === 'privileged' && deviceDialect(dev) === 'ios')
+    return runEemApplet(cli, dev, raw.split(/\s+/)[3]);
   if (['ping', 'traceroute', 'clear', 'fault', 'review', 'help', '?', 'man'].includes(words[0])) return dispatch(cli, raw);
   return err('% Invalid input detected at \'^\' marker — "' + raw + '" is not an IOS ' + (cli.iosMode === 'user' ? 'user' : 'privileged') + ' EXEC command' +
     (['interface', 'vlan', 'switchport', 'spanning-tree', 'router', 'hostname', 'channel-group'].includes(words[0]) ? ' (enter configure terminal first)' : '') + '. Type ? for the command list.');
@@ -8613,7 +9390,9 @@ const HELP_SECTIONS = [
     ['spanning-tree guard root', 'Block a port that receives superior BPDUs (interface mode)', ['switch']],
     ['errdisable recovery cause <cause> / interval <s>', 'Bring err-disabled ports back automatically', ['switch']],
     ['storm-control broadcast|multicast|unicast level <pct>', 'Storm-control thresholds (interface mode)', ['switch']],
-    ['monitor session <n> source|destination interface <if>', 'SPAN port mirroring', ['switch']],
+    ['monitor session <n> source|destination interface <if> | remote vlan <vid>', 'SPAN and RSPAN port mirroring', ['switch']],
+    ['vlan <id> / remote-span', 'Mark a VLAN as an RSPAN transport VLAN', ['switch']],
+    ['ipv6 nd raguard / ipv6 dhcp guard [attach-policy <name>]', 'IPv6 First Hop Security on switch ports', ['switch']],
     ['cdp run / cdp enable / lldp run', 'Neighbor discovery (global / interface)', ['switch', 'router']],
     ['show vlan brief', 'List VLANs and their access ports', ['switch']],
     ['show interfaces trunk', 'Review trunk ports and allowed VLANs', ['switch']],
@@ -8623,7 +9402,7 @@ const HELP_SECTIONS = [
     ['show interfaces [<if>] switchport', 'Administrative and operational mode, DTP, voice VLAN', ['switch']],
     ['show interfaces status err-disabled / show errdisable recovery', 'Err-disabled ports and recovery causes', ['switch']],
     ['show cdp neighbors [detail] / show lldp neighbors [detail]', 'Directly connected Cisco devices', ['switch', 'router']],
-    ['show storm-control / show monitor session <n>', 'Storm-control and SPAN configuration', ['switch']],
+    ['show storm-control / show monitor [session <n>] / show ipv6 nd raguard', 'Storm-control, SPAN/ERSPAN and IPv6 FHS state', ['switch']],
     ['show mac address-table', 'Show learned MAC addresses per port', ['switch']],
     ['show port-security', 'Review port-security state and violations', ['switch']],
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
@@ -8699,7 +9478,15 @@ const HELP_SECTIONS = [
     ['line vty 0 4 / login local / transport input ssh / access-class <acl> in', 'Remote access lines (line mode)', ['router', 'switch']],
     ['aaa new-model / aaa authentication login default local', 'AAA with the local user database', ['router', 'switch']],
     ['enable secret <pw> / service password-encryption', 'Privileged password and type 7 encryption of plain passwords', ['router', 'switch']],
-    ['snmp-server community <str> ro|rw [acl] / location / contact / host', 'SNMP v1/v2c agent', ['router', 'switch']],
+    ['snmp-server community <str> ro|rw / group <g> v3 auth|priv / user <u> <g> v3 ...', 'SNMP v1/v2c and SNMPv3 USM agent', ['router', 'switch']],
+    ['snmpget|snmpwalk -v 3 -u <u> -l authPriv -a SHA -A <ap> -x AES -X <pp> <host>', 'Query SNMPv3 USM agent from Linux', ['host', 'server']],
+    ['ip http secure-server / restconf / netconf-yang / event manager applet <name>', 'YANG/RESTCONF agent and EEM automation', ['router', 'switch']],
+    ['curl -k -X PATCH -u user:pass -d <json> https://<host>/restconf/data/...', 'Invoke RESTCONF YANG APIs from Linux', ['host', 'server']],
+    ['bfd interval <ms> min_rx <ms> multiplier <n> / ip ospf bfd / neighbor <ip> fall-over bfd', 'BFD sub-second forwarding detection', ['router']],
+    ['show bfd neighbors [details] / show snmp user / show snmp group / show event manager policy registered', 'BFD, SNMPv3 and EEM verification', ['router', 'switch']],
+    ['ipv6 access-list <name> / ipv6 traffic-filter <name> in|out', 'IPv6 ACLs and interface filtering', ['router']],
+    ['show ipv6 access-lists [<name>] / show platform software yang-management process / show monitor [session <n>]', 'IPv6 ACLs, RESTCONF/YANG and ERSPAN status', ['router', 'switch']],
+    ['monitor session <n> type erspan-source', 'ERSPAN GRE encapsulated remote mirroring', ['router', 'switch']],
     ['ssh -l <user> <ip> / telnet <ip>', 'Log in to another device', ['router', 'switch']],
     ['debug ip ospf adj|hello / debug eigrp packets / undebug all', 'Debugging (shows current conditions)', ['router', 'switch']],
     ['show ip ssh / show crypto key mypubkey rsa / show snmp community / show debugging', 'Device access state', ['router', 'switch']],
@@ -9558,12 +10345,12 @@ function evalCheck(net, s) {
     case 'track_state':    return C.trackState(net, s.dev, s.track, s.up);
     case 'reachable_via':  return C.reachableVia(net, s.a, s.b, s.via, s.avoid);
     case 'login':          return C.loginCheck(net, s.from, s.ip, s.proto || 'ssh', s.user, s.expect);
-    case 'snmp_poll':      return C.snmpPoll(net, s.from, s.ip, s.community, s.expect);
+    case 'snmp_poll':      return C.snmpPoll(net, s.from, s.ip, s.v3 || s.community, s.expect);
     case 'static_configured': return C.staticConfigured(net, s.dev, s.cidr, s.via, s.minAd);
     case 'hsrp_state':    return C.hsrpState(net, s.dev, s.iface, s.state);
     case 'vrrp_state':    return C.vrrpState(net, s.dev, s.iface, s.state);
     case 'etherchannel_up':return C.etherchannelUp(net, s.dev, s.group);
-    case 'reachable6':     return C.reachable6(net, s.a, s.b);
+    case 'reachable6':     return C.reachable6(net, s.a, s.b, opt);
     case 'log_event':      return C.logEvent(net, s.dev, s.pattern, s.present);
     case 'flow_log':       return C.flowLogged(net, s.dev, { action: s.action, proto: s.proto, dport: s.dport, dst: s.dst, src: s.src });
     case 'bgp_session':    return C.bgpSession(net, s.dev, s.peer);
@@ -9589,11 +10376,16 @@ function evalCheck(net, s) {
     case 'syslog_received':return C.syslogReceived(net, s.collector, s.source);
     case 'vpn_up':         return C.vpnUp(net, s.dev, s.iface);
     case 'cert_valid':     return C.certValid(net, s.dev, s.peer);
-    case 'span_session':   return C.spanSession(net, s.dev, s.session, s.sources, s.destination);
+    case 'span_session':   return C.spanSession(net, s.dev, s.session, s.sources, s.destination, { remoteVlan: s.remoteVlan, sourceRemoteVlan: s.sourceRemoteVlan, erspan: s.erspan });
     case 'storm_control':  return C.stormControl(net, s.dev, s.port, s.kind || 'broadcast', s.maxLevel, s.action);
     case 'errdisable_recovery': return C.errdisableRecovery(net, s.dev, s.cause);
     case 'urpf_enabled':   return C.urpfEnabled(net, s.dev, s.iface, s.mode);
     case 'spoof_blocked':  return C.spoofBlocked(net, s.src, s.spoofSrc, s.dst, { proto: s.proto, dport: s.dport });
+    case 'ipv6_acl_blocks': return C.ipv6AclBlocks(net, s.src, s.dst, { proto: s.proto, dport: s.dport });
+    case 'ipv6_fhs':       return C.ipv6Fhs(net, s.dev, s.port, s.kind || 'ra');
+    case 'bfd_neighbor':   return C.bfdNeighbor(net, s.dev, s.peer, s.proto);
+    case 'eem_applet':     return C.eemApplet(net, s.dev, s.name, { eventType: s.eventType, pattern: s.pattern, track: s.track, state: s.state, actionCmd: s.actionCmd, actionMsg: s.actionMsg, minRuns: s.minRuns });
+    case 'restconf_call':  return C.restconfCall(net, s.dev, { method: s.method, path: s.path, pathIncludes: s.pathIncludes, status: s.status, ok: s.ok, from: s.from, netconfYang: s.netconfYang, requireCall: s.requireCall });
     default:               return { ok: false, reason: `unknown check type: ${s.type}` };
   }
 }
