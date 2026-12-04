@@ -24,7 +24,7 @@
 const BACKBONE = '0';
 
 function create(H) {
-  const { l2Domain, networkOf, sameNet, directIface } = H;
+  const { l2Domain, networkOf, sameNet, directIface, applyRouteMap } = H;
   let bgpSource = null;   // set by net-model once BGP exists: eBGP routes for redistribute bgp
 
   const normArea = a => {
@@ -297,22 +297,25 @@ function create(H) {
   // External LSAs a router originates as an ASBR (before scoping to areas).
   function externalsOf(net, X, memo) {
     const dev = net.devices[X], o = dev.ospf || {}, rd = o.redistribute || {}, out = new Map();
-    const add = (dest, mask, opt, isDefault) => {
+    const add = (dest, mask, opt, isDefault, sourceTag) => {
       const k = dest + '/' + mask;
-      if (!out.has(k)) out.set(k, { dest, mask, metric: opt.metric != null ? opt.metric : (isDefault ? 1 : 20), mtype: opt.metricType || 2, isDefault: !!isDefault });
+      let route = { dest, mask, tag: sourceTag == null ? 0 : sourceTag, asPath: [], communities: [],
+        metric: opt.metric != null ? opt.metric : (isDefault ? 1 : 20), mtype: opt.metricType || 2, isDefault: !!isDefault };
+      if (opt.routeMap && applyRouteMap) route = applyRouteMap(dev, opt.routeMap, route);
+      if (route && !out.has(k)) out.set(k, { dest, mask, tag: route.tag || 0, metric: route.metric, mtype: route.mtype, isDefault: !!isDefault });
     };
     if (rd.static) for (const r of dev.routes || []) {
       if (r.mask === 0 || r.via == null || !directIface(dev, r.via)) continue;
-      add(r.dest, r.mask, rd.static);
+      add(r.dest, r.mask, rd.static, false, r.tag);
     }
     if (rd.connected) for (const [name, p] of Object.entries(dev.ifaces || {})) {
       if (p.ip == null || !up(p) || p.ospf != null) continue;
       const mask = isLoop(name, p) ? 32 : p.mask;
-      add(networkOf(p.ip, mask), mask, rd.connected);
+      add(networkOf(p.ip, mask), mask, rd.connected, false, p.tag);
     }
     if (rd.bgp && !(memo && memo.noBgp) && bgpSource) for (const r of bgpSource(net, X)) {
       if (r.mask === 0) continue;
-      add(r.dest, r.mask, rd.bgp);
+      add(r.dest, r.mask, rd.bgp, false, r.tag);
     }
     if (o.defaultOriginate && (o.defaultOriginate.always || (dev.routes || []).some(r => r.mask === 0 && (r.via == null || directIface(dev, r.via)))))
       add(0, 0, o.defaultOriginate, true);
@@ -411,7 +414,7 @@ function create(H) {
     };
     const offer = (e, fwd, hops, nssa) => {
       const k = keyOf(e); if (chosen.has(k) || connected.has(k)) return;
-      const cand = { dest: e.dest, mask: e.mask, mtype: e.mtype, metric: e.metric, fwd, hops: hops.slice(), from: e.origin, nssa };
+      const cand = { dest: e.dest, mask: e.mask, tag: e.tag || 0, mtype: e.mtype, metric: e.metric, fwd, hops: hops.slice(), from: e.origin, nssa };
       const cur = ext.get(k);
       if (!cur || better(cand, cur)) ext.set(k, cand);
       else if (!better(cur, cand)) for (const x of hops) if (!cur.hops.some(y => y.ip === x.ip && y.via === x.via)) cur.hops.push(x);
@@ -435,7 +438,7 @@ function create(H) {
     const out = [];
     for (const r of chosen.values()) for (const h of r.hops || []) {
       if (h.ip == null) continue;
-      out.push({ dest: r.dest, mask: r.mask, via: h.ip, iface: h.via, proto: 'ospf', code: r.code, cost: r.cost, metric: r.metric, ad, from: r.from });
+      out.push({ dest: r.dest, mask: r.mask, via: h.ip, iface: h.via, proto: 'ospf', code: r.code, cost: r.cost, metric: r.metric, tag: r.tag || 0, ad, from: r.from });
     }
     return out.sort((a, b) => a.dest - b.dest || a.mask - b.mask);
   }

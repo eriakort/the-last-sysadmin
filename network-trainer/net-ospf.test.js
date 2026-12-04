@@ -226,5 +226,19 @@ test('the OSPF model stays fast enough for interactive forwarding', () => {
   if (per > 40) throw new Error('ping across four OSPF routers took ' + per.toFixed(1) + ' ms');
 });
 
+test('OSPF redistribution route-map filters and tags external routes', () => {
+  const { net, c } = chain();
+  c.cfg('r3', ['route-map BLOCK-STATIC deny 10', 'match tag 0',
+    'router ospf 1', 'redistribute static subnets route-map BLOCK-STATIC']);
+  eq(route(net, 'r1', '172.16.0.0/16').some(r => r.proto === 'ospf'), false, 'deny route-map prevents the static route entering OSPF');
+  c.cfg('r3', ['route-map TAG-STATIC permit 10', 'match tag 0', 'set tag 65010',
+    'router ospf 1', 'redistribute static subnets route-map TAG-STATIC']);
+  const learned = route(net, 'r1', '172.16.0.0/16').find(r => r.proto === 'ospf');
+  eq(learned && learned.tag, 65010, 'route-map sets the external route tag and it survives flooding');
+  const run = c.show('r3', 'show running-config');
+  has(run, 'redistribute static subnets route-map TAG-STATIC', 'running-config retains OSPF redistribution policy');
+  has(run, 'match tag 0', 'running-config retains route-tag match');
+  has(run, 'set tag 65010', 'running-config retains route-tag set');
+});
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);

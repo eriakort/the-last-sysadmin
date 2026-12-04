@@ -423,7 +423,7 @@ function routerBgp(c) {
     if (neg) { delete cfg.redistribute[a[1]]; if (!Object.keys(cfg.redistribute).length) delete cfg.redistribute; return ok(''); }
     const raw = rawWords(c, neg);
     for (; i < a.length; i++) {
-      if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = raw[++i];
+      if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = routeMapConfigName(dev, raw[++i]);
       else if (a[i] === 'metric' && num(a[i + 1], 0, 4294967295) != null) opt.metric = Number(a[++i]);
       else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [route-map <name>] [metric <n>]');
     }
@@ -488,6 +488,7 @@ function bgpNeighborLines(list, ind) {
   return out;
 }
 const rawWords = (c, neg) => c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);
+const routeMapConfigName = (dev, name) => Object.keys(dev.routeMaps || {}).find(key => key.toLowerCase() === String(name).toLowerCase()) || name;
 function bgpNeighborOption(c, n, neg, a) {
   const raw = rawWords(c, neg), flag = (key, len) => {
     if (a.length !== len) return null;
@@ -572,7 +573,8 @@ function routeMapEntry(c) {
     if (a[1] === 'ip' && a[2] === 'address' && a[3] !== 'prefix-list' && (neg || raw[3])) { if (neg) delete m.ipAddress; else m.ipAddress = /^\d+$/.test(raw[3]) ? raw[3] : raw[3].toUpperCase(); return ok(''); }
     if (a[1] === 'as-path' && (neg || num(a[2], 1, 500) != null)) { if (neg) delete m.asPath; else m.asPath = String(Number(a[2])); return ok(''); }
     if (a[1] === 'community' && (neg || raw[2])) { if (neg) delete m.community; else m.community = raw[2].toUpperCase(); return ok(''); }
-    return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list>');
+    if (a[1] === 'tag') { if (neg) { delete m.tag; return ok(''); } const n = num(a[2], 0, 4294967295); if (n == null || a.length !== 3) return err('% Use match tag <0-4294967295>'); m.tag = n; return ok(''); }
+    return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list> | match tag <value>');
   }
   if (a[0] === 'set') {
     const setNum = (key, hi) => { if (neg) { delete st[key]; return ok(''); } const n = num(a[2], 0, hi); if (n == null || a.length !== 3) return null; st[key] = n; return ok(''); };
@@ -584,6 +586,7 @@ function routeMapEntry(c) {
     if (a[1] === 'local-preference') return setNum('localPref', 4294967295) || err('% Use set local-preference <0-4294967295>');
     if (a[1] === 'weight') return setNum('weight', 65535) || err('% Use set weight <0-65535>');
     if (a[1] === 'metric') return setNum('metric', 4294967295) || err('% Use set metric <0-4294967295>');
+    if (a[1] === 'tag') return setNum('tag', 4294967295) || err('% Use set tag <0-4294967295>');
     if (a[1] === 'as-path' && a[2] === 'prepend') {
       if (neg) { delete st.prepend; return ok(''); }
       const asns = a.slice(3).map(Number);
@@ -793,6 +796,7 @@ function externalOptions(words, allowed) {
     else if (x === 'subnets' && allowed.includes('subnets')) cfg.subnets = true;
     else if (x === 'metric') { const n = num(words[++i], 0, 16777214); if (n == null) return null; cfg.metric = n; }
     else if (x === 'metric-type') { const n = num(words[++i], 1, 2); if (n == null) return null; cfg.metricType = n; }
+    else if (x === 'route-map' && allowed.includes('route-map')) { if (!words[i + 1]) return null; cfg.routeMap = words[++i]; }
     else return null;
   }
   return cfg;
@@ -858,8 +862,9 @@ function routerOspf(c) {
     const asn = a[1] === 'bgp' ? num(a[2], 1, 4294967295) : null;
     if (a[1] === 'bgp' && asn == null) return err('% Use redistribute bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
     if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
-    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets']);
+    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets', 'route-map']);
     if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
+    if (cfg.routeMap) cfg.routeMap = routeMapConfigName(dev, cfg.routeMap);
     if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
   }
@@ -906,7 +911,7 @@ function runConfigOspf(dev) {
     if (A.defaultCost != null) out.push(' area ' + id + ' default-cost ' + A.defaultCost);
     for (const r of A.ranges || []) out.push(' area ' + id + ' range ' + M.ipStr(r.dest) + ' ' + prefixMask(r.mask) + (r.notAdvertise ? ' not-advertise' : ''));
   }
-  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '');
+  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '') + (cfg.routeMap ? ' route-map ' + cfg.routeMap : '');
   for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.asn != null ? ' ' + cfg.asn : '') + (cfg.subnets ? ' subnets' : '') + ext(cfg));
   if (o.defaultOriginate) out.push(' default-information originate' + (o.defaultOriginate.always ? ' always' : '') + ext(o.defaultOriginate));
   if (o.distance != null) out.push(' distance ' + o.distance);
@@ -3304,10 +3309,13 @@ function routerEigrp(c) {
   if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
     o.redistribute = o.redistribute || {};
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
-    let i = 2; const opt = {};
+    let i = 2; const opt = {}, raw = rawWords(c, neg);
     if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> metric <bw> <delay> <rel> <load> <mtu>'); opt.pid = pid; i = 3; }
-    if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric || a.length !== i + 6) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); }
-    else if (a.length !== i) return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>]');
+    while (i < a.length) {
+      if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); i += 6; }
+      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = routeMapConfigName(dev, raw[++i]); i += 1; }
+      else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>] [route-map <name>]');
+    }
     o.redistribute[a[1]] = opt; return ok('');
   }
   if (a[0] === 'auto-summary' && a.length === 1) return neg ? ok('') : err('% auto-summary is not simulated (IOS 15 and later default to no auto-summary)');
@@ -3426,8 +3434,8 @@ function showBgp(net, devId, dev, q) {
       if (want && !maps.length) return ok('% route-map ' + want + ' not found');
       return ok(maps.map(([n, l]) => l.map(e => {
         const m = e.match || {}, st = e.set || {};
-        const mc = [m.ipAddress && '    ip address (access-lists): ' + m.ipAddress, m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community].filter(Boolean);
-        const sc = [st.nextHop != null && '    ip next-hop ' + M.ipStr(st.nextHop), st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric,
+        const mc = [m.ipAddress && '    ip address (access-lists): ' + m.ipAddress, m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community, m.tag != null && '    tag: ' + m.tag].filter(Boolean);
+        const sc = [st.nextHop != null && '    ip next-hop ' + M.ipStr(st.nextHop), st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric, st.tag != null && '    tag ' + st.tag,
           st.prepend && '    as-path prepend ' + st.prepend.join(' '), st.community && '    community ' + (st.community.values.map(v => communityText(dev, v)).join(' ') || 'none') + (st.community.additive ? ' additive' : '')].filter(Boolean);
         return 'route-map ' + n + ', ' + e.action + ', sequence ' + e.seq + '\n  Match clauses:\n' + mc.join('\n') + (mc.length ? '\n' : '') + '  Set clauses:\n' + sc.join('\n') + (st.nextHop != null || m.ipAddress ? '\n  Policy routing matches: ' + (e.policyMatches || 0) + ' packets' : '');
       }).join('\n')).join('\n'));
@@ -3576,7 +3584,7 @@ function runConfigGlobal(dev) {
     else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
     if (e.variance) out.push(' variance ' + e.variance);
     if (e.defaultMetric) out.push(' default-metric ' + mt(e.defaultMetric));
-    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : ''));
+    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : '') + (opt.routeMap ? ' route-map ' + opt.routeMap : ''));
     if (e.distanceInternal) out.push(' distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
     if (e.stub) out.push(' eigrp stub' + (e.stub.receiveOnly ? ' receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).map(x => ' ' + x).join('')));
   }
@@ -3591,10 +3599,12 @@ function runConfigGlobal(dev) {
     if (m.asPath) out.push(' match as-path ' + m.asPath);
     if (m.community) out.push(' match community ' + m.community);
     if (m.ipAddress) out.push(' match ip address ' + m.ipAddress);
+    if (m.tag != null) out.push(' match tag ' + m.tag);
     if (st.nextHop != null) out.push(' set ip next-hop ' + M.ipStr(st.nextHop));
     if (st.localPref != null) out.push(' set local-preference ' + st.localPref);
     if (st.weight != null) out.push(' set weight ' + st.weight);
     if (st.metric != null) out.push(' set metric ' + st.metric);
+    if (st.tag != null) out.push(' set tag ' + st.tag);
     if (st.prepend) out.push(' set as-path prepend ' + st.prepend.join(' '));
     if (st.community) out.push(' set community ' + (st.community.values.length ? st.community.values.join(' ') : 'none') + (st.community.additive ? ' additive' : ''));
   }

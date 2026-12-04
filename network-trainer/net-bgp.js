@@ -161,15 +161,19 @@ function create(H) {
   // Returns a modified copy, or null when the route-map denies the path.
   function applyRouteMap(dev, name, path) {
     if (!name) return path;
-    const entries = (dev.routeMaps || {})[name];
+    const routeMaps = dev.routeMaps || {};
+    const routeMapName = Object.keys(routeMaps).find(key => key.toLowerCase() === String(name).toLowerCase());
+    const entries = routeMapName == null ? null : routeMaps[routeMapName];
     if (!Array.isArray(entries) || !entries.length) return null;
     for (const e of entries.slice().sort((a, b) => a.seq - b.seq)) {
       const m = e.match || {};
       if (m.prefixList && !prefixListAllows(dev, m.prefixList, path.dest, path.mask)) continue;
       if (m.asPath && !asPathListAllows(dev, m.asPath, path)) continue;
       if (m.community && !communityListAllows(dev, m.community, path)) continue;
+      if (m.tag != null && Number(path.tag || 0) !== Number(m.tag)) continue;
       if (e.action === 'deny') return null;
-      const s = e.set || {}, out = Object.assign({}, path, { asPath: path.asPath.slice(), communities: path.communities.slice() });
+      const s = e.set || {}, out = Object.assign({}, path, { asPath: (path.asPath || []).slice(), communities: (path.communities || []).slice() });
+      if (s.tag != null) out.tag = s.tag;
       if (s.localPref != null) out.localPref = s.localPref;
       if (s.weight != null) out.weight = s.weight;
       if (s.metric != null) out.med = s.metric;
