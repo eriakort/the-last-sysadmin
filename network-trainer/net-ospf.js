@@ -26,6 +26,7 @@ const BACKBONE = '0';
 function create(H) {
   const { l2Domain, networkOf, sameNet, directIface, applyRouteMap } = H;
   let bgpSource = null;   // set by net-model once BGP exists: eBGP routes for redistribute bgp
+  let eigrpSource = null; // set by net-model once EIGRP exists: installed EIGRP routes for redistribute eigrp
 
   const normArea = a => {
     if (a == null) return null;
@@ -100,7 +101,7 @@ function create(H) {
   }
   const isABR = dev => { const a = areasOf(dev); return a.has(BACKBONE) && a.size > 1; };
 
-  const newMemo = opts => ({ seg: new Map(), spf: new Map(), intra: new Map(), sum: new Map(), ext: new Map(), noBgp: !!(opts && opts.noBgp) });
+  const newMemo = opts => ({ seg: new Map(), spf: new Map(), intra: new Map(), sum: new Map(), ext: new Map(), noBgp: !!(opts && opts.noBgp), noEigrp: !!(opts && opts.noEigrp) });
 
   // Hello-packet checks between two interfaces on the same segment.
   function helloMismatch(a, ai, b, bi) {
@@ -321,11 +322,15 @@ function create(H) {
       if (r.mask === 0) continue;
       add(r.dest, r.mask, rd.bgp, false, r.tag);
     }
+    if (rd.eigrp && !(memo && memo.noEigrp) && eigrpSource) for (const r of eigrpSource(net, X, rd.eigrp.asn)) {
+      if (r.mask === 0) continue;
+      add(r.dest, r.mask, rd.eigrp, false, r.tag);
+    }
     if (o.defaultOriginate && (o.defaultOriginate.always || (dev.routes || []).some(r => r.mask === 0 && (r.via == null || directIface(dev, r.via)))))
       add(0, 0, o.defaultOriginate, true);
     return [...out.values()];
   }
-  const isASBR = dev => { const o = dev.ospf || {}, rd = o.redistribute || {}; return !!(o.defaultOriginate || rd.static || rd.connected || rd.bgp); };
+  const isASBR = dev => { const o = dev.ospf || {}, rd = o.redistribute || {}; return !!(o.defaultOriginate || rd.static || rd.connected || rd.bgp || rd.eigrp); };
   const ospfRouters = net => Object.keys(net.devices).filter(id => peerCapable(net.devices[id]) && areasOf(net.devices[id]).size);
 
   // Type-5 LSAs in the domain: ASBRs attached to a normal area, plus NSSA ABR translations.
@@ -517,7 +522,7 @@ function create(H) {
     return ads;
   }
 
-  return { setBgpSource: fn => { bgpSource = fn; }, routes, neighbors, interfaceInfo, problems, database, advertised, routerId, areasOf, areaType, isABR, isASBR, cost, netType, normArea, BACKBONE };
+  return { setBgpSource: fn => { bgpSource = fn; }, setEigrpSource: fn => { eigrpSource = fn; }, routes, neighbors, interfaceInfo, problems, database, advertised, routerId, areasOf, areaType, isABR, isASBR, cost, netType, normArea, BACKBONE };
 }
 
 module.exports = { create };

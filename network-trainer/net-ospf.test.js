@@ -58,6 +58,38 @@ function pair() {
 const state = net => (M.ospfNeighbors(net, 'r1')[0] || {}).state || 'none';
 const learns = (net, cidr) => route(net, 'r1', cidr).some(r => r.proto === 'ospf');
 
+test('EIGRP-to-OSPF redistribution filters tagged feedback and preserves unrelated routes', () => {
+  const { net, c } = triangle();
+  c.cfg('r3', ['interface eth2', 'ip address 192.168.33.1 255.255.255.0',
+    'ip route 172.16.0.0 255.255.0.0 192.168.33.254',
+    'route-map TAG-STATIC permit 10', 'set tag 65010',
+    'router eigrp 100', 'network 10.0.23.0 0.0.0.255',
+    'network 192.168.33.0 0.0.0.255', 'redistribute static route-map TAG-STATIC']);
+  c.cfg('r2', ['router eigrp 100', 'network 10.0.23.0 0.0.0.255']);
+  c.cfg('r1', ['router ospf 1', 'network 10.0.12.0 0.0.0.255 area 0']);
+  c.cfg('r2', ['route-map BLOCK-EIGRP permit 10', 'set tag 65020',
+    'router ospf 1', 'network 10.0.12.0 0.0.0.255 area 0',
+    'network 10.0.23.0 0.0.0.255 area 0',
+    'redistribute eigrp 100 subnets route-map BLOCK-EIGRP']);
+  const onR1 = () => M.allRoutes(net, 'r1');
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('172.16.0.0') && r.mask === 16), true,
+    'a permit-all retagging policy still feeds the tagged EIGRP route into OSPF');
+  c.cfg('r2', ['no route-map BLOCK-EIGRP permit 10',
+    'route-map BLOCK-EIGRP deny 10', 'match tag 65010',
+    'route-map BLOCK-EIGRP permit 20', 'set tag 65020']);
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('172.16.0.0') && r.mask === 16), false,
+    'tagged EIGRP external route is denied before entering OSPF');
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('192.168.33.0') && r.mask === 24), true,
+    'unrelated EIGRP connected route remains eligible for OSPF');
+  const fresh = onR1().find(r => r.proto === 'ospf' && r.dest === ip('192.168.33.0') && r.mask === 24);
+  eq(fresh && fresh.tag, 65020, 'permitted route is retagged on OSPF external origination');
+  has(c.show('r2', 'show running-config'), 'redistribute eigrp 100 subnets route-map BLOCK-EIGRP',
+    'running-config retains EIGRP redistribution policy');
+  c.on('r2'); c.run('enable'); c.run('configure terminal'); c.run('router ospf 1');
+  const rejected = c.run('redistribute eigrp 200 subnets');
+  eq(rejected.code, 1, 'a nonexistent local EIGRP AS is rejected');
+});
+
 test('intra-area, inter-area and external routes carry their codes and costs', () => {
   const { net, c } = chain();
   const r1 = c.show('r1', 'show ip route');
@@ -173,6 +205,17 @@ test('network types, DR/BDR election and priority 0', () => {
   c.cfg('r2', ['interface eth0', 'ip ospf network point-to-point']);
   has(c.show('r1', 'show ip ospf neighbor'), 'FULL/  -', 'point-to-point neighbors have no DR role');
   eq(learns(net, '10.2.0.0/24'), true, 'matching types install routes');
+});
+
+test('re-addressing an interface re-evaluates OSPF network statements', () => {
+  const { net, c } = triangle();
+  eq(learns(net, '10.3.3.0/24'), true, 'eth2 starts inside network 10.0.0.0/8 and is advertised');
+  c.cfg('r3', ['interface eth2', 'ip address 192.168.33.1 255.255.255.0']);
+  eq(net.devices.r3.ifaces.eth2.ospf, undefined, 'the new address no longer matches, so eth2 leaves OSPF');
+  eq(learns(net, '192.168.33.0/24'), false, 'the new subnet is not advertised into OSPF');
+  c.cfg('r3', ['interface eth2', 'ip address 10.33.0.1 255.255.255.0']);
+  eq(net.devices.r3.ifaces.eth2.ospf, '0', 'moving back inside the network statement rejoins area 0');
+  eq(learns(net, '10.33.0.0/24'), true, 'and the subnet is advertised again');
 });
 
 test('passive-interface default with an exception', () => {
