@@ -884,6 +884,7 @@ function netFingerprint(net) {
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
+  bfdPeerUp: (net, local, localIface, peer, peerIface) => bfdPeerUp(net, 'BGP', local, localIface, peer, peerIface),
   vpnPaths: (n, id, v) => MPLS.vrfImports(n, id, v) });
 // Redistribute bgp into a VRF's OSPF process takes the VRF's VPNv4 routes.
 OSPF_CORE.setBgpSource((net, devId) => {
