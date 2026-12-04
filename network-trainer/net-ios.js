@@ -572,7 +572,8 @@ function routeMapEntry(c) {
     if (a[1] === 'ip' && a[2] === 'address' && a[3] !== 'prefix-list' && (neg || raw[3])) { if (neg) delete m.ipAddress; else m.ipAddress = /^\d+$/.test(raw[3]) ? raw[3] : raw[3].toUpperCase(); return ok(''); }
     if (a[1] === 'as-path' && (neg || num(a[2], 1, 500) != null)) { if (neg) delete m.asPath; else m.asPath = String(Number(a[2])); return ok(''); }
     if (a[1] === 'community' && (neg || raw[2])) { if (neg) delete m.community; else m.community = raw[2].toUpperCase(); return ok(''); }
-    return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list>');
+    if (a[1] === 'tag') { if (neg) { delete m.tag; return ok(''); } const n = num(a[2], 0, 4294967295); if (n == null || a.length !== 3) return err('% Use match tag <0-4294967295>'); m.tag = n; return ok(''); }
+    return err('% Use match ip address prefix-list <name> | match as-path <1-500> | match community <list> | match tag <value>');
   }
   if (a[0] === 'set') {
     const setNum = (key, hi) => { if (neg) { delete st[key]; return ok(''); } const n = num(a[2], 0, hi); if (n == null || a.length !== 3) return null; st[key] = n; return ok(''); };
@@ -584,6 +585,7 @@ function routeMapEntry(c) {
     if (a[1] === 'local-preference') return setNum('localPref', 4294967295) || err('% Use set local-preference <0-4294967295>');
     if (a[1] === 'weight') return setNum('weight', 65535) || err('% Use set weight <0-65535>');
     if (a[1] === 'metric') return setNum('metric', 4294967295) || err('% Use set metric <0-4294967295>');
+    if (a[1] === 'tag') return setNum('tag', 4294967295) || err('% Use set tag <0-4294967295>');
     if (a[1] === 'as-path' && a[2] === 'prepend') {
       if (neg) { delete st.prepend; return ok(''); }
       const asns = a.slice(3).map(Number);
@@ -3426,8 +3428,8 @@ function showBgp(net, devId, dev, q) {
       if (want && !maps.length) return ok('% route-map ' + want + ' not found');
       return ok(maps.map(([n, l]) => l.map(e => {
         const m = e.match || {}, st = e.set || {};
-        const mc = [m.ipAddress && '    ip address (access-lists): ' + m.ipAddress, m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community].filter(Boolean);
-        const sc = [st.nextHop != null && '    ip next-hop ' + M.ipStr(st.nextHop), st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric,
+        const mc = [m.ipAddress && '    ip address (access-lists): ' + m.ipAddress, m.prefixList && '    ip address prefix-lists: ' + m.prefixList, m.asPath && '    as-path (as-path filter): ' + m.asPath, m.community && '    Community (community-list filter): ' + m.community, m.tag != null && '    tag: ' + m.tag].filter(Boolean);
+        const sc = [st.nextHop != null && '    ip next-hop ' + M.ipStr(st.nextHop), st.localPref != null && '    local-preference ' + st.localPref, st.weight != null && '    weight ' + st.weight, st.metric != null && '    metric ' + st.metric, st.tag != null && '    tag ' + st.tag,
           st.prepend && '    as-path prepend ' + st.prepend.join(' '), st.community && '    community ' + (st.community.values.map(v => communityText(dev, v)).join(' ') || 'none') + (st.community.additive ? ' additive' : '')].filter(Boolean);
         return 'route-map ' + n + ', ' + e.action + ', sequence ' + e.seq + '\n  Match clauses:\n' + mc.join('\n') + (mc.length ? '\n' : '') + '  Set clauses:\n' + sc.join('\n') + (st.nextHop != null || m.ipAddress ? '\n  Policy routing matches: ' + (e.policyMatches || 0) + ' packets' : '');
       }).join('\n')).join('\n'));
