@@ -3307,11 +3307,11 @@ function routerEigrp(c) {
   if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
     o.redistribute = o.redistribute || {};
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
-    let i = 2; const opt = {};
+    let i = 2; const opt = {}, raw = rawWords(c, neg);
     if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> metric <bw> <delay> <rel> <load> <mtu>'); opt.pid = pid; i = 3; }
     while (i < a.length) {
       if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); i += 6; }
-      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = a[i + 1]; i += 2; }
+      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = raw[++i]; i += 1; }
       else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>] [route-map <name>]');
     }
     o.redistribute[a[1]] = opt; return ok('');
