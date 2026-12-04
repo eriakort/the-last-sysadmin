@@ -312,6 +312,14 @@ function interfaceConfig(c) {
     const n = num(a[2], 68, 9216); if (n == null || a.length !== 3) return err('% Use ip mtu <68-9216>');
     p.mtu = n; return ok('');
   }
+  // bfd interval <50-999> min_rx <50-999> multiplier <3-50>
+  if (a[0] === 'bfd' && a[1] === 'interval') {
+    if (!routingCapable(dev)) return undefined;
+    if (neg) { delete p.bfd; return ok(''); }
+    const iv = num(a[2], 50, 999), mr = a[3] === 'min_rx' ? num(a[4], 50, 999) : null, mult = a[5] === 'multiplier' ? num(a[6], 3, 50) : null;
+    if (iv == null || mr == null || mult == null || a.length !== 7) return err('% Use bfd interval <50-999> min_rx <50-999> multiplier <3-50>');
+    p.bfd = { interval: iv, minRx: mr, multiplier: mult }; return ok('');
+  }
 
   // ipv6 address <addr>/<len> | no ipv6 address
   if (a[0] === 'ipv6' && a[1] === 'address') {
@@ -475,6 +483,7 @@ function bgpNeighborLines(list, ind) {
     if (n.outFilterList) out.push(nb + ' filter-list ' + n.outFilterList + ' out');
     if (n.asOverride) out.push(nb + ' as-override');
     if (n.allowasIn) out.push(nb + ' allowas-in' + (n.allowasIn !== 3 ? ' ' + n.allowasIn : ''));
+    if (n.bfd) out.push(nb + ' fall-over bfd');
   }
   return out;
 }
@@ -527,8 +536,12 @@ function bgpNeighborOption(c, n, neg, a) {
       if (neg) { delete n.password; return ok(''); }
       if (a.length < 4) return err('% Use neighbor <ip> password <key>');
       n.password = raw.slice(3).join(' '); return ok('');
+    case 'fall-over':
+      if (a[3] !== 'bfd' || a.length !== 4) return err('% Use neighbor <ip> fall-over bfd');
+      if (neg) delete n.bfd; else n.bfd = true;
+      return ok('');
   }
-  return err('% Neighbor options: remote-as, update-source, ebgp-multihop, next-hop-self, route-reflector-client, send-community, route-map, filter-list, prefix-list, weight, default-originate, password, soft-reconfiguration, description, shutdown');
+  return err('% Neighbor options: remote-as, update-source, ebgp-multihop, next-hop-self, route-reflector-client, send-community, route-map, filter-list, prefix-list, weight, default-originate, password, soft-reconfiguration, fall-over bfd, description, shutdown');
 }
 
 /* ---------- route-maps, AS-path and community lists ---------- */
@@ -539,6 +552,12 @@ function community(v) {
   if (m && Number(m[1]) <= 65535 && Number(m[2]) <= 65535) return Number(m[1]) + ':' + Number(m[2]);
   m = /^\d{1,10}$/.exec(v);
   if (m && Number(v) <= 4294967295) return (Number(v) >>> 16) + ':' + (Number(v) & 65535);
+  if (q === 'ipv6 access-lists' || q.startsWith('ipv6 access-lists ')) {
+    const want = q.split(' ')[2] && q.split(' ')[2].toUpperCase();
+    const acls = Object.entries(dev.acls6 || {}).filter(([n]) => !want || n === want);
+    if (!acls.length) return ok(want ? '% IPv6 access list ' + want + ' not found' : '');
+    return ok(acls.map(([n, rules]) => 'IPv6 access list ' + n + '\n' + rules.map(r => '    ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + acl6EndStr(r.src) + ' ' + acl6EndStr(r.dst) + (r.dport != null ? ' eq ' + r.dport : '') + ' sequence ' + r.seq).join('\n')).join('\n'));
+  }
   return null;
 }
 function routeMapEntry(c) {
@@ -744,8 +763,13 @@ function ospfInterface(c, p, neg, a) {
     case 'mtu-ignore':
       if (a.length !== 3) return err('% Use ip ospf mtu-ignore');
       if (neg) delete p.ospfMtuIgnore; else p.ospfMtuIgnore = true; return ok('');
+    case 'bfd':
+      if (neg) { delete p.ospfBfd; return ok(''); }
+      if (a.length === 3) { p.ospfBfd = true; return ok(''); }
+      if (a.length === 4 && a[3] === 'disable') { p.ospfBfd = false; return ok(''); }
+      return err('% Use ip ospf bfd [disable]');
   }
-  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore');
+  return err('% Use ip ospf cost | priority | network | hello-interval | dead-interval | authentication | authentication-key | message-digest-key | mtu-ignore | bfd');
 }
 // Parse "[always] [subnets] [metric <n>] [metric-type 1|2]" into an options object.
 function externalOptions(words, allowed) {
@@ -850,6 +874,10 @@ function routerOspf(c) {
     if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
     return ok('');
   }
+  if (a[0] === 'bfd' && a[1] === 'all-interfaces' && a.length === 2) {
+    if (neg) delete o.bfdAll; else o.bfdAll = true;
+    return ok('');
+  }
   return undefined;
 }
 function runConfigOspf(dev) {
@@ -857,6 +885,7 @@ function runConfigOspf(dev) {
   if (o.ldpAutoconfig) out.push(' mpls ldp autoconfig' + (o.ldpAutoconfig.area != null ? ' area ' + o.ldpAutoconfig.area : ''));
   if (o.passiveDefault) { out.push(' passive-interface default'); for (const n of o.activeInterfaces || []) out.push(' no passive-interface ' + n); }
   else for (const n of o.passiveInterfaces || []) out.push(' passive-interface ' + n);
+  if (o.bfdAll) out.push(' bfd all-interfaces');
   if (o.referenceBandwidth) out.push(' auto-cost reference-bandwidth ' + o.referenceBandwidth);
   for (const [id, A] of Object.entries(o.areas || {})) {
     if (A.auth) out.push(' area ' + id + ' authentication' + (A.auth === 'md5' ? ' message-digest' : ''));
@@ -941,6 +970,22 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
     }
     return ok(out.length ? out.join('\n') : '*** IP Routing is NSF aware ***');
+  }
+  if (q === 'bfd neighbors' || q === 'bfd neighbors details') {
+    const list = M.bfdNeighbors(net, devId);
+    if (!list.length) return ok('');
+    if (q === 'bfd neighbors details') {
+      return ok(list.map(n => {
+        const up = n.state === 'Up', p = dev.ifaces[n.iface], c = (p && p.bfd) || { interval: 50, minRx: 50, multiplier: 3 };
+        return ['NeighAddr'.padEnd(18) + 'LD/RD'.padEnd(12) + 'RH/RS'.padEnd(12) + 'State     Int',
+          n.addr.padEnd(18) + '1/1'.padEnd(12) + n.state.padEnd(12) + n.state.padEnd(10) + n.iface,
+          'Session state is ' + (up ? 'UP' : 'DOWN (' + n.reason + ')') + ' and using echo function with ' + c.interval + ' ms interval.',
+          'Registered protocols: ' + n.proto,
+          'MinTxInt: ' + (c.interval * 1000) + ', MinRxInt: ' + (c.minRx * 1000) + ', Multiplier: ' + c.multiplier].join('\n');
+      }).join('\n\n'));
+    }
+    return ok('NeighAddr         LD/RD       RH/RS       State     Int\n' +
+      list.map(n => n.addr.padEnd(18) + '1/1'.padEnd(12) + n.state.padEnd(12) + n.state.padEnd(10) + n.iface).join('\n'));
   }
   { const r = showBgp(net, devId, dev, q) || showEigrp(net, devId, dev, q); if (r) return r; }
   if (!/^ip ospf\b/.test(q)) return undefined;
@@ -1141,6 +1186,42 @@ function accessGlobal(c) {
       const mode = a[3] || 'ro'; if (!['ro', 'rw'].includes(mode) || a.length > 5) return err('% Use snmp-server community <string> ro | rw [<acl>]');
       dev.snmp.communities[raw[2]] = { mode, acl: raw[4] ? (/^\d+$/.test(raw[4]) ? raw[4] : raw[4].toUpperCase()) : null }; return ok('');
     }
+    if (a[1] === 'group' && raw[2]) {
+      dev.snmp.groups = dev.snmp.groups || {};
+      if (neg) { delete dev.snmp.groups[raw[2]]; return ok(''); }
+      if (a[3] !== 'v3' || !['noauth', 'auth', 'priv'].includes(a[4])) return err('% Use snmp-server group <name> v3 noauth | auth | priv [read <view>] [access <acl>]');
+      const g = { secModel: 'v3', level: a[4] };
+      for (let i = 5; i < a.length; i += 2) {
+        if (a[i] === 'read' && raw[i + 1]) g.read = raw[i + 1];
+        else if (a[i] === 'access' && raw[i + 1]) g.acl = /^\d+$/.test(raw[i + 1]) ? raw[i + 1] : raw[i + 1].toUpperCase();
+        else return err('% Use snmp-server group <name> v3 noauth | auth | priv [read <view>] [access <acl>]');
+      }
+      dev.snmp.groups[raw[2]] = g; return ok('');
+    }
+    if (a[1] === 'user' && raw[2]) {
+      dev.snmp.users = dev.snmp.users || {};
+      if (neg) { delete dev.snmp.users[raw[2]]; return ok(''); }
+      if (!raw[3] || a[4] !== 'v3') return err('% Use snmp-server user <user> <group> v3 [auth md5|sha <pass> [priv des|aes 128 <pass>]]');
+      const grpName = raw[3], grp = dev.snmp.groups && dev.snmp.groups[grpName];
+      if (!grp) return err('% SNMP group ' + grpName + ' not found; configure snmp-server group first');
+      const u = { group: grpName };
+      let i = 5;
+      if (a[i] === 'encrypted') i++;
+      if (a[i] === 'auth') {
+        if (!['md5', 'sha'].includes(a[i + 1]) || !raw[i + 2]) return err('% Use auth md5 | sha <password>');
+        u.authProto = a[i + 1].toUpperCase(); u.authPass = raw[i + 2]; i += 3;
+      }
+      if (a[i] === 'priv') {
+        const alg = a[i + 1];
+        if (!['des', 'aes', '3des'].includes(alg)) return err('% Use priv des | aes 128 <password>');
+        i += 2;
+        if (alg === 'aes' && a[i] === '128') i++;
+        if (!raw[i]) return err('% Use priv des | aes 128 <password>');
+        u.privProto = alg === 'aes' ? 'AES' : alg.toUpperCase(); u.privPass = raw[i]; i++;
+      }
+      if (i < a.length) return err('% Invalid SNMPv3 user parameters');
+      dev.snmp.users[raw[2]] = u; return ok('');
+    }
     if (a[1] === 'location' || a[1] === 'contact') { if (neg) delete dev.snmp[a[1]]; else dev.snmp[a[1]] = raw.slice(2).join(' '); return ok(''); }
     if (a[1] === 'host') {
       const h = v4(a[2]); if (h == null) return err('% Use snmp-server host <address> [version 1 | 2c] <community>');
@@ -1149,9 +1230,67 @@ function accessGlobal(c) {
       return ok('');
     }
     if (a[1] === 'enable' && a[2] === 'traps') { if (neg) delete dev.snmp.traps; else dev.snmp.traps = a.slice(3).length ? a.slice(3) : ['all']; return ok(''); }
-    return err('% Use snmp-server community | location | contact | host | enable traps');
+    return err('% Use snmp-server community | group | user | location | contact | host | enable traps');
+  }
+  if (a[0] === 'ip' && a[1] === 'http' && a[2] === 'secure-server' && a.length === 3) {
+    if (neg) delete dev.httpsServer; else dev.httpsServer = true; return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'http' && a[2] === 'authentication' && ['local', 'aaa'].includes(a[3]) && a.length === 4) {
+    if (neg) delete dev.httpAuth; else dev.httpAuth = a[3]; return ok('');
+  }
+  if (a[0] === 'restconf' && a.length === 1) {
+    if (neg) delete dev.restconf; else dev.restconf = true; return ok('');
+  }
+  if (a[0] === 'netconf-yang' && a.length === 1) {
+    if (neg) delete dev.netconfYang; else dev.netconfYang = true; return ok('');
+  }
+  if (a[0] === 'event' && a[1] === 'manager' && a[2] === 'applet' && raw[3] && a.length === 4) {
+    dev.eem = dev.eem || {};
+    if (neg) { delete dev.eem[raw[3]]; return ok(''); }
+    dev.eem[raw[3]] = dev.eem[raw[3]] || { event: null, actions: [] };
+    cli.iosEem = raw[3]; cli.iosMode = 'eem'; return ok('');
   }
   return undefined;
+}
+function eemMode(c) {
+  const { dev, cli, words: w, raw: fullRaw } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const ap = (dev.eem || {})[cli.iosEem];
+  if (!ap) { cli.iosMode = 'config'; return err('% Applet no longer exists'); }
+  const qStr = s => { const m = /"([^"]*)"/.exec(s) || /'([^']*)'/.exec(s); return m ? m[1] : null; };
+  if (a[0] === 'event') {
+    if (neg) { ap.event = null; return ok(''); }
+    if (a[1] === 'syslog' && a[2] === 'pattern') {
+      const pat = qStr(fullRaw) || raw.slice(3).join(' ');
+      if (!pat) return err('% Use event syslog pattern "<regex>"');
+      try { new RegExp(pat, 'i'); } catch { return err('% Invalid regular expression pattern'); }
+      ap.event = { type: 'syslog', pattern: pat }; return ok('');
+    }
+    if (a[1] === 'track' && a[3] === 'state' && ['up', 'down', 'any'].includes(a[4]) && a.length === 5) {
+      const t = num(a[2], 1, 1000); if (t == null) return err('% Use event track <1-1000> state up | down | any');
+      ap.event = { type: 'track', track: t, state: a[4] }; return ok('');
+    }
+    if (a[1] === 'none' && a.length === 2) { ap.event = { type: 'none' }; return ok(''); }
+    return err('% Use event syslog pattern "<regex>" | event track <n> state up|down|any | event none');
+  }
+  if (a[0] === 'action' && raw[1]) {
+    const label = raw[1];
+    ap.actions = ap.actions || [];
+    if (neg) { ap.actions = ap.actions.filter(x => x.label !== label); return ok(''); }
+    if (a[2] === 'cli' && a[3] === 'command') {
+      const cmd = qStr(fullRaw) || raw.slice(4).join(' ');
+      if (!cmd) return err('% Use action <label> cli command "<ios-command>"');
+      ap.actions = ap.actions.filter(x => x.label !== label).concat([{ label, kind: 'cli', command: cmd }]).sort((x, y) => x.label.localeCompare(y.label));
+      return ok('');
+    }
+    if (a[2] === 'syslog' && a[3] === 'msg') {
+      const msg = qStr(fullRaw) || raw.slice(4).join(' ');
+      if (!msg) return err('% Use action <label> syslog msg "<text>"');
+      ap.actions = ap.actions.filter(x => x.label !== label).concat([{ label, kind: 'syslog', msg }]).sort((x, y) => x.label.localeCompare(y.label));
+      return ok('');
+    }
+    return err('% Use action <label> cli command "<cmd>" | syslog msg "<text>"');
+  }
+  return err('% Use event syslog pattern | event track | event none | action <label> cli command | syslog msg');
 }
 function lineMode(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
@@ -1202,8 +1341,32 @@ function showAccess(net, devId, dev, q) {
     return ok('% Key pair was generated at: (not simulated)\nKey name: ' + (dev.hostname || dev.id) + '.' + dev.domainName + '\nKey type: RSA KEYS\n Storage Device: not specified\n Usage: General Purpose Key\n Key is not exportable.\n Key size: ' + dev.ssh.keyBits + ' bits\n Key Data: (not simulated)');
   }
   if (q === 'snmp community') return ok(Object.entries((dev.snmp && dev.snmp.communities) || {}).map(([n, x]) => '\nCommunity name: ' + n + '\nCommunity Index: ' + n + '\nCommunity SecurityName: ' + n + '\nstorage-type: nonvolatile        active\naccess: ' + (x.mode === 'rw' ? 'read-write' : 'read-only') + (x.acl ? '   access-list: ' + x.acl : '')).join('\n'));
+  if (q === 'snmp user') {
+    const us = Object.entries((dev.snmp && dev.snmp.users) || {});
+    return ok(us.map(([n, u]) => 'User name: ' + n + '\nEngine ID: 800000090300AABBCCDDEE01\nstorage-type: nonvolatile        active\nAuthentication Protocol: ' + (u.authProto || 'None') + '\nPrivacy Protocol: ' + (u.privProto === 'AES' ? 'AES128' : u.privProto || 'None') + '\nGroup-name: ' + u.group).join('\n\n'));
+  }
+  if (q === 'snmp group') {
+    const gs = Object.entries((dev.snmp && dev.snmp.groups) || {});
+    return ok(gs.map(([n, g]) => 'groupname: ' + n + '                 security model:v3 ' + g.level + '\ncontextname: <no context specified>       storage-type: nonvolatile\nreadview : ' + (g.read || 'v1default') + '                     writeview: <no writeview specified>' + (g.acl ? '\naccess-list: ' + g.acl : '')).join('\n\n'));
+  }
   if (q === 'snmp location' || q === 'snmp contact') return ok((dev.snmp && dev.snmp[q.split(' ')[1]]) || '');
   if (q === 'snmp host') return ok(((dev.snmp && dev.snmp.hosts) || []).map(h => 'Notification host: ' + M.ipStr(h.ip) + '\tudp-port: 162\ttype: trap\nuser: ' + h.community + '\tsecurity model: ' + (h.version === '2c' ? 'v2c' : 'v1')).join('\n\n'));
+  if (q === 'platform software yang-management process') {
+    const net = !!dev.netconfYang, rc = !!dev.restconf, hs = !!dev.httpsServer;
+    return ok('confd            : ' + (net || rc ? 'Running' : 'Not Running') +
+      '\nnesd             : ' + (net || rc ? 'Running' : 'Not Running') +
+      '\nnginx/https      : ' + (hs ? 'Running' : 'Not Running') +
+      '\nrestconfd        : ' + (rc && hs ? 'Running' : rc ? 'Running (HTTPS server disabled)' : 'Not Running'));
+  }
+  if (q === 'event manager policy registered') {
+    const rows = Object.entries(dev.eem || {});
+    if (!rows.length) return ok('No.  Class     Type    Event Type          Trap  Time Registered           Name');
+    return ok('No.  Class     Type    Event Type          Time Registered           Name\n' +
+      rows.map(([n, ap], i) => {
+        const ev = !ap.event ? 'none' : ap.event.type === 'syslog' ? 'syslog pattern "' + ap.event.pattern + '"' : ap.event.type === 'track' ? 'track ' + ap.event.track + ' ' + ap.event.state : 'none';
+        return String(i + 1).padEnd(5) + 'applet    user    ' + ev.padEnd(20) + 'runs:' + String(ap.runCount || 0).padEnd(20) + n;
+      }).join('\n'));
+  }
   if (q === 'debugging' || q === 'debug') return ok((dev.debugs || []).length ? 'Debugging is on for:\n' + dev.debugs.map(d => '  ' + DEBUGS[d]).join('\n') : '');
   if (q === 'line vty 0 4' || q === 'line vty' || q === 'users') {
     const v = dev.vty || {};
@@ -1222,10 +1385,28 @@ function runConfigAccess(dev) {
   for (const [n, u] of Object.entries(dev.users || {})) out.push('username ' + n + (u.privilege !== 1 ? ' privilege ' + u.privilege : '') + (u.secret != null ? ' secret 9 (hashed)' : ' password ' + enc(u.password)));
   const s = dev.snmp || {};
   for (const [n, x] of Object.entries(s.communities || {})) out.push('snmp-server community ' + n + ' ' + x.mode.toUpperCase() + (x.acl ? ' ' + x.acl : ''));
+  for (const [n, g] of Object.entries(s.groups || {})) out.push('snmp-server group ' + n + ' v3 ' + g.level + (g.read ? ' read ' + g.read : '') + (g.acl ? ' access ' + g.acl : ''));
+  for (const [n, u] of Object.entries(s.users || {})) out.push('snmp-server user ' + n + ' ' + u.group + ' v3' + (u.authProto ? ' auth ' + u.authProto.toLowerCase() + ' ' + u.authPass : '') + (u.privProto ? ' priv ' + (u.privProto === 'AES' ? 'aes 128' : u.privProto.toLowerCase()) + ' ' + u.privPass : ''));
   if (s.location) out.push('snmp-server location ' + s.location);
   if (s.contact) out.push('snmp-server contact ' + s.contact);
   if (s.traps) out.push('snmp-server enable traps' + (s.traps[0] === 'all' ? '' : ' ' + s.traps.join(' ')));
   for (const h of s.hosts || []) out.push('snmp-server host ' + M.ipStr(h.ip) + (h.version === '2c' ? ' version 2c' : '') + ' ' + h.community);
+  if (dev.httpsServer) out.push('ip http secure-server');
+  if (dev.httpAuth) out.push('ip http authentication ' + dev.httpAuth);
+  if (dev.restconf) out.push('restconf');
+  if (dev.netconfYang) out.push('netconf-yang');
+  for (const [n, ap] of Object.entries(dev.eem || {})) {
+    out.push('!', 'event manager applet ' + n);
+    if (ap.event) {
+      if (ap.event.type === 'syslog') out.push(' event syslog pattern "' + ap.event.pattern + '"');
+      else if (ap.event.type === 'track') out.push(' event track ' + ap.event.track + ' state ' + ap.event.state);
+      else if (ap.event.type === 'none') out.push(' event none');
+    }
+    for (const act of ap.actions || []) {
+      if (act.kind === 'cli') out.push(' action ' + act.label + ' cli command "' + act.command + '"');
+      else if (act.kind === 'syslog') out.push(' action ' + act.label + ' syslog msg "' + act.msg + '"');
+    }
+  }
   for (const kind of ['console', 'vty']) {
     const l = dev[kind]; if (!l) continue;
     out.push('!', kind === 'vty' ? 'line vty ' + (l.range || [0, 4]).join(' ') : 'line con 0');
@@ -1254,7 +1435,57 @@ function ipv6Global(c) {
     cli.iosMode = a[2] === 'ospf' ? 'router-ospf6' : 'router-eigrp6'; return ok('');
   }
   if (a[0] === 'router' && a[1] === 'ospfv3') return err('% OSPFv3 address-family mode is not simulated; use ipv6 router ospf <process-id>');
+  if (a[0] === 'ipv6' && a[1] === 'access-list' && c.raw.trim().split(/\s+/)[neg ? 3 : 2] && a.length === 3) {
+    const name = rawWords(c, neg)[2].toUpperCase();
+    dev.acls6 = dev.acls6 || {};
+    if (neg) { delete dev.acls6[name]; return ok(''); }
+    dev.acls6[name] = dev.acls6[name] || [];
+    cli.iosAcl6 = name; cli.iosMode = 'acl6'; return ok('');
+  }
   return undefined;
+}
+const ACL6_PORTS = { www: 80, http: 80, https: 443, ssh: 22, domain: 53, telnet: 23, snmp: 161 };
+function acl6Endpoint(words, at) {
+  const t = words[at]; if (!t) return null;
+  if (t === 'any') return { val: 'any', next: at + 1 };
+  if (t === 'host') {
+    const v = M.ip6(words[at + 1]); return v == null ? null : { val: { net: M.ip6Str(v), prefix: 128 }, next: at + 2 };
+  }
+  const c6 = M.cidr6(t);
+  return c6 ? { val: { net: M.ip6Str(c6.net), prefix: c6.prefix }, next: at + 1 } : null;
+}
+function acl6EndStr(e) { return e === 'any' ? 'any' : e.prefix === 128 ? 'host ' + e.net : e.net + '/' + e.prefix; }
+function ipv6AclMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  dev.acls6 = dev.acls6 || {};
+  const list = dev.acls6[cli.iosAcl6] = dev.acls6[cli.iosAcl6] || [];
+  if (neg && /^\d+$/.test(a[0] || '') && a.length === 1) {
+    const seq = Number(a[0]);
+    dev.acls6[cli.iosAcl6] = list.filter(r => r.seq !== seq);
+    return ok('');
+  }
+  if (neg) return err('% Use no <sequence> to remove an IPv6 ACL entry');
+  let i = 0, seq = null;
+  if (/^\d+$/.test(w[0] || '')) { seq = Number(w[0]); i++; }
+  else if (w[0] === 'sequence' && /^\d+$/.test(w[1] || '')) { seq = Number(w[1]); i += 2; }
+  const action = w[i++], proto = w[i++];
+  if (!['permit', 'deny'].includes(action) || !['ipv6', 'tcp', 'udp', 'icmp', 'icmpv6'].includes(proto))
+    return err('% Use [sequence <n>] permit|deny ipv6|tcp|udp|icmpv6 <src> <dst> [eq <port>]');
+  const src = acl6Endpoint(w, i); if (!src) return err('% Invalid IPv6 source address (use any, host <addr>, or <prefix>/<len>)'); i = src.next;
+  const dst = acl6Endpoint(w, i); if (!dst) return err('% Invalid IPv6 destination address (use any, host <addr>, or <prefix>/<len>)'); i = dst.next;
+  let dport = null;
+  if (w[i] === 'eq' && ['tcp', 'udp'].includes(proto)) {
+    const pv = ACL6_PORTS[w[i + 1]] != null ? ACL6_PORTS[w[i + 1]] : num(w[i + 1], 1, 65535);
+    if (pv == null || i + 2 !== w.length) return err('% Invalid port after eq');
+    dport = pv; i += 2;
+  }
+  if (i !== w.length) return err('% Use [sequence <n>] permit|deny ipv6|tcp|udp|icmpv6 <src> <dst> [eq <port>]');
+  if (seq == null) seq = Math.max(0, ...list.map(r => r.seq || 0)) + 10;
+  if (list.some(r => r.seq === seq)) return err('% Sequence number ' + seq + ' already exists; remove it with no ' + seq);
+  const rule = { seq, action: action === 'deny' ? 'deny' : 'allow', proto: proto === 'icmpv6' ? 'icmp' : proto, src: src.val, dst: dst.val };
+  if (dport != null) rule.dport = dport;
+  list.push(rule); list.sort((x, y) => x.seq - y.seq);
+  return ok('');
 }
 function ipv6RouterMode(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
@@ -1308,6 +1539,12 @@ function ipv6Interface(c, p, neg, a) {
     const asn = num(a[2], 1, 65535); if (asn == null) return err('% Use ipv6 eigrp <as>');
     if (c.dev.ipv6Routing !== true) return err('% IPv6 routing not enabled');
     p.eigrp6 = asn; return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'traffic-filter' && a[2] && ['in', 'out'].includes(a[3]) && a.length === 4) {
+    const name = rawWords(c, neg)[2].toUpperCase();
+    if (neg) { if (p.trafficFilter6 && p.trafficFilter6[a[3]] === name) delete p.trafficFilter6[a[3]]; return ok(''); }
+    if (!c.dev.acls6 || !c.dev.acls6[name]) return err('% IPv6 access-list ' + name + ' does not exist');
+    p.trafficFilter6 = p.trafficFilter6 || {}; p.trafficFilter6[a[3]] = name; return ok('');
   }
   return undefined;
 }
@@ -1389,10 +1626,10 @@ function runConfigIpv6Interface(p) {
   if (p.ospf6) out.push(' ipv6 ospf ' + p.ospf6.pid + ' area ' + p.ospf6.area);
   if (p.ospf6Cost != null) out.push(' ipv6 ospf cost ' + p.ospf6Cost);
   if (p.eigrp6 != null) out.push(' ipv6 eigrp ' + p.eigrp6);
+  for (const dir of ['in', 'out']) if (p.trafficFilter6 && p.trafficFilter6[dir]) out.push(' ipv6 traffic-filter ' + p.trafficFilter6[dir] + ' ' + dir);
   return out;
 }
 
-/* ---------- IP SLA, object tracking, VRF-lite, policy routing ---------- */
 /* ---------- IP multicast: PIM and IGMP ---------- */
 const isGroup = a => a != null && (a >>> 28) === 14;
 function mcastGlobal(c) {
@@ -2546,6 +2783,7 @@ function switchGlobal(c) {
   }
 
 
+  { const r = monitorGlobal(c); if (r) return r; }
   if (dev.kind !== 'switch') {
     return undefined;
   }
@@ -2588,26 +2826,96 @@ function switchGlobal(c) {
     if (a[2] === 'interval') { if (neg) { delete r.interval; return ok(''); } const n = num(a[3], 30, 86400); if (n == null) return err('% Use errdisable recovery interval <30-86400>'); r.interval = n; return ok(''); }
     return err('% Use errdisable recovery cause bpduguard | psecure-violation | all, or errdisable recovery interval <seconds>');
   }
-  if (a[0] === 'monitor' && a[1] === 'session') {
-    const id = num(a[2], 1, 66); if (id == null) return err('% Use monitor session <1-66> source|destination interface <if>');
-    dev.span = dev.span || {};
-    if (neg && a.length === 3) { delete dev.span[id]; return ok(''); }
-    const sess = dev.span[id] = dev.span[id] || { sources: [], destination: null };
-    const name = c.h.iface(dev, a[4] || '');
-    if (a[3] === 'source' && a[4] === 'interface' || (a[3] === 'source' && name)) {
-      const ifn = c.h.iface(dev, a[5] || ''); const dir = a[6] || 'both';
-      if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use monitor session <n> source interface <if> [rx | tx | both]');
-      sess.sources = sess.sources.filter(x => x.iface !== ifn); if (!neg) sess.sources.push({ iface: ifn, dir });
+  return undefined;
+}
+function monitorGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'monitor' || a[1] !== 'session') return undefined;
+  const id = num(a[2], 1, 66); if (id == null) return err('% Use monitor session <1-66> ...');
+  dev.span = dev.span || {};
+  if (neg && a.length === 3) { delete dev.span[id]; return ok(''); }
+  if (a[3] === 'type' && a[4] === 'erspan-source' && a.length === 5) {
+    if (neg) { delete dev.span[id]; return ok(''); }
+    const sx = dev.span[id] = dev.span[id] || { type: 'erspan-source', sources: [], erspan: {}, shutdown: true };
+    sx.type = 'erspan-source'; sx.sources = sx.sources || []; sx.erspan = sx.erspan || {};
+    if (sx.shutdown == null) sx.shutdown = true;
+    cli.iosSpanId = id; cli.iosMode = 'erspan-src'; return ok('');
+  }
+  const sess = dev.span[id] = dev.span[id] || { sources: [], destination: null };
+  if (a[3] === 'source' && a[4] === 'remote' && a[5] === 'vlan' && a.length === 7) {
+    if (dev.kind !== 'switch') return err('% RSPAN remote VLAN is supported on switches only');
+    const vid = num(a[6], 2, 4094); if (vid == null) return err('% Invalid RSPAN VLAN ID (2-4094)');
+    if (neg) { delete sess.sourceRemoteVlan; return ok(''); }
+    if (!(dev.rspanVlans || []).includes(vid)) return err('% VLAN ' + vid + ' is not configured with remote-span');
+    sess.sourceRemoteVlan = vid; return ok('');
+  }
+  if (a[3] === 'destination' && a[4] === 'remote' && a[5] === 'vlan' && a.length === 7) {
+    if (dev.kind !== 'switch') return err('% RSPAN remote VLAN is supported on switches only');
+    const vid = num(a[6], 2, 4094); if (vid == null) return err('% Invalid RSPAN VLAN ID (2-4094)');
+    if (neg) { delete sess.remoteVlan; return ok(''); }
+    if (!(dev.rspanVlans || []).includes(vid)) return err('% VLAN ' + vid + ' is not configured with remote-span');
+    sess.remoteVlan = vid; return ok('');
+  }
+  const name = c.h.iface(dev, a[4] || '');
+  if ((a[3] === 'source' && a[4] === 'interface') || (a[3] === 'source' && name)) {
+    const ifn = a[4] === 'interface' ? c.h.iface(dev, a[5] || '') : name;
+    const dir = (a[4] === 'interface' ? a[6] : a[5]) || 'both';
+    if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use monitor session <n> source interface <if> [rx | tx | both]');
+    sess.sources = (sess.sources || []).filter(x => x.iface !== ifn); if (!neg) sess.sources.push({ iface: ifn, dir });
+    return ok('');
+  }
+  if (a[3] === 'destination' && a[4] === 'interface') {
+    const ifn = c.h.iface(dev, a[5] || ''); if (!ifn) return err('% Use monitor session <n> destination interface <if>');
+    if ((sess.sources || []).some(x => x.iface === ifn)) return err('% Interface ' + ifn + ' is already a source in this session');
+    sess.destination = neg ? null : ifn; return ok('');
+  }
+  return err('% Use monitor session <n> source|destination interface <if>, remote vlan <vid>, or type erspan-source');
+}
+function erspanMode(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
+  const sx = (dev.span || {})[cli.iosSpanId];
+  if (!sx) { cli.iosMode = 'config'; return err('% Monitor session no longer exists'); }
+  sx.erspan = sx.erspan || {}; sx.sources = sx.sources || [];
+  if (cli.iosMode === 'erspan-dst') {
+    if (a[0] === 'erspan-id') {
+      if (neg) { delete sx.erspan.id; return ok(''); }
+      const id = num(a[1], 1, 1023); if (id == null || a.length !== 2) return err('% Use erspan-id <1-1023>');
+      sx.erspan.id = id; return ok('');
+    }
+    if (a[0] === 'ip' && a[1] === 'address') {
+      if (neg) { delete sx.erspan.dstIp; return ok(''); }
+      const ip = v4(a[2]); if (ip == null || a.length !== 3) return err('% Use ip address <destination-ip>');
+      sx.erspan.dstIp = M.ipStr(ip); return ok('');
+    }
+    if (a[0] === 'origin' && a[1] === 'ip' && a[2] === 'address') {
+      if (neg) { delete sx.erspan.originIp; return ok(''); }
+      const ip = v4(a[3]); if (ip == null || a.length !== 4) return err('% Use origin ip address <source-ip>');
+      sx.erspan.originIp = M.ipStr(ip); return ok('');
+    }
+    if (a[0] === 'mtu') {
+      if (neg) { delete sx.erspan.mtu; return ok(''); }
+      const n = num(a[1], 64, 1500); if (n == null || a.length !== 2) return err('% Use mtu <64-1500>');
+      sx.erspan.mtu = n; return ok('');
+    }
+    if (a[0] === 'vrf' && raw[1] && a.length === 2) {
+      if (neg) delete sx.erspan.vrf; else sx.erspan.vrf = raw[1];
       return ok('');
     }
-    if (a[3] === 'destination' && a[4] === 'interface') {
-      const ifn = c.h.iface(dev, a[5] || ''); if (!ifn) return err('% Use monitor session <n> destination interface <if>');
-      if (sess.sources.some(x => x.iface === ifn)) return err('% Interface ' + ifn + ' is already a source in this session');
-      sess.destination = neg ? null : ifn; return ok('');
-    }
-    return err('% Use monitor session <n> source interface <if> [rx|tx|both] | destination interface <if>');
+    return err('% Use erspan-id <1-1023>, ip address <dst>, origin ip address <src>, mtu <64-1500>, vrf <name>');
   }
-  return undefined;
+  if (a[0] === 'shutdown' && a.length === 1) { sx.shutdown = !neg; return ok(''); }
+  if (a[0] === 'description') { if (neg) delete sx.description; else sx.description = raw.slice(1).join(' '); return ok(''); }
+  if (a[0] === 'destination' && a.length === 1) {
+    if (neg) { sx.erspan = {}; return ok(''); }
+    cli.iosMode = 'erspan-dst'; return ok('');
+  }
+  if (a[0] === 'source' && a[1] === 'interface') {
+    const ifn = c.h.iface(dev, a[2] || ''), dir = a[3] || 'both';
+    if (!ifn || !['rx', 'tx', 'both'].includes(dir)) return err('% Use source interface <if> [rx | tx | both]');
+    sx.sources = sx.sources.filter(x => x.iface !== ifn); if (!neg) sx.sources.push({ iface: ifn, dir });
+    return ok('');
+  }
+  return err('% Use no shutdown | source interface <if> | destination | description');
 }
 function switchInterface(c, p, neg, a) {
   const { dev } = c;
@@ -2703,6 +3011,20 @@ function switchInterface(c, p, neg, a) {
     if (a[1] === 'action' && ['shutdown', 'trap'].includes(a[2])) { if (neg) delete p.stormControl.action; else p.stormControl.action = a[2]; return ok(''); }
     return err('% Use storm-control broadcast | multicast | unicast level <percent>, or storm-control action shutdown | trap');
   }
+  if (a[0] === 'ipv6' && a[1] === 'nd' && a[2] === 'raguard') {
+    if (neg) { delete p.raguard; return ok(''); }
+    const rw = rawWords(c, neg), pol = a[3] === 'attach-policy' && rw[4] ? rw[4] : 'host-default';
+    if (a.length > 3 && (a[3] !== 'attach-policy' || !rw[4] || a.length !== 5)) return err('% Use ipv6 nd raguard [attach-policy <policy>]');
+    p.raguard = { enabled: true, role: /router/i.test(pol) ? 'router' : 'host', policy: pol };
+    return ok('');
+  }
+  if (a[0] === 'ipv6' && a[1] === 'dhcp' && a[2] === 'guard') {
+    if (neg) { delete p.dhcpGuard; return ok(''); }
+    const rw = rawWords(c, neg), pol = a[3] === 'attach-policy' && rw[4] ? rw[4] : 'client-default';
+    if (a.length > 3 && (a[3] !== 'attach-policy' || !rw[4] || a.length !== 5)) return err('% Use ipv6 dhcp guard [attach-policy <policy>]');
+    p.dhcpGuard = { enabled: true, role: /server/i.test(pol) ? 'server' : 'client', policy: pol };
+    return ok('');
+  }
   return undefined;
 }
 function showSwitching(net, devId, dev, q, ifaceOf) {
@@ -2727,6 +3049,34 @@ function showSwitching(net, devId, dev, q, ifaceOf) {
   if (q === 'lldp neighbors' || q === 'lldp neighbor') return dev.lldp ? ok(nbTable('lldp')) : err('% LLDP is not enabled');
   if (q === 'lldp neighbors detail') return dev.lldp ? ok(detail('lldp')) : err('% LLDP is not enabled');
   if (q === 'lldp') return ok(dev.lldp ? 'Global LLDP Information:\n    Status: ACTIVE\n    LLDP advertisements are sent every 30 seconds\n    LLDP hold time advertised is 120 seconds' : '% LLDP is not enabled');
+  const mon = /^monitor(?: session (\d+|all))?$/.exec(q);
+  if (mon) {
+    const ids = Object.keys(dev.span || {}).filter(id => !mon[1] || mon[1] === 'all' || id === mon[1]);
+    if (mon[1] && mon[1] !== 'all' && !ids.length) return ok('% Session ' + mon[1] + ' not configured');
+    return ok(ids.map(id => {
+      const sx = dev.span[id], src = d => (sx.sources || []).filter(x => x.dir === d || x.dir === 'both').map(x => x.iface).join(',') || 'None';
+      if (sx.type === 'erspan-source') {
+        const er = sx.erspan || {};
+        return ['Session ' + id, '---------',
+          'Type                   : ERSPAN Source Session',
+          'Status                 : ' + (sx.shutdown ? 'Admin Shutdown' : 'Admin Enabled'),
+          'Source Ports           :',
+          '    RX Only            : ' + src('rx'),
+          '    TX Only            : ' + src('tx'),
+          '    Both               : ' + ((sx.sources || []).filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None'),
+          'Destination IP Address : ' + (er.dstIp || 'None'),
+          'Origin IP Address      : ' + (er.originIp || 'None'),
+          'ERSPAN ID              : ' + (er.id != null ? er.id : 'None'),
+          'MTU                    : ' + (er.mtu || 1500)].join('\n');
+      }
+      const kind = sx.remoteVlan && !(sx.sources || []).length ? 'Remote Destination Session' : sx.remoteVlan ? 'Remote Source Session' : sx.sourceRemoteVlan ? 'Remote Destination Session' : 'Local Session';
+      return 'Session ' + id + '\n---------\nType                   : ' + kind +
+        '\nSource Ports           :\n    RX Only            : ' + src('rx') + '\n    TX Only            : ' + src('tx') + '\n    Both               : ' + ((sx.sources || []).filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None') +
+        (sx.sourceRemoteVlan ? '\nSource RSPAN VLAN      : ' + sx.sourceRemoteVlan : '') +
+        '\nDestination Ports      : ' + (sx.destination || 'None') +
+        (sx.remoteVlan ? '\nDestination RSPAN VLAN : ' + sx.remoteVlan : '');
+    }).join('\n\n'));
+  }
   if (dev.kind !== 'switch') return null;
   if (q === 'interfaces status err-disabled' || q === 'int status err-disabled') {
     const rows = Object.entries(dev.ifaces).filter(([, p]) => p.errDisabled).map(([n, p]) => n.padEnd(10) + ''.padEnd(19) + 'err-disabled ' + (p.errReason || 'unknown'));
@@ -2755,14 +3105,13 @@ function showSwitching(net, devId, dev, q, ifaceOf) {
       .flatMap(([n, p]) => ['broadcast', 'multicast', 'unicast'].filter(t => p.stormControl[t] != null).map(t => n.padEnd(10) + t.padEnd(11) + (p.stormControl[t].toFixed(2) + '%').padEnd(10) + (p.stormControl.action || 'filter')));
     return ok('Interface Type       Upper     Action\n' + rows.join('\n') + '\n(Thresholds are configuration only: traffic rates are not simulated.)');
   }
-  const mon = /^monitor(?: session (\d+|all))?$/.exec(q);
-  if (mon) {
-    const ids = Object.keys(dev.span || {}).filter(id => !mon[1] || mon[1] === 'all' || id === mon[1]);
-    if (mon[1] && mon[1] !== 'all' && !ids.length) return ok('% Session ' + mon[1] + ' not configured');
-    return ok(ids.map(id => {
-      const sx = dev.span[id], src = d => sx.sources.filter(x => x.dir === d || x.dir === 'both').map(x => x.iface).join(',') || 'None';
-      return 'Session ' + id + '\n---------\nType                   : Local Session\nSource Ports           :\n    RX Only            : ' + src('rx') + '\n    TX Only            : ' + src('tx') + '\n    Both               : ' + (sx.sources.filter(x => x.dir === 'both').map(x => x.iface).join(',') || 'None') + '\nDestination Ports      : ' + (sx.destination || 'None');
-    }).join('\n\n'));
+  if (q === 'ipv6 nd raguard' || q === 'ipv6 nd raguard policy') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.raguard && p.raguard.enabled).map(([n, p]) => n.padEnd(16) + (p.raguard.policy || 'host-default').padEnd(20) + (p.raguard.role === 'router' ? 'Router' : 'Host'));
+    return ok('Interface       Policy              Device Role\n' + (rows.join('\n') || '(none)'));
+  }
+  if (q === 'ipv6 dhcp guard' || q === 'ipv6 dhcp guard policy') {
+    const rows = Object.entries(dev.ifaces).filter(([, p]) => p.dhcpGuard && p.dhcpGuard.enabled).map(([n, p]) => n.padEnd(16) + (p.dhcpGuard.policy || 'client-default').padEnd(20) + (p.dhcpGuard.role === 'server' ? 'Server' : 'Client'));
+    return ok('Interface       Policy              Device Role\n' + (rows.join('\n') || '(none)'));
   }
   if (q === 'spanning-tree summary') {
     const st = dev.stp || {};
@@ -2800,8 +3149,24 @@ function runConfigSwitching(dev) {
   const r = dev.errdisableRecovery;
   if (r) { for (const x of r.causes || []) out.push('errdisable recovery cause ' + x); if (r.interval) out.push('errdisable recovery interval ' + r.interval); }
   for (const [id, sx] of Object.entries(dev.span || {})) {
-    for (const x of sx.sources) out.push('monitor session ' + id + ' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
-    if (sx.destination) out.push('monitor session ' + id + ' destination interface ' + sx.destination);
+    if (sx.type === 'erspan-source') {
+      const er = sx.erspan || {};
+      out.push('!', 'monitor session ' + id + ' type erspan-source');
+      if (sx.description) out.push(' description ' + sx.description);
+      out.push(sx.shutdown ? ' shutdown' : ' no shutdown');
+      for (const x of sx.sources || []) out.push(' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
+      out.push(' destination');
+      if (er.id != null) out.push('  erspan-id ' + er.id);
+      if (er.dstIp) out.push('  ip address ' + er.dstIp);
+      if (er.originIp) out.push('  origin ip address ' + er.originIp);
+      if (er.mtu) out.push('  mtu ' + er.mtu);
+      if (er.vrf) out.push('  vrf ' + er.vrf);
+    } else {
+      for (const x of sx.sources || []) out.push('monitor session ' + id + ' source interface ' + x.iface + (x.dir === 'both' ? '' : ' ' + x.dir));
+      if (sx.sourceRemoteVlan) out.push('monitor session ' + id + ' source remote vlan ' + sx.sourceRemoteVlan);
+      if (sx.destination) out.push('monitor session ' + id + ' destination interface ' + sx.destination);
+      if (sx.remoteVlan) out.push('monitor session ' + id + ' destination remote vlan ' + sx.remoteVlan);
+    }
   }
   return out;
 }
@@ -2824,6 +3189,8 @@ function runConfigSwitchPort(p) {
   }
   for (const t of ['broadcast', 'multicast', 'unicast']) if (p.stormControl && p.stormControl[t] != null) out.push(' storm-control ' + t + ' level ' + p.stormControl[t].toFixed(2));
   if (p.stormControl && p.stormControl.action) out.push(' storm-control action ' + p.stormControl.action);
+  if (p.raguard && p.raguard.enabled) out.push(' ipv6 nd raguard' + (p.raguard.policy && p.raguard.policy !== 'host-default' ? ' attach-policy ' + p.raguard.policy : ''));
+  if (p.dhcpGuard && p.dhcpGuard.enabled) out.push(' ipv6 dhcp guard' + (p.dhcpGuard.policy && p.dhcpGuard.policy !== 'client-default' ? ' attach-policy ' + p.dhcpGuard.policy : ''));
   if (p.cdp === false) out.push(' no cdp enable');
   if (p.lldpTransmit === false) out.push(' no lldp transmit');
   if (p.lldpReceive === false) out.push(' no lldp receive');
@@ -3156,6 +3523,8 @@ function runConfigInterface(dev, name, p) {
   if (p.ospfAuthKey) out.push(' ip ospf authentication-key ' + p.ospfAuthKey);
   if (p.ospfMd5Key) out.push(' ip ospf message-digest-key ' + p.ospfMd5Key.id + ' md5 ' + p.ospfMd5Key.key);
   if (p.ospfMtuIgnore) out.push(' ip ospf mtu-ignore');
+  if (p.ospfBfd === true) out.push(' ip ospf bfd'); else if (p.ospfBfd === false) out.push(' ip ospf bfd disable');
+  if (p.bfd) out.push(' bfd interval ' + p.bfd.interval + ' min_rx ' + p.bfd.minRx + ' multiplier ' + p.bfd.multiplier);
   if (p.mpls) out.push(' mpls ip');
   out.push(...runConfigQosIface(p), ...runConfigMcastIface(p));
   if (p.noLdpAutoconfig) out.push(' no mpls ldp igp autoconfig');
@@ -3224,7 +3593,11 @@ function runConfigGlobal(dev) {
   for (const s of dev.iosNat && dev.iosNat.statics || []) out.push('ip nat inside source static ' + s.proto + ' ' + M.ipStr(s.local) + ' ' + s.port + ' interface ' + s.oif + ' ' + s.port);
   for (const [name, p] of Object.entries(dev.ifaces || {})) if (p.kind === 'tunnel' && p.remote) out.push('ip route ' + M.ipStr(p.remote.net) + ' ' + prefixMask(p.remote.prefix) + ' ' + name);
   for (const r of dev.routes6 || []) out.push('ipv6 route ' + (r.prefix === 0 ? '::' : r.dest) + '/' + r.prefix + ' ' + r.via);
+  for (const [name, rules] of Object.entries(dev.acls6 || {})) {
+    out.push('!', 'ipv6 access-list ' + name);
+    for (const r of rules) out.push(' sequence ' + r.seq + ' ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + acl6EndStr(r.src) + ' ' + acl6EndStr(r.dst) + (r.dport != null ? ' eq ' + r.dport : ''));
+  }
   return out;
 }
 
-module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };

@@ -105,5 +105,69 @@ test('debug shows current adjacency problems and undebug all turns it off', () =
   has(c.run('undebug all').out, 'All possible debugging has been turned off', 'undebug all');
 });
 
+test('SNMPv3 USM security levels, auth/priv passwords, group ACLs, and CLI snmpget -v 3', () => {
+  const c = lab();
+  c.cfg('r1', [
+    'hostname R1',
+    'access-list 25 permit host 10.1.0.10',
+    'snmp-server group NOC v3 priv access 25',
+    'snmp-server user monitor NOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!'
+  ]);
+  const ok = c.sh('h1', 'snmpget -v 3 -l authPriv -u monitor -a SHA -A AuthPass1! -x AES -X PrivPass1! 10.1.0.1 sysName.0');
+  eq(ok.code, 0, 'valid SNMPv3 authPriv succeeds');
+  has(ok.out, 'SNMPv2-MIB::sysName.0 = STRING: R1', 'SNMPv3 returns sysName.0');
+  const wrongAuth = c.sh('h1', 'snmpget -v 3 -l authPriv -u monitor -a SHA -A WrongPass -x AES -X PrivPass1! 10.1.0.1 sysName.0');
+  eq(wrongAuth.code, 1, 'wrong auth password fails');
+  has(wrongAuth.out, 'Authentication failure', 'auth failure message');
+  const wrongPriv = c.sh('h1', 'snmpget -v 3 -l authPriv -u monitor -a SHA -A AuthPass1! -x AES -X WrongPriv 10.1.0.1 sysName.0');
+  eq(wrongPriv.code, 1, 'wrong priv password fails');
+  has(wrongPriv.out, 'Decryption error', 'priv failure message');
+  const lowLevel = c.sh('h1', 'snmpget -v 3 -l authNoPriv -u monitor -a SHA -A AuthPass1! 10.1.0.1 sysName.0');
+  eq(lowLevel.code, 1, 'below group minimum level fails');
+  has(lowLevel.out, 'below group NOC minimum', 'explains group minimum');
+  const aclBlocked = c.sh('h2', 'snmpget -v 3 -l authPriv -u monitor -a SHA -A AuthPass1! -x AES -X PrivPass1! 10.2.0.1 sysName.0');
+  eq(aclBlocked.code, 1, 'group ACL blocks unauthorized NMS');
+  has(aclBlocked.out, 'Timeout: No Response', 'blocked manager times out');
+  has(c.show('r1', 'show snmp group'), 'groupname: NOC', 'show snmp group');
+  has(c.show('r1', 'show snmp user'), 'User name: monitor', 'show snmp user');
+});
+
+test('RESTCONF HTTPS server, privilege 15 auth, YANG GET/PATCH, and Linux curl client', () => {
+  const c = lab();
+  const C = require('./net-checks');
+  const refused = c.sh('h1', 'curl -k -u admin:Str0ng! https://10.1.0.1/restconf/data/ietf-interfaces:interfaces');
+  eq(refused.code, 1, 'refused without ip http secure-server');
+  has(refused.out, 'Connection refused', 'TCP/443 refused');
+  c.cfg('r1', [
+    'hostname R1',
+    'username ops privilege 5 secret OpsPass1!',
+    'username admin privilege 15 secret Str0ng!',
+    'ip http secure-server',
+    'ip http authentication local'
+  ]);
+  const noRestconf = c.sh('h1', 'curl -k -i -u admin:Str0ng! https://10.1.0.1/restconf/data/ietf-interfaces:interfaces');
+  eq(noRestconf.code, 1, '404 without restconf enabled');
+  has(noRestconf.out, 'HTTP/1.1 404', 'returns HTTP/1.1 404 when restconf disabled');
+  has(noRestconf.out, 'RESTCONF agent is not enabled', 'explains restconf disabled');
+  c.cfg('r1', ['restconf', 'netconf-yang', 'interface loopback 0']);
+  const badAuth = c.sh('h1', 'curl -k -u admin:wrong https://10.1.0.1/restconf/data/ietf-interfaces:interfaces');
+  eq(badAuth.code, 1, '401 on wrong password');
+  has(badAuth.out, '401', 'HTTP 401');
+  const lowPriv = c.sh('h1', 'curl -k -i -u ops:OpsPass1! -X PATCH https://10.1.0.1/restconf/data/ietf-interfaces:interfaces/interface=eth1 -d \'{"ietf-interfaces:interface":{"description":"denied"}}\'');
+  eq(lowPriv.code, 1, '403 when privilege < 15');
+  has(lowPriv.out, 'HTTP/1.1 403', 'HTTP 403');
+  has(lowPriv.out, 'Privilege 15 required', 'Privilege 15 message');
+  const getOk = c.sh('h1', 'curl -k -u admin:Str0ng! https://10.1.0.1/restconf/data/ietf-interfaces:interfaces');
+  eq(getOk.code, 0, 'GET 200 OK');
+  has(getOk.out, '"ietf-interfaces:interfaces"', 'returns YANG interfaces JSON');
+  c.cfg('r1', ['interface eth2', 'shutdown']);
+  const patchOk = c.sh('h1', 'curl -k -u admin:Str0ng! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"LAN-B","ietf-ip:ipv4":{"address":[{"ip":"10.2.0.1","netmask":"255.255.255.0"}]}}}\' https://10.1.0.1/restconf/data/ietf-interfaces:interfaces/interface=eth2');
+  eq(patchOk.code, 0, 'PATCH 204 succeeds');
+  eq(c.net.devices.r1.ifaces.eth2.up, true, 'PATCH re-enabled eth2');
+  eq(c.net.devices.r1.ifaces.eth2.description, 'LAN-B', 'PATCH updated description');
+  has(c.show('r1', 'show platform software yang-management process'), 'restconfd        : Running', 'yang-management shows Running');
+  eq(C.restconfCall(c.net, 'r1', { method: 'PATCH', pathIncludes: 'interface=eth2', status: 204, netconfYang: true }).ok, true, 'restconfCall check passes');
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);

@@ -139,7 +139,8 @@ function loginCheck(net, fromId, target, proto, user, expect) {
 }
 function snmpPoll(net, fromId, target, community, expect) {
   const r = M.ACCESS.snmp(net, fromId, target, community, ['sysName.0']), want = expect !== false;
-  return { ok: r.ok === want, reason: `SNMP poll from ${fromId} to ${target} with community ${community}: ${r.ok ? 'answered' : 'no response' + (r.reason ? ' (' + r.reason + ')' : '')}` };
+  const label = community && typeof community === 'object' ? 'SNMPv3 user ' + (community.user || '?') : 'community ' + community;
+  return { ok: r.ok === want, reason: `SNMP poll from ${fromId} to ${target} with ${label}: ${r.ok ? 'answered' : 'no response' + (r.reason ? ' (' + r.reason + ')' : '')}` };
 }
 // A static route is configured (for example a floating backup with a high distance).
 function staticConfigured(net, devId, cidrStr, via, minAd = 1) {
@@ -167,11 +168,11 @@ function logEvent(net, devId, pattern, present) {
   const ok = hit === want;
   return { ok, reason: ok ? `${devId} system log ${want ? 'shows' : 'is clear of'} "${pattern}"` : (want ? `${devId} system log has no event matching "${pattern}"` : `${devId} still logs "${pattern}" — the fault is not cleared`) };
 }
-function reachable6(net, aId, bId) {
+function reachable6(net, aId, bId, opt = {}) {
   const bdev = net.devices[bId];
   const target = bdev && Object.values(bdev.ifaces || {}).map(f => f.ip6).find(x => x != null);
   if (target == null) return { ok: false, reason: `${bId} has no IPv6 address configured` };
-  const r = M.ping6(net, aId, target);
+  const r = M.ping6(net, aId, target, opt);
   return { ok: r.ok, reason: r.ok ? `${aId} can reach ${bId} over IPv6 (${target})` : `${aId} cannot reach ${bId} over IPv6 — ${r.reason}` };
 }
 function etherchannelUp(net, devId, group) {
@@ -366,22 +367,49 @@ function dhcpBinding(net, switchId, hostId) {
   return { ok: !!b, reason: b ? `${switchId} has a DHCP binding for ${hostId}` : `${switchId} has no DHCP binding for ${hostId}` };
 }
 
-// SPAN monitor session has required sources and an active destination port.
-function spanSession(net, devId, sessionId, sources, destination) {
+// SPAN / RSPAN / ERSPAN monitor session has required sources and destination.
+function spanSession(net, devId, sessionId, sources, destination, opt = {}) {
   const dev = net.devices[devId];
   if (!dev) return { ok: false, reason: `no device ${devId}` };
   const sess = dev.span && dev.span[sessionId];
   if (!sess) return { ok: false, reason: `${devId} has no SPAN monitor session ${sessionId}` };
-  if (sess.destination !== destination) return { ok: false, reason: `${devId} session ${sessionId} destination is ${sess.destination || 'none'}, expected ${destination}` };
-  const dstIf = dev.ifaces && dev.ifaces[destination];
-  if (!dstIf || dstIf.up === false) return { ok: false, reason: `${devId}/${destination} destination port is not up` };
   for (const req of sources || []) {
     const iface = typeof req === 'string' ? req : req.iface;
     const dir = typeof req === 'string' ? 'both' : (req.dir || 'both');
     const hit = (sess.sources || []).find(s => s.iface === iface && (s.dir === dir || s.dir === 'both'));
     if (!hit) return { ok: false, reason: `${devId} session ${sessionId} is missing source ${iface} (${dir})` };
   }
-  return { ok: true, reason: `${devId} SPAN session ${sessionId} mirrors to ${destination}` };
+  if (opt && opt.erspan) {
+    if (sess.type !== 'erspan-source') return { ok: false, reason: `${devId} session ${sessionId} is not erspan-source` };
+    if (sess.shutdown) return { ok: false, reason: `${devId} ERSPAN session ${sessionId} is shutdown (run no shutdown)` };
+    const er = sess.erspan || {}, want = opt.erspan;
+    if (want.id != null && er.id !== Number(want.id)) return { ok: false, reason: `${devId} session ${sessionId} erspan-id is ${er.id || 'unset'}, expected ${want.id}` };
+    if (want.dstIp && er.dstIp !== want.dstIp) return { ok: false, reason: `${devId} session ${sessionId} ERSPAN destination IP is ${er.dstIp || 'unset'}, expected ${want.dstIp}` };
+    if (want.originIp && er.originIp !== want.originIp) return { ok: false, reason: `${devId} session ${sessionId} ERSPAN origin IP is ${er.originIp || 'unset'}, expected ${want.originIp}` };
+    if (want.reachable !== false) {
+      if (!er.dstIp) return { ok: false, reason: `${devId} session ${sessionId} has no ERSPAN destination IP` };
+      const reach = M.ping(net, devId, M.ip(er.dstIp));
+      if (!reach.ok) return { ok: false, reason: `${devId} cannot reach ERSPAN collector ${er.dstIp}: ${reach.reason}` };
+    }
+    return { ok: true, reason: `${devId} ERSPAN session ${sessionId} mirrors to ${er.dstIp || 'collector'} (id ${er.id})` };
+  }
+  if (opt && opt.remoteVlan != null) {
+    const vid = Number(opt.remoteVlan);
+    if (!(dev.rspanVlans || []).includes(vid)) return { ok: false, reason: `${devId} VLAN ${vid} is not configured as remote-span` };
+    if (sess.remoteVlan !== vid) return { ok: false, reason: `${devId} session ${sessionId} destination remote vlan is ${sess.remoteVlan || 'unset'}, expected ${vid}` };
+    return { ok: true, reason: `${devId} RSPAN source session ${sessionId} outputs to RSPAN VLAN ${vid}` };
+  }
+  if (opt && opt.sourceRemoteVlan != null) {
+    const vid = Number(opt.sourceRemoteVlan);
+    if (!(dev.rspanVlans || []).includes(vid)) return { ok: false, reason: `${devId} VLAN ${vid} is not configured as remote-span` };
+    if (sess.sourceRemoteVlan !== vid) return { ok: false, reason: `${devId} session ${sessionId} source remote vlan is ${sess.sourceRemoteVlan || 'unset'}, expected ${vid}` };
+  }
+  if (destination != null) {
+    if (sess.destination !== destination) return { ok: false, reason: `${devId} session ${sessionId} destination is ${sess.destination || 'none'}, expected ${destination}` };
+    const dstIf = dev.ifaces && dev.ifaces[destination];
+    if (!dstIf || dstIf.up === false) return { ok: false, reason: `${devId}/${destination} destination port is not up` };
+  }
+  return { ok: true, reason: `${devId} SPAN session ${sessionId} mirrors to ${destination || 'RSPAN VLAN ' + (opt.sourceRemoteVlan || '')}` };
 }
 
 // Storm control is configured on an access port.
@@ -419,4 +447,82 @@ function spoofBlocked(net, srcId, spoofSrcIp, dstIp, pkt = {}) {
   return { ok: blocked, reason: blocked ? `spoofed source ${spoofSrcIp} was blocked (${r.reason} at ${r.at})` : `spoofed source ${spoofSrcIp} was NOT blocked (${r.reason})` };
 }
 
-module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+// An IPv6 traffic-filter ACL blocks a specific IPv6 packet from srcId to dstIp6.
+function ipv6AclBlocks(net, srcId, dstIp6, pkt = {}) {
+  const r = M.forward6(net, srcId, dstIp6, { proto: pkt.proto || 'icmp', dport: pkt.dport });
+  const blocked = !r.ok && /IPv6 ACL/.test(r.reason);
+  return { ok: blocked, reason: blocked ? `IPv6 traffic to ${dstIp6} is blocked (${r.reason} at ${r.at})` : `IPv6 traffic to ${dstIp6} was NOT blocked (${r.reason})` };
+}
+
+// IPv6 First-Hop Security (RA Guard or DHCPv6 Guard) blocks untrusted role on a switchport.
+function ipv6Fhs(net, devId, port, kind = 'ra') {
+  const ok = M.ipv6FhsBlocks(net, devId, port, kind);
+  const what = kind === 'dhcpv6' ? 'DHCPv6 server messages' : 'IPv6 Router Advertisements';
+  return { ok, reason: ok ? `${devId}/${port} blocks untrusted ${what}` : `${devId}/${port} does not enforce ${kind === 'dhcpv6' ? 'DHCPv6 Guard' : 'RA Guard'}` };
+}
+
+// BFD neighbor session is Up (optionally matching peerId and protocol OSPF/BGP).
+function bfdNeighbor(net, devId, peerId, proto) {
+  const ns = M.bfdNeighbors(net, devId);
+  const up = ns.find(n => n.state === 'Up' && (!peerId || n.peer === peerId) && (!proto || n.proto.toUpperCase() === String(proto).toUpperCase()));
+  if (up) return { ok: true, reason: `${devId} has BFD Up session with ${up.peer} (${up.proto})` };
+  const down = ns.find(n => (!peerId || n.peer === peerId) && (!proto || n.proto.toUpperCase() === String(proto).toUpperCase()));
+  return { ok: false, reason: down ? `${devId} BFD with ${down.peer} (${down.proto}) is Down: ${down.reason}` : `${devId} has no active BFD session${peerId ? ' with ' + peerId : ''}${proto ? ' (' + proto + ')' : ''}` };
+}
+
+// On-box EEM applet is registered with the expected event, action, and optional runCount.
+function eemApplet(net, devId, name, want = {}) {
+  const dev = net.devices[devId];
+  const ap = dev && dev.eem && dev.eem[name];
+  if (!ap) return { ok: false, reason: `${devId} has no EEM applet ${name}` };
+  if (want.eventType && (!ap.event || ap.event.type !== want.eventType)) {
+    return { ok: false, reason: `${devId} applet ${name} event is ${ap.event ? ap.event.type : 'none'}, expected ${want.eventType}` };
+  }
+  if (want.pattern) {
+    const p = ap.event && ap.event.type === 'syslog' ? String(ap.event.pattern || '') : '';
+    let matched = p.toLowerCase().includes(String(want.pattern).toLowerCase());
+    if (!matched) { try { matched = new RegExp(want.pattern, 'i').test(p); } catch {} }
+    if (!matched) return { ok: false, reason: `${devId} applet ${name} syslog pattern "${p}" does not match "${want.pattern}"` };
+  }
+  if (want.track != null && (!ap.event || ap.event.type !== 'track' || Number(ap.event.track) !== Number(want.track))) {
+    return { ok: false, reason: `${devId} applet ${name} does not track object ${want.track}` };
+  }
+  if (want.state && (!ap.event || ap.event.state !== want.state)) {
+    return { ok: false, reason: `${devId} applet ${name} track trigger state is ${ap.event ? ap.event.state : 'unset'}, expected ${want.state}` };
+  }
+  if (want.actionCmd) {
+    const hit = (ap.actions || []).some(a => a.kind === 'cli' && String(a.command || '').toLowerCase().includes(String(want.actionCmd).toLowerCase()));
+    if (!hit) return { ok: false, reason: `${devId} applet ${name} lacks CLI action "${want.actionCmd}"` };
+  }
+  if (want.actionMsg) {
+    const hit = (ap.actions || []).some(a => a.kind === 'syslog' && String(a.msg || '').toLowerCase().includes(String(want.actionMsg).toLowerCase()));
+    if (!hit) return { ok: false, reason: `${devId} applet ${name} lacks syslog action "${want.actionMsg}"` };
+  }
+  if (want.minRuns != null && (ap.runCount || 0) < want.minRuns) {
+    return { ok: false, reason: `${devId} applet ${name} has run ${ap.runCount || 0} time(s), expected at least ${want.minRuns}` };
+  }
+  return { ok: true, reason: `${devId} EEM applet ${name} is configured and active` };
+}
+
+// RESTCONF agent is active and received a matching API request.
+function restconfCall(net, devId, want = {}) {
+  const dev = net.devices[devId];
+  if (!dev) return { ok: false, reason: `no device ${devId}` };
+  if (!dev.httpsServer) return { ok: false, reason: `${devId} does not have ip http secure-server enabled` };
+  if (!dev.restconf) return { ok: false, reason: `${devId} does not have restconf enabled` };
+  if (want.netconfYang && !dev.netconfYang) return { ok: false, reason: `${devId} does not have netconf-yang enabled` };
+  if (want.requireCall === false) return { ok: true, reason: `${devId} RESTCONF service is active` };
+  const log = dev.restconfLog || [];
+  const wantOk = want.ok != null ? !!want.ok : (want.status == null ? true : undefined);
+  const hit = log.some(e =>
+    (!want.method || String(e.method).toUpperCase() === String(want.method).toUpperCase()) &&
+    (!want.path || e.path === want.path) &&
+    (!want.pathIncludes || String(e.path || '').includes(want.pathIncludes)) &&
+    (want.status == null || e.status === Number(want.status)) &&
+    (wantOk === undefined || e.ok === wantOk) &&
+    (!want.from || e.from === want.from)
+  );
+  return { ok: hit, reason: hit ? `${devId} handled matching RESTCONF ${want.method || 'API'} request` : `${devId} has no matching RESTCONF request recorded yet` };
+}
+
+module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

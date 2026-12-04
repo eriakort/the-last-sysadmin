@@ -150,7 +150,7 @@ function ciscoRunConfig(dev) {
     lines.push(p.up === false ? ' shutdown' : ' no shutdown');
   }
   { const sw = IOSCMD.runConfigSwitching(dev); if (sw.length) lines.push('!', ...sw); }
-  for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : ''));
+  for (const id of dev.vlans || []) if (id !== 1) lines.push('!', 'vlan ' + id + ((dev.vlanNames || {})[id] ? '\n name ' + dev.vlanNames[id] : '') + ((dev.rspanVlans || []).includes(id) ? '\n remote-span' : ''));
   for (const [name,p] of Object.entries(dev.ifaces || {})) if (p.helperAddress != null) lines.push('!', 'interface ' + name, ' ip helper-address ' + M.ipStr(p.helperAddress));
   { const sv = IOSCMD.runConfigServices(dev).concat(dev.kind === 'router' ? IOSCMD.runConfigMcastGlobal(dev).concat(IOSCMD.runConfigQos(dev)) : []); if (sv.length) lines.splice(1, 0, '!', ...sv); }
   { const ac = IOSCMD.runConfigAccess(dev); if (ac.length) lines.push('!', ...ac); }
@@ -237,10 +237,15 @@ function ciscoShow(cli, words) {
   if (q === 'access-lists' || q.startsWith('access-lists ')) {
     const wanted = words[1] && words[1].toUpperCase();
     const names = [...new Set((dev.acls || []).filter(r => r.aclName && (!wanted || r.aclName === wanted)).map(r => r.aclName))];
-    if (wanted && !names.length) return ok('% No access lists found');
-    return ok(names.map(name => 'Extended IP access list ' + name + '\n' +
+    const names6 = Object.keys(dev.acls6 || {}).filter(n => !wanted || n === wanted);
+    if (wanted && !names.length && !names6.length) return ok('% No access lists found');
+    const out4 = names.map(name => 'Extended IP access list ' + name + '\n' +
       (dev.acls || []).filter(r => r.aclName === name).sort((a,b)=>(a.seq||0)-(b.seq||0))
-        .map(r => ' ' + ciscoAclRuleText(r) + ' (' + (r.hits || 0) + ' matches)').join('\n')).join('\n') || '% No access lists configured');
+        .map(r => ' ' + ciscoAclRuleText(r) + ' (' + (r.hits || 0) + ' matches)').join('\n'));
+    const fmt6End = e => e === 'any' ? 'any' : e.prefix === 128 ? 'host ' + e.net : e.net + '/' + e.prefix;
+    const out6 = names6.map(name => 'IPv6 access list ' + name + '\n' +
+      (dev.acls6[name] || []).map(r => '    ' + (r.action === 'deny' ? 'deny' : 'permit') + ' ' + r.proto + ' ' + fmt6End(r.src) + ' ' + fmt6End(r.dst) + (r.dport != null ? ' eq ' + r.dport : '') + ' sequence ' + r.seq).join('\n'));
+    return ok([...out4, ...out6].join('\n') || '% No access lists configured');
   }
   if (q.startsWith('ip interface ') && q !== 'ip interface brief') {
     const name = ciscoIface(dev, words[2]);
@@ -798,7 +803,7 @@ function deviceDialect(dev) {
   if (fam !== 'linux') return fam;
   return dev.kind === 'router' || dev.kind === 'switch' ? 'ios' : 'linux';
 }
-const LINUX_TOOLS = ['dnsmasq', 'ip', 'ping', 'ping6', 'traceroute', 'dig', 'dhclient', 'resolvectl', 'nmap', 'iptables', 'tcpdump', 'arp', 'fault', 'review', 'help', '?', 'man'];
+const LINUX_TOOLS = ['dnsmasq', 'ip', 'ping', 'ping6', 'traceroute', 'dig', 'dhclient', 'resolvectl', 'nmap', 'iptables', 'tcpdump', 'arp', 'curl', 'fault', 'review', 'help', '?', 'man'];
 // /etc/hosts edits the way a Linux admin makes them: append with sudo tee.
 function linuxEtcHosts(dev, raw) {
   if (/^cat\s+\/etc\/hosts$/i.test(raw)) {
@@ -900,7 +905,19 @@ function linuxIperf(cli, args) {
   }
   return ok(head + '\n[ ID] Interval           Transfer     Bitrate\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  sender\n[  5]   ' + iv + '  ' + bytes(rx).padEnd(11) + '  ' + bits(r.delivered).padEnd(14) + '  receiver\n\n(modelled: TCP takes the share the lab\'s traffic and QoS leave it)\n\niperf Done.');
 }
-function linuxAccessClient(cli, args) {
+function shellSplit(s) {
+  const out = []; let cur = '', q = null, has = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) { if (ch === q) q = null; else cur += ch; continue; }
+    if (ch === '\'' || ch === '"') { q = ch; has = true; continue; }
+    if (/\s/.test(ch)) { if (has || cur.length) { out.push(cur); cur = ''; has = false; } continue; }
+    cur += ch; has = true;
+  }
+  if (has || cur.length) out.push(cur);
+  return out;
+}
+function linuxAccessClient(cli, args, rawLine) {
   const cmd = (args[0] || '').toLowerCase();
   if (cmd === 'ssh' || cmd === 'telnet') {
     let user = null, target = null;
@@ -911,25 +928,64 @@ function linuxAccessClient(cli, args) {
     return r.ok ? ok(r.out) : err(r.out + (r.reason ? '\n(' + r.reason + ')' : ''));
   }
   if (cmd === 'snmpget' || cmd === 'snmpwalk') {
-    let community = null, version = null; const rest = [];
-    for (let i = 1; i < args.length; i++) { const x = args[i]; if (x === '-c') community = args[++i]; else if (x === '-v') version = args[++i]; else if (/^-c./.test(x)) community = x.slice(2); else if (/^-v./.test(x)) version = x.slice(2); else rest.push(x); }
-    if (!community || !version || !rest.length) return err('usage: ' + cmd + ' -v 1|2c -c <community> <host> ' + (cmd === 'snmpget' ? '<oid> [oid ...]' : '[oid]'));
-    if (version === '3') return err(cmd + ': SNMPv3 is not simulated; use -v 2c');
+    const targs = rawLine ? shellSplit(rawLine) : args;
+    let community = null, version = null, user = null, level = null, authProto = null, authPass = null, privProto = null, privPass = null;
+    const rest = [];
+    for (let i = 1; i < targs.length; i++) {
+      const x = targs[i], val = () => x.length > 2 ? x.slice(2) : targs[++i];
+      if (/^-c/.test(x)) community = val();
+      else if (/^-v/.test(x)) version = val();
+      else if (/^-u/.test(x)) user = val();
+      else if (/^-l/.test(x)) level = val();
+      else if (/^-a/.test(x)) authProto = val();
+      else if (/^-A/.test(x)) authPass = val();
+      else if (/^-x/.test(x)) privProto = val();
+      else if (/^-X/.test(x)) privPass = val();
+      else rest.push(x);
+    }
+    if (!version || !rest.length) return err('usage: ' + cmd + ' -v 2c -c <community> <host> | -v 3 -u <user> -l <level> ... <host> [oid]');
     const host = rest[0], oids = rest.slice(1).length ? rest.slice(1) : (cmd === 'snmpwalk' ? ['system'] : []);
-    if (!oids.length) return err('usage: snmpget -v 2c -c <community> <host> <oid> [oid ...]');
+    if (!oids.length) return err('usage: ' + cmd + ' -v 2c|3 ... <host> <oid>');
+    if (version === '3') {
+      if (!user) return err('usage: ' + cmd + ' -v 3 -u <user> -l <noAuthNoPriv|authNoPriv|authPriv> [-a MD5|SHA -A <pass>] [-x DES|AES -X <pass>] <host> [oid]');
+      const r = M.ACCESS.snmp(cli.net, cli.cur, host, { version: '3', user, level: level || 'noAuthNoPriv', authProto, authPass, privProto, privPass }, cmd === 'snmpwalk' && oids[0] === 'system' ? ['system'] : oids);
+      return r.ok ? ok(r.out) : err(r.out + (r.reason ? '\n(' + r.reason + ')' : ''));
+    }
+    if (!community) return err('usage: ' + cmd + ' -v 1|2c -c <community> <host> ' + (cmd === 'snmpget' ? '<oid> [oid ...]' : '[oid]'));
     const r = M.ACCESS.snmp(cli.net, cli.cur, host, community, cmd === 'snmpwalk' && oids[0] === 'system' ? ['system'] : oids);
     return r.ok ? ok(r.out) : err(r.out);
+  }
+  if (cmd === 'curl') {
+    const targs = rawLine ? shellSplit(rawLine) : args;
+    let method = 'GET', user = null, pass = null, body = null, url = null, includeHeaders = false;
+    const headers = {};
+    for (let i = 1; i < targs.length; i++) {
+      const x = targs[i];
+      if (x === '-k' || x === '--insecure' || x === '-s' || x === '--silent') continue;
+      if (x === '-i' || x === '--include' || x === '-v') { includeHeaders = true; continue; }
+      if (x === '-X' || x === '--request') { method = targs[++i] || 'GET'; continue; }
+      if (/^-X.+/.test(x)) { method = x.slice(2); continue; }
+      if (x === '-u' || x === '--user') { const c = (targs[++i] || '').split(':'); user = c[0]; pass = c.slice(1).join(':'); continue; }
+      if (x === '-H' || x === '--header') { const h = targs[++i] || '', j = h.indexOf(':'); if (j > 0) headers[h.slice(0, j).trim().toLowerCase()] = h.slice(j + 1).trim(); continue; }
+      if (x === '-d' || x === '--data' || x === '--data-raw') { body = targs[++i]; continue; }
+      if (!x.startsWith('-')) url = x;
+    }
+    if (!url) return err('usage: curl [-k] [-i] [-X GET|PATCH|PUT] [-u user:pass] [-H hdr] [-d json] https://<host>/restconf/data/...');
+    const r = M.ACCESS.restconf(cli.net, cli.cur, { method, url, user, pass, headers, body });
+    const txt = (includeHeaders && r.status ? 'HTTP/1.1 ' + r.status + '\n' : '') + r.out;
+    return r.ok ? ok(txt) : err(txt);
   }
   return null;
 }
 function runLinux(cli, raw, words, dev) {
   const etc = linuxEtcHosts(dev, raw) || linuxSyslogFile(dev, raw.trim().replace(/^sudo\s+/, '')); if (etc) return etc;
+  const rawClean = raw.trim().replace(/^sudo\s+/i, '');
   const sudo = words[0] === 'sudo', args = raw.trim().split(/\s+/).slice(sudo ? 1 : 0);
   if ((args[0] || '').toLowerCase() === 'dnsmasq') return linuxDnsmasq(dev, args.slice(1), sudo);
   if (sudo) return args.length ? runLinux(cli, args.join(' '), words.slice(1), dev) : err('usage: sudo <command>');
   if (words[0] === 'show' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);   // simulator connection log
   if (words[0] === 'clear' && ['flows', 'connections', 'conn'].includes(words[1])) return dispatch(cli, raw);
-  { const r = linuxAccessClient(cli, args) || linuxIperf(cli, args); if (r) return r; }
+  { const r = linuxAccessClient(cli, args, rawClean) || linuxIperf(cli, args); if (r) return r; }
   if (!LINUX_TOOLS.includes(words[0])) return err(raw.split(/\s+/)[0] + ': command not found');
   return dispatch(cli, raw);
 }
@@ -1262,11 +1318,60 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+function trackSnap(net, devId) {
+  const d = net.devices[devId], out = {};
+  if (d && d.tracks) for (const id of Object.keys(d.tracks)) out[id] = M.trackUp(net, devId, id) ? 'up' : 'down';
+  return out;
+}
+function runEemApplet(cli, dev, name) {
+  const ap = dev && dev.eem && dev.eem[name];
+  if (!ap) return err('% EEM applet ' + name + ' not found');
+  if (dev._eemRunning) return ok('');
+  dev._eemRunning = true;
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  try {
+    cli.iosMode = 'privileged'; cli.iosIface = null;
+    for (const act of ap.actions || []) {
+      if (act.kind === 'cli' && act.command) {
+        const w0 = act.command.trim().toLowerCase();
+        if (w0 === 'enable' && cli.iosMode !== 'user') continue;
+        runCiscoInner(cli, act.command);
+      } else if (act.kind === 'syslog' && act.msg) {
+        M.recordSyslog(cli.net, cli.cur, '%HA_EM-6-LOG: ' + name + ': ' + act.msg, 6);
+      }
+    }
+    ap.runCount = (ap.runCount || 0) + 1; ap.lastRun = true;
+  } finally {
+    Object.assign(cli, saved);
+    delete dev._eemRunning;
+  }
+  return ok('');
+}
+function evalEem(cli, dev, beforeLogs, beforeTracks) {
+  if (!dev || !dev.eem || dev._eemRunning) return;
+  const newLogs = ((dev.syslog && dev.syslog.local) || []).slice(beforeLogs).map(e => e.message || '');
+  const nowTracks = trackSnap(cli.net, cli.cur);
+  for (const [name, ap] of Object.entries(dev.eem)) {
+    if (!ap || !ap.event) continue;
+    let hit = false;
+    if (ap.event.type === 'syslog' && ap.event.pattern && newLogs.length) {
+      try { const re = new RegExp(ap.event.pattern, 'i'); hit = newLogs.some(m => re.test(m)); } catch {}
+    } else if (ap.event.type === 'track' && ap.event.track != null) {
+      const k = String(ap.event.track), prev = beforeTracks[k], cur = nowTracks[k];
+      if (cur && prev !== cur && (ap.event.state === 'any' || ap.event.state === cur)) hit = true;
+    }
+    if (hit) runEemApplet(cli, dev, name);
+  }
+}
 function runCisco(cli, line) {
   M.syncSwitchState(cli.net);
+  const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
+  const beforeLogs = (dev && dev.syslog && dev.syslog.local && dev.syslog.local.length) || 0;
+  const beforeTracks = dev && !dev._eemRunning ? trackSnap(cli.net, cli.cur) : {};
   const r = runCiscoInner(cli, line);
   M.syncSwitchState(cli.net);
+  if (dev && !dev._eemRunning) evalEem(cli, dev, beforeLogs, beforeTracks);
   return r;
 }
 function runCiscoInner(cli, line) {
@@ -1274,7 +1379,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1319,6 +1424,8 @@ function runCiscoMode(cli, line) {
     if (cli.iosMode === 'keychain-key') { cli.iosMode = 'keychain'; return ok(''); }
     if (cli.iosMode === 'vrf-af') { cli.iosMode = 'vrf'; return ok(''); }
     if (cli.iosMode === 'router-bgp-af') { cli.iosMode = 'router-bgp'; cli.iosBgpAf = null; return ok(''); }
+    if (cli.iosMode === 'erspan-dst') { cli.iosMode = 'erspan-src'; return ok(''); }
+    if (['acl6', 'erspan-src', 'eem'].includes(cli.iosMode)) { cli.iosMode = 'config'; cli.iosAcl6 = null; cli.iosSpanId = null; cli.iosEem = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
@@ -1516,6 +1623,9 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'line') return IOSCMD.lineMode(ctx);
   if (cli.iosMode === 'router-ospf-vrf') return IOSCMD.ospfVrfMode(ctx);
   if (cli.iosMode === 'keychain' || cli.iosMode === 'keychain-key') return IOSCMD.keyChainMode(ctx);
+  if (cli.iosMode === 'acl6') return IOSCMD.ipv6AclMode(ctx);
+  if (cli.iosMode === 'erspan-src' || cli.iosMode === 'erspan-dst') return IOSCMD.erspanMode(ctx);
+  if (cli.iosMode === 'eem') return IOSCMD.eemMode(ctx);
   if (cli.iosMode === 'route-map') return IOSCMD.routeMapEntry(ctx) || err('% Use match ..., set ..., description, or exit');
   if (cli.iosMode === 'dhcp-pool') {
     dev.dhcp = dev.dhcp || { excluded: [], bindings: {} };
@@ -1557,8 +1667,8 @@ function runCiscoMode(cli, line) {
     { const r = IOSCMD.interfaceConfig(ctx); if (r) return r; }
     const p = dev.ifaces[cli.iosIface];
     if (!p) return err('% Interface context no longer exists');
-    if (lower === 'shutdown') { p.up = false; return ok(''); }
-    if (lower === 'no shutdown' || lower === 'no shut') { p.up = true; p.errDisabled = false; return ok(''); }
+    if (lower === 'shutdown') { p.up = false; M.recordSyslog(cli.net, cli.cur, '%LINK-5-CHANGED: Interface ' + cli.iosIface + ', changed state to administratively down', 5); return ok(''); }
+    if (lower === 'no shutdown' || lower === 'no shut') { p.up = true; p.errDisabled = false; M.recordSyslog(cli.net, cli.cur, '%LINK-3-UPDOWN: Interface ' + cli.iosIface + ', changed state to up', 3); return ok(''); }
     if (words[0] === 'switchport' && words[1] === 'port-security' && dev.kind === 'switch') {
       if (words.length === 2) { p.portSecurity = { ...(p.portSecurity || {}), enabled: true, maximum: Number(p.portSecurity && p.portSecurity.maximum || 1), violation: p.portSecurity && p.portSecurity.violation || 'shutdown', sticky: !!(p.portSecurity && p.portSecurity.sticky), secureMacs: p.portSecurity && p.portSecurity.secureMacs || [], stickyMacs: p.portSecurity && p.portSecurity.stickyMacs || [], violations: Number(p.portSecurity && p.portSecurity.violations || 0) }; return ok('Port security enabled'); }
       if (words[2] === 'maximum' && words.length === 4) { const n=Number(words[3]); if(!Number.isInteger(n)||n<1||n>50)return err('% Port-security maximum must be 1-50'); p.portSecurity=p.portSecurity||{enabled:true,violation:'shutdown',secureMacs:[],stickyMacs:[],violations:0}; p.portSecurity.enabled=true; p.portSecurity.maximum=n; return ok('Maximum secure MAC addresses: '+n); }
@@ -1687,7 +1797,16 @@ function runCiscoMode(cli, line) {
   }
   if (cli.iosMode === 'vlan') {
     if (words[0] === 'name' && words[1]) { dev.vlanNames = dev.vlanNames || {}; dev.vlanNames[cli.iosVlan] = raw.split(/\s+/).slice(1).join(' '); return ok(''); }
-    return err('% Invalid input in VLAN configuration mode');
+    if (words[0] === 'remote-span' && words.length === 1) {
+      if (cli.iosVlan === 1) return err('% VLAN 1 cannot be configured as a remote-span VLAN');
+      dev.rspanVlans = [...new Set([...(dev.rspanVlans || []), cli.iosVlan])].sort((a, b) => a - b);
+      return ok('');
+    }
+    if (words[0] === 'no' && words[1] === 'remote-span' && words.length === 2) {
+      dev.rspanVlans = (dev.rspanVlans || []).filter(v => v !== cli.iosVlan);
+      return ok('');
+    }
+    return err('% Invalid input in VLAN configuration mode (use name <text> or remote-span)');
   }
   // User and privileged EXEC: IOS operational commands only.
   if ((words[0] === 'debug' || words[0] === 'undebug' || (words[0] === 'no' && words[1] === 'debug')) && ['privileged'].includes(cli.iosMode) && deviceDialect(dev) === 'ios' && ['router', 'switch', 'firewall'].includes(dev.kind)) return IOSCMD.debugCommand(cli.net, cli.cur, dev, words);
@@ -1707,6 +1826,8 @@ function runCiscoMode(cli, line) {
     if (!okTarget || !okRest) return err('% Use clear ip bgp * | <neighbor-address> [soft] [in | out]');
     return ok('');
   }
+  if (words[0] === 'event' && words[1] === 'manager' && words[2] === 'run' && words[3] && cli.iosMode === 'privileged' && deviceDialect(dev) === 'ios')
+    return runEemApplet(cli, dev, raw.split(/\s+/)[3]);
   if (['ping', 'traceroute', 'clear', 'fault', 'review', 'help', '?', 'man'].includes(words[0])) return dispatch(cli, raw);
   return err('% Invalid input detected at \'^\' marker — "' + raw + '" is not an IOS ' + (cli.iosMode === 'user' ? 'user' : 'privileged') + ' EXEC command' +
     (['interface', 'vlan', 'switchport', 'spanning-tree', 'router', 'hostname', 'channel-group'].includes(words[0]) ? ' (enter configure terminal first)' : '') + '. Type ? for the command list.');
@@ -1759,7 +1880,9 @@ const HELP_SECTIONS = [
     ['spanning-tree guard root', 'Block a port that receives superior BPDUs (interface mode)', ['switch']],
     ['errdisable recovery cause <cause> / interval <s>', 'Bring err-disabled ports back automatically', ['switch']],
     ['storm-control broadcast|multicast|unicast level <pct>', 'Storm-control thresholds (interface mode)', ['switch']],
-    ['monitor session <n> source|destination interface <if>', 'SPAN port mirroring', ['switch']],
+    ['monitor session <n> source|destination interface <if> | remote vlan <vid>', 'SPAN and RSPAN port mirroring', ['switch']],
+    ['vlan <id> / remote-span', 'Mark a VLAN as an RSPAN transport VLAN', ['switch']],
+    ['ipv6 nd raguard / ipv6 dhcp guard [attach-policy <name>]', 'IPv6 First Hop Security on switch ports', ['switch']],
     ['cdp run / cdp enable / lldp run', 'Neighbor discovery (global / interface)', ['switch', 'router']],
     ['show vlan brief', 'List VLANs and their access ports', ['switch']],
     ['show interfaces trunk', 'Review trunk ports and allowed VLANs', ['switch']],
@@ -1769,7 +1892,7 @@ const HELP_SECTIONS = [
     ['show interfaces [<if>] switchport', 'Administrative and operational mode, DTP, voice VLAN', ['switch']],
     ['show interfaces status err-disabled / show errdisable recovery', 'Err-disabled ports and recovery causes', ['switch']],
     ['show cdp neighbors [detail] / show lldp neighbors [detail]', 'Directly connected Cisco devices', ['switch', 'router']],
-    ['show storm-control / show monitor session <n>', 'Storm-control and SPAN configuration', ['switch']],
+    ['show storm-control / show monitor [session <n>] / show ipv6 nd raguard', 'Storm-control, SPAN/ERSPAN and IPv6 FHS state', ['switch']],
     ['show mac address-table', 'Show learned MAC addresses per port', ['switch']],
     ['show port-security', 'Review port-security state and violations', ['switch']],
     ['clear mac address-table dynamic', 'Flush learned MAC addresses', ['switch']],
@@ -1845,7 +1968,15 @@ const HELP_SECTIONS = [
     ['line vty 0 4 / login local / transport input ssh / access-class <acl> in', 'Remote access lines (line mode)', ['router', 'switch']],
     ['aaa new-model / aaa authentication login default local', 'AAA with the local user database', ['router', 'switch']],
     ['enable secret <pw> / service password-encryption', 'Privileged password and type 7 encryption of plain passwords', ['router', 'switch']],
-    ['snmp-server community <str> ro|rw [acl] / location / contact / host', 'SNMP v1/v2c agent', ['router', 'switch']],
+    ['snmp-server community <str> ro|rw / group <g> v3 auth|priv / user <u> <g> v3 ...', 'SNMP v1/v2c and SNMPv3 USM agent', ['router', 'switch']],
+    ['snmpget|snmpwalk -v 3 -u <u> -l authPriv -a SHA -A <ap> -x AES -X <pp> <host>', 'Query SNMPv3 USM agent from Linux', ['host', 'server']],
+    ['ip http secure-server / restconf / netconf-yang / event manager applet <name>', 'YANG/RESTCONF agent and EEM automation', ['router', 'switch']],
+    ['curl -k -X PATCH -u user:pass -d <json> https://<host>/restconf/data/...', 'Invoke RESTCONF YANG APIs from Linux', ['host', 'server']],
+    ['bfd interval <ms> min_rx <ms> multiplier <n> / ip ospf bfd / neighbor <ip> fall-over bfd', 'BFD sub-second forwarding detection', ['router']],
+    ['show bfd neighbors [details] / show snmp user / show snmp group / show event manager policy registered', 'BFD, SNMPv3 and EEM verification', ['router', 'switch']],
+    ['ipv6 access-list <name> / ipv6 traffic-filter <name> in|out', 'IPv6 ACLs and interface filtering', ['router']],
+    ['show ipv6 access-lists [<name>] / show platform software yang-management process / show monitor [session <n>]', 'IPv6 ACLs, RESTCONF/YANG and ERSPAN status', ['router', 'switch']],
+    ['monitor session <n> type erspan-source', 'ERSPAN GRE encapsulated remote mirroring', ['router', 'switch']],
     ['ssh -l <user> <ip> / telnet <ip>', 'Log in to another device', ['router', 'switch']],
     ['debug ip ospf adj|hello / debug eigrp packets / undebug all', 'Debugging (shows current conditions)', ['router', 'switch']],
     ['show ip ssh / show crypto key mypubkey rsa / show snmp community / show debugging', 'Device access state', ['router', 'switch']],

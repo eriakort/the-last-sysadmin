@@ -861,7 +861,7 @@ function netFingerprint(net) {
   // Results computed while an underlay or SLA probe runs see a reduced
   // network, so they are cached separately from normal results.
   return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
-    (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable') ? undefined : v);
+    (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
@@ -1422,8 +1422,29 @@ function routeLookup6Net(net, devId, dst) {
   for (const r of allRoutes6(net, devId)) if (sameNet6(d, ip6(r.dest), r.prefix)) if (!best || r.prefix > best.prefix) best = r;
   return best;
 }
-function forward6(net, srcDev, dst) {
+function acl6Match(r, pkt6) {
+  if (r.proto && r.proto !== 'ipv6' && r.proto !== pkt6.proto) return false;
+  if (r.dport != null && r.dport !== pkt6.dport) return false;
+  if (r.src && r.src !== 'any') {
+    const s = pkt6.src != null ? ip6(pkt6.src) : null;
+    if (s == null || !sameNet6(s, ip6(r.src.net), r.src.prefix)) return false;
+  }
+  if (r.dst && r.dst !== 'any') {
+    const d = pkt6.dst != null ? ip6(pkt6.dst) : null;
+    if (d == null || !sameNet6(d, ip6(r.dst.net), r.dst.prefix)) return false;
+  }
+  return true;
+}
+function acl6Decision(dev, dir, iface, pkt6) {
+  const name = dev && dev.ifaces && dev.ifaces[iface] && dev.ifaces[iface].trafficFilter6 && dev.ifaces[iface].trafficFilter6[dir];
+  if (!name) return 'allow';
+  const rules = ((dev.acls6 && dev.acls6[name]) || []).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  for (const r of rules) if (acl6Match(r, pkt6)) { r.hits = (r.hits || 0) + 1; return r.action; }
+  return 'deny';
+}
+function forward6(net, srcDev, dst, opts = {}) {
   let cur = srcDev; const path = [];
+  const pkt6 = { src: opts.src || sourceIp6Toward(net, srcDev, dst), dst, proto: opts.proto || 'icmp', dport: opts.dport };
   for (let hop = 0; hop < 32; hop++) {
     const dev = net.devices[cur]; if (!dev) return { ok: false, path, reason: 'unknown device' };
     path.push(cur);
@@ -1436,8 +1457,10 @@ function forward6(net, srcDev, dst) {
       via = r.via; eg = r.iface || directIface6(dev, via); if (!eg) return { ok: false, path, reason: 'next hop not on a connected subnet' };
       target = via;
     }
+    if (acl6Decision(dev, 'out', eg, pkt6) === 'deny') return { ok: false, path, reason: 'blocked by IPv6 ACL', at: cur };
     const ep = l2Domain(net, cur, eg).find(([d, i]) => { const f = net.devices[d].ifaces[i]; return f && f.up !== false && (eq6(f.ip6, target) || (via != null && ip6(V6R.linkLocal(net, d, i)) === ip6(target))); });
     if (!ep) return { ok: false, path, reason: via ? 'gateway ' + via + ' unreachable' : 'no host with that IPv6 address on the segment' };
+    if (acl6Decision(net.devices[ep[0]], 'in', ep[1], pkt6) === 'deny') return { ok: false, path: path.concat(ep[0]), reason: 'blocked by IPv6 ACL', at: ep[0] };
     if (ep[0] === cur) return { ok: true, path, reason: 'delivered' };
     cur = ep[0];
   }
@@ -1451,15 +1474,22 @@ function sourceIp6Toward(net, devId, dst) {
   return null;
 }
 // Reachability over IPv6: the request must deliver and the reply must return.
-function ping6(net, srcDev, dst) {
-  const fwd = forward6(net, srcDev, dst);
+function ping6(net, srcDev, dst, opts = {}) {
+  const srcIp = opts.src || sourceIp6Toward(net, srcDev, dst);
+  const fwd = forward6(net, srcDev, dst, { src: srcIp, proto: opts.proto, dport: opts.dport });
   if (!fwd.ok) return { ok: false, dir: 'request', reason: fwd.reason, forward: fwd };
   const dstDev = deviceOwning6(net, dst);
   if (!dstDev) return { ok: false, dir: 'request', reason: 'no such host' };
-  const srcIp = sourceIp6Toward(net, srcDev, dst);
   if (srcIp == null) return { ok: false, dir: 'reply', reason: 'source has no IPv6 address' };
-  const rev = forward6(net, dstDev, srcIp);
+  const rev = forward6(net, dstDev, srcIp, { src: dst, proto: opts.proto, dport: opts.dport });
   return { ok: rev.ok, to: dstDev, reason: rev.ok ? 'reachable' : 'reply: ' + rev.reason, forward: fwd, reply: rev };
+}
+function ipv6FhsBlocks(net, switchId, port, kind) {
+  const sw = net.devices[switchId], p = sw && sw.ifaces && sw.ifaces[port];
+  if (!p) return false;
+  if (kind === 'ra') return !!(p.raguard && p.raguard.enabled !== false && p.raguard.role !== 'router');
+  if (kind === 'dhcpv6') return !!(p.dhcpGuard && p.dhcpGuard.enabled !== false && p.dhcpGuard.role !== 'server');
+  return false;
 }
 function deviceOwning6(net, addr) { for (const id in net.devices) if (ownsIp6(net.devices[id], addr)) return id; return null; }
 
@@ -1546,15 +1576,50 @@ function daiAllows(net, switchId, port, srcIp, srcMac) {
   return false;
 }
 
+function bfdNeighbors(net, devId) {
+  const dev = net.devices[devId]; if (!dev) return [];
+  const rows = [];
+  for (const n of ospfNeighbors(net, devId)) {
+    const p = dev.ifaces && dev.ifaces[n.via], peer = net.devices[n.id];
+    const q = peer && peer.ifaces && peer.ifaces[n.iface];
+    const localOn = !!(((dev.ospf && dev.ospf.bfdAll) || (p && p.ospfBfd)) && !(p && p.ospfBfd === false));
+    if (!localOn) continue;
+    const peerOn = !!(peer && (((peer.ospf && peer.ospf.bfdAll) || (q && q.ospfBfd)) && !(q && q.ospfBfd === false)));
+    const reason = n.state === 'EXSTART' ? 'OSPF adjacency not FULL' : !p || !p.bfd ? 'no bfd interval on ' + n.via : !peerOn ? peer.id + ' OSPF BFD disabled' : !q || !q.bfd ? 'no bfd interval on ' + n.id + '/' + n.iface : null;
+    rows.push({
+      peer: n.id, addr: ipStr(n.ip), iface: n.via, proto: 'OSPF',
+      state: reason ? 'Down' : 'Up', reason: reason || 'Up',
+      interval: p && p.bfd ? p.bfd.interval : null, minRx: p && p.bfd ? p.bfd.minRx : null, multiplier: p && p.bfd ? p.bfd.multiplier : null
+    });
+  }
+  for (const s of bgpSessions(net, devId)) {
+    const localOn = !!(s.localNeighbor && s.localNeighbor.bfd);
+    if (!localOn) continue;
+    const peer = net.devices[s.peer];
+    const r = directIface(dev, s.ip) || (routeLookupReachable(net, devId, s.ip) && directIface(dev, routeLookupReachable(net, devId, s.ip).via)) || faceToward(net, devId, s.peer);
+    const p = r && dev.ifaces && dev.ifaces[r];
+    const pr = peer && (directIface(peer, s.localIp) || faceToward(net, s.peer, devId));
+    const q = pr && peer.ifaces && peer.ifaces[pr];
+    const peerOn = !!(s.peerNeighbor && s.peerNeighbor.bfd);
+    const reason = !s.up ? 'BGP session not Established' : !p || !p.bfd ? 'no bfd interval on ' + (r || 'egress') : !peerOn ? s.peer + ' neighbor fall-over bfd not configured' : !q || !q.bfd ? 'no bfd interval on peer interface' : null;
+    rows.push({
+      peer: s.peer, addr: ipStr(s.ip), iface: r || '-', proto: 'BGP',
+      state: reason ? 'Down' : 'Up', reason: reason || 'Up',
+      interval: p && p.bfd ? p.bfd.interval : null, minRx: p && p.bfd ? p.bfd.minRx : null, multiplier: p && p.bfd ? p.bfd.multiplier : null
+    });
+  }
+  return rows;
+}
+
 module.exports = {
   isMst, mstInstanceOf, mstRegionKey, stpPortCost, stpDefaultCost,
   ip, ipStr, maskOf, networkOf, sameNet, cidr,
-  ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, deviceOwning6, directIface6, ownsIp6,
+  ip6, ip6Str, mask6, networkOf6, sameNet6, cidr6, ping6, forward6, acl6Decision, ipv6FhsBlocks, deviceOwning6, directIface6, ownsIp6,
   neighbor, l2Domain, arpResolve, switchAccessVlan, switchNativeVlan, switchPortAllowsVlan, switchVlanExists, spanningTree, switchMacTable, stableMac, learnMacOnSegment, ownsIp, directIface, routeLookup, routeLookupReachable, deviceOwning,
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };

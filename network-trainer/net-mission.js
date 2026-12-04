@@ -29,12 +29,12 @@ function evalCheck(net, s) {
     case 'track_state':    return C.trackState(net, s.dev, s.track, s.up);
     case 'reachable_via':  return C.reachableVia(net, s.a, s.b, s.via, s.avoid);
     case 'login':          return C.loginCheck(net, s.from, s.ip, s.proto || 'ssh', s.user, s.expect);
-    case 'snmp_poll':      return C.snmpPoll(net, s.from, s.ip, s.community, s.expect);
+    case 'snmp_poll':      return C.snmpPoll(net, s.from, s.ip, s.v3 || s.community, s.expect);
     case 'static_configured': return C.staticConfigured(net, s.dev, s.cidr, s.via, s.minAd);
     case 'hsrp_state':    return C.hsrpState(net, s.dev, s.iface, s.state);
     case 'vrrp_state':    return C.vrrpState(net, s.dev, s.iface, s.state);
     case 'etherchannel_up':return C.etherchannelUp(net, s.dev, s.group);
-    case 'reachable6':     return C.reachable6(net, s.a, s.b);
+    case 'reachable6':     return C.reachable6(net, s.a, s.b, opt);
     case 'log_event':      return C.logEvent(net, s.dev, s.pattern, s.present);
     case 'flow_log':       return C.flowLogged(net, s.dev, { action: s.action, proto: s.proto, dport: s.dport, dst: s.dst, src: s.src });
     case 'bgp_session':    return C.bgpSession(net, s.dev, s.peer);
@@ -60,11 +60,16 @@ function evalCheck(net, s) {
     case 'syslog_received':return C.syslogReceived(net, s.collector, s.source);
     case 'vpn_up':         return C.vpnUp(net, s.dev, s.iface);
     case 'cert_valid':     return C.certValid(net, s.dev, s.peer);
-    case 'span_session':   return C.spanSession(net, s.dev, s.session, s.sources, s.destination);
+    case 'span_session':   return C.spanSession(net, s.dev, s.session, s.sources, s.destination, { remoteVlan: s.remoteVlan, sourceRemoteVlan: s.sourceRemoteVlan, erspan: s.erspan });
     case 'storm_control':  return C.stormControl(net, s.dev, s.port, s.kind || 'broadcast', s.maxLevel, s.action);
     case 'errdisable_recovery': return C.errdisableRecovery(net, s.dev, s.cause);
     case 'urpf_enabled':   return C.urpfEnabled(net, s.dev, s.iface, s.mode);
     case 'spoof_blocked':  return C.spoofBlocked(net, s.src, s.spoofSrc, s.dst, { proto: s.proto, dport: s.dport });
+    case 'ipv6_acl_blocks': return C.ipv6AclBlocks(net, s.src, s.dst, { proto: s.proto, dport: s.dport });
+    case 'ipv6_fhs':       return C.ipv6Fhs(net, s.dev, s.port, s.kind || 'ra');
+    case 'bfd_neighbor':   return C.bfdNeighbor(net, s.dev, s.peer, s.proto);
+    case 'eem_applet':     return C.eemApplet(net, s.dev, s.name, { eventType: s.eventType, pattern: s.pattern, track: s.track, state: s.state, actionCmd: s.actionCmd, actionMsg: s.actionMsg, minRuns: s.minRuns });
+    case 'restconf_call':  return C.restconfCall(net, s.dev, { method: s.method, path: s.path, pathIncludes: s.pathIncludes, status: s.status, ok: s.ok, from: s.from, netconfYang: s.netconfYang, requireCall: s.requireCall });
     default:               return { ok: false, reason: `unknown check type: ${s.type}` };
   }
 }
