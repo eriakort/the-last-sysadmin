@@ -57,10 +57,10 @@ assert.equal(learned(), true, 'the unrelated BFD failure cannot withdraw the BGP
 
 // Protocol metadata is also part of the match: an OSPF BFD failure must not
 // reset a BGP peer that happens to use the same router/interface pair.
-M.bfdReceive(net, 'r1-r2/BGP', 702);
 M.bfdEstablish(net, 'r1-r2/OSPF-on-bgp-link', local, peer, 901, {
   protocol: 'OSPF', local: 'r1', peer: 'r2', localIface: 'eth0', peerIface: 'eth0'
 });
+M.bfdReceive(net, 'r1-r2/BGP', 902);
 M.bfdAdvance(net, 1201);
 assert.equal(M.bfdSessionStatus(net, 'r1-r2/OSPF-on-bgp-link').state, 'Down');
 assert.equal(M.BGP.sessions(net, 'r1')[0].up, true,
