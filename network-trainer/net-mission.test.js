@@ -271,7 +271,7 @@ test('multi-protocol redistribution incident rejects the loop and preserves an u
 
   for (const [dev, cmd] of mission.solution) {
     const result = s.on(dev).run(cmd);
-    const probe = /^(show|ping|traceroute|nmap|dig|tcpdump)\\b/;
+    const probe = ['show', 'ping', 'traceroute', 'nmap', 'dig', 'tcpdump'].some(prefix => cmd.trim().startsWith(prefix + ' '));
     assert(result.code === 0 || probe.test(cmd.trim()), 'reference policy repair failed: ' + cmd + ' -> ' + result.out);
   }
   assert(!routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.16.0.0') && r.mask === 16),
