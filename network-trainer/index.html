@@ -863,6 +863,13 @@ function create(H) {
         else if (localAddress(net, peerId, pn, memo) !== n.ip) reason = 'Active (peer sources the session from another address; check update-source)';
         else if ((n.password || '') !== (pn.password || '')) reason = 'Active (MD5 password mismatch)';
         else if (!multihopOk(dev, n, fwd) || !multihopOk(peer, pn, back)) reason = 'Idle (eBGP peer is not directly connected; ebgp-multihop needed on both sides)';
+        else if (H.bfdPeerUp) {
+          const peerIp = localAddress(net, peerId, pn, memo);
+          const localIface = Object.entries(dev.ifaces || {}).find(([, p]) => p.ip === myIp && up(p));
+          const peerIface = Object.entries(peer.ifaces || {}).find(([, p]) => p.ip === peerIp && up(p));
+          if (!H.bfdPeerUp(net, devId, localIface && localIface[0], peerId, peerIface && peerIface[0]))
+            reason = 'Active (BFD session Down)';
+        }
       }
       out.push({ ip: n.ip, remoteAs: n.remoteAs, peer: peerId, peerNeighbor: pn || null, localNeighbor: n, localIp: myIp,
         type, up: reason === 'Established', reason });
@@ -3089,11 +3096,12 @@ function igpRoutes(net, devId) {
     .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId));
 }
 function netFingerprint(net) {
-  return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
+  return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.bfdSessions || {}) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
+  bfdPeerUp: (net, local, localIface, peer, peerIface) => bfdPeerUp(net, 'BGP', local, localIface, peer, peerIface),
   vpnPaths: (n, id, v) => MPLS.vrfImports(n, id, v) });
 OSPF_CORE.setBgpSource((net, devId) => {
   const at = String(devId).indexOf('@');
