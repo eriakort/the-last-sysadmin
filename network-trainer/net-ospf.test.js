@@ -82,7 +82,7 @@ test('EIGRP-to-OSPF redistribution filters tagged feedback and preserves unrelat
   eq(fresh && fresh.tag, 65020, 'permitted route is retagged on OSPF external origination');
   has(c.show('r2', 'show running-config'), 'redistribute eigrp 100 subnets route-map BLOCK-EIGRP',
     'running-config retains EIGRP redistribution policy');
-  c.on('r2'); c.run('enable'); c.run('configure terminal');
+  c.on('r2'); c.run('enable'); c.run('configure terminal'); c.run('router ospf 1');
   const rejected = c.run('redistribute eigrp 200 subnets');
   eq(rejected.code, 1, 'a nonexistent local EIGRP AS is rejected');
 });
