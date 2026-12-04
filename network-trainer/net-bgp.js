@@ -120,6 +120,13 @@ function create(H) {
         else if (localAddress(net, peerId, pn, memo) !== n.ip) reason = 'Active (peer sources the session from another address; check update-source)';
         else if ((n.password || '') !== (pn.password || '')) reason = 'Active (MD5 password mismatch)';
         else if (!multihopOk(dev, n, fwd) || !multihopOk(peer, pn, back)) reason = 'Idle (eBGP peer is not directly connected; ebgp-multihop needed on both sides)';
+        else if (H.bfdPeerUp) {
+          const peerIp = localAddress(net, peerId, pn, memo);
+          const localIface = Object.entries(dev.ifaces || {}).find(([, p]) => p.ip === myIp && up(p));
+          const peerIface = Object.entries(peer.ifaces || {}).find(([, p]) => p.ip === peerIp && up(p));
+          if (!H.bfdPeerUp(net, devId, localIface && localIface[0], peerId, peerIface && peerIface[0]))
+            reason = 'Active (BFD session Down)';
+        }
       }
       out.push({ ip: n.ip, remoteAs: n.remoteAs, peer: peerId, peerNeighbor: pn || null, localNeighbor: n, localIp: myIp,
         type, up: reason === 'Established', reason });
