@@ -161,7 +161,9 @@ function create(H) {
   // Returns a modified copy, or null when the route-map denies the path.
   function applyRouteMap(dev, name, path) {
     if (!name) return path;
-    const entries = (dev.routeMaps || {})[name];
+    const routeMaps = dev.routeMaps || {};
+    const routeMapName = Object.keys(routeMaps).find(key => key.toLowerCase() === String(name).toLowerCase());
+    const entries = routeMapName == null ? null : routeMaps[routeMapName];
     if (!Array.isArray(entries) || !entries.length) return null;
     for (const e of entries.slice().sort((a, b) => a.seq - b.seq)) {
       const m = e.match || {};
