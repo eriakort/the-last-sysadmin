@@ -10635,6 +10635,7 @@ __def("./net-chapters", function(module, exports, require){
 
 const M = require('./net-model');
 const { ip } = M;
+const { makeCLI } = require('./net-cli');
 const H = (id, a, p, gw) => ({ id, kind: 'host', ifaces: { eth0: a ? { ip: ip(a), mask: p, up: true } : { up: true } }, routes: gw ? [{ dest: 0, mask: 0, via: ip(gw) }] : [] });
 const SRV = (id, a, p, gw, services) => ({ ...H(id, a, p, gw), services });
 const SW = (id, ports) => ({ id, kind: 'switch', ifaces: Object.fromEntries(ports.map(x => [x.n, { up: true, ...(x.v != null ? { vlan: x.v } : {}) }])) });
@@ -12265,6 +12266,62 @@ const chapters = [
     success: [{ type: 'resolves', dev: 'h1', name: 'intranet.corp.local', ip: '10.0.2.10' }],
     solution: [['h1', 'resolvectl status'], ['h1', 'ping 10.0.2.10'], ['h1', 'dig intranet.corp.local'], ['h1', 'resolvectl dns eth0 10.0.2.53'], ['h1', 'dig intranet.corp.local']]
   },
+  { id: 'multi-protocol-redistribution-loop', chapter: 'Integrated Operations · Multi-protocol routing incident', mode: 'diagnose',
+    title: 'The branch routes are looping back into the enterprise core',
+    story: 'After a branch migration, the network team connected an OSPF domain to the EIGRP enterprise core. The branch static summary 172.16.0.0/16 is correctly tagged when it enters OSPF, but the redistribution policy on the boundary router is allowing it back into EIGRP. A separate OSPF loopback prefix must continue to reach the core. Users report unstable path selection and duplicate route ownership; the change must stop the feedback loop without suppressing legitimate branch reachability.',
+    objective: 'Trace the OSPF-to-EIGRP redistribution boundary, deny routes already tagged by the OSPF import policy, preserve unrelated OSPF routes, and verify both route tables and the running policy.',
+    ticket: { id: 'INC-4821', from: 'Enterprise NOC · routing instability', priority: 'P1', symptom: 'The branch summary is being reintroduced into the enterprise EIGRP domain after redistribution. Stop the routing feedback while preserving the approved loopback service prefix.' },
+    diagnose: { q: 'The boundary router r2 receives the branch summary from OSPF with tag 65010. Its EIGRP redistribution route-map currently permits every route. Which policy change prevents the route from returning while preserving unrelated OSPF prefixes?', options: ['Deny tag 65010 first, then permit and retag the remaining routes', 'Remove OSPF from r2 so no branch routes can enter EIGRP', 'Disable EIGRP split horizon on every interface'], answer: 0, because: 'The route tag identifies the prefix that has already crossed the redistribution boundary. Match and deny that tag before a later permit sequence; unrelated untagged OSPF routes can still be redistributed and tagged for the next domain.' },
+    console: 'r2',
+    hints: ['Inspect show ip route 172.16.0.0, show ip route 172.17.1.1, and show running-config on r2. Compare the route tags with the redistribution route-map.', 'The OSPF external route carries tag 65010. The loopback prefix is an unrelated OSPF internal route and should remain eligible.', 'Replace BLOCK-RETURN sequence 10 with a deny matching tag 65010, then add permit sequence 20 with set tag 65020. Keep the OSPF redistribution metric unchanged.'],
+    build: () => {
+      const net = { devices: {
+        r1: R('r1', 'router', { eth0: { up: true }, eth1: { up: true } }),
+        r2: R('r2', 'router', { eth0: { up: true }, eth1: { up: true } }),
+        r3: R('r3', 'router', { eth0: { up: true }, loopback1: { up: true } })
+      }, links: [L('r1', 'eth0', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0')] };
+      const cli = makeCLI(net, 'r2');
+      const cfg = (dev, commands) => {
+        cli.on(dev);
+        for (const command of ['enable', 'configure terminal', ...commands, 'end']) {
+          const result = cli.run(command);
+          if (result.code !== 0) throw new Error(dev + ' ' + command + ': ' + result.out);
+        }
+      };
+      cfg('r1', ['interface eth0', 'ip address 10.0.12.1 255.255.255.252',
+        'router eigrp 100', 'network 10.0.12.0 0.0.0.3']);
+      cfg('r2', ['interface eth0', 'ip address 10.0.12.2 255.255.255.252',
+        'interface eth1', 'ip address 10.0.23.2 255.255.255.0', 'ip ospf 1 area 0',
+        'route-map BLOCK-RETURN permit 10', 'set tag 65020',
+        'router eigrp 100', 'network 10.0.12.0 0.0.0.3',
+        'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
+        'router ospf 1', 'network 10.0.23.0 0.0.0.255 area 0']);
+      cfg('r3', ['interface eth0', 'ip address 10.0.23.3 255.255.255.0', 'ip ospf 1 area 0',
+        'interface loopback1', 'ip address 172.17.1.1 255.255.255.0', 'ip ospf 1 area 0',
+        'ip route 172.16.0.0 255.255.0.0 10.0.23.254',
+        'route-map TAG-STATIC permit 10', 'set tag 65010',
+        'router ospf 1', 'redistribute static subnets route-map TAG-STATIC']);
+      return net;
+    },
+    success: [
+      { type: 'route_selected', dev: 'r1', cidr: '172.16.0.0/16', proto: 'eigrp', absent: true },
+      { type: 'route_selected', dev: 'r1', cidr: '172.17.1.1/32', proto: 'eigrp' }
+    ],
+    solution: [
+      ['r2', 'show ip route 172.16.0.0'],
+      ['r2', 'show ip route 172.17.1.1'],
+      ['r2', 'enable'], ['r2', 'configure terminal'],
+      ['r2', 'no route-map BLOCK-RETURN permit 10'],
+      ['r2', 'route-map BLOCK-RETURN deny 10'],
+      ['r2', 'match tag 65010'],
+      ['r2', 'route-map BLOCK-RETURN permit 20'],
+      ['r2', 'set tag 65020'],
+      ['r2', 'end'],
+      ['r2', 'show ip route 172.16.0.0'],
+      ['r2', 'show ip route 172.17.1.1'],
+      ['r2', 'show running-config']
+    ]
+  },
 ];
 const TIERS = [
   { id: 't1', name: 'Foundations', order: 1,
@@ -12285,7 +12342,7 @@ const TIERS = [
     capstone: 'multi-after-move' },
   { id: 't5', name: 'Integrated Operations', order: 5,
     blurb: 'Principal-tier judgment: command a cascading incident, weigh a decision with no single right answer, and run cross-discipline P1 cases that span the Linux and network simulators.',
-    chapters: ['Integrated Operations · Cross-discipline case', 'Decision · tradeoff', 'Incident command'],
+    chapters: ['Integrated Operations · Cross-discipline case', 'Integrated Operations · Multi-protocol routing incident', 'Decision · tradeoff', 'Incident command'],
     capstone: 'cross-track-web-availability-network' }
 ];
 const TIER_OF_CHAPTER = (() => {
