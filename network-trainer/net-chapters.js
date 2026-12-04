@@ -1810,7 +1810,7 @@ const TIERS = [
     capstone: 'multi-after-move' },
   { id: 't5', name: 'Integrated Operations', order: 5,
     blurb: 'Principal-tier judgment: command a cascading incident, weigh a decision with no single right answer, and run cross-discipline P1 cases that span the Linux and network simulators.',
-    chapters: ['Integrated Operations · Cross-discipline case', 'Decision · tradeoff', 'Incident command'],
+    chapters: ['Integrated Operations · Cross-discipline case', 'Integrated Operations · Multi-protocol routing incident', 'Decision · tradeoff', 'Incident command'],
     capstone: 'cross-track-web-availability-network' }
 ];
 
