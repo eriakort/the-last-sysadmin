@@ -856,14 +856,16 @@ function routerOspf(c) {
     o.defaultOriginate = cfg; return ok('');
   }
   if (a[0] === 'redistribute') {
-    if (!['static', 'connected', 'bgp'].includes(a[1])) return err('% Use redistribute static | connected | bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
+    if (!['static', 'connected', 'bgp', 'eigrp'].includes(a[1])) return err('% Use redistribute static | connected | bgp <asn> | eigrp <as> [subnets] [metric <n>] [metric-type 1|2]');
     o.redistribute = o.redistribute || {};
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
-    const asn = a[1] === 'bgp' ? num(a[2], 1, 4294967295) : null;
-    if (a[1] === 'bgp' && asn == null) return err('% Use redistribute bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
+    const hasAsn = a[1] === 'bgp' || a[1] === 'eigrp';
+    const asn = hasAsn ? num(a[2], 1, a[1] === 'bgp' ? 4294967295 : 65535) : null;
+    if (hasAsn && asn == null) return err('% Use redistribute ' + a[1] + ' <' + (a[1] === 'bgp' ? 'asn' : 'as-number') + '> [subnets] [metric <n>] [metric-type 1|2]');
     if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
-    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets', 'route-map']);
-    if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
+    if (a[1] === 'eigrp' && (!dev.eigrp || dev.eigrp.asn !== asn)) return err('% EIGRP autonomous system ' + a[2] + ' is not running');
+    const cfg = externalOptions(a.slice(hasAsn ? 3 : 2), ['subnets', 'route-map']);
+    if (!cfg) return err('% Use redistribute ' + a[1] + (hasAsn ? ' <' + (a[1] === 'bgp' ? 'asn' : 'as-number') + '>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
     if (cfg.routeMap) cfg.routeMap = routeMapConfigName(dev, cfg.routeMap);
     if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
