@@ -60,10 +60,11 @@ const learns = (net, cidr) => route(net, 'r1', cidr).some(r => r.proto === 'ospf
 
 test('EIGRP-to-OSPF redistribution filters tagged feedback and preserves unrelated routes', () => {
   const { net, c } = triangle();
-  c.cfg('r3', ['ip route 172.16.0.0 255.255.0.0 10.3.3.254',
+  c.cfg('r3', ['interface eth2', 'ip address 192.168.33.1 255.255.255.0',
+    'ip route 172.16.0.0 255.255.0.0 192.168.33.254',
     'route-map TAG-STATIC permit 10', 'set tag 65010',
     'router eigrp 100', 'network 10.0.23.0 0.0.0.255',
-    'network 10.3.3.0 0.0.0.255', 'redistribute static route-map TAG-STATIC']);
+    'network 192.168.33.0 0.0.0.255', 'redistribute static route-map TAG-STATIC']);
   c.cfg('r2', ['router eigrp 100', 'network 10.0.23.0 0.0.0.255']);
   c.cfg('r1', ['router ospf 1', 'network 10.0.12.0 0.0.0.255 area 0']);
   c.cfg('r2', ['route-map BLOCK-EIGRP permit 10', 'set tag 65020',
