@@ -247,6 +247,40 @@ test('stale NTP peer incident restores synchronization without changing routes',
   assert(s.done() === true, 'time synchronization should resolve the incident');
 });
 
+
+test('multi-protocol redistribution incident rejects the loop and preserves an unrelated OSPF route', () => {
+  const mission = chapters.find(m => m.id === 'multi-protocol-redistribution-loop');
+  assert(!!mission, 'multi-protocol incident should be registered');
+  const M = require('./net-model');
+  const s = startMission(mission);
+  const routes = () => M.allRoutes(s.net, 'r1');
+  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+    'the broken permit-all policy should feed the tagged branch summary back into EIGRP');
+  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.17.1.1/32'),
+    'the unrelated OSPF loopback should initially be redistributed too');
+  assert(s.done() === false, 'the feedback loop must leave the incident unresolved');
+
+  // A permit-all policy is not a valid repair, even if it sets a new tag.
+  s.on('r2').run('enable');
+  s.on('r2').run('configure terminal');
+  s.on('r2').run('route-map BLOCK-RETURN permit 10');
+  s.on('r2').run('set tag 65020');
+  s.on('r2').run('end');
+  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+    'retagging without denying the already-tagged route must not resolve the loop');
+
+  for (const [dev, cmd] of mission.solution) {
+    const result = s.on(dev).run(cmd);
+    const probe = /^(show|ping|traceroute|nmap|dig|tcpdump)\\b/;
+    assert(result.code === 0 || probe.test(cmd.trim()), 'reference policy repair failed: ' + cmd + ' -> ' + result.out);
+  }
+  assert(!routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+    'tagged branch summary must no longer return through EIGRP');
+  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.17.1.1/32'),
+    'unrelated OSPF loopback must remain reachable through EIGRP');
+  assert(s.done() === true, 'the corrected route-map should resolve the incident');
+});
+
 let failed = 0;
 for (const [n, f] of tests) { try { f(); passed++; console.log('  ✓ ' + n); } catch (e) { failed++; console.error('  ✗ ' + n + '\n      ' + e.message); } }
 console.log(`\n${passed} passed, ${failed} failed, ${tests.length} total.`);
