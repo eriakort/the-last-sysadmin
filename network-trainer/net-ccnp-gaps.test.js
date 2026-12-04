@@ -32,9 +32,9 @@ test('IPv6 named ACLs, traffic-filter in/out, and IPv6 FHS RA/DHCPv6 guard', () 
     devices: { r1: router('r1'), sw1: sw('sw1'), h1: host('h1'), h2: host('h2') },
     links: [link('h1', 'eth0', 'sw1', 'eth0'), link('sw1', 'eth1', 'r1', 'eth0'), link('r1', 'eth1', 'h2', 'eth0')]
   };
-  net.devices.h1.ifaces.eth0.ip6 = '2001:db8:1::10'; net.devices.h1.ifaces.eth0.prefix6 = 64;
+  net.devices.h1.ifaces.eth0.ip6 = '2001:db8:1::10'; net.devices.h1.ifaces.eth0.mask6 = 64;
   net.devices.h1.routes6 = [{ dest: '::', prefix: 0, via: '2001:db8:1::1' }];
-  net.devices.h2.ifaces.eth0.ip6 = '2001:db8:2::10'; net.devices.h2.ifaces.eth0.prefix6 = 64;
+  net.devices.h2.ifaces.eth0.ip6 = '2001:db8:2::10'; net.devices.h2.ifaces.eth0.mask6 = 64;
   net.devices.h2.routes6 = [{ dest: '::', prefix: 0, via: '2001:db8:2::1' }];
   runCfg(net, 'r1', [
     'ipv6 unicast-routing',
@@ -83,7 +83,7 @@ test('RSPAN across switches and ERSPAN over routed underlay', () => {
   runCfg(net, 'r2', ['interface eth0', 'ip address 10.0.12.2 255.255.255.252', 'exit', 'interface eth1', 'ip address 10.9.9.1 255.255.255.0']);
   const erCheck = { type: 'span_session', dev: 'r1', session: 5, sources: ['eth1'], erspan: { id: 55, dstIp: '10.9.9.10', originIp: '10.0.12.1' } };
   eq(evalCheck(net, erCheck).ok, true, 'ERSPAN active and reachable');
-  has(show(net, 'r1', 'show monitor session 5'), 'Admin Status         : Enabled', 'show monitor ERSPAN');
+  has(show(net, 'r1', 'show monitor session 5'), 'Status                 : Admin Enabled', 'show monitor ERSPAN');
 });
 
 test('BFD sub-second timers for OSPF and BGP', () => {
