@@ -2257,6 +2257,7 @@ module.exports = { create };
 });
 __def("./net-model", function(module, exports, require){
 
+const BFD = require('./net-bfd');
 const ip = s => { const p = String(s).split('.').map(Number); return (((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0); };
 const ipStr = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
 const maskOf = prefix => (prefix <= 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
@@ -3607,6 +3608,39 @@ function daiAllows(net, switchId, port, srcIp, srcMac) {
   }
   return false;
 }
+function bfdEstablish(net, key, localConfig, peerConfig, now = 0, metadata = {}) {
+  if (!net || typeof net !== 'object' || !key) throw new TypeError('Network and BFD session key are required');
+  net.bfdSessions = net.bfdSessions || {};
+  const session = BFD.createSession(localConfig, peerConfig, now);
+  net.bfdSessions[key] = { ...session, key, metadata: { ...metadata } };
+  return net.bfdSessions[key];
+}
+function bfdReceive(net, key, now) {
+  const session = net && net.bfdSessions && net.bfdSessions[key];
+  if (!session) throw new Error('Unknown BFD session: ' + key);
+  const updated = BFD.receiveControl(session, now);
+  net.bfdSessions[key] = updated;
+  return updated;
+}
+function bfdAdvance(net, now) {
+  if (!net || typeof net !== 'object' || !Number.isFinite(now) || now < 0)
+    throw new RangeError('BFD virtual time must be a non-negative finite number');
+  net.bfdSessions = net.bfdSessions || {};
+  const changed = [];
+  for (const [key, session] of Object.entries(net.bfdSessions)) {
+    const updated = BFD.advance(session, now);
+    net.bfdSessions[key] = updated;
+    if (session.state !== updated.state) changed.push({ key, state: updated.state, reason: updated.downReason, metadata: updated.metadata || {} });
+  }
+  net.bfdNow = now;
+  return changed;
+}
+function bfdSessionStatus(net, key) {
+  const session = net && net.bfdSessions && net.bfdSessions[key];
+  if (!session) return null;
+  return { key, state: session.state, deadlineAt: session.deadlineAt, lastRxAt: session.lastRxAt,
+    detectionTimeMs: session.timers.detectionTimeMs, downReason: session.downReason, metadata: session.metadata || {} };
+}
 function bfdNeighbors(net, devId) {
   const dev = net.devices[devId]; if (!dev) return [];
   const rows = [];
@@ -3649,7 +3683,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors, bfdEstablish, bfdReceive, bfdAdvance, bfdSessionStatus,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
