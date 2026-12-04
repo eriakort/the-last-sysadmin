@@ -864,6 +864,7 @@ function routerOspf(c) {
     if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
     const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets', 'route-map']);
     if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
+    if (cfg.routeMap) cfg.routeMap = routeMapConfigName(dev, cfg.routeMap);
     if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
   }
