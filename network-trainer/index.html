@@ -166,6 +166,10 @@ function create(H) {
       for (const [nd, ni] of l2Domain(net, devId, name)) {
         if (nd === devId) continue;
         const peer = net.devices[nd], q = peer && peer.ifaces[ni];
+        if (H.bfdPeerUp && !H.bfdPeerUp(net, devId, name, nd, ni)) {
+          res.rejected.push({ id: nd, iface: ni, ip: q && q.ip, reason: 'BFD session Down' });
+          continue;
+        }
         if (!peerCapable(peer) || !q || q.ospf == null || q.ip == null || !up(q) || passive(peer, ni) || netType(peer, ni) === 'loopback') continue;
         if (seen.some(s => s.id === nd && s.iface === ni)) continue;
         const why = helloMismatch(dev, name, peer, ni);
@@ -2935,7 +2939,24 @@ function deviceOwning(net, addr) {
   for (const id in net.devices) if (ownsIp(net.devices[id], addr) || ownsVirtualIp(net, id, addr)) return id;
   return null;
 }
-const OSPF_CORE = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface, applyRouteMap: (...args) => BGP.applyRouteMap(...args) });
+function bfdPeerUp(net, protocol, local, localIface, peer, peerIface) {
+  const sessions = net && net.bfdSessions || {};
+  const matches = Object.values(sessions).filter(s => {
+    const m = s.metadata || {};
+    if (String(m.protocol || '').toUpperCase() !== String(protocol).toUpperCase()) return false;
+    const forward = m.local === local && m.peer === peer
+      && (m.localIface == null || m.localIface === localIface)
+      && (m.peerIface == null || m.peerIface === peerIface);
+    const reverse = m.local === peer && m.peer === local
+      && (m.localIface == null || m.localIface === peerIface)
+      && (m.peerIface == null || m.peerIface === localIface);
+    return forward || reverse;
+  });
+  return matches.every(s => s.state === 'Up');
+}
+const OSPF_CORE = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface,
+  bfdPeerUp: (net, local, localIface, peer, peerIface) => bfdPeerUp(net, 'OSPF', local, localIface, peer, peerIface),
+  applyRouteMap: (...args) => BGP.applyRouteMap(...args) });
 const OSPF = Object.fromEntries(Object.entries(OSPF_CORE).map(([k, f]) => [k, typeof f === 'function' ? (net, ...a) => f(net && net.devices ? vrfNet(net) : net, ...a) : f]));
 function ospfNeighbors(net, devId) { return OSPF.neighbors(net, devId); }
 function ospfAdvertised(dev) { return OSPF.advertised(dev); }

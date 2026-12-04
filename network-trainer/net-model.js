@@ -698,7 +698,24 @@ function deviceOwning(net, addr) {
 
 
 /* ---------- OSPF: link-state model in net-ospf.js ---------- */
-const OSPF_CORE = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface, applyRouteMap: (...args) => BGP.applyRouteMap(...args) });
+function bfdPeerUp(net, protocol, local, localIface, peer, peerIface) {
+  const sessions = net && net.bfdSessions || {};
+  const matches = Object.values(sessions).filter(s => {
+    const m = s.metadata || {};
+    if (String(m.protocol || '').toUpperCase() !== String(protocol).toUpperCase()) return false;
+    const forward = m.local === local && m.peer === peer
+      && (m.localIface == null || m.localIface === localIface)
+      && (m.peerIface == null || m.peerIface === peerIface);
+    const reverse = m.local === peer && m.peer === local
+      && (m.localIface == null || m.localIface === peerIface)
+      && (m.peerIface == null || m.peerIface === localIface);
+    return forward || reverse;
+  });
+  return matches.every(s => s.state === 'Up');
+}
+const OSPF_CORE = require('./net-ospf').create({ l2Domain: ctlDomain, networkOf, sameNet, directIface,
+  bfdPeerUp: (net, local, localIface, peer, peerIface) => bfdPeerUp(net, 'OSPF', local, localIface, peer, peerIface),
+  applyRouteMap: (...args) => BGP.applyRouteMap(...args) });
 // Every OSPF calculation runs on the per-VRF view of the network, so a VRF
 // process and a global process on neighboring routers see each other.
 const OSPF = Object.fromEntries(Object.entries(OSPF_CORE).map(([k, f]) => [k, typeof f === 'function' ? (net, ...a) => f(net && net.devices ? vrfNet(net) : net, ...a) : f]));
