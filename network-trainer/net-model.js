@@ -879,7 +879,7 @@ function igpRoutes(net, devId) {
 function netFingerprint(net) {
   // Results computed while an underlay or SLA probe runs see a reduced
   // network, so they are cached separately from normal results.
-  return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.devices, (k, v) =>
+  return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.bfdSessions || {}) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
