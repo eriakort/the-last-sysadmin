@@ -882,7 +882,11 @@ function netFingerprint(net) {
   return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.bfdSessions || {}) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
-const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true }) });
+const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true, noEigrp: true }) });
+OSPF_CORE.setEigrpSource((net, devId, asn) => {
+  const dev = net.devices[devId];
+  return dev && dev.eigrp && dev.eigrp.asn === asn ? EIGRP.routes(net, devId) : [];
+});
 const BGP = require('./net-bgp').create({ l2Domain, networkOf, sameNet, igpRoutes, ip, fingerprint: netFingerprint, vrfNet: n => vrfNet(n),
   bfdPeerUp: (net, local, localIface, peer, peerIface) => bfdPeerUp(net, 'BGP', local, localIface, peer, peerIface),
   vpnPaths: (n, id, v) => MPLS.vrfImports(n, id, v) });
