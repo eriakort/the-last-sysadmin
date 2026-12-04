@@ -898,7 +898,9 @@ function create(H) {
   }
   function applyRouteMap(dev, name, path) {
     if (!name) return path;
-    const entries = (dev.routeMaps || {})[name];
+    const routeMaps = dev.routeMaps || {};
+    const routeMapName = Object.keys(routeMaps).find(key => key.toLowerCase() === String(name).toLowerCase());
+    const entries = routeMapName == null ? null : routeMaps[routeMapName];
     if (!Array.isArray(entries) || !entries.length) return null;
     for (const e of entries.slice().sort((a, b) => a.seq - b.seq)) {
       const m = e.match || {};
@@ -4476,7 +4478,7 @@ function routerBgp(c) {
     if (neg) { delete cfg.redistribute[a[1]]; if (!Object.keys(cfg.redistribute).length) delete cfg.redistribute; return ok(''); }
     const raw = rawWords(c, neg);
     for (; i < a.length; i++) {
-      if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = raw[++i];
+      if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = routeMapConfigName(dev, raw[++i]);
       else if (a[i] === 'metric' && num(a[i + 1], 0, 4294967295) != null) opt.metric = Number(a[++i]);
       else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [route-map <name>] [metric <n>]');
     }
@@ -4540,6 +4542,7 @@ function bgpNeighborLines(list, ind) {
   return out;
 }
 const rawWords = (c, neg) => c.raw.trim().split(/\s+/).slice(neg ? 1 : 0);
+const routeMapConfigName = (dev, name) => Object.keys(dev.routeMaps || {}).find(key => key.toLowerCase() === String(name).toLowerCase()) || name;
 function bgpNeighborOption(c, n, neg, a) {
   const raw = rawWords(c, neg), flag = (key, len) => {
     if (a.length !== len) return null;
@@ -4907,6 +4910,7 @@ function routerOspf(c) {
     if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
     const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets', 'route-map']);
     if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
+    if (cfg.routeMap) cfg.routeMap = routeMapConfigName(dev, cfg.routeMap);
     if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
   }
@@ -7323,11 +7327,11 @@ function routerEigrp(c) {
   if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
     o.redistribute = o.redistribute || {};
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
-    let i = 2; const opt = {};
+    let i = 2; const opt = {}, raw = rawWords(c, neg);
     if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> metric <bw> <delay> <rel> <load> <mtu>'); opt.pid = pid; i = 3; }
     while (i < a.length) {
       if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); i += 6; }
-      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = a[i + 1]; i += 2; }
+      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = routeMapConfigName(dev, raw[++i]); i += 1; }
       else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>] [route-map <name>]');
     }
     o.redistribute[a[1]] = opt; return ok('');
