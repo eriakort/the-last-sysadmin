@@ -168,8 +168,10 @@ function create(H) {
       if (m.prefixList && !prefixListAllows(dev, m.prefixList, path.dest, path.mask)) continue;
       if (m.asPath && !asPathListAllows(dev, m.asPath, path)) continue;
       if (m.community && !communityListAllows(dev, m.community, path)) continue;
+      if (m.tag != null && Number(path.tag || 0) !== Number(m.tag)) continue;
       if (e.action === 'deny') return null;
-      const s = e.set || {}, out = Object.assign({}, path, { asPath: path.asPath.slice(), communities: path.communities.slice() });
+      const s = e.set || {}, out = Object.assign({}, path, { asPath: (path.asPath || []).slice(), communities: (path.communities || []).slice() });
+      if (s.tag != null) out.tag = s.tag;
       if (s.localPref != null) out.localPref = s.localPref;
       if (s.weight != null) out.weight = s.weight;
       if (s.metric != null) out.med = s.metric;
