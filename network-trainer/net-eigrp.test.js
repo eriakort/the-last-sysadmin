@@ -152,7 +152,7 @@ test('OSPF-to-EIGRP redistribution denies previously tagged routes but permits a
 
   const returned = routes(c.net, 'r1', '172.16.0.0/16').filter(r => r.proto === 'eigrp');
   eq(returned.length, 0, 'OSPF external route tagged 65010 is not fed back into EIGRP');
-  const fresh = routes(c.net, 'r1', '172.17.1.0/24').find(r => r.proto === 'eigrp');
+  const fresh = routes(c.net, 'r1', '172.17.1.1/32').find(r => r.proto === 'eigrp');
   eq(!!fresh, true, 'an untagged OSPF internal route remains eligible for redistribution');
   eq(fresh && fresh.tag, 65020, 'permitted route is retagged to mark its new redistribution domain');
   has(c.show('r2', 'show running-config'), 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
