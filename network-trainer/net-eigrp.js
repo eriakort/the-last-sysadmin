@@ -23,7 +23,7 @@
 'use strict';
 
 function create(H) {
-  const { l2Domain, networkOf, sameNet } = H;
+  const { l2Domain, networkOf, sameNet, applyRouteMap } = H;
   const up = p => p.up !== false;
   const speaks = dev => !!dev && !!dev.eigrp && dev.eigrp.asn != null && (dev.kind === 'router' || (dev.kind === 'firewall' && dev.firewallOS === 'ios') || (dev.kind === 'switch' && !!dev.ipRouting));
   const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
@@ -116,17 +116,17 @@ function create(H) {
       return m ? { bw: m.bw, delay: m.delay * 10 } : fallback;
     };
     const exitOf = via => Object.entries(dev.ifaces).find(([, p]) => p.ip != null && up(p) && sameNet(via, p.ip, p.mask));
-    const addExt = (dest, mask, s, kind) => { const k = dest + '/' + mask; if (s && !out.has(k)) out.set(k, { dest, mask, bw: s.bw, delay: s.delay, kind, ext: true }); };
+    const addExt = (dest, mask, s, kind, sourceTag) => { const k = dest + '/' + mask; if (!s || out.has(k)) return; let r = { dest, mask, tag: sourceTag || 0, asPath: [], communities: [] }; if (rd[kind === 'static' ? 'static' : kind === 'redistributed' ? (rd.ospf ? 'ospf' : 'connected') : kind] && applyRouteMap) { const opt = rd[kind === 'static' ? 'static' : kind === 'redistributed' ? (rd.ospf ? 'ospf' : 'connected') : kind]; if (opt.routeMap) r = applyRouteMap(dev, opt.routeMap, r); } if (r) out.set(k, { dest, mask, bw: s.bw, delay: s.delay, tag: r.tag || 0, kind, ext: true }); };
     if (rd.connected) for (const [name, p] of Object.entries(dev.ifaces || {})) {
       if (p.ip == null || !up(p) || enabled(dev, name)) continue;
-      addExt(networkOf(p.ip, p.mask), p.mask, seed(rd.connected, { bw: bandwidth(name, p), delay: delayUs(name, p) }), 'redistributed');
+      addExt(networkOf(p.ip, p.mask), p.mask, seed(rd.connected, { bw: bandwidth(name, p), delay: delayUs(name, p) }), 'redistributed', p.tag);
     }
     if (rd.static) for (const r of dev.routes || []) {
       const ex = r.via != null && exitOf(r.via);
       if (!ex) continue;
-      addExt(r.dest, r.mask, seed(rd.static, { bw: bandwidth(ex[0], ex[1]), delay: delayUs(ex[0], ex[1]) }), 'static');
+      addExt(r.dest, r.mask, seed(rd.static, { bw: bandwidth(ex[0], ex[1]), delay: delayUs(ex[0], ex[1]) }), 'static', r.tag);
     }
-    if (rd.ospf && H.ospfRoutes) for (const r of H.ospfRoutes(net, devId)) addExt(r.dest, r.mask, seed(rd.ospf, null), 'redistributed');
+    if (rd.ospf && H.ospfRoutes) for (const r of H.ospfRoutes(net, devId)) addExt(r.dest, r.mask, seed(rd.ospf, null), 'redistributed', r.tag);
     return out;
   }
 
@@ -190,7 +190,7 @@ function create(H) {
             if (ownSummaries.get(R).has(keyOf(r))) continue;
             const bw = Math.min(r.bw, bandwidth(n.via, rIf)), delay = r.delay + delayUs(n.via, rIf);
             const k = keyOf(r), t = nextTopo.get(R);
-            if (!t.has(k)) t.set(k, { dest: r.dest, mask: r.mask, ext: r.ext, paths: [] });
+            if (!t.has(k)) t.set(k, { dest: r.dest, mask: r.mask, ext: r.ext, tag: r.tag || 0, paths: [] });
             if (r.nh === rdev.ifaces[n.via].ip) continue;
             t.get(k).paths.push({ nbr: N, ip: r.nh || n.ip, iface: n.via, bw, delay, metric: metric(rdev, bw, delay), rd: metric(ndev, r.bw, r.delay) });
           }
@@ -204,7 +204,7 @@ function create(H) {
           const v = Math.max(1, (rdev.eigrp.variance || 1));
           const sel = t.paths.filter(p => p.metric === fd || (p.metric <= v * fd && p.rd < fd));
           const bestPath = t.paths.find(p => p.metric === fd);
-          m.set(k, { dest: t.dest, mask: t.mask, ext: t.ext, bw: bestPath.bw, delay: bestPath.delay, metric: fd,
+          m.set(k, { dest: t.dest, mask: t.mask, ext: t.ext, tag: t.tag || 0, bw: bestPath.bw, delay: bestPath.delay, metric: fd,
             via: sel.map(p => ({ ip: p.ip, iface: p.iface, metric: p.metric, successor: p.metric === fd })) });
         }
         nextBest.set(R, m);
@@ -234,7 +234,7 @@ function create(H) {
     for (const [k, r] of m) {
       if (connected.has(k)) continue;
       const ad = r.ext ? (cfg.distanceExternal || 170) : (cfg.distanceInternal || 90);
-      for (const v of r.via) out.push({ dest: r.dest, mask: r.mask, via: v.ip, iface: v.iface, proto: 'eigrp', code: r.ext ? 'D EX' : 'D', metric: v.metric, ad });
+      for (const v of r.via) out.push({ dest: r.dest, mask: r.mask, via: v.ip, iface: v.iface, proto: 'eigrp', code: r.ext ? 'D EX' : 'D', metric: v.metric, tag: r.tag || 0, ad });
     }
     return out.sort((a, b) => a.dest - b.dest || a.mask - b.mask);
   }
