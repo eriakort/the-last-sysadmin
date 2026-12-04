@@ -42,4 +42,4 @@ assert.equal(learned(), false, 'BFD Down withdraws BGP-learned route');
 M.bfdEstablish(net, 'r1-r2/BGP', local, peer, 301, metadata);
 assert.equal(M.BGP.sessions(net, 'r1')[0].up, true, 'new Up BFD session restores BGP session');
 assert.equal(learned(), true, 'BGP route is relearned after recovery');
-console.log('BFD BGP fallover: 8 assertions passed');
+console.log('BFD BGP fallover: 9 assertions passed');
