@@ -116,17 +116,17 @@ function create(H) {
       return m ? { bw: m.bw, delay: m.delay * 10 } : fallback;
     };
     const exitOf = via => Object.entries(dev.ifaces).find(([, p]) => p.ip != null && up(p) && sameNet(via, p.ip, p.mask));
-    const addExt = (dest, mask, s, kind, sourceTag) => { const k = dest + '/' + mask; if (!s || out.has(k)) return; let r = { dest, mask, tag: sourceTag || 0, asPath: [], communities: [] }; if (rd[kind === 'static' ? 'static' : kind === 'redistributed' ? (rd.ospf ? 'ospf' : 'connected') : kind] && applyRouteMap) { const opt = rd[kind === 'static' ? 'static' : kind === 'redistributed' ? (rd.ospf ? 'ospf' : 'connected') : kind]; if (opt.routeMap) r = applyRouteMap(dev, opt.routeMap, r); } if (r) out.set(k, { dest, mask, bw: s.bw, delay: s.delay, tag: r.tag || 0, kind, ext: true }); };
+    const addExt = (dest, mask, s, kind, sourceTag, opt) => { const k = dest + '/' + mask; if (!s || out.has(k)) return; let r = { dest, mask, tag: sourceTag || 0, asPath: [], communities: [] }; if (opt && opt.routeMap && applyRouteMap) r = applyRouteMap(dev, opt.routeMap, r); if (r) out.set(k, { dest, mask, bw: s.bw, delay: s.delay, tag: r.tag || 0, kind, ext: true }); };
     if (rd.connected) for (const [name, p] of Object.entries(dev.ifaces || {})) {
       if (p.ip == null || !up(p) || enabled(dev, name)) continue;
-      addExt(networkOf(p.ip, p.mask), p.mask, seed(rd.connected, { bw: bandwidth(name, p), delay: delayUs(name, p) }), 'redistributed', p.tag);
+      addExt(networkOf(p.ip, p.mask), p.mask, seed(rd.connected, { bw: bandwidth(name, p), delay: delayUs(name, p) }), 'redistributed', p.tag, rd.connected);
     }
     if (rd.static) for (const r of dev.routes || []) {
       const ex = r.via != null && exitOf(r.via);
       if (!ex) continue;
-      addExt(r.dest, r.mask, seed(rd.static, { bw: bandwidth(ex[0], ex[1]), delay: delayUs(ex[0], ex[1]) }), 'static', r.tag);
+      addExt(r.dest, r.mask, seed(rd.static, { bw: bandwidth(ex[0], ex[1]), delay: delayUs(ex[0], ex[1]) }), 'static', r.tag, rd.static);
     }
-    if (rd.ospf && H.ospfRoutes) for (const r of H.ospfRoutes(net, devId)) addExt(r.dest, r.mask, seed(rd.ospf, null), 'redistributed', r.tag);
+    if (rd.ospf && H.ospfRoutes) for (const r of H.ospfRoutes(net, devId)) addExt(r.dest, r.mask, seed(rd.ospf, null), 'redistributed', r.tag, rd.ospf);
     return out;
   }
 
