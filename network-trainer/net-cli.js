@@ -1766,7 +1766,10 @@ function runCiscoMode(cli, line) {
       if (address == null || prefix == null) return err('% Invalid IP address or subnet mask');
       for (const [id, other] of Object.entries(cli.net.devices)) for (const [n,f] of Object.entries(other.ifaces || {}))
         if (f.up !== false && f.ip === address && !(id === cli.cur && n === cli.iosIface) && !f.vrf && !p.vrf) return err('% Address already in use');   // VRFs may reuse addresses
-      p.ip = address; p.mask = prefix; return ok('');
+      p.ip = address; p.mask = prefix;
+      // As on IOS, OSPF network statements are re-evaluated when an address changes.
+      if (dev.ospf && dev.ospf.usesNetworks) applyOspfNetworks(dev);
+      return ok('');
     }
     if (words[0] === 'switchport' && dev.kind === 'switch') {
       if (words[1] === 'mode' && ['access','trunk'].includes(words[2])) {

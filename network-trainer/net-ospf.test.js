@@ -207,6 +207,17 @@ test('network types, DR/BDR election and priority 0', () => {
   eq(learns(net, '10.2.0.0/24'), true, 'matching types install routes');
 });
 
+test('re-addressing an interface re-evaluates OSPF network statements', () => {
+  const { net, c } = triangle();
+  eq(learns(net, '10.3.3.0/24'), true, 'eth2 starts inside network 10.0.0.0/8 and is advertised');
+  c.cfg('r3', ['interface eth2', 'ip address 192.168.33.1 255.255.255.0']);
+  eq(net.devices.r3.ifaces.eth2.ospf, undefined, 'the new address no longer matches, so eth2 leaves OSPF');
+  eq(learns(net, '192.168.33.0/24'), false, 'the new subnet is not advertised into OSPF');
+  c.cfg('r3', ['interface eth2', 'ip address 10.33.0.1 255.255.255.0']);
+  eq(net.devices.r3.ifaces.eth2.ospf, '0', 'moving back inside the network statement rejoins area 0');
+  eq(learns(net, '10.33.0.0/24'), true, 'and the subnet is advertised again');
+});
+
 test('passive-interface default with an exception', () => {
   const { net, c } = pair();
   c.cfg('r1', ['router ospf 1', 'passive-interface default']);
