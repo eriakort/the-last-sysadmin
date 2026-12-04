@@ -58,6 +58,30 @@ function pair() {
 const state = net => (M.ospfNeighbors(net, 'r1')[0] || {}).state || 'none';
 const learns = (net, cidr) => route(net, 'r1', cidr).some(r => r.proto === 'ospf');
 
+test('EIGRP-to-OSPF redistribution filters tagged feedback and preserves unrelated routes', () => {
+  const { net, c } = triangle();
+  c.cfg('r3', ['ip route 172.16.0.0 255.255.0.0 10.3.3.254',
+    'route-map TAG-STATIC permit 10', 'set tag 65010',
+    'router eigrp 100', 'redistribute static route-map TAG-STATIC']);
+  c.cfg('r1', ['router ospf 1', 'network 10.0.12.0 0.0.0.255 area 0']);
+  c.cfg('r2', ['route-map BLOCK-EIGRP deny 10', 'match tag 65010',
+    'route-map BLOCK-EIGRP permit 20', 'set tag 65020',
+    'router ospf 1', 'network 10.0.12.0 0.0.0.255 area 0',
+    'network 10.0.23.0 0.0.0.255 area 0',
+    'redistribute eigrp 100 subnets route-map BLOCK-EIGRP']);
+  const onR1 = () => M.allRoutes(net, 'r1');
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('172.16.0.0') && r.mask === 16), false,
+    'tagged EIGRP external route is denied before entering OSPF');
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('10.3.3.0') && r.mask === 24), true,
+    'unrelated EIGRP connected route remains eligible for OSPF');
+  const fresh = onR1().find(r => r.proto === 'ospf' && r.dest === ip('10.3.3.0') && r.mask === 24);
+  eq(fresh && fresh.tag, 65020, 'permitted route is retagged on OSPF external origination');
+  has(c.show('r2', 'show running-config'), 'redistribute eigrp 100 subnets route-map BLOCK-EIGRP',
+    'running-config retains EIGRP redistribution policy');
+  const rejected = c.run('redistribute eigrp 200 subnets');
+  eq(rejected.code, 1, 'a nonexistent local EIGRP AS is rejected');
+});
+
 test('intra-area, inter-area and external routes carry their codes and costs', () => {
   const { net, c } = chain();
   const r1 = c.show('r1', 'show ip route');
