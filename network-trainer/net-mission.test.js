@@ -266,7 +266,7 @@ test('multi-protocol redistribution incident rejects the loop and preserves an u
   s.on('r2').run('route-map BLOCK-RETURN permit 10');
   s.on('r2').run('set tag 65020');
   s.on('r2').run('end');
-  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+  assert(routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.16.0.0') && r.mask === 16),
     'retagging without denying the already-tagged route must not resolve the loop');
 
   for (const [dev, cmd] of mission.solution) {
@@ -274,9 +274,9 @@ test('multi-protocol redistribution incident rejects the loop and preserves an u
     const probe = /^(show|ping|traceroute|nmap|dig|tcpdump)\\b/;
     assert(result.code === 0 || probe.test(cmd.trim()), 'reference policy repair failed: ' + cmd + ' -> ' + result.out);
   }
-  assert(!routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.16.0.0/16'),
+  assert(!routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.16.0.0') && r.mask === 16),
     'tagged branch summary must no longer return through EIGRP');
-  assert(routes().some(r => r.proto === 'eigrp' && M.cidrText(r) === '172.17.1.1/32'),
+  assert(routes().some(r => r.proto === 'eigrp' && r.dest === M.ip('172.17.1.1') && r.mask === 32),
     'unrelated OSPF loopback must remain reachable through EIGRP');
   assert(s.done() === true, 'the corrected route-map should resolve the incident');
 });
