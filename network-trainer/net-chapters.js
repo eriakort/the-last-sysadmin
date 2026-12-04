@@ -1763,18 +1763,13 @@ const chapters = [
       { type: 'route_selected', dev: 'r1', cidr: '172.17.1.1/32', proto: 'eigrp' }
     ],
     solution: [
-      ['r2', 'show ip route 172.16.0.0'],
-      ['r2', 'show ip route 172.17.1.1'],
       ['r2', 'enable'], ['r2', 'configure terminal'],
       ['r2', 'no route-map BLOCK-RETURN permit 10'],
       ['r2', 'route-map BLOCK-RETURN deny 10'],
       ['r2', 'match tag 65010'],
       ['r2', 'route-map BLOCK-RETURN permit 20'],
       ['r2', 'set tag 65020'],
-      ['r2', 'end'],
-      ['r2', 'show ip route 172.16.0.0'],
-      ['r2', 'show ip route 172.17.1.1'],
-      ['r2', 'show running-config']
+      ['r2', 'end']
     ]
   },
 
