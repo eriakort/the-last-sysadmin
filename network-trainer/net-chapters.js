@@ -1747,9 +1747,9 @@ const chapters = [
         'router eigrp 100', 'network 10.0.12.0 0.0.0.3']);
       cfg('r2', ['interface eth0', 'ip address 10.0.12.2 255.255.255.252',
         'interface eth1', 'ip address 10.0.23.2 255.255.255.252', 'ip ospf 1 area 0',
-        'router eigrp 100', 'network 10.0.12.0 0.0.0.3',
         'route-map BLOCK-RETURN permit 10', 'set tag 65020',
-        'router eigrp 100', 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
+        'router eigrp 100', 'network 10.0.12.0 0.0.0.3',
+        'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
         'router ospf 1', 'network 10.0.23.0 0.0.0.3 area 0']);
       cfg('r3', ['interface eth0', 'ip address 10.0.23.3 255.255.255.252', 'ip ospf 1 area 0',
         'interface loopback1', 'ip address 172.17.1.1 255.255.255.0', 'ip ospf 1 area 0',
