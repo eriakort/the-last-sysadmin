@@ -909,7 +909,7 @@ function runConfigOspf(dev) {
     if (A.defaultCost != null) out.push(' area ' + id + ' default-cost ' + A.defaultCost);
     for (const r of A.ranges || []) out.push(' area ' + id + ' range ' + M.ipStr(r.dest) + ' ' + prefixMask(r.mask) + (r.notAdvertise ? ' not-advertise' : ''));
   }
-  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '');
+  const ext = cfg => (cfg.metric != null ? ' metric ' + cfg.metric : '') + (cfg.metricType ? ' metric-type ' + cfg.metricType : '') + (cfg.routeMap ? ' route-map ' + cfg.routeMap : '');
   for (const [src, cfg] of Object.entries(o.redistribute || {})) out.push(' redistribute ' + src + (cfg.asn != null ? ' ' + cfg.asn : '') + (cfg.subnets ? ' subnets' : '') + ext(cfg));
   if (o.defaultOriginate) out.push(' default-information originate' + (o.defaultOriginate.always ? ' always' : '') + ext(o.defaultOriginate));
   if (o.distance != null) out.push(' distance ' + o.distance);
@@ -3582,7 +3582,7 @@ function runConfigGlobal(dev) {
     else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
     if (e.variance) out.push(' variance ' + e.variance);
     if (e.defaultMetric) out.push(' default-metric ' + mt(e.defaultMetric));
-    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : ''));
+    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : '') + (opt.routeMap ? ' route-map ' + opt.routeMap : ''));
     if (e.distanceInternal) out.push(' distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
     if (e.stub) out.push(' eigrp stub' + (e.stub.receiveOnly ? ' receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).map(x => ' ' + x).join('')));
   }
@@ -3597,10 +3597,12 @@ function runConfigGlobal(dev) {
     if (m.asPath) out.push(' match as-path ' + m.asPath);
     if (m.community) out.push(' match community ' + m.community);
     if (m.ipAddress) out.push(' match ip address ' + m.ipAddress);
+    if (m.tag != null) out.push(' match tag ' + m.tag);
     if (st.nextHop != null) out.push(' set ip next-hop ' + M.ipStr(st.nextHop));
     if (st.localPref != null) out.push(' set local-preference ' + st.localPref);
     if (st.weight != null) out.push(' set weight ' + st.weight);
     if (st.metric != null) out.push(' set metric ' + st.metric);
+    if (st.tag != null) out.push(' set tag ' + st.tag);
     if (st.prepend) out.push(' set as-path prepend ' + st.prepend.join(' '));
     if (st.community) out.push(' set community ' + (st.community.values.length ? st.community.values.join(' ') : 'none') + (st.community.additive ? ' additive' : ''));
   }
