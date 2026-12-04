@@ -57,10 +57,10 @@ assert.ok(M.allRoutes(net, 'r1').some(r => r.proto === 'ospf' && r.dest === pref
 
 // A reverse-direction metadata record is still the same peer/interface
 // relationship; a Down session in that orientation must suppress adjacency.
-M.bfdReceive(net, 'r1-r2/OSPF', 702);
 M.bfdEstablish(net, 'r2-r1/OSPF-reverse', local, peer, 901, {
   protocol: 'OSPF', local: 'r2', peer: 'r1', localIface: 'eth0', peerIface: 'eth0'
 });
+M.bfdReceive(net, 'r1-r2/OSPF', 902);
 M.bfdAdvance(net, 1201);
 assert.equal(M.ospfNeighbors(net, 'r1').length, 0,
   'reverse-oriented matching BFD metadata also suppresses OSPF adjacency');
