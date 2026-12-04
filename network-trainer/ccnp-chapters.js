@@ -4157,6 +4157,422 @@
           ['r1', 'write memory'],
           ['nms', 'snmpget -v 2c -c netops-ro 10.94.1.1 sysName.0']
         ]
+      },
+      {
+        id: 'ccnp-ent-ad-conflict-redistribution',
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing","eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["admin-distance","ospf-routing","eigrp-routing"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Resolve Administrative Distance conflict between OSPF and EIGRP',
+        story: 'Edge router r1 has a direct high-speed OSPF Area 0 circuit to campus core r2 (`10.95.12.0/30`), plus a low-bandwidth backup EIGRP AS 100 path via r3 (`10.95.13.0/30`). Because internal EIGRP carries an administrative distance of 90 vs OSPF 110, r1 sends all traffic for `10.95.0.0/24` through legacy router r3.',
+        objective: 'On r1 under `router eigrp 100`, adjust EIGRP administrative distance (`distance eigrp 120 170`) so OSPF (`AD 110`) wins for `10.95.0.0/24` via `10.95.12.2` (`r2`) while retaining EIGRP as backup, bypassing `r3`.',
+        ticket: {
+          id: 'CCNP-ENT-065',
+          from: 'Core Routing · Path Optimization',
+          priority: 'P2',
+          symptom: 'show ip route on r1 shows D 10.95.0.0/24 [90/...] via 10.95.13.2 instead of O via 10.95.12.2.'
+        },
+        diagnose: {
+          q: 'Why does r1 prefer the slow EIGRP path through r3 even though the direct OSPF link to r2 has far better bandwidth?',
+          options: [
+            'Cisco IOS selects the routing source with the lowest Administrative Distance first—internal EIGRP (90) always beats OSPF (110) regardless of protocol metric',
+            'OSPF Area 0 routes always carry a higher administrative distance than static routes (255)',
+            'EIGRP automatically drops OSPF hello packets across Ethernet links'
+          ],
+          answer: 0,
+          because: 'Metrics are only compared within the same routing protocol; across different protocols, lowest Administrative Distance wins (EIGRP internal 90 < OSPF 110).'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show ip route` and `show ip protocols` on r1.',
+          'Under `router eigrp 100` on r1, run `distance eigrp 120 170` so OSPF (110) beats internal EIGRP (120).',
+          'Verify `show ip route` now installs `O 10.95.0.0/24` via `10.95.12.2` and `h1` reaches `srv` avoiding `r3`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.95.1.10', 24, '10.95.1.1'),
+            srv: SRV('srv', '10.95.0.10', 24, '10.95.0.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', {
+                eth0: iface('10.95.1.1', 24, { ospf: '0' }),
+                eth1: iface('10.95.12.1', 30, { ospf: '0' }),
+                eth2: iface('10.95.13.1', 30)
+              }),
+              ospf: {
+                processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.95.1.0'), wildcard: ip('0.0.0.255'), area: '0' },
+                  { address: ip('10.95.12.0'), wildcard: ip('0.0.0.3'), area: '0' }
+                ]
+              },
+              eigrp: { asn: 100, networks: [{ address: ip('10.95.13.0'), wildcard: ip('0.0.0.3') }] }
+            },
+            r2: {
+              ...R('r2', 'router', {
+                eth0: iface('10.95.0.1', 24, { ospf: '0' }),
+                eth1: iface('10.95.12.2', 30, { ospf: '0' }),
+                eth2: iface('10.95.23.1', 30)
+              }),
+              ospf: {
+                processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.95.0.0'), wildcard: ip('0.0.0.255'), area: '0' },
+                  { address: ip('10.95.12.0'), wildcard: ip('0.0.0.3'), area: '0' }
+                ]
+              },
+              eigrp: {
+                asn: 100, passiveInterfaces: ['eth0'],
+                networks: [
+                  { address: ip('10.95.0.0'), wildcard: ip('0.0.0.255') },
+                  { address: ip('10.95.23.0'), wildcard: ip('0.0.0.3') }
+                ]
+              }
+            },
+            r3: {
+              ...R('r3', 'router', {
+                eth0: iface('10.95.13.2', 30),
+                eth1: iface('10.95.23.2', 30)
+              }),
+              eigrp: {
+                asn: 100,
+                networks: [
+                  { address: ip('10.95.13.0'), wildcard: ip('0.0.0.3') },
+                  { address: ip('10.95.23.0'), wildcard: ip('0.0.0.3') }
+                ]
+              }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth1'),
+            L('r1', 'eth2', 'r3', 'eth0'),
+            L('r2', 'eth2', 'r3', 'eth1'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r3' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.95.0.0/24', proto: 'ospf', via: '10.95.12.2' },
+          { type: 'reachable_via', a: 'h1', b: 'srv', via: 'r2', avoid: 'r3' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'router eigrp 100'],
+          ['r1', 'distance eigrp 120 170'],
+          ['r1', 'end'],
+          ['r1', 'show ip route'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-ipsec-gre-psk-recovery',
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-ipsec-tunnels"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["ipsec-vpn","gre-tunnels"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
+        enarsiDomain: '2.0 VPN Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Restore IPsec-protected site-to-site tunnel after PSK drift',
+        story: 'During a WAN key rotation, branch gateway r1 received an outdated IKE pre-shared key (`WRONG-PSK` instead of `CCNP-IKEV2-PSK`) and lost its static route pointing remote subnet `10.96.2.0/24` across `Tunnel0`. HQ router r2 is already configured properly.',
+        objective: 'On r1, align the ISAKMP pre-shared key (`crypto isakmp key CCNP-IKEV2-PSK address 198.51.100.1`), route `10.96.2.0/24` through `Tunnel0`, and verify tunnel establishment plus `h1` -> `srv` reachability.',
+        ticket: {
+          id: 'CCNP-ENT-066',
+          from: 'WAN Security · Site-to-Site Overlay',
+          priority: 'P1',
+          symptom: 'Encrypted Tunnel0 between r1 and r2 fails IKE authentication and branch LAN traffic drops.'
+        },
+        diagnose: {
+          q: 'Why does `show crypto isakmp sa` fail to establish even though `r1` can ping `198.51.100.1` across the ISP underlay?',
+          options: [
+            'Mismatched pre-shared keys reject Phase 1 IKE authentication, and without a route toward `Tunnel0` private branch packets never enter encryption',
+            'IPsec tunnels refuse to establish unless BGP AS 65000 runs across the public ISP',
+            'Tunnel interfaces require identical MAC addresses on both endpoints'
+          ],
+          answer: 0,
+          because: 'Both VPN gateways must share matching authentication credentials (`crypto isakmp key`) and valid routing/crypto selectors steering protected LAN prefixes into `Tunnel0`.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show crypto isakmp sa` and `show running-config` on r1 and r2.',
+          'On r1: `crypto isakmp key CCNP-IKEV2-PSK address 198.51.100.1`.',
+          'Add `ip route 10.96.2.0 255.255.255.0 Tunnel0` on r1 and test `h1` -> `srv`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.96.1.10', 24, '10.96.1.1'),
+            srv: SRV('srv', '10.96.2.10', 24, '10.96.2.1', { 443: 'https' }),
+            inet: R('inet', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30) }),
+            r1: {
+              ...R('r1', 'router', {
+                eth0: iface('10.96.1.1', 24),
+                eth1: iface('203.0.113.1', 30),
+                Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('203.0.113.1'), tunnelDest: ip('198.51.100.1'), key: 'WRONG-PSK' }
+              }, [{ dest: ip('198.51.100.0'), mask: 30, via: ip('203.0.113.2') }]),
+              isakmpKeys: { '198.51.100.1': 'WRONG-PSK' }
+            },
+            r2: {
+              ...R('r2', 'router', {
+                eth0: iface('10.96.2.1', 24),
+                eth1: iface('198.51.100.1', 30),
+                Tunnel0: { kind: 'tunnel', up: true, tunnelSrc: ip('198.51.100.1'), tunnelDest: ip('203.0.113.1'), key: 'CCNP-IKEV2-PSK', remote: { net: ip('10.96.1.0'), prefix: 24 } }
+              }, [{ dest: ip('203.0.113.0'), mask: 30, via: ip('198.51.100.2') }]),
+              isakmpKeys: { '203.0.113.1': 'CCNP-IKEV2-PSK' }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'inet', 'eth0'), L('r2', 'eth1', 'inet', 'eth1'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'vpn_up', dev: 'r1', iface: 'Tunnel0' },
+          { type: 'vpn_up', dev: 'r2', iface: 'Tunnel0' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'crypto isakmp key CCNP-IKEV2-PSK address 198.51.100.1'],
+          ['r1', 'ip route 10.96.2.0 255.255.255.0 Tunnel0'],
+          ['r1', 'end'],
+          ['r1', 'show crypto isakmp sa'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-loose-urpf-asymmetric',
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["urpf"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["urpf"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Fix asymmetric routing outage caused by Strict uRPF',
+        story: 'Dual-homed partner traffic (`10.97.0.0/24`) arrives at core router r1 on backup link `eth1` (`198.51.100.1`), while r1 returns traffic over preferred link `eth0` (`203.0.113.2`). Strict uRPF (`reachable-via rx`) on `r1/eth1` drops legitimate partner packets as spoofed.',
+        objective: 'Switch `r1/eth1` from Strict uRPF to Loose uRPF (`ip verify unicast source reachable-via any`) so asymmetric partner traffic reaches `app_srv` while unroutable bogon spoofs (`192.0.2.99`) remain blocked.',
+        ticket: {
+          id: 'CCNP-ENT-067',
+          from: 'SecOps · Multi-Homed Edge',
+          priority: 'P1',
+          symptom: 'Partner host traffic entering r1/eth1 fails during asymmetric WAN steering while return path uses eth0.'
+        },
+        diagnose: {
+          q: 'Why does Strict uRPF (`rx`) drop valid partner packets on `r1/eth1` when asymmetric routing is active, and why does Loose uRPF (`any`) fix it safely?',
+          options: [
+            'Strict uRPF requires the best return FIB route for the source IP to point back out the exact ingress interface (`eth1`), whereas Loose uRPF only requires the source prefix to exist somewhere in the FIB (still dropping unroutable bogons)',
+            'Loose uRPF disables the routing table lookup on `r1` completely',
+            'Strict uRPF only inspects outbound traffic leaving toward the LAN'
+          ],
+          answer: 0,
+          because: 'Strict mode checks exact ingress-interface symmetry (`rx`), causing false drops on multi-homed asymmetric topologies; Loose mode (`any`) checks general FIB existence, retaining bogon anti-spoofing.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show running-config` and `show ip route` on r1.',
+          'Under `interface eth1` on r1, replace Strict uRPF with `ip verify unicast source reachable-via any`.',
+          'Confirm `partner` reaches `app_srv` while spoofed source `192.0.2.99` is dropped.'
+        ],
+        build: () => ({
+          devices: {
+            partner: H('partner', '10.97.0.10', 24, '10.97.0.1'),
+            app_srv: SRV('app_srv', '10.97.1.10', 24, '10.97.1.1', { 443: 'https' }),
+            partner_gw: R('partner_gw', 'router', {
+              eth0: iface('10.97.0.1', 24),
+              eth1: iface('198.51.100.2', 30),
+              eth2: iface('203.0.113.2', 30)
+            }, [{ dest: ip('10.97.1.0'), mask: 24, via: ip('198.51.100.1') }]),
+            r1: R('r1', 'router', {
+              eth0: iface('203.0.113.1', 30),
+              eth1: iface('198.51.100.1', 30, { urpf: 'rx' }),
+              eth2: iface('10.97.1.1', 24)
+            }, [{ dest: ip('10.97.0.0'), mask: 24, via: ip('203.0.113.2') }]),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('partner', 'eth0', 'sw1', 'p1'), L('partner_gw', 'eth0', 'sw1', 'p2'),
+            L('partner_gw', 'eth1', 'r1', 'eth1'),
+            L('partner_gw', 'eth2', 'r1', 'eth0'),
+            L('app_srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth2', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'urpf_enabled', dev: 'r1', iface: 'eth1', mode: 'any' },
+          { type: 'reachable', a: 'partner', b: 'app_srv', proto: 'tcp', dport: 443 },
+          { type: 'spoof_blocked', src: 'partner_gw', spoofSrc: '192.0.2.99', dst: '10.97.1.10', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth1'],
+          ['r1', 'ip verify unicast source reachable-via any'],
+          ['r1', 'end'],
+          ['partner', 'ping app_srv -p tcp --dport 443']
+        ]
+      },
+      {
+        id: 'ccnp-ent-dhcp-snooping-dai',
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Deploy DHCP Snooping & Dynamic ARP Inspection on access VLAN 10',
+        story: 'Campus security audit flagged VLAN 10 on access switch sw1 for lacking Layer 2 anti-spoofing defenses. Uplink `p3` connects to trusted DHCP gateway r1, while untrusted access ports `p1` and `p2` serve workstations `ws1` and `ws2`.',
+        objective: 'On sw1, enable `ip dhcp snooping`, `ip dhcp snooping vlan 10`, and `ip arp inspection vlan 10`, trust uplink `p3` for both features, then renew DHCP leases (`dhclient eth0`) on `ws1` and `ws2` to populate the snooping binding database.',
+        ticket: {
+          id: 'CCNP-ENT-068',
+          from: 'Campus Switching · L2 Defense',
+          priority: 'P2',
+          symptom: 'Access VLAN 10 is unprotected against rogue DHCP servers and ARP cache poisoning.'
+        },
+        diagnose: {
+          q: 'Why must uplink port `p3` be explicitly configured as trusted for both DHCP Snooping and DAI before renewing client leases?',
+          options: [
+            'By default every port is untrusted: DHCP Snooping drops DHCP server replies from untrusted ports, and DAI drops ARP replies lacking a matching binding entry',
+            'Trusted ports strip IEEE 802.1Q VLAN tags from DHCPDISCOVER broadcasts',
+            'DAI automatically disables Spanning Tree on access ports unless trusted'
+          ],
+          answer: 0,
+          because: 'Only the legitimate DHCP server/gateway uplink should be trusted (`ip dhcp snooping trust` / `ip arp inspection trust`) so untrusted client ports must match recorded bindings.'
+        },
+        console: 'sw1',
+        hints: [
+          'Enable `ip dhcp snooping`, `ip dhcp snooping vlan 10`, and `ip arp inspection vlan 10` globally on sw1.',
+          'Under `interface p3`, apply `ip dhcp snooping trust` and `ip arp inspection trust`.',
+          'Run `dhclient eth0` on both `ws1` and `ws2`, then verify `show running-config` on sw1 and ping `r1`.'
+        ],
+        build: () => ({
+          devices: {
+            ws1: H('ws1', null, 24, null),
+            ws2: H('ws2', null, 24, null),
+            r1: Object.assign(R('r1', 'router', { eth0: iface('10.98.10.1', 24) }), {
+              services: { 67: 'dhcp' },
+              dhcp: { network: { net: ip('10.98.10.0'), prefix: 24 }, gateway: ip('10.98.10.1'), dns: ip('10.98.10.1') }
+            }),
+            sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', v: 10 }, { n: 'p3', v: 10 }], { vlans: [1, 10] })
+          },
+          links: [
+            L('ws1', 'eth0', 'sw1', 'p1'),
+            L('ws2', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth0', 'sw1', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'dhcp_snooping', dev: 'sw1', vlan: 10 },
+          { type: 'dai', dev: 'sw1' },
+          { type: 'dhcp_binding', dev: 'sw1', host: 'ws1' },
+          { type: 'dhcp_binding', dev: 'sw1', host: 'ws2' },
+          { type: 'reachable', a: 'ws1', b: 'r1' },
+          { type: 'reachable', a: 'ws2', b: 'r1' }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'ip dhcp snooping'],
+          ['sw1', 'ip dhcp snooping vlan 10'],
+          ['sw1', 'ip arp inspection vlan 10'],
+          ['sw1', 'interface p3'],
+          ['sw1', 'ip dhcp snooping trust'],
+          ['sw1', 'ip arp inspection trust'],
+          ['sw1', 'end'],
+          ['ws1', 'dhclient eth0'],
+          ['ws2', 'dhclient eth0'],
+          ['sw1', 'show running-config'],
+          ['ws1', 'ping r1']
+        ]
+      },
+      {
+        id: 'ccnp-ent-ospf-dr-broadcast-tuning',
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Control OSPF DR/BDR election on a shared broadcast segment',
+        story: 'Three routers (`r1`, `r2`, `r3`) share an Ethernet VLAN transit segment (`10.99.10.0/24`). Because branch router `r3` holds the highest Router ID (`3.3.3.3`) with default priority 1, `r3` became the Designated Router (DR) instead of campus core router `r1`.',
+        objective: 'Force deterministic DR placement on `10.99.10.0/24`: configure `ip ospf priority 255` on `r1/eth0` and `ip ospf priority 0` on `r3/eth0` (ineligible for DR/BDR), verifying `r1` becomes DR across all peers and `h1` reaches `srv`.',
+        ticket: {
+          id: 'CCNP-ENT-069',
+          from: 'Core Routing · OSPF Topology',
+          priority: 'P2',
+          symptom: 'show ip ospf neighbor reports branch router r3 (3.3.3.3) acting as DR on core Ethernet segment.'
+        },
+        diagnose: {
+          q: 'How does OSPFv2 determine the Designated Router (DR) on a multi-access broadcast interface?',
+          options: [
+            'Highest configured `ip ospf priority` (1–255) wins; priority `0` excludes a router from DR/BDR election; ties break by highest OSPF Router ID',
+            'Lowest MAC address on the Ethernet segment automatically preempts the DR every 10 seconds',
+            'Passive interfaces always win DR election ahead of transit ports'
+          ],
+          answer: 0,
+          because: 'Priority outranks Router ID during DR/BDR election, and setting priority `0` guarantees an edge router remains DROther.'
+        },
+        console: 'r1',
+        hints: [
+          'Check `show ip ospf interface eth0` and `show ip ospf neighbor` on r1.',
+          'On `r1/eth0`, set `ip ospf priority 255`.',
+          'On `r3/eth0`, set `ip ospf priority 0` so `r3` yields DR/BDR status cleanly.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.99.1.10', 24, '10.99.1.1'),
+            srv: SRV('srv', '10.99.2.10', 24, '10.99.2.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.99.10.10', 24, { ospf: '0' }), eth1: iface('10.99.1.1', 24, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth1'],
+                networks: [{ address: ip('10.99.10.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.99.1.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+              }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.99.10.20', 24, { ospf: '0' }), eth1: iface('10.99.2.1', 24, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth1'],
+                networks: [{ address: ip('10.99.10.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.99.2.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+              }
+            },
+            r3: {
+              ...R('r3', 'router', { eth0: iface('10.99.10.30', 24, { ospf: '0' }) }),
+              ospf: {
+                processId: 10, routerId: ip('3.3.3.3'), passiveInterfaces: [],
+                networks: [{ address: ip('10.99.10.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+              }
+            },
+            sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+            sw2: SW2('sw2'),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('r1', 'eth0', 'sw1', 'p1'),
+            L('r2', 'eth0', 'sw1', 'p2'),
+            L('r3', 'eth0', 'sw1', 'p3'),
+            L('h1', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2'),
+            L('srv', 'eth0', 'sw3', 'p1'), L('r2', 'eth1', 'sw3', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'ospf_dr', dev: 'r1', iface: 'eth0', dr: 'r1' },
+          { type: 'ospf_dr', dev: 'r2', iface: 'eth0', dr: 'r1' },
+          { type: 'ospf_dr', dev: 'r3', iface: 'eth0', dr: 'r1' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth0'], ['r1', 'ip ospf priority 255'], ['r1', 'end'],
+          ['r3', 'enable'], ['r3', 'configure terminal'],
+          ['r3', 'interface eth0'], ['r3', 'ip ospf priority 0'], ['r3', 'end'],
+          ['r1', 'show ip ospf interface eth0'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
       }
     ];
 

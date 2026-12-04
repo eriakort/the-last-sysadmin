@@ -49,7 +49,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 64, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 69, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -115,12 +115,15 @@ for (const [trackId, list, versions] of trackDatasets) {
     for (const id of ['ccnp-ent-hsrp-dual-gateway', 'ccnp-ent-stp-root-loop-guard', 'ccnp-ent-lacp-portchannel', 'ccnp-ent-qos-llq-wan', 'ccnp-ent-mst-region', 'ccnp-ent-span-capture', 'ccnp-ent-l3-switch-intervlan', 'ccnp-ent-bpdu-guard-errdisable', 'ccnp-ent-storm-control-access']) {
       assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === null, `${id} is not an ENARSI exam objective and must not affect readiness`);
     }
-    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services'], ['ccnp-ent-bgp-community-tag', '1.0 Layer 3 Technologies'], ['ccnp-ent-copp-acl-policing', '3.0 Infrastructure Security'], ['ccnp-ent-netops-telemetry-intent', '4.0 Infrastructure Services']]) {
+    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services'], ['ccnp-ent-bgp-community-tag', '1.0 Layer 3 Technologies'], ['ccnp-ent-copp-acl-policing', '3.0 Infrastructure Security'], ['ccnp-ent-netops-telemetry-intent', '4.0 Infrastructure Services'], ['ccnp-ent-ad-conflict-redistribution', '1.0 Layer 3 Technologies'], ['ccnp-ent-ipsec-gre-psk-recovery', '2.0 VPN Technologies'], ['ccnp-ent-loose-urpf-asymmetric', '3.0 Infrastructure Security'], ['ccnp-ent-dhcp-snooping-dai', '4.0 Infrastructure Services'], ['ccnp-ent-ospf-dr-broadcast-tuning', '1.0 Layer 3 Technologies']]) {
       assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === expected, `${id} must map to ENARSI ${expected}`);
     }
     assert(domainKeyFor(trackId, byId['ccnp-ent-bgp-community-tag'], 'encor-v1.2') === null, 'ccnp-ent-bgp-community-tag is ENARSI-only and must not count toward ENCOR readiness');
     assert(domainKeyFor(trackId, byId['ccnp-ent-copp-acl-policing'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-copp-acl-policing must map to ENCOR 5.0 Security');
     assert(domainKeyFor(trackId, byId['ccnp-ent-netops-telemetry-intent'], 'encor-v1.2') === '4.0 Network Assurance', 'ccnp-ent-netops-telemetry-intent must map to ENCOR 4.0 Network Assurance');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-ipsec-gre-psk-recovery'], 'encor-v1.2') === '2.0 Virtualization', 'ccnp-ent-ipsec-gre-psk-recovery must map to ENCOR 2.0 Virtualization');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-loose-urpf-asymmetric'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-loose-urpf-asymmetric must map to ENCOR 5.0 Security');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-dhcp-snooping-dai'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-dhcp-snooping-dai must map to ENCOR 5.0 Security');
   }
 
   for (const d of spec.drills) {
