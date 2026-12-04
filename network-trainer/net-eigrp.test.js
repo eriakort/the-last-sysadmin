@@ -137,5 +137,26 @@ test('EIGRP redistribution route-map filters and tags external routes', () => {
   const run = c.show('r3', 'show running-config');
   has(run, 'redistribute static route-map TAG-STATIC', 'running-config retains EIGRP redistribution policy');
 });
+
+test('OSPF-to-EIGRP redistribution denies previously tagged routes but permits and retags new routes', () => {
+  const c = triangle();
+  c.cfg('r3', ['interface eth1', 'ip ospf 1 area 0',
+    'interface loopback1', 'ip address 172.17.1.1 255.255.255.0', 'ip ospf 1 area 0',
+    'ip route 172.16.0.0 255.255.0.0 10.0.23.254',
+    'route-map TAG-STATIC permit 10', 'set tag 65010',
+    'router ospf 1', 'redistribute static subnets route-map TAG-STATIC']);
+  c.cfg('r2', ['interface eth1', 'ip ospf 1 area 0',
+    'route-map BLOCK-RETURN deny 10', 'match tag 65010',
+    'route-map BLOCK-RETURN permit 20', 'set tag 65020',
+    'router eigrp 100', 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN']);
+
+  const returned = routes(c.net, 'r1', '172.16.0.0/16').filter(r => r.proto === 'eigrp');
+  eq(returned.length, 0, 'OSPF external route tagged 65010 is not fed back into EIGRP');
+  const fresh = routes(c.net, 'r1', '172.17.1.1/32').find(r => r.proto === 'eigrp');
+  eq(!!fresh, true, 'an untagged OSPF internal route remains eligible for redistribution');
+  eq(fresh && fresh.tag, 65020, 'permitted route is retagged to mark its new redistribution domain');
+  has(c.show('r2', 'show running-config'), 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
+    'running-config retains the loop-prevention policy');
+});
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);
