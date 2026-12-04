@@ -79,9 +79,9 @@ test('EIGRP-to-OSPF redistribution filters tagged feedback and preserves unrelat
     'route-map BLOCK-EIGRP permit 20', 'set tag 65020']);
   eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('172.16.0.0') && r.mask === 16), false,
     'tagged EIGRP external route is denied before entering OSPF');
-  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('10.3.3.0') && r.mask === 24), true,
+  eq(onR1().some(r => r.proto === 'ospf' && r.dest === ip('192.168.33.0') && r.mask === 24), true,
     'unrelated EIGRP connected route remains eligible for OSPF');
-  const fresh = onR1().find(r => r.proto === 'ospf' && r.dest === ip('10.3.3.0') && r.mask === 24);
+  const fresh = onR1().find(r => r.proto === 'ospf' && r.dest === ip('192.168.33.0') && r.mask === 24);
   eq(fresh && fresh.tag, 65020, 'permitted route is retagged on OSPF external origination');
   has(c.show('r2', 'show running-config'), 'redistribute eigrp 100 subnets route-map BLOCK-EIGRP',
     'running-config retains EIGRP redistribution policy');
@@ -146,11 +146,11 @@ test('NSSA carries local externals as N2, translates them to E2 and can originat
 
 test('interface cost, reference bandwidth and equal-cost paths steer traffic', () => {
   const { net, c } = triangle();
-  has(c.show('r1', 'show ip route ospf'), 'O        10.3.3.0/24 [110/2] via 10.0.13.3, eth1', 'the direct link is the shortest path');
+  has(c.show('r1', 'show ip route ospf'), 'O        192.168.33.0/24 [110/2] via 10.0.13.3, eth1', 'the direct link is the shortest path');
   c.cfg('r1', ['interface eth1', 'ip ospf cost 10']);
-  has(c.show('r1', 'show ip route ospf'), '10.3.3.0/24 [110/3] via 10.0.12.2, eth0', 'a higher cost moves traffic to the other path');
+  has(c.show('r1', 'show ip route ospf'), '192.168.33.0/24 [110/3] via 10.0.12.2, eth0', 'a higher cost moves traffic to the other path');
   c.cfg('r1', ['interface eth1', 'ip ospf cost 2']);
-  const both = route(net, 'r1', '10.3.3.0/24');
+  const both = route(net, 'r1', '192.168.33.0/24');
   eq(both.length, 2, 'equal-cost paths are both installed');
   has(c.show('r1', 'show ip route ospf'), '[110/3] via 10.0.13.3, eth1', 'the second path is listed under the first');
   c.cfg('r1', ['interface eth1', 'no ip ospf cost', 'router ospf 1', 'auto-cost reference-bandwidth 10000']);
