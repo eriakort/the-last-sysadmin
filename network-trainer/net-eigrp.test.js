@@ -124,5 +124,18 @@ test('modes, prompts and running-config', () => {
   has(c.show('r1', 'show ip protocols'), 'Metric weight K1=1, K2=0, K3=1, K4=0, K5=0', 'show ip protocols');
 });
 
+test('EIGRP redistribution route-map filters and tags external routes', () => {
+  const c = triangle();
+  c.cfg('r3', ['ip route 172.16.0.0 255.255.0.0 10.3.0.254',
+    'route-map BLOCK-STATIC deny 10', 'match tag 0',
+    'router eigrp 100', 'redistribute static route-map BLOCK-STATIC']);
+  eq(routes(c.net, 'r1', '172.16.0.0/16').some(r => r.proto === 'eigrp'), false, 'deny route-map prevents the static route entering EIGRP');
+  c.cfg('r3', ['route-map TAG-STATIC permit 10', 'match tag 0', 'set tag 65020',
+    'router eigrp 100', 'redistribute static route-map TAG-STATIC']);
+  const learned = routes(c.net, 'r1', '172.16.0.0/16').find(r => r.proto === 'eigrp');
+  eq(learned && learned.tag, 65020, 'route-map sets the external route tag and it survives EIGRP propagation');
+  const run = c.show('r3', 'show running-config');
+  has(run, 'redistribute static route-map TAG-STATIC', 'running-config retains EIGRP redistribution policy');
+});
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);
