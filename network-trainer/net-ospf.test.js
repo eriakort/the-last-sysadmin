@@ -146,11 +146,11 @@ test('NSSA carries local externals as N2, translates them to E2 and can originat
 
 test('interface cost, reference bandwidth and equal-cost paths steer traffic', () => {
   const { net, c } = triangle();
-  has(c.show('r1', 'show ip route ospf'), 'O        192.168.33.0/24 [110/2] via 10.0.13.3, eth1', 'the direct link is the shortest path');
+  has(c.show('r1', 'show ip route ospf'), 'O        10.3.3.0/24 [110/2] via 10.0.13.3, eth1', 'the direct link is the shortest path');
   c.cfg('r1', ['interface eth1', 'ip ospf cost 10']);
-  has(c.show('r1', 'show ip route ospf'), '192.168.33.0/24 [110/3] via 10.0.12.2, eth0', 'a higher cost moves traffic to the other path');
+  has(c.show('r1', 'show ip route ospf'), '10.3.3.0/24 [110/3] via 10.0.12.2, eth0', 'a higher cost moves traffic to the other path');
   c.cfg('r1', ['interface eth1', 'ip ospf cost 2']);
-  const both = route(net, 'r1', '192.168.33.0/24');
+  const both = route(net, 'r1', '10.3.3.0/24');
   eq(both.length, 2, 'equal-cost paths are both installed');
   has(c.show('r1', 'show ip route ospf'), '[110/3] via 10.0.13.3, eth1', 'the second path is listed under the first');
   c.cfg('r1', ['interface eth1', 'no ip ospf cost', 'router ospf 1', 'auto-cost reference-bandwidth 10000']);
