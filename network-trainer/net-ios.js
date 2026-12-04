@@ -795,6 +795,7 @@ function externalOptions(words, allowed) {
     else if (x === 'subnets' && allowed.includes('subnets')) cfg.subnets = true;
     else if (x === 'metric') { const n = num(words[++i], 0, 16777214); if (n == null) return null; cfg.metric = n; }
     else if (x === 'metric-type') { const n = num(words[++i], 1, 2); if (n == null) return null; cfg.metricType = n; }
+    else if (x === 'route-map' && allowed.includes('route-map')) { if (!words[i + 1]) return null; cfg.routeMap = words[++i]; }
     else return null;
   }
   return cfg;
@@ -860,7 +861,7 @@ function routerOspf(c) {
     const asn = a[1] === 'bgp' ? num(a[2], 1, 4294967295) : null;
     if (a[1] === 'bgp' && asn == null) return err('% Use redistribute bgp <asn> [subnets] [metric <n>] [metric-type 1|2]');
     if (a[1] === 'bgp' && (!dev.bgp || dev.bgp.asn !== asn)) return err('% BGP process ' + a[2] + ' is not running');
-    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets']);
+    const cfg = externalOptions(a.slice(a[1] === 'bgp' ? 3 : 2), ['subnets', 'route-map']);
     if (!cfg) return err('% Use redistribute ' + a[1] + (a[1] === 'bgp' ? ' <asn>' : '') + ' [subnets] [metric <n>] [metric-type 1|2]');
     if (asn != null) cfg.asn = asn;
     o.redistribute[a[1]] = cfg; return ok('');
@@ -3308,8 +3309,11 @@ function routerEigrp(c) {
     if (neg) { delete o.redistribute[a[1]]; if (!Object.keys(o.redistribute).length) delete o.redistribute; return ok(''); }
     let i = 2; const opt = {};
     if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> metric <bw> <delay> <rel> <load> <mtu>'); opt.pid = pid; i = 3; }
-    if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric || a.length !== i + 6) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); }
-    else if (a.length !== i) return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>]');
+    while (i < a.length) {
+      if (a[i] === 'metric') { opt.metric = eigrpMetricArgs(a.slice(i + 1, i + 6)); if (!opt.metric) return err('% Use metric <bandwidth> <delay> <reliability> <load> <mtu>'); i += 6; }
+      else if (a[i] === 'route-map' && a[i + 1]) { opt.routeMap = a[i + 1]; i += 2; }
+      else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [metric <bw> <delay> <rel> <load> <mtu>] [route-map <name>]');
+    }
     o.redistribute[a[1]] = opt; return ok('');
   }
   if (a[0] === 'auto-summary' && a.length === 1) return neg ? ok('') : err('% auto-summary is not simulated (IOS 15 and later default to no auto-summary)');
