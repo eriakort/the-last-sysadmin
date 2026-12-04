@@ -687,6 +687,19 @@ function show(c, q) {
     if (!lists.length) return ok(want ? '% Prefix-list ' + want + ' not found' : '(no prefix-lists configured)');
     return ok(lists.map(([n, es]) => 'ip prefix-list ' + n + ': ' + es.length + ' entries\n' + es.map(e => '   seq ' + e.seq + ' ' + e.action + ' ' + M.ipStr(e.dest) + '/' + e.mask + (e.ge != null ? ' ge ' + e.ge : '') + (e.le != null ? ' le ' + e.le : '')).join('\n')).join('\n'));
   }
+  if (q === 'ipv6 access-lists' || q.startsWith('ipv6 access-lists ')) {
+    const want = q.split(' ')[2] && q.split(' ')[2].toUpperCase();
+    const acls = Object.entries(dev.acls6 || {}).filter(([name]) => !want || name === want);
+    if (!acls.length) return ok(want ? '% IPv6 access list ' + want + ' not found' : '(no IPv6 access lists configured)');
+    return ok(acls.map(([name, rules]) =>
+      'IPv6 access list ' + name + '\\n' + rules.map(rule =>
+        '    ' + (rule.action === 'deny' ? 'deny' : 'permit') + ' ' + (rule.proto || 'ipv6') + ' ' +
+        acl6EndStr(rule.src) + ' ' + acl6EndStr(rule.dst) +
+        (rule.dport != null ? ' eq ' + rule.dport : '') +
+        ' sequence ' + rule.seq + ' (' + (rule.hits || 0) + ' matches)'
+      ).join('\\n')
+    ).join('\\n'));
+  }
   if (q === 'ipv6 interface brief' || q === 'ipv6 int brief') {
     return ok(Object.entries(dev.ifaces).map(([n, p]) => n.padEnd(22) + '[' + (p.up === false ? 'administratively down/down' : 'up/up') + ']\n    ' + (p.ip6 != null ? p.ip6 + '/' + p.mask6 : 'unassigned')).join('\n'));
   }
