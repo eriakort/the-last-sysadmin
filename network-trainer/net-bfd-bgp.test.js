@@ -42,4 +42,27 @@ assert.equal(learned(), false, 'BFD Down withdraws BGP-learned route');
 M.bfdEstablish(net, 'r1-r2/BGP', local, peer, 301, metadata);
 assert.equal(M.BGP.sessions(net, 'r1')[0].up, true, 'new Up BFD session restores BGP session');
 assert.equal(learned(), true, 'BGP route is relearned after recovery');
-console.log('BFD BGP fallover: 9 assertions passed');
+
+ // A Down BFD session for a different interface is not a dependency of this
+ // BGP peer and must not tear down the Established session or its route.
+M.bfdEstablish(net, 'r1-r2/BGP-wrong-iface', local, peer, 400, {
+  protocol: 'BGP', local: 'r1', peer: 'r2', localIface: 'eth9', peerIface: 'eth9'
+});
+M.bfdAdvance(net, 700);
+assert.equal(M.bfdSessionStatus(net, 'r1-r2/BGP-wrong-iface').state, 'Down');
+assert.equal(M.BGP.sessions(net, 'r1')[0].up, true,
+  'a Down BFD session bound to the wrong interfaces cannot reset BGP');
+assert.equal(learned(), true, 'the unrelated BFD failure cannot withdraw the BGP route');
+
+// Protocol metadata is also part of the match: an OSPF BFD failure must not
+// reset a BGP peer that happens to use the same router/interface pair.
+M.bfdEstablish(net, 'r1-r2/OSPF-on-bgp-link', local, peer, 701, {
+  protocol: 'OSPF', local: 'r1', peer: 'r2', localIface: 'eth0', peerIface: 'eth0'
+});
+M.bfdAdvance(net, 1001);
+assert.equal(M.bfdSessionStatus(net, 'r1-r2/OSPF-on-bgp-link').state, 'Down');
+assert.equal(M.BGP.sessions(net, 'r1')[0].up, true,
+  'a Down OSPF BFD session cannot reset BGP');
+assert.equal(learned(), true, 'the unrelated OSPF BFD failure preserves the BGP route');
+
+console.log('BFD BGP fallover: 14 assertions passed');
