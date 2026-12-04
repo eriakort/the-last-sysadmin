@@ -1018,7 +1018,7 @@ const chapters = [
       ['r1','enable'],['r1','configure terminal'],['r1','router ospf 10'],['r1','router-id 1.1.1.1'],
       ['r1','network 10.1.1.0 0.0.0.255 area 0'],['r1','network 10.0.12.0 0.0.0.3 area 0'],['r1','passive-interface eth0'],['r1','end'],['r1','show ip ospf neighbor'],['r1','show ip route'],['r1','write memory'],
       ['r2','enable'],['r2','configure terminal'],['r2','router ospf 10'],['r2','router-id 2.2.2.2'],
-      ['r2','network 10.0.12.0 0.0.0.3 area 0'],['r2','network 10.0.23.0 0.0.0.255 area 0'],['r2','end'],['r2','show ip ospf neighbor'],['r2','write memory'],
+      ['r2','network 10.0.12.0 0.0.0.3 area 0'],['r2','network 10.0.23.0 0.0.0.3 area 0'],['r2','end'],['r2','show ip ospf neighbor'],['r2','write memory'],
       ['r3','enable'],['r3','configure terminal'],['r3','router ospf 10'],['r3','router-id 3.3.3.3'],
       ['r3','network 10.0.23.0 0.0.0.3 area 0'],['r3','network 10.3.3.0 0.0.0.255 area 0'],['r3','passive-interface eth1'],['r3','end'],['r3','show ip route'],['r3','write memory'],
       ['h1','ping 10.3.3.10']
@@ -1750,7 +1750,7 @@ const chapters = [
         'route-map BLOCK-RETURN permit 10', 'set tag 65020',
         'router eigrp 100', 'network 10.0.12.0 0.0.0.3',
         'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
-        'router ospf 1', 'network 10.0.23.0 0.0.0.3 area 0']);
+        'router ospf 1', 'network 10.0.23.0 0.0.0.255 area 0']);
       cfg('r3', ['interface eth0', 'ip address 10.0.23.3 255.255.255.0', 'ip ospf 1 area 0',
         'interface loopback1', 'ip address 172.17.1.1 255.255.255.0', 'ip ospf 1 area 0',
         'ip route 172.16.0.0 255.255.0.0 10.0.23.254',
