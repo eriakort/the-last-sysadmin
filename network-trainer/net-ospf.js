@@ -134,6 +134,10 @@ function create(H) {
       for (const [nd, ni] of l2Domain(net, devId, name)) {
         if (nd === devId) continue;
         const peer = net.devices[nd], q = peer && peer.ifaces[ni];
+        if (H.bfdPeerUp && !H.bfdPeerUp(net, devId, name, nd, ni)) {
+          res.rejected.push({ id: nd, iface: ni, ip: q && q.ip, reason: 'BFD session Down' });
+          continue;
+        }
         if (!peerCapable(peer) || !q || q.ospf == null || q.ip == null || !up(q) || passive(peer, ni) || netType(peer, ni) === 'loopback') continue;
         if (seen.some(s => s.id === nd && s.iface === ni)) continue;
         const why = helloMismatch(dev, name, peer, ni);
