@@ -13,7 +13,7 @@ const ENARSI_DOMAINS = [
 
 const ENARSI_OBJECTIVES = [
   { id: '1.1', domain: ENARSI_DOMAINS[0].id, title: 'Administrative distance', coverage: 'covered', slugs: ['admin-distance'] },
-  { id: '1.2', domain: ENARSI_DOMAINS[0].id, title: 'Route maps: attributes, tagging and filtering', coverage: 'partial', slugs: ['route-policy', 'route-redistribution'] },
+  { id: '1.2', domain: ENARSI_DOMAINS[0].id, title: 'Route maps: attributes, tagging and filtering', coverage: 'covered', slugs: ['route-policy', 'route-redistribution', 'route-map-redistribution'] },
   { id: '1.3', domain: ENARSI_DOMAINS[0].id, title: 'Loop prevention: filtering, tagging, split horizon and route poisoning', coverage: 'partial', slugs: ['route-policy', 'route-redistribution'] },
   { id: '1.4', domain: ENARSI_DOMAINS[0].id, title: 'Redistribution between routing protocols or sources', coverage: 'partial', slugs: ['route-redistribution'] },
   { id: '1.5', domain: ENARSI_DOMAINS[0].id, title: 'Manual and automatic route summarization', coverage: 'covered', slugs: ['route-summarization', 'eigrp-auto-summarization'] },
@@ -43,6 +43,7 @@ const ENARSI_SLUG_TO_OBJECTIVE_CODES = {
   'admin-distance': ['1.1'],
   'route-policy': ['1.2', '1.3'],
   'route-redistribution': ['1.2', '1.3', '1.4'],
+  'route-map-redistribution': ['1.2'],
   'route-summarization': ['1.5'],
   'eigrp-auto-summarization': ['1.5'],
   'policy-based-routing': ['1.6'],
