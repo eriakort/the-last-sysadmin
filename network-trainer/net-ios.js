@@ -3257,8 +3257,7 @@ function routerRip(c) {
     if (!neg) o.passiveInterfaces.push(name);
     return ok('');
   }
-  if (a[0] === 'no' && a[1] === 'auto-summary') { o.autoSummary = false; return ok(''); }
-  if (a[0] === 'auto-summary') { o.autoSummary = true; return err('% RIPv2 auto-summary is not simulated; use no auto-summary'); }
+  if (a[0] === 'auto-summary') { if (neg) { o.autoSummary = false; return ok(''); } return err('% RIPv2 auto-summary is not simulated; use no auto-summary'); }
   return err('% Use version 2, network, passive-interface or no auto-summary');
 }
 function ripInterface(c, p, neg, a) {
