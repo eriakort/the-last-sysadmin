@@ -1677,7 +1677,7 @@
 
       {
         id: 'ccnp-ent-floating-static-backup',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["static-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["static-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["static-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["admin-distance"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3360,7 +3360,7 @@
       },
       {
         id: 'ccnp-ent-pece-as-override',
-        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["pece-as-override"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
@@ -4419,12 +4419,12 @@
       },
       {
         id: 'ccnp-ent-dhcp-snooping-dai',
-        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
-        enarsiDomain: '4.0 Infrastructure Services',
-        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        enarsiDomain: null,
+        exams: ['350-401 ENCOR'],
         title: 'Deploy DHCP Snooping & Dynamic ARP Inspection on access VLAN 10',
         story: 'Campus security audit flagged VLAN 10 on access switch sw1 for lacking Layer 2 anti-spoofing defenses. Uplink `p3` connects to trusted DHCP gateway r1, while untrusted access ports `p1` and `p2` serve workstations `ws1` and `ws2`.',
         objective: 'On sw1, enable `ip dhcp snooping`, `ip dhcp snooping vlan 10`, and `ip arp inspection vlan 10`, trust uplink `p3` for both features, then renew DHCP leases (`dhclient eth0`) on `ws1` and `ws2` to populate the snooping binding database.',
