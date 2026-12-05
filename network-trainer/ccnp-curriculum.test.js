@@ -1,6 +1,7 @@
 // CCNP Enterprise (R&S) and CCNP Security curriculum, simulator, and blueprint UI tests.
 const { ccnpEnterpriseChapters, ccnpSecurityChapters } = require('./ccnp-chapters');
 const { chapters: networkChapters } = require('./net-chapters');
+const { ENARSI_DOMAINS, ENARSI_OBJECTIVES, ENARSI_SLUG_TO_OBJECTIVE_CODES } = require('./ccnp-enarsi-objectives');
 const { startMission } = require('./net-mission');
 const {
   createCCNPInterface,
@@ -146,6 +147,80 @@ for (const [trackId, list, versions] of trackDatasets) {
       'Integrated redistribution incident must not silently enter the CCNP exam mission set');
     assert(domainKeyFor(trackId, integratedRedistribution, 'enarsi-v1.0') === null,
       'Unmapped integrated redistribution incident must not score toward ENARSI readiness');
+
+    // Trace every ENARSI assessment slug to Cisco's numbered v1.1 blueprint.
+    const enarsiVersion = spec.versions['enarsi-v1.0'];
+    assert(ENARSI_DOMAINS.length === 4, 'ENARSI v1.1 must define exactly four official domains');
+    assert(ENARSI_DOMAINS.reduce((sum, d) => sum + d.weight, 0) === 100,
+      'ENARSI objective matrix domain weights must sum to 100');
+    assert(JSON.stringify(ENARSI_DOMAINS.map(d => [d.id, d.weight]))
+      === JSON.stringify(enarsiVersion.domains.map(d => [d.id, d.weight])),
+      'Objective matrix domains and readiness blueprint domains must remain identical');
+
+    const objectiveById = Object.fromEntries(ENARSI_OBJECTIVES.map(o => [o.id, o]));
+    assert(ENARSI_OBJECTIVES.length === 25 && Object.keys(objectiveById).length === 25,
+      'ENARSI v1.1 matrix must contain all 25 numbered top-level objectives exactly once');
+    const usedSlugs = new Set();
+    const verifyEnarsiAlignment = (item, kind) => {
+      const alignment = item.examAlignment && item.examAlignment.enarsi;
+      if (!alignment || !alignment.domain) {
+        assert(!alignment || alignment.objectives.length === 0,
+          `${kind} ${item.id} has objective slugs but no ENARSI domain`);
+        return;
+      }
+      assert(Array.isArray(alignment.objectives) && alignment.objectives.length > 0,
+        `${kind} ${item.id} has an ENARSI domain without objective slugs`);
+      for (const slug of alignment.objectives) {
+        usedSlugs.add(slug);
+        const codes = ENARSI_SLUG_TO_OBJECTIVE_CODES[slug];
+        assert(Array.isArray(codes) && codes.length > 0,
+          `Unmapped ENARSI objective slug ${slug} on ${kind} ${item.id}`);
+        for (const code of codes) {
+          const objective = objectiveById[code];
+          assert(objective, `Unknown Cisco ENARSI objective ${code} for slug ${slug}`);
+          assert(objective.domain === alignment.domain,
+            `${kind} ${item.id} slug ${slug} maps to ${code} in ${objective.domain}, not ${alignment.domain}`);
+          assert(objective.slugs.includes(slug),
+            `Objective ${code} must list mapped slug ${slug} in the reverse crosswalk`);
+        }
+      }
+    };
+    for (const mission of list) verifyEnarsiAlignment(mission, 'mission');
+    for (const drill of spec.drills) verifyEnarsiAlignment(drill, 'drill');
+    for (const [slug, codes] of Object.entries(ENARSI_SLUG_TO_OBJECTIVE_CODES)) {
+      assert(usedSlugs.has(slug), `Unused ENARSI slug crosswalk entry: ${slug}`);
+      assert(codes.every(code => objectiveById[code] && objectiveById[code].slugs.includes(slug)),
+        `Invalid reverse mapping for ENARSI slug ${slug}`);
+    }
+    for (const objective of ENARSI_OBJECTIVES) {
+      assert(['covered', 'partial', 'gap'].includes(objective.coverage),
+        `Objective ${objective.id} requires an explicit coverage status`);
+      assert((objective.coverage === 'gap') === (objective.slugs.length === 0),
+        `Objective ${objective.id} coverage status must match its evidence list`);
+      for (const slug of objective.slugs) {
+        assert(ENARSI_SLUG_TO_OBJECTIVE_CODES[slug]?.includes(objective.id),
+          `Objective ${objective.id} lists ${slug} without a forward crosswalk`);
+      }
+    }
+
+    // Three previous mappings overstated or misclassified ENARSI coverage.
+    const byId = Object.fromEntries(list.map(m => [m.id, m]));
+    assert(byId['ccnp-ent-floating-static-backup'].examAlignment.enarsi.objectives.includes('admin-distance'),
+      'Floating static backup belongs under ENARSI 1.1 administrative distance');
+    assert(byId['ccnp-ent-pece-as-override'].examAlignment.enarsi.domain === '2.0 VPN Technologies'
+      && byId['ccnp-ent-pece-as-override'].examAlignment.enarsi.objectives.includes('pece-as-override'),
+      'PE-CE AS override belongs under ENARSI 2.2 MPLS Layer 3 VPN');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-dhcp-snooping-dai'], 'enarsi-v1.0') === null,
+      'IPv4 DHCP Snooping/DAI must not be scored as ENARSI IPv4/IPv6 DHCP services');
+    assert(!byId['ccnp-ent-dhcp-snooping-dai'].exams.includes('300-410 ENARSI'),
+      'DHCP Snooping/DAI must not advertise ENARSI exam alignment');
+
+    assert(objectiveById['1.5'].coverage === 'gap' && objectiveById['4.7'].coverage === 'gap',
+      'Route summarization and Catalyst Center Assurance gaps must remain explicit');
+    assert(objectiveById['1.3'].coverage === 'partial' && objectiveById['3.2'].coverage === 'partial',
+      'Partial loop-prevention and router-security coverage must not be presented as complete');
+    assert(computeCCNPReadiness(trackId, list, { 'ccnp-ent-dhcp-snooping-dai': true }, {}, 'enarsi-v1.0').weightedPct === 0,
+      'Completing the unaligned DHCP Snooping/DAI lab must not inflate ENARSI readiness');
 
   }
 
