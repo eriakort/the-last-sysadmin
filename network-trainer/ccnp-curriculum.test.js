@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 72, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 73, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -248,8 +248,12 @@ for (const [trackId, list, versions] of trackDatasets) {
       'The DMVPN hub mission must explicitly evidence ENARSI 1.3 EIGRP split-horizon control');
     assert(domainKeyFor(trackId, byId['ccnp-ent-dmvpn-phase1'], 'enarsi-v1.0') === '2.0 VPN Technologies',
       'Secondary split-horizon evidence must not move the DMVPN lab out of ENARSI 2.0 readiness');
-    assert(objectiveById['1.3'].coverage === 'partial',
-      'ENARSI 1.3 stays partial until route poisoning has its own evidence');
+    const ripPoisonLab = byId['ccnp-ent-enarsi-rip-route-poisoning'];
+    assert(ripPoisonLab && ripPoisonLab.examAlignment.enarsi.objectives.includes('rip-route-poisoning')
+      && objectiveById['1.3'].coverage === 'covered'
+      && objectiveById['1.3'].slugs.includes('rip-route-poisoning')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['rip-route-poisoning']?.includes('1.3'),
+      'ENARSI 1.3 must map the RIPv2 metric-16 route-poisoning lab and complete its objective crosswalk');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),
