@@ -85,9 +85,10 @@ function create(H) {
       const now = table.get(id), old = previous.table.get(id);
       if (!old) continue;
       for (const route of old.values()) {
-        if (route.connected || now.has(prefixKey(route))) continue;
+        if (now.has(prefixKey(route))) continue;
+        const failedIface = route.connected ? route.originIface : route.iface;
         for (const iface of interfaces(net.devices[id])) {
-          if (iface === route.iface) continue; // failed/old next-hop interface
+          if (iface === failedIface) continue; // failed origin or old next-hop interface
           poisoned.push({ from: id, iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, triggered: true, reason: 'route-invalidated' });
         }
       }
