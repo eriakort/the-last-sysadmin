@@ -80,6 +80,7 @@ test('poison reverse advertises metric 16 back toward the route source', () => {
 test('a failed connected prefix generates triggered metric-16 poison and is withdrawn downstream', () => {
   const c = topology();
   eq(!!findRoute(c, 'r1', '192.168.3.0/24'), true, 'route exists before failure');
+  eq(C.ripPoison(c.net, 'r3', '192.168.3.0/24', 'eth0').ok, false, 'no poison exists before the route is invalidated');
   c.cfg('r3', ['interface eth1', 'shutdown']);
   eq(findRoute(c, 'r1', '192.168.3.0/24'), undefined, 'stale route is removed from r1');
   const sourcePoison = findAd(c, 'r3', '192.168.3.0/24', 'eth0', 'triggered-poison');
