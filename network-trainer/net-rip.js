@@ -60,6 +60,7 @@ function create(H) {
         ]) {
           const sender = net.devices[from], receiver = net.devices[to];
           for (const route of table.get(from).values()) {
+            if ((sender.rip.passiveInterfaces || []).includes(outIface)) continue;
             if (route.connected && route.originIface === outIface) continue;
             if (!route.connected && route.iface === outIface && sender.ifaces[outIface].ripSplitHorizon !== false) continue;
             if (route.path.includes(to)) continue;
