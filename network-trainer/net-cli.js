@@ -1935,6 +1935,7 @@ const HELP_SECTIONS = [
     ['router eigrp <as>', 'Enter EIGRP configuration (classic mode)', ['router']],
     ['network <address> [<wildcard>]', 'Enable EIGRP on matching interfaces (router eigrp)', ['router']],
     ['variance <n> / eigrp stub [connected|summary|static|redistributed|receive-only]', 'Unequal-cost load sharing; stub routing (router eigrp)', ['router']],
+    ['auto-summary / no auto-summary', 'Enable or disable classful EIGRP summaries at major-network boundaries (router eigrp)', ['router']],
     ['metric weights 0 <k1..k5> / distance eigrp <int> <ext>', 'K values (must match neighbors) and distances (router eigrp)', ['router']],
     ['redistribute static|connected|ospf <pid> [metric <bw> <delay> <rel> <load> <mtu>]', 'External routes into EIGRP; OSPF needs a seed metric', ['router']],
     ['ip summary-address eigrp <as> <net> <mask>', 'Summarise out this interface (interface mode)', ['router']],

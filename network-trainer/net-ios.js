@@ -981,7 +981,7 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       out.push('Routing Protocol is "eigrp ' + e.asn + '"', '  EIGRP-IPv4 Protocol for AS(' + e.asn + ')', '    Metric weight K1=' + k[0] + ', K2=' + k[1] + ', K3=' + k[2] + ', K4=' + k[3] + ', K5=' + k[4],
         '    Router-ID: ' + M.ipStr(M.EIGRP.routerId(dev)));
       if (e.stub) out.push('    Stub, ' + (e.stub.receiveOnly ? 'receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).join(', ')));
-      out.push('    Distance: internal ' + (e.distanceInternal || 90) + ' external ' + (e.distanceExternal || 170), '    Maximum metric variance ' + (e.variance || 1), '  Routing for Networks:',
+      out.push('    Distance: internal ' + (e.distanceInternal || 90) + ' external ' + (e.distanceExternal || 170), '    Maximum metric variance ' + (e.variance || 1), '    Automatic summarization is ' + (e.autoSummary ? 'in effect' : 'not in effect'), '  Routing for Networks:',
         ...(e.networks || []).map(n => '    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard)));
       const pas = M.EIGRP.interfaces(net, devId).filter(i => i.passive);
       if (pas.length) out.push('  Passive Interface(s):', ...pas.map(i => '    ' + i.name));
@@ -3320,7 +3320,11 @@ function routerEigrp(c) {
     }
     o.redistribute[a[1]] = opt; return ok('');
   }
-  if (a[0] === 'auto-summary' && a.length === 1) return neg ? ok('') : err('% auto-summary is not simulated (IOS 15 and later default to no auto-summary)');
+  if (a[0] === 'auto-summary' && a.length === 1) {
+    if (neg) delete o.autoSummary;
+    else o.autoSummary = true;
+    return ok('');
+  }
   if (a[0] === 'passive-interface' && a.length === 2) {
     if (a[1] === 'default') { if (neg) delete o.passiveDefault; else { o.passiveDefault = true; o.passiveInterfaces = []; } o.activeInterfaces = []; return ok(''); }
     const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
@@ -3329,7 +3333,7 @@ function routerEigrp(c) {
     if (!neg && !o.passiveDefault) o.passiveInterfaces.push(name);
     return ok('');
   }
-  return err('% Use network, eigrp router-id, eigrp stub, variance, metric weights, distance eigrp, default-metric, redistribute, passive-interface');
+  return err('% Use network, eigrp router-id, eigrp stub, auto-summary, variance, metric weights, distance eigrp, default-metric, redistribute, passive-interface');
 }
 function eigrpInterface(c, p, neg, a) {
   const raw = rawWords(c, neg);
@@ -3582,6 +3586,7 @@ function runConfigGlobal(dev) {
     if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
     if (e.k) out.push(' metric weights 0 ' + e.k.join(' '));
     for (const n of e.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
+    if (e.autoSummary) out.push(' auto-summary');
     if (e.passiveDefault) { out.push(' passive-interface default'); for (const n of e.activeInterfaces || []) out.push(' no passive-interface ' + n); }
     else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
     if (e.variance) out.push(' variance ' + e.variance);

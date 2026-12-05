@@ -80,6 +80,43 @@ test('stub routers advertise only what the stub type allows', () => {
   has(c.show('r3', 'show ip protocols'), 'Stub, receive-only', 'show ip protocols');
 });
 
+function classfulBoundary(autoSummary = true) {
+  const net = { devices: { r1: router('r1'), r2: router('r2') }, links: [link('r1', 'eth0', 'r2', 'eth0')] };
+  const inner = makeCLI(net, 'r1'), c = { net, on: d => inner.on(d), run: l => inner.run(l) };
+  c.cfg = (dev, cmds) => { c.on(dev); for (const l of ['enable', 'configure terminal', ...cmds, 'end']) { const r = c.run(l); if (r.code) throw new Error(dev + '# ' + l + ' -> ' + r.out); } };
+  c.show = (dev, q) => { c.on(dev); c.run('enable'); return c.run(q).out; };
+  c.cfg('r1', ['interface eth0', 'ip address 172.16.12.1 255.255.255.0', 'router eigrp 100', 'network 172.16.0.0']);
+  c.cfg('r2', ['interface eth0', 'ip address 172.16.12.2 255.255.255.0', 'interface eth1', 'ip address 10.2.1.1 255.255.255.0', 'interface loopback1', 'ip address 10.3.1.1 255.255.255.0',
+    'router eigrp 100', 'network 172.16.0.0', 'network 10.0.0.0', ...(autoSummary ? ['auto-summary'] : ['no auto-summary'])]);
+  return c;
+}
+
+test('automatic summarization collapses discontiguous classful routes at a major-network boundary', () => {
+  const c = classfulBoundary(true);
+  const routes = c.show('r1', 'show ip route eigrp');
+  has(routes, 'D        10.0.0.0/8', 'the remote subnets are summarized to their classful major network');
+  lacks(routes, '10.2.1.0/24', 'component subnet is suppressed');
+  lacks(routes, '10.3.1.0/24', 'second component subnet is suppressed');
+  has(c.show('r2', 'show ip route'), 'D        10.0.0.0/8 is a summary, Null0', 'originating router installs a discard route');
+});
+
+test('no auto-summary preserves specific routes and does not create a classful discard route', () => {
+  const c = classfulBoundary(false);
+  const routes = c.show('r1', 'show ip route eigrp');
+  has(routes, '10.2.1.0/24', 'specific subnet remains advertised');
+  has(routes, '10.3.1.0/24', 'second specific subnet remains advertised');
+  lacks(routes, '10.0.0.0/8', 'no classful summary is advertised');
+  lacks(c.show('r2', 'show ip route'), '10.0.0.0/8 is a summary, Null0', 'no automatic discard route is installed');
+});
+
+test('auto-summary does not summarize across interfaces in the same classful major network', () => {
+  const c = triangle();
+  c.cfg('r3', ['interface loopback1', 'ip address 10.3.1.1 255.255.255.0', 'router eigrp 100', 'network 10.0.0.0', 'auto-summary']);
+  const routes = c.show('r1', 'show ip route eigrp');
+  has(routes, '10.3.0.0/24', 'same-major-network route keeps its specific mask');
+  lacks(routes, '10.0.0.0/8', 'same classful major network does not trigger a summary');
+});
+
 test('interface summary replaces components and installs a Null0 discard route', () => {
   const c = triangle();
   c.cfg('r3', ['interface loopback1', 'ip address 10.3.1.1 255.255.255.0', 'router eigrp 100', 'network 10.0.0.0', 'interface eth0', 'ip summary-address eigrp 100 10.3.0.0 255.255.252.0']);
@@ -108,13 +145,18 @@ test('administrative distance: internal EIGRP 90 beats OSPF 110', () => {
   eq(routes(c.net, 'r1', '10.3.0.0/24')[0].proto, 'ospf', 'raising the EIGRP distance hands the prefix to OSPF');
 });
 
-test('modes, prompts and running-config', () => {
+test('automatic summarization is configurable and visible in protocol state', () => {
   const c = triangle();
   c.on('r1'); c.run('enable'); c.run('configure terminal');
   eq(c.run('router eigrp 100').code, 0, 'enter router eigrp');
-  has(c.run('auto-summary').out, 'not simulated', 'auto-summary is refused honestly');
-  eq(c.run('no auto-summary').code, 0, 'no auto-summary is the default');
-  c.run('exit');
+  eq(c.run('auto-summary').code, 0, 'enable automatic summarization');
+  c.run('end');
+  has(c.show('r1', 'show running-config'), ' auto-summary', 'running-config records auto-summary');
+  has(c.show('r1', 'show ip protocols'), 'Automatic summarization is in effect', 'protocol state reports enabled');
+  c.cfg('r1', ['router eigrp 100', 'no auto-summary']);
+  lacks(c.show('r1', 'show running-config'), ' auto-summary', 'default no-auto-summary is omitted');
+  has(c.show('r1', 'show ip protocols'), 'Automatic summarization is not in effect', 'protocol state reports disabled');
+  c.on('r1'); c.run('enable'); c.run('configure terminal');
   has(c.run('router eigrp CORP').out, 'Named-mode EIGRP is not simulated', 'named mode is refused honestly');
   c.run('end');
   c.cfg('r1', ['router eigrp 100', 'eigrp router-id 1.1.1.1', 'variance 3', 'eigrp stub connected summary', 'interface eth0', 'delay 20', 'ip hello-interval eigrp 100 10', 'ip hold-time eigrp 100 30']);

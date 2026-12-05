@@ -18,8 +18,7 @@
 //     external (D EX, distance 170), distance eigrp <internal> <external>
 //
 // Not modelled: named mode, query/reply packets and stuck-in-active, SIA
-// timers, auto-summary, wide metrics, offset-lists, IPv6 EIGRP, and the
-// distribute-list command.
+// timers, wide metrics, offset-lists, IPv6 EIGRP, and the distribute-list command.
 'use strict';
 
 function create(H) {
@@ -29,6 +28,33 @@ function create(H) {
   const isLoop = (name, p) => p.kind === 'loopback' || /^loopback/i.test(name);
   const isTunnel = (name, p) => p.kind === 'tunnel';
   const keyOf = r => r.dest + '/' + r.mask;
+
+  // Classful major-network boundaries used by classic EIGRP auto-summary.
+  function classfulNetwork(address) {
+    if (address == null) return null;
+    const first = address >>> 24;
+    const mask = first < 128 ? 8 : first < 192 ? 16 : first < 224 ? 24 : null;
+    if (mask == null) return null;
+    const bits = mask === 8 ? 0xff000000 : mask === 16 ? 0xffff0000 : 0xffffff00;
+    return { dest: (address & bits) >>> 0, mask };
+  }
+  function automaticSummaryKeys(dev, routes) {
+    const out = new Set();
+    if (!dev || !dev.eigrp || !dev.eigrp.autoSummary) return out;
+    const routeList = Array.from(routes || []);
+    for (const [name] of Object.entries(dev.ifaces || {})) {
+      if (!enabled(dev, name)) continue;
+      const boundary = classfulNetwork(dev.ifaces[name].ip);
+      if (!boundary) continue;
+      for (const r of routeList) {
+        const major = classfulNetwork(r.dest);
+        if (!major || r.mask <= major.mask) continue;
+        if (major.dest === boundary.dest && major.mask === boundary.mask) continue;
+        out.add(major.dest + '/' + major.mask);
+      }
+    }
+    return out;
+  }
 
   function enabled(dev, name) {
     const p = dev.ifaces[name], cfg = dev.eigrp;
@@ -144,6 +170,7 @@ function create(H) {
     const ownSummaries = new Map(speakers.map(id => {
       const dev = net.devices[id], set = new Set();
       for (const [name, p] of Object.entries(dev.ifaces || {})) if (enabled(dev, name)) for (const sm of p.eigrpSummaries || []) if (sm.asn === dev.eigrp.asn) set.add(sm.dest + '/' + sm.mask);
+      for (const key of automaticSummaryKeys(dev, own.get(id).values())) set.add(key);
       return [id, set];
     }));
     for (const id of speakers) adj.set(id, adj.get(id).filter(n => (adj.get(n.id) || []).some(x => x.id === id && x.ip === net.devices[id].ifaces[n.via].ip)));
@@ -183,6 +210,24 @@ function create(H) {
             const m = comps.reduce((a, b) => (metric(ndev, b.bw, b.delay) < metric(ndev, a.bw, a.delay) ? b : a));
             for (const c of comps) offered.delete(keyOf(c));
             offer({ dest: s.dest, mask: s.mask, bw: m.bw, delay: m.delay, ext: false }, 'summary');
+          }
+          // Classic EIGRP auto-summary advertises a classful major network
+          // when a more-specific route crosses onto an interface in another
+          // classful network. Multiple component routes collapse to one prefix.
+          if (ncfg.autoSummary) {
+            const boundary = classfulNetwork(nPort.ip), groups = new Map();
+            if (boundary) for (const r of offered.values()) {
+              const major = classfulNetwork(r.dest);
+              if (!major || r.mask <= major.mask || (major.dest === boundary.dest && major.mask === boundary.mask)) continue;
+              const key = major.dest + '/' + major.mask;
+              if (!groups.has(key)) groups.set(key, { major, routes: [] });
+              groups.get(key).routes.push(r);
+            }
+            for (const { major, routes: comps } of groups.values()) {
+              const m = comps.reduce((a, b) => (metric(ndev, b.bw, b.delay) < metric(ndev, a.bw, a.delay) ? b : a));
+              for (const c of comps) offered.delete(keyOf(c));
+              offer({ dest: major.dest, mask: major.mask, bw: m.bw, delay: m.delay, ext: !!m.ext, tag: m.tag || 0 }, 'summary');
+            }
           }
           const rIf = rdev.ifaces[n.via];
           for (const r of offered.values()) {
@@ -269,6 +314,10 @@ function create(H) {
     for (const [name, p] of Object.entries(dev.ifaces || {})) for (const s of (p.eigrpSummaries || []).filter(x => x.asn === dev.eigrp.asn)) {
       if (!enabled(dev, name)) continue;
       if (known.some(r => r.mask > s.mask && sameNet(r.dest, s.dest, s.mask)) && !out.some(x => x.dest === s.dest && x.mask === s.mask)) out.push({ dest: s.dest, mask: s.mask });
+    }
+    for (const key of automaticSummaryKeys(dev, known)) {
+      const [dest, mask] = key.split('/').map(Number);
+      if (!out.some(x => x.dest === dest && x.mask === mask)) out.push({ dest, mask });
     }
     return out;
   }
