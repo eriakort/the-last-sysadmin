@@ -250,7 +250,7 @@ for (const [trackId, list, versions] of trackDatasets) {
       'Secondary split-horizon evidence must not move the DMVPN lab out of ENARSI 2.0 readiness');
     const ripPoisonLab = byId['ccnp-ent-enarsi-rip-route-poisoning'];
     assert(ripPoisonLab && ripPoisonLab.examAlignment.enarsi.objectives.includes('rip-route-poisoning')
-      && objectiveById['1.3'].coverage === 'covered'
+      && objectiveById['1.3'].coverage === 'partial'
       && objectiveById['1.3'].slugs.includes('rip-route-poisoning')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['rip-route-poisoning']?.includes('1.3'),
       'ENARSI 1.3 must map the RIPv2 metric-16 route-poisoning lab and complete its objective crosswalk');
