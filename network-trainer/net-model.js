@@ -856,7 +856,7 @@ function allRoutes(net, devId) {
   // A switch without ip routing only uses its ip default-gateway for its own traffic.
   if (dev.kind === 'switch' && !dev.ipRouting) return dev.defaultGateway != null ? [{ dest: 0, mask: 0, via: dev.defaultGateway, proto: 'static' }] : [];
   const cands = (dev.routes || []).filter(r => !r.vrf && (r.via == null || (r.iface && dev.ifaces[r.iface] && dev.ifaces[r.iface].up !== false) || directIface(globalView(dev), r.via)) && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
-    .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
+    .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), RIP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
   for (const r of cands) {
     const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k);
@@ -874,7 +874,7 @@ function bgpConfig(dev) { return dev && dev.bgp || null; }
 function igpRoutes(net, devId) {
   const dev = net.devices[devId];
   return (dev.routes || []).filter(r => r.via != null && directIface(dev, r.via))
-    .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId));
+    .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId), RIP.routes(net, devId));
 }
 function netFingerprint(net) {
   // Results computed while an underlay or SLA probe runs see a reduced
@@ -882,6 +882,7 @@ function netFingerprint(net) {
   return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.bfdSessions || {}) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
+const RIP = require('./net-rip').create({ l2Domain, networkOf, fingerprint: netFingerprint });
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true, noEigrp: true }) });
 OSPF_CORE.setEigrpSource((net, devId, asn) => {
   const dev = net.devices[devId];
@@ -1680,7 +1681,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors, bfdEstablish, bfdReceive, bfdAdvance, bfdSessionStatus,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, RIP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors, bfdEstablish, bfdReceive, bfdAdvance, bfdSessionStatus,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
