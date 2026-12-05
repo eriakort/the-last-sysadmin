@@ -4645,7 +4645,7 @@
 
       {
         id: 'ccnp-ent-enarsi-route-map-redistribution-policy',
-        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-policy","route-redistribution"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-policy","route-redistribution","route-map-redistribution"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
