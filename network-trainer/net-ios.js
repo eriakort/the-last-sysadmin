@@ -955,7 +955,7 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     const def = M.allRoutes(net, devId).find(r => r.mask === 0);
     const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('rip') ? r => r.code === 'R' : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
     const lines = routeTable(net, devId, dev, filter);
-    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
+    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, R - RIP, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
       (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
   }
   const O = M.OSPF, o = dev.ospf;
@@ -964,7 +964,7 @@ function showRouting(net, devId, dev, q, ifaceOf) {
     if (!dev.rip) return ok('% RIP is not configured');
     const rows = M.RIP.database(net, devId).map(r => M.ipStr(r.dest) + '/' + r.mask + ' [metric ' + r.metric + ']' + (r.connected ? ' directly connected' : ' via ' + M.ipStr(r.via) + ', ' + r.iface));
     const ads = M.RIP.advertisements(net, devId).map(a => '  ' + M.ipStr(a.dest) + '/' + a.mask + ' metric ' + a.metric + ' (' + a.kind + ') out ' + a.iface);
-    return ok('RIPv2 database for ' + (dev.hostname || devId) + '\\n' + (rows.join('\\n') || '(no RIP routes)') + (q === 'ip rip' ? '\\n\\nOutbound advertisements:\\n' + (ads.join('\\n') || '(none)') : ''));
+    return ok('RIPv2 database for ' + (dev.hostname || devId) + '\n' + (rows.join('\n') || '(no RIP routes)') + (q === 'ip rip' ? '\n\nOutbound advertisements:\n' + (ads.join('\n') || '(none)') : ''));
   }
   if (q === 'ip protocols') {
     const out = [];
@@ -993,7 +993,7 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       if (pas.length) out.push('  Passive Interface(s):', ...pas.map(i => '    ' + i.name));
     }
     if (dev.rip) {
-      out.push((out.length ? '\\n' : '') + 'Routing Protocol is "rip"', '  Sending updates every 30 seconds, next due in 00:00:xx', '  Default version control: send version ' + dev.rip.version + ', receive version ' + dev.rip.version,
+      out.push((out.length ? '\n' : '') + 'Routing Protocol is "rip"', '  Sending updates every 30 seconds, next due in 00:00:xx', '  Default version control: send version ' + dev.rip.version + ', receive version ' + dev.rip.version,
         '  Routing for Networks:', ...(dev.rip.networks || []).map(n => '    ' + M.ipStr(n.address)), '  Routing Information Sources:', ...M.RIP.neighbors(net, devId).map(n => '    ' + M.ipStr(n.ip) + ' via ' + n.iface));
     }
     if (dev.bgp && dev.bgp.asn != null) {
@@ -3566,6 +3566,8 @@ function showBgp(net, devId, dev, q) {
 /* ---------- running-config fragments ---------- */
 function runConfigInterface(dev, name, p) {
   const out = [];
+  if (p.ripSplitHorizon === false) out.push(' no ip split-horizon');
+  if (p.ripPoisonReverse) out.push(' ip rip poison-reverse');
   if (p.kind === 'tunnel') {
     if (p.tunnelSrcIf) out.push(' tunnel source ' + p.tunnelSrcIf); else if (p.tunnelSrc != null) out.push(' tunnel source ' + M.ipStr(p.tunnelSrc));
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
