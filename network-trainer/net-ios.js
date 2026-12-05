@@ -1634,7 +1634,6 @@ function runConfigIpv6Routing(dev) {
     if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
     for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
     for (const x of Object.keys(e.redistribute || {})) out.push(' redistribute ' + x);
-    if (e.autoSummary) out.push(' auto-summary');
     if (e.variance) out.push(' variance ' + e.variance);
     if (e.shutdown) out.push(' shutdown');
   }
@@ -3587,6 +3586,7 @@ function runConfigGlobal(dev) {
     if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
     if (e.k) out.push(' metric weights 0 ' + e.k.join(' '));
     for (const n of e.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
+    if (e.autoSummary) out.push(' auto-summary');
     if (e.passiveDefault) { out.push(' passive-interface default'); for (const n of e.activeInterfaces || []) out.push(' no passive-interface ' + n); }
     else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
     if (e.variance) out.push(' variance ' + e.variance);
