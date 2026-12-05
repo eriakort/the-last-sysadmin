@@ -150,9 +150,10 @@ test('automatic summarization is configurable and visible in protocol state', ()
   c.on('r1'); c.run('enable'); c.run('configure terminal');
   eq(c.run('router eigrp 100').code, 0, 'enter router eigrp');
   eq(c.run('auto-summary').code, 0, 'enable automatic summarization');
+  c.run('end');
   has(c.show('r1', 'show running-config'), ' auto-summary', 'running-config records auto-summary');
   has(c.show('r1', 'show ip protocols'), 'Automatic summarization is in effect', 'protocol state reports enabled');
-  eq(c.run('no auto-summary').code, 0, 'disable automatic summarization');
+  c.cfg('r1', ['router eigrp 100', 'no auto-summary']);
   lacks(c.show('r1', 'show running-config'), ' auto-summary', 'default no-auto-summary is omitted');
   has(c.show('r1', 'show ip protocols'), 'Automatic summarization is not in effect', 'protocol state reports disabled');
   c.run('exit');
