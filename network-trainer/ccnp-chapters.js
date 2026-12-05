@@ -2223,7 +2223,7 @@
         solution: [
           ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router eigrp 100'],
           ['r2', 'auto-summary'], ['r2', 'end'],
-          ['r1', 'show ip route eigrp'],
+          ['r1', 'enable'], ['r1', 'show ip route eigrp'],
           ['h1', 'ping srv1'], ['h1', 'ping srv2']
         ]
       },
