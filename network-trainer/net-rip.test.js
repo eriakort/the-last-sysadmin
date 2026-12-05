@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // RIPv2 route exchange, metric limits, split horizon and triggered poisoning.
 const M = require('./net-model');
+const C = require('./net-checks');
 const { makeCLI } = require('./net-cli');
 
 let passed = 0, failed = 0;
@@ -85,8 +86,10 @@ test('a failed connected prefix generates triggered metric-16 poison and is with
   const relayPoison = findAd(c, 'r2', '192.168.3.0/24', 'eth0', 'triggered-poison');
   eq(!!sourcePoison, true, 'origin router poisons the failed connected prefix');
   eq(sourcePoison.metric, 16, 'origin poison metric');
+  eq(C.ripPoison(c.net, 'r3', '192.168.3.0/24', 'eth0').ok, true, 'declarative poison check recognizes the source update');
   eq(!!relayPoison, true, 'intermediate router propagates its invalidated route');
   eq(relayPoison.metric, 16, 'relay poison metric');
+  eq(C.ripPoison(c.net, 'r2', '192.168.3.0/24', 'eth0').ok, true, 'declarative poison check recognizes the relayed update');
   has(c.show('r2', 'show ip rip'), 'metric 16 (triggered-poison)', 'IOS show output exposes triggered update');
   c.cfg('r3', ['interface eth1', 'no shutdown']);
   eq(!!findRoute(c, 'r1', '192.168.3.0/24'), true, 'route is relearned after recovery');
