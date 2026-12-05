@@ -83,6 +83,9 @@ test('a failed connected prefix generates triggered metric-16 poison and is with
   eq(C.ripPoison(c.net, 'r3', '192.168.3.0/24', 'eth0').ok, false, 'no poison exists before the route is invalidated');
   c.cfg('r3', ['interface eth1', 'shutdown']);
   eq(findRoute(c, 'r1', '192.168.3.0/24'), undefined, 'stale route is removed from r1');
+  // Force another topology fingerprint/recompute after the initial invalidation.
+  // Triggered poison evidence must survive unrelated simulator recomputations.
+  c.net.devices.r1.hostname = 'r1-recomputed';
   const sourcePoison = findAd(c, 'r3', '192.168.3.0/24', 'eth0', 'triggered-poison');
   const relayPoison = findAd(c, 'r2', '192.168.3.0/24', 'eth0', 'triggered-poison');
   eq(!!sourcePoison, true, 'origin router poisons the failed connected prefix');
@@ -94,6 +97,7 @@ test('a failed connected prefix generates triggered metric-16 poison and is with
   has(c.show('r2', 'show ip rip'), 'metric 16 (triggered-poison)', 'IOS show output exposes triggered update');
   c.cfg('r3', ['interface eth1', 'no shutdown']);
   eq(!!findRoute(c, 'r1', '192.168.3.0/24'), true, 'route is relearned after recovery');
+  eq(C.ripPoison(c.net, 'r3', '192.168.3.0/24', 'eth0').ok, false, 'triggered poison clears when the route is restored');
 });
 
 test('RIPv1 is rejected explicitly instead of silently behaving like RIPv2', () => {
