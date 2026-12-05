@@ -59,6 +59,14 @@ test('split horizon suppresses learned routes on the interface they arrived on',
   eq(ad.metric, 2, 'advertised metric remains unchanged');
 });
 
+test('passive interfaces receive routes but do not send updates', () => {
+  const c = topology();
+  c.cfg('r2', ['router rip', 'passive-interface eth0']);
+  eq(!!findRoute(c, 'r2', '192.168.1.0/24'), true, 'r2 can still receive the route from r1');
+  eq(findRoute(c, 'r1', '192.168.3.0/24'), undefined, 'r2 does not advertise routes out its passive interface');
+  eq(findAd(c, 'r2', '192.168.3.0/24', 'eth0'), undefined, 'no outbound update is shown');
+});
+
 test('poison reverse advertises metric 16 back toward the route source', () => {
   const c = topology();
   c.cfg('r2', ['interface eth0', 'ip rip poison-reverse']);
