@@ -1617,6 +1617,7 @@ function runCiscoMode(cli, line) {
   if (/^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
   if (cli.iosMode === 'mst-cfg') return IOSCMD.mstMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
+  if (cli.iosMode === 'router-rip') return IOSCMD.routerRip(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
@@ -1932,6 +1933,10 @@ const HELP_SECTIONS = [
     ['ip ospf authentication [message-digest|null]', 'Interface authentication type (interface mode)', ['router']],
     ['ip ospf message-digest-key <id> md5 <key>', 'MD5 key; must match the neighbor (interface mode)', ['router']],
     ['ip mtu <bytes> / ip ospf mtu-ignore', 'Interface MTU and the OSPF MTU check (interface mode)', ['router']],
+    ['router rip / version 2 / network <major-network>', 'Enable RIPv2 and advertise classful major networks with subnet masks', ['router']],
+    ['no auto-summary / passive-interface <if>', 'Disable RIPv2 summarization or suppress updates on an interface (router rip)', ['router']],
+    ['show ip rip database / show ip route rip', 'Inspect RIPv2 learned routes and the routing table', ['router']],
+    ['no ip split-horizon / ip rip poison-reverse', 'Control per-interface split horizon and poison-reverse advertisements', ['router']],
     ['router eigrp <as>', 'Enter EIGRP configuration (classic mode)', ['router']],
     ['network <address> [<wildcard>]', 'Enable EIGRP on matching interfaces (router eigrp)', ['router']],
     ['variance <n> / eigrp stub [connected|summary|static|redistributed|receive-only]', 'Unequal-cost load sharing; stub routing (router eigrp)', ['router']],

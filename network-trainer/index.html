@@ -2389,6 +2389,148 @@ module.exports = {
 };
 
 });
+__def("./net-rip", function(module, exports, require){
+'use strict';
+function create(H) {
+  const { l2Domain, networkOf, fingerprint } = H;
+  const MAX_METRIC = 16;
+  const cache = new WeakMap();
+  const prefixKey = r => r.dest + '/' + r.mask;
+  const up = p => !!p && p.up !== false && p.errDisabled !== true;
+  function enabled(dev, iface) {
+    const cfg = dev && dev.rip, p = dev && dev.ifaces && dev.ifaces[iface];
+    if (!cfg || !up(p) || p.ip == null) return false;
+    return (cfg.networks || []).some(n => {
+      const mask = (~n.wildcard) >>> 0;
+      return ((p.ip & mask) >>> 0) === n.address;
+    });
+  }
+  function interfaces(dev) {
+    return Object.keys(dev && dev.ifaces || {}).filter(n => enabled(dev, n));
+  }
+  function adjacencies(net) {
+    const out = [];
+    for (const [id, dev] of Object.entries(net.devices || {})) {
+      if (!dev.rip) continue;
+      for (const iface of interfaces(dev)) {
+        for (const [peerId, peerIface] of l2Domain(net, id, iface) || []) {
+          if (peerId === id || !net.devices[peerId] || !enabled(net.devices[peerId], peerIface)) continue;
+          const peer = net.devices[peerId], p = peer.ifaces[peerIface];
+          if (p.ip == null) continue;
+          if (!out.some(x => x.a === id && x.ai === iface && x.b === peerId && x.bi === peerIface))
+            out.push({ a: id, ai: iface, b: peerId, bi: peerIface, aIp: dev.ifaces[iface].ip, bIp: p.ip });
+        }
+      }
+    }
+    return out;
+  }
+  function compute(net, previous) {
+    const ids = Object.keys(net.devices || {}).filter(id => net.devices[id].rip).sort();
+    const edges = adjacencies(net), table = new Map(ids.map(id => [id, new Map()]));
+    const origins = new Map(ids.map(id => [id, []]));
+    for (const id of ids) {
+      const dev = net.devices[id];
+      for (const iface of interfaces(dev)) {
+        const p = dev.ifaces[iface], dest = networkOf(p.ip, p.mask), mask = p.mask;
+        if (!origins.get(id).some(x => x.dest === dest && x.mask === mask))
+          origins.get(id).push({ dest, mask, metric: 1, origin: id, originIface: iface, path: [id], via: null, iface: null, connected: true });
+      }
+      for (const r of origins.get(id)) table.get(id).set(prefixKey(r), r);
+    }
+    for (let round = 0; round < Math.max(1, ids.length * 15); round++) {
+      let changed = false;
+      const next = new Map(ids.map(id => [id, new Map(table.get(id))]));
+      for (const edge of edges) {
+        for (const [from, outIface, to, inIface, peerIp] of [
+          [edge.a, edge.ai, edge.b, edge.bi, edge.aIp],
+          [edge.b, edge.bi, edge.a, edge.ai, edge.bIp]
+        ]) {
+          const sender = net.devices[from], receiver = net.devices[to];
+          for (const route of table.get(from).values()) {
+            if ((sender.rip.passiveInterfaces || []).includes(outIface)) continue;
+            if (route.connected && route.originIface === outIface) continue;
+            if (!route.connected && route.iface === outIface && sender.ifaces[outIface].ripSplitHorizon !== false) continue;
+            if (route.path.includes(to)) continue;
+            const metric = route.metric + 1;
+            if (metric >= MAX_METRIC) continue;
+            const candidate = { dest: route.dest, mask: route.mask, metric, origin: route.origin,
+              originIface: route.originIface, path: route.path.concat(to), via: peerIp, iface: inIface, connected: false };
+            const key = prefixKey(candidate), cur = next.get(to).get(key);
+            if (!cur || metric < cur.metric || (metric === cur.metric && String(from).localeCompare(String(cur.path[cur.path.length - 2])) < 0)) {
+              next.get(to).set(key, candidate); changed = true;
+            }
+          }
+        }
+      }
+      for (const id of ids) table.set(id, next.get(id));
+      if (!changed) break;
+    }
+    const poisoned = [];
+    if (previous) for (const id of ids) {
+      const now = table.get(id), old = previous.table.get(id);
+      if (!old) continue;
+      for (const route of old.values()) {
+        if (now.has(prefixKey(route))) continue;
+        const failedIface = route.connected ? route.originIface : route.iface;
+        for (const iface of interfaces(net.devices[id])) {
+          if (iface === failedIface) continue; // failed origin or old next-hop interface
+          poisoned.push({ from: id, iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, triggered: true, reason: 'route-invalidated' });
+        }
+      }
+    }
+    return { table, edges, poisoned };
+  }
+  function state(net) {
+    const fp = fingerprint(net), hit = cache.get(net);
+    if (hit && hit.fp === fp) return hit.res;
+    const res = compute(net, hit && hit.res);
+    cache.set(net, { fp, res });
+    return res;
+  }
+  function routes(net, devId) {
+    const dev = net.devices[devId]; if (!dev || !dev.rip) return [];
+    return [...(state(net).table.get(devId) || new Map()).values()]
+      .filter(r => !r.connected)
+      .map(r => ({ dest: r.dest, mask: r.mask, via: r.via, iface: r.iface, proto: 'rip', code: 'R', metric: r.metric, ad: 120, tag: 0 }))
+      .sort((a, b) => a.dest - b.dest || a.mask - b.mask);
+  }
+  function neighbors(net, devId) {
+    return state(net).edges.filter(e => e.a === devId || e.b === devId)
+      .map(e => e.a === devId ? { id: e.b, ip: e.bIp, iface: e.ai, peerIface: e.bi } : { id: e.a, ip: e.aIp, iface: e.bi, peerIface: e.ai });
+  }
+  function advertisements(net, devId) {
+    const st = state(net), dev = net.devices[devId]; if (!dev || !dev.rip) return [];
+    const out = [];
+    for (const iface of interfaces(dev)) {
+      if ((dev.rip.passiveInterfaces || []).includes(iface)) continue;
+      const peers = st.edges.filter(e => (e.a === devId && e.ai === iface) || (e.b === devId && e.bi === iface));
+      for (const route of (st.table.get(devId) || new Map()).values()) {
+        if (route.connected && route.originIface === iface) continue;
+        if (!route.connected && route.iface === iface) {
+          if (dev.ifaces[iface].ripPoisonReverse) {
+            out.push({ iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, kind: 'poison-reverse' });
+            continue;
+          }
+          if (dev.ifaces[iface].ripSplitHorizon !== false) continue;
+        }
+        out.push({ iface, dest: route.dest, mask: route.mask, metric: route.metric, kind: 'update' });
+      }
+      if (!peers.length) continue;
+    }
+    for (const p of st.poisoned) if (p.from === devId && interfaces(dev).includes(p.iface) && !(dev.rip.passiveInterfaces || []).includes(p.iface))
+      out.push({ iface: p.iface, dest: p.dest, mask: p.mask, metric: MAX_METRIC, kind: 'triggered-poison' });
+    return out.sort((a, b) => a.iface.localeCompare(b.iface) || a.dest - b.dest || a.mask - b.mask || a.metric - b.metric);
+  }
+  function database(net, devId) {
+    const st = state(net), table = st.table.get(devId) || new Map();
+    return [...table.values()].map(r => ({ dest: r.dest, mask: r.mask, metric: r.metric, via: r.via, iface: r.iface, connected: !!r.connected }))
+      .sort((a, b) => a.dest - b.dest || a.mask - b.mask);
+  }
+  return { routes, neighbors, advertisements, database, interfaces, maxMetric: MAX_METRIC };
+}
+module.exports = { create };
+
+});
 __def("./net-model", function(module, exports, require){
 
 const BFD = require('./net-bfd');
@@ -3130,7 +3272,7 @@ function allRoutes(net, devId) {
   const dev = net.devices[devId];
   if (dev.kind === 'switch' && !dev.ipRouting) return dev.defaultGateway != null ? [{ dest: 0, mask: 0, via: dev.defaultGateway, proto: 'static' }] : [];
   const cands = (dev.routes || []).filter(r => !r.vrf && (r.via == null || (r.iface && dev.ifaces[r.iface] && dev.ifaces[r.iface].up !== false) || directIface(globalView(dev), r.via)) && (r.track == null || (!SLA_PROBING && trackUp(net, devId, r.track))))
-    .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), bgpLearned(net, devId));
+    .concat(ospfLearned(net, devId), EIGRP.routes(net, devId), RIP.routes(net, devId), bgpLearned(net, devId));
   const best = new Map();
   for (const r of cands) {
     const k = r.dest + '/' + r.mask, ad = adminDistance(r), cur = best.get(k);
@@ -3143,12 +3285,13 @@ function bgpConfig(dev) { return dev && dev.bgp || null; }
 function igpRoutes(net, devId) {
   const dev = net.devices[devId];
   return (dev.routes || []).filter(r => r.via != null && directIface(dev, r.via))
-    .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId));
+    .concat(OSPF.routes(net, devId, { noBgp: true }), EIGRP.routes(net, devId), RIP.routes(net, devId));
 }
 function netFingerprint(net) {
   return (TUNNEL_PROBING ? 'T' : '') + (SLA_PROBING ? 'S' : '') + JSON.stringify(net.links || []) + JSON.stringify(net.bfdSessions || {}) + JSON.stringify(net.devices, (k, v) =>
     (k === 'logs' || k === 'syslog' || k === 'flowLog' || k === 'history' || k === 'arp' || k === 'macTable' || k === 'restconfLog' || k === '_trackSnap' || k === '_eemRunning') ? undefined : v);
 }
+const RIP = require('./net-rip').create({ l2Domain, networkOf, fingerprint: netFingerprint });
 const EIGRP = require('./net-eigrp').create({ l2Domain: ctlDomain, networkOf, sameNet, fingerprint: netFingerprint, applyRouteMap: (...args) => BGP.applyRouteMap(...args), ospfRoutes: (net, devId) => OSPF.routes(net, devId, { noBgp: true, noEigrp: true }) });
 OSPF_CORE.setEigrpSource((net, devId, asn) => {
   const dev = net.devices[devId];
@@ -3839,7 +3982,7 @@ module.exports = {
   portForwards, etherChannelStatus,
   aclDecision, forward, ping, packetJourney, sourceIpToward,
   tunnelEstablished, establishedTunnelFor, certValid, trustsCA,
-  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors, bfdEstablish, bfdReceive, bfdAdvance, bfdSessionStatus,
+  ospfNeighbors, ospfLearned, ospfAdvertised, OSPF, BGP, EIGRP, RIP, MPLS, QOS, MCAST, V6R, ACCESS, vrfNet, vrfRoutes, tunnelPeers, nhrpTable, registers, allRoutes6, allRoutes, adminDistance, isL3, sviUp, slaUp, trackUp, vrfView, vrfRouteLookup, syncSwitchState, discoveryNeighbors, portfastOn, bpduGuardOn, dhcpSnoopingEnabled, recordDhcpBinding, daiAllows, dtpAdmin, hsrpStatus, vrrpStatus, ownsVirtualIp, bfdNeighbors, bfdEstablish, bfdReceive, bfdAdvance, bfdSessionStatus,
   bgpSessions, bgpLearned, bgpAdvertised, bgpPrefixListAllows,
   resolveName, dhclient, dhcpServerFor, ntpStatus, recordSyslog, systemLog, recordTraffic, recordFlowLog, snortInspect
 };
@@ -4451,7 +4594,7 @@ function globalConfig(c) {
     }
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || mcastGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || ripGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || mcastGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
     if (!routingCapable(dev)) return undefined;
     const name = loopbackName(w.slice(1).join(''));
@@ -4553,7 +4696,7 @@ function interfaceConfig(c) {
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || qosInterface(c, p, neg, a) || mcastInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = ripInterface(c, p, neg, a) || eigrpInterface(c, p, neg, a); if (r) return r; }
   if (a[0] === 'bandwidth') {
     if (!routingCapable(dev)) return undefined;
     if (neg) { delete p.bandwidth; return ok(''); }
@@ -5170,8 +5313,8 @@ function routeTable(net, devId, dev, filter) {
   for (const r of M.allRoutes(net, devId)) { const k = r.dest + '/' + r.mask; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   for (const list of groups.values()) {
     const r = list[0], ad = M.adminDistance(r);
-    const code = r.proto === 'ospf' || r.proto === 'eigrp' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
-    const metric = r.proto === 'ospf' || r.proto === 'eigrp' ? r.metric : 0;
+    const code = r.proto === 'ospf' || r.proto === 'eigrp' ? r.code : r.proto === 'rip' ? 'R' : r.proto === 'bgp' ? 'B' : 'S';
+    const metric = ['ospf', 'eigrp', 'rip'].includes(r.proto) ? r.metric : 0;
     const vias = list.map(x => '[' + ad + '/' + metric + '] via ' + M.ipStr(x.via) + (x.iface ? ', ' + x.iface : ''));
     rows.push({ dest: r.dest, mask: r.mask, code, text: ' ' + vias[0], more: vias.slice(1) });
   }
@@ -5185,15 +5328,21 @@ function routeTable(net, devId, dev, filter) {
   return lines;
 }
 function showRouting(net, devId, dev, q, ifaceOf) {
-  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp' || q === 'ip route eigrp') {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp' || q === 'ip route eigrp' || q === 'ip route rip') {
     const def = M.allRoutes(net, devId).find(r => r.mask === 0);
-    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('rip') ? r => r.code === 'R' : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
     const lines = routeTable(net, devId, dev, filter);
-    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
+    return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, R - RIP, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
       (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
   }
   const O = M.OSPF, o = dev.ospf;
   const ospfIfaces = () => Object.keys(dev.ifaces || {}).filter(n => dev.ifaces[n].ospf != null);
+  if (q === 'ip rip database' || q === 'ip rip') {
+    if (!dev.rip) return ok('% RIP is not configured');
+    const rows = M.RIP.database(net, devId).map(r => M.ipStr(r.dest) + '/' + r.mask + ' [metric ' + r.metric + ']' + (r.connected ? ' directly connected' : ' via ' + M.ipStr(r.via) + ', ' + r.iface));
+    const ads = M.RIP.advertisements(net, devId).map(a => '  ' + M.ipStr(a.dest) + '/' + a.mask + ' metric ' + a.metric + ' (' + a.kind + ') out ' + a.iface);
+    return ok('RIPv2 database for ' + (dev.hostname || devId) + '\n' + (rows.join('\n') || '(no RIP routes)') + (q === 'ip rip' ? '\n\nOutbound advertisements:\n' + (ads.join('\n') || '(none)') : ''));
+  }
   if (q === 'ip protocols') {
     const out = [];
     if (o && o.processId != null) {
@@ -5219,6 +5368,10 @@ function showRouting(net, devId, dev, q, ifaceOf) {
         ...(e.networks || []).map(n => '    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard)));
       const pas = M.EIGRP.interfaces(net, devId).filter(i => i.passive);
       if (pas.length) out.push('  Passive Interface(s):', ...pas.map(i => '    ' + i.name));
+    }
+    if (dev.rip) {
+      out.push((out.length ? '\n' : '') + 'Routing Protocol is "rip"', '  Sending updates every 30 seconds, next due in 00:00:xx', '  Default version control: send version ' + dev.rip.version + ', receive version ' + dev.rip.version,
+        '  Routing for Networks:', ...(dev.rip.networks || []).map(n => '    ' + M.ipStr(n.address)), '  Routing Information Sources:', ...M.RIP.neighbors(net, devId).map(n => '    ' + M.ipStr(n.ip) + ' via ' + n.iface));
     }
     if (dev.bgp && dev.bgp.asn != null) {
       out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
@@ -7426,6 +7579,49 @@ function runConfigSwitchPort(p) {
   if (p.lldpReceive === false) out.push(' no lldp receive');
   return out;
 }
+function ripGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'router' || a[1] !== 'rip' || a.length !== 2) return undefined;
+  if (neg) { if (!dev.rip) return err('% RIP is not configured'); delete dev.rip; return ok(''); }
+  if (dev.rip) { cli.iosMode = 'router-rip'; return ok(''); }
+  dev.rip = { version: 2, networks: [], passiveInterfaces: [], autoSummary: false };
+  cli.iosMode = 'router-rip'; return ok('');
+}
+function routerRip(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.rip;
+  if (!o) { c.cli.iosMode = 'config'; return err('% RIP process removed'); }
+  if (a[0] === 'version' && a.length === 2) {
+    if (neg) return err('% Use version 2; RIPv1 is not simulated');
+    if (a[1] !== '2') return err('% Only RIPv2 is simulated');
+    o.version = 2; return ok('');
+  }
+  if (a[0] === 'network' && a[1] && a.length === 2) {
+    const addr = v4(a[1]); if (addr == null) return err('% Use network <classful-major-network>');
+    const wc = classfulWildcard(addr), network = (addr & ~wc) >>> 0;
+    o.networks = (o.networks || []).filter(n => n.address !== network);
+    if (!neg) o.networks.push({ address: network, wildcard: wc });
+    return ok('');
+  }
+  if (a[0] === 'passive-interface' && a[1] && a.length === 2) {
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.passiveInterfaces = (o.passiveInterfaces || []).filter(n => n !== name);
+    if (!neg) o.passiveInterfaces.push(name);
+    return ok('');
+  }
+  if (a[0] === 'auto-summary') { if (neg) { o.autoSummary = false; return ok(''); } return err('% RIPv2 auto-summary is not simulated; use no auto-summary'); }
+  return err('% Use version 2, network, passive-interface or no auto-summary');
+}
+function ripInterface(c, p, neg, a) {
+  if (a[0] === 'ip' && a[1] === 'split-horizon' && a.length === 2) {
+    if (neg) p.ripSplitHorizon = false; else delete p.ripSplitHorizon;
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'rip' && a[2] === 'poison-reverse' && a.length === 3) {
+    if (neg) delete p.ripPoisonReverse; else p.ripPoisonReverse = true;
+    return ok('');
+  }
+  return undefined;
+}
 const classfulWildcard = a => { const o = a >>> 24; return o < 128 ? 0x00ffffff : o < 192 ? 0x0000ffff : 0x000000ff; };
 function eigrpGlobal(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
@@ -7716,6 +7912,8 @@ function showBgp(net, devId, dev, q) {
 }
 function runConfigInterface(dev, name, p) {
   const out = [];
+  if (p.ripSplitHorizon === false) out.push(' no ip split-horizon');
+  if (p.ripPoisonReverse) out.push(' ip rip poison-reverse');
   if (p.kind === 'tunnel') {
     if (p.tunnelSrcIf) out.push(' tunnel source ' + p.tunnelSrcIf); else if (p.tunnelSrc != null) out.push(' tunnel source ' + M.ipStr(p.tunnelSrc));
     if (p.tunnelDest != null) out.push(' tunnel destination ' + M.ipStr(p.tunnelDest));
@@ -7784,6 +7982,12 @@ function runConfigGlobal(dev) {
     out.push('!', 'key chain ' + name);
     for (const [id, k] of Object.entries(ch.keys || {})) { out.push(' key ' + id); if (k.string != null) out.push('  key-string ' + k.string); }
   }
+  if (dev.rip) {
+    out.push('!', 'router rip', ' version ' + dev.rip.version);
+    for (const n of dev.rip.networks || []) out.push(' network ' + M.ipStr(n.address));
+    for (const n of dev.rip.passiveInterfaces || []) out.push(' passive-interface ' + n);
+    if (!dev.rip.autoSummary) out.push(' no auto-summary');
+  }
   if (dev.eigrp) {
     const e = dev.eigrp, mt = m => m.bw + ' ' + m.delay + ' ' + m.reliability + ' ' + m.load + ' ' + m.mtu;
     out.push('!', 'router eigrp ' + e.asn);
@@ -7833,7 +8037,7 @@ function runConfigGlobal(dev) {
   }
   return out;
 }
-module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { ripGlobal, routerRip, mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
 
 });
 __def("./net-cli", function(module, exports, require){
@@ -9368,6 +9572,7 @@ function runCiscoMode(cli, line) {
   if (/^qos-/.test(cli.iosMode)) return IOSCMD.qosMode(ctx);
   if (cli.iosMode === 'mst-cfg') return IOSCMD.mstMode(ctx);
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
+  if (cli.iosMode === 'router-rip') return IOSCMD.routerRip(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
@@ -9668,6 +9873,10 @@ const HELP_SECTIONS = [
     ['ip ospf authentication [message-digest|null]', 'Interface authentication type (interface mode)', ['router']],
     ['ip ospf message-digest-key <id> md5 <key>', 'MD5 key; must match the neighbor (interface mode)', ['router']],
     ['ip mtu <bytes> / ip ospf mtu-ignore', 'Interface MTU and the OSPF MTU check (interface mode)', ['router']],
+    ['router rip / version 2 / network <major-network>', 'Enable RIPv2 and advertise classful major networks with subnet masks', ['router']],
+    ['no auto-summary / passive-interface <if>', 'Disable RIPv2 summarization or suppress updates on an interface (router rip)', ['router']],
+    ['show ip rip database / show ip route rip', 'Inspect RIPv2 learned routes and the routing table', ['router']],
+    ['no ip split-horizon / ip rip poison-reverse', 'Control per-interface split horizon and poison-reverse advertisements', ['router']],
     ['router eigrp <as>', 'Enter EIGRP configuration (classic mode)', ['router']],
     ['network <address> [<wildcard>]', 'Enable EIGRP on matching interfaces (router eigrp)', ['router']],
     ['variance <n> / eigrp stub [connected|summary|static|redistributed|receive-only]', 'Unequal-cost load sharing; stub routing (router eigrp)', ['router']],
