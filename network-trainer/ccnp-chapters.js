@@ -1677,7 +1677,7 @@
 
       {
         id: 'ccnp-ent-floating-static-backup',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["static-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["static-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["static-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["admin-distance"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -3360,7 +3360,7 @@
       },
       {
         id: 'ccnp-ent-pece-as-override',
-        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bgp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["pece-as-override"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
@@ -4419,7 +4419,7 @@
       },
       {
         id: 'ccnp-ent-dhcp-snooping-dai',
-        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["dhcp"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["layer2-security"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 5.0 Security',
         domain: '5.0 Security',
