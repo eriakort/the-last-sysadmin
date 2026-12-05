@@ -117,6 +117,7 @@ function create(H) {
     const st = state(net), dev = net.devices[devId]; if (!dev || !dev.rip) return [];
     const out = [];
     for (const iface of interfaces(dev)) {
+      if ((dev.rip.passiveInterfaces || []).includes(iface)) continue;
       const peers = st.edges.filter(e => (e.a === devId && e.ai === iface) || (e.b === devId && e.bi === iface));
       for (const route of (st.table.get(devId) || new Map()).values()) {
         if (route.connected && route.originIface === iface) continue;
@@ -133,7 +134,7 @@ function create(H) {
       // triggered poison on interfaces that currently have a RIP neighbor.
       if (!peers.length) continue;
     }
-    for (const p of st.poisoned) if (p.from === devId && interfaces(dev).includes(p.iface))
+    for (const p of st.poisoned) if (p.from === devId && interfaces(dev).includes(p.iface) && !(dev.rip.passiveInterfaces || []).includes(p.iface))
       out.push({ iface: p.iface, dest: p.dest, mask: p.mask, metric: MAX_METRIC, kind: 'triggered-poison' });
     return out.sort((a, b) => a.iface.localeCompare(b.iface) || a.dest - b.dest || a.mask - b.mask || a.metric - b.metric);
   }
