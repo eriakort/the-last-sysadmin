@@ -2727,7 +2727,7 @@
               r1: { ...R('r1', 'router', { eth0: ds('10.0.12.1', 30, '2001:db8:12::1', { eigrp6: 10 }), eth1: ds('10.1.0.1', 24, '2001:db8:1::1', { eigrp6: 10 }) },
                 [{ dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.12.2') }]), ipv6Routing: true, eigrp6: { asn: 10 }, routes6: [] },
               r2: { ...R('r2', 'router', { eth0: ds('10.0.12.2', 30, '2001:db8:12::2', { eigrp6: 10 }), eth1: ds('10.0.23.2', 30, '2001:db8:23::2') },
-                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.12.1') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('10.0.23.1') }]), ipv6Routing: true, eigrp6: { asn: 10 }, routes6: [] },
+                [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.12.1') }, { dest: ip('10.3.0.0'), mask: 24, via: ip('10.0.23.3') }]), ipv6Routing: true, eigrp6: { asn: 10 }, routes6: [] },
               r3: { ...R('r3', 'router', { eth0: ds('10.0.23.3', 30, '2001:db8:23::3', { eigrp6: 10 }), eth1: ds('10.3.0.1', 24, '2001:db8:3::1', { eigrp6: 10 }) },
                 [{ dest: ip('10.0.0.0'), mask: 8, via: ip('10.0.23.2') }]), ipv6Routing: true, eigrp6: { asn: 10, shutdown: true }, routes6: [] },
               sw1: SW2('sw1'), sw2: SW2('sw2')
@@ -4641,8 +4641,7 @@
           ['r1', 'show ip ospf interface eth0'],
           ['h1', 'ping srv -p tcp --dport 443']
         ]
-      }
-
+      },
       {
         id: 'ccnp-ent-enarsi-route-map-redistribution-policy',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-policy","route-redistribution","route-map-redistribution"]},"supplementary":false},
