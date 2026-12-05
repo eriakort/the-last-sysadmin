@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 74, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 75, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -261,6 +261,12 @@ for (const [trackId, list, versions] of trackDatasets) {
       && objectiveById['1.4'].slugs.includes('eigrp-to-ospf-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['eigrp-to-ospf-redistribution']?.includes('1.4'),
       'ENARSI 1.4 must map the authored EIGRP-to-OSPF redistribution lab without overstating full objective coverage');
+    const staticEigrpLab = byId['ccnp-ent-enarsi-static-to-eigrp-redistribution'];
+    assert(staticEigrpLab && staticEigrpLab.examAlignment.enarsi.objectives.includes('static-to-eigrp-redistribution')
+      && objectiveById['1.4'].coverage === 'partial'
+      && objectiveById['1.4'].slugs.includes('static-to-eigrp-redistribution')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['static-to-eigrp-redistribution']?.includes('1.4'),
+      'ENARSI 1.4 must map static-to-EIGRP redistribution without overstating full objective coverage');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),

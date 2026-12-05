@@ -3825,6 +3825,64 @@
         ]
       },
       {
+        id: 'ccnp-ent-enarsi-static-to-eigrp-redistribution',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-redistribution","static-to-eigrp-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Redistribute a static service route into EIGRP',
+        story: 'A newly acquired service segment sits behind a non-EIGRP edge router. The EIGRP core has a healthy adjacency to the redistribution router, and the edge has a return route to the campus, but the service prefix is missing from the enterprise routing domain.',
+        objective: 'On r2, redistribute the existing static route for 10.30.0.0/24 into EIGRP AS 100 with an explicit five-part seed metric. Verify r1 installs the prefix as an EIGRP external route (D EX) and h1 can reach the HTTPS service.',
+        ticket: { id: 'CCNP-ENT-075', from: 'Enterprise Routing · Service Onboarding', priority: 'P1',
+          symptom: 'The service edge can return traffic to campus, but EIGRP routers have no route to the newly onboarded 10.30.0.0/24 service segment.' },
+        diagnose: {
+          q: 'Why does the static service prefix not appear in the EIGRP routing table on r1?',
+          options: [
+            'Static routes are not injected into EIGRP unless r2 explicitly redistributes them with a finite EIGRP seed metric',
+            'EIGRP neighbors cannot learn prefixes that are not configured on a loopback interface',
+            'The edge router must join EIGRP AS 100 even when the static route is redistributed by r2'
+          ],
+          answer: 0,
+          because: 'EIGRP does not automatically advertise a router static route to its neighbors. The boundary router must redistribute static routes and provide the bandwidth, delay, reliability, load and MTU seed metric.'
+        },
+        console: 'r2',
+        hints: [
+          'Check show ip route on r2 and r1. Confirm r2 already has a static route to 10.30.0.0/24 and the EIGRP adjacency is up.',
+          'Under router eigrp 100 on r2, redistribute static with a finite five-part metric.',
+          'Verify 10.30.0.0/24 appears on r1 as D EX, then test TCP/443 reachability from h1 to srv.'
+        ],
+        build: () => {
+          const r1 = { ...R('r1', 'router', { eth0: iface('10.10.0.1', 24), eth1: iface('10.0.12.1', 30) }),
+            eigrp: { asn: 100, networks: [{ address: ip('10.10.0.0'), wildcard: ip('0.0.0.255') },
+              { address: ip('10.0.12.0'), wildcard: ip('0.0.0.3') }] } };
+          const r2 = { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30), eth1: iface('10.0.23.1', 30) },
+            [{ dest: ip('10.30.0.0'), mask: 24, via: ip('10.0.23.2') }]),
+            eigrp: { asn: 100, networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3') }] } };
+          const r3 = R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('10.30.0.1', 24) },
+            [{ dest: ip('10.10.0.0'), mask: 24, via: ip('10.0.23.1') }]);
+          return {
+            devices: { h1: H('h1', '10.10.0.10', 24, '10.10.0.1'),
+              srv: SRV('srv', '10.30.0.10', 24, '10.30.0.1', { 443: 'https' }),
+              sw1: SW2('sw1'), sw2: SW2('sw2'), r1, r2, r3 },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+              L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'),
+              L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.30.0.0/24', proto: 'eigrp', code: 'D EX' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router eigrp 100'],
+          ['r2', 'redistribute static metric 10000 100 255 1 1500'], ['r2', 'end'],
+          ['r1', 'show ip route eigrp'], ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
         id: 'ccnp-ent-bpdu-guard-errdisable',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
