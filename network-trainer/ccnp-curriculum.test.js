@@ -1,5 +1,6 @@
 // CCNP Enterprise (R&S) and CCNP Security curriculum, simulator, and blueprint UI tests.
 const { ccnpEnterpriseChapters, ccnpSecurityChapters } = require('./ccnp-chapters');
+const { chapters: networkChapters } = require('./net-chapters');
 const { startMission } = require('./net-mission');
 const {
   createCCNPInterface,
@@ -124,6 +125,28 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(domainKeyFor(trackId, byId['ccnp-ent-ipsec-gre-psk-recovery'], 'encor-v1.2') === '2.0 Virtualization', 'ccnp-ent-ipsec-gre-psk-recovery must map to ENCOR 2.0 Virtualization');
     assert(domainKeyFor(trackId, byId['ccnp-ent-loose-urpf-asymmetric'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-loose-urpf-asymmetric must map to ENCOR 5.0 Security');
     assert(domainKeyFor(trackId, byId['ccnp-ent-dhcp-snooping-dai'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-dhcp-snooping-dai must map to ENCOR 5.0 Security');
+
+    // ENARSI 1.8 explicitly calls out BFD. Keep its drill in the Layer 3
+    // assessment pool so this feature work contributes to readiness only via
+    // an exam-aligned knowledge check, not via engine/unit tests.
+    const bfdDrill = spec.drills.find(d => d.id === 'ccnp-ent-drill-bfd-timers');
+    assert(bfdDrill, 'ENARSI BFD objective 1.8 requires a dedicated BFD drill');
+    assert(bfdDrill.examAlignment.enarsi.domain === '1.0 Layer 3 Technologies'
+      && bfdDrill.examAlignment.enarsi.objectives.includes('bfd-timers'),
+      'BFD drill must map to ENARSI 1.8 in Layer 3 Technologies');
+    assert(drillDomainFor(trackId, bfdDrill, 'enarsi-v1.0') === '1.0 Layer 3 Technologies',
+      'BFD drill must be included in ENARSI Layer 3 readiness');
+
+    // The integrated redistribution incident is operational practice in the
+    // broader Network Sysadmin curriculum. It is intentionally not an ENARSI
+    // scored lab until a mission-level exam alignment is authored and replayed.
+    const integratedRedistribution = networkChapters.find(m => m.id === 'multi-protocol-redistribution-loop');
+    assert(integratedRedistribution, 'Integrated OSPF/EIGRP redistribution incident must remain available as network practice');
+    assert(!list.some(m => m.id === integratedRedistribution.id),
+      'Integrated redistribution incident must not silently enter the CCNP exam mission set');
+    assert(domainKeyFor(trackId, integratedRedistribution, 'enarsi-v1.0') === null,
+      'Unmapped integrated redistribution incident must not score toward ENARSI readiness');
+
   }
 
   for (const d of spec.drills) {
