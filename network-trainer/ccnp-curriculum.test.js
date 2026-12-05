@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 71, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 72, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -214,6 +214,11 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(!byId['ccnp-ent-dhcp-snooping-dai'].exams.includes('300-410 ENARSI'),
       'DHCP Snooping/DAI must not advertise ENARSI exam alignment');
 
+    assert(byId['ccnp-ent-enarsi-route-tag-loop-prevention'].examAlignment.enarsi.objectives.includes('route-tag-loop-prevention')
+      && objectiveById['1.3'].coverage === 'partial'
+      && objectiveById['1.3'].slugs.includes('route-tag-loop-prevention')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-tag-loop-prevention']?.includes('1.3'),
+      'ENARSI 1.3 must map the authored route-tag loop-prevention lab without overstating full objective coverage');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),

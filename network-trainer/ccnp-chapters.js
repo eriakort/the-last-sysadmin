@@ -4722,6 +4722,109 @@
           ['h1', 'ping srv -p tcp --dport 443']
         ]
       },
+
+      {
+        id: 'ccnp-ent-enarsi-route-tag-loop-prevention',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-tag-loop-prevention"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Prevent route feedback with redistribution tags',
+        story: 'A dual-protocol boundary is feeding OSPF external routes back into EIGRP. The retired partner aggregate 172.16.0.0/16 was tagged at its source, but the boundary redistribution policy does not reject that tag. A legitimate OSPF loopback prefix must still cross into EIGRP and receive a new domain tag.',
+        objective: 'On r3, tag static routes redistributed into OSPF with 65010. On r2, deny OSPF routes carrying tag 65010 before permitting and retagging other OSPF routes with 65020 during EIGRP redistribution. Verify the retired aggregate is not fed back, the legitimate loopback is learned as D EX, and the branch service remains reachable.',
+        ticket: {
+          id: 'CCNP-ENT-072',
+          from: 'Enterprise Routing · Redistribution Boundary',
+          priority: 'P1',
+          symptom: 'A previously redistributed static aggregate is being reintroduced into EIGRP, creating a route-feedback risk between routing domains.'
+        },
+        diagnose: {
+          q: 'How do route tags prevent a route from looping through a second redistribution point?',
+          options: [
+            'Tag routes as they enter the first protocol, then deny that tag at the reverse redistribution boundary while permitting and retagging legitimate routes',
+            'Increase administrative distance so the route is never advertised by either protocol',
+            'Disable all redistribution on the boundary router'
+          ],
+          answer: 0,
+          because: 'Route tags carry provenance across protocol boundaries. A route-map deny sequence can reject routes previously injected from the other domain while a later permit sequence handles eligible routes.'
+        },
+        console: 'r2',
+        hints: [
+          'Inspect show ip route and show ip protocols on r1, r2 and r3 to identify the route that is being fed back.',
+          'On r3, use route-map TAG-STATIC permit 10 with set tag 65010, then apply it to redistribute static subnets under OSPF 1.',
+          'On r2, deny tag 65010 in BLOCK-RETURN, then permit sequence 20 with set tag 65020; apply it to OSPF-to-EIGRP redistribution with the required EIGRP seed metric.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', {
+            eth0: iface('10.0.12.1', 24),
+            eth1: iface('10.0.13.1', 24),
+            eth2: iface('10.1.0.1', 24)
+          });
+          r1.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          const r2 = R('r2', 'router', {
+            eth0: iface('10.0.12.2', 24),
+            eth1: iface('10.0.23.2', 24, { ospf: '0' }),
+            eth2: iface('10.2.0.1', 24)
+          });
+          r2.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          r2.ospf = {
+            processId: 1,
+            routerId: ip('2.2.2.2'),
+            passiveInterfaces: [],
+            networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.255'), area: '0' }]
+          };
+          const r3 = R('r3', 'router', {
+            eth0: iface('10.0.13.3', 24),
+            eth1: iface('10.0.23.3', 24, { ospf: '0' }),
+            eth2: iface('10.3.0.1', 24),
+            Loopback1: iface('172.17.1.1', 32, { kind: 'loopback', ospf: '0' })
+          }, [{ dest: ip('172.16.0.0'), mask: 16, via: ip('10.0.23.2') }]);
+          r3.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          r3.ospf = {
+            processId: 1,
+            routerId: ip('3.3.3.3'),
+            passiveInterfaces: [],
+            networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.255'), area: '0' },
+              { address: ip('172.17.1.1'), wildcard: ip('0.0.0.0'), area: '0' }]
+          };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.3.0.10', 24, '10.3.0.1', { 443: 'https' }),
+              r1, r2, r3
+            },
+            links: [
+              L('r1', 'eth0', 'r2', 'eth0'),
+              L('r1', 'eth1', 'r3', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth1'),
+              L('h1', 'eth0', 'r1', 'eth2'),
+              L('srv', 'eth0', 'r3', 'eth2')
+            ]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r2', peer: 'r3' },
+          { type: 'ospf_neighbor', dev: 'r2', peer: 'r3' },
+          { type: 'route_selected', dev: 'r1', cidr: '172.16.0.0/16', proto: 'eigrp', absent: true },
+          { type: 'route_selected', dev: 'r1', cidr: '172.17.1.1/32', proto: 'eigrp', code: 'D EX' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r3', 'enable'], ['r3', 'configure terminal'],
+          ['r3', 'route-map TAG-STATIC permit 10'], ['r3', 'set tag 65010'], ['r3', 'exit'],
+          ['r3', 'router ospf 1'], ['r3', 'redistribute static subnets route-map TAG-STATIC'], ['r3', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'route-map BLOCK-RETURN deny 10'], ['r2', 'match tag 65010'], ['r2', 'exit'],
+          ['r2', 'route-map BLOCK-RETURN permit 20'], ['r2', 'set tag 65020'], ['r2', 'exit'],
+          ['r2', 'router eigrp 100'],
+          ['r2', 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN'],
+          ['r2', 'end'],
+          ['r1', 'show ip route eigrp'], ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
     ];
 
     // -----------------------------------------------------------------------
