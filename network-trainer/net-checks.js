@@ -116,6 +116,15 @@ function routeSelected(net, devId, cidrStr, want = {}) {
   const where = want.vrf ? devId + ' (VRF ' + want.vrf + ')' : devId;
   return { ok, reason: ok ? `${where} uses ${cidrStr}: ${describe}` : `${where} uses ${cidrStr}: ${describe}; expected ${expected || 'a route'}` };
 }
+function ripPoison(net, devId, cidrStr, ifaceName) {
+  const c = M.cidr(cidrStr);
+  const ad = M.RIP.advertisements(net, devId).find(a =>
+    a.dest === c.net && a.mask === c.prefix && a.iface === ifaceName &&
+    a.kind === 'triggered-poison' && a.metric === M.RIP.maxMetric);
+  return { ok: !!ad, reason: ad
+    ? `${devId} advertises ${cidrStr} as triggered poison (metric ${ad.metric}) out ${ifaceName}`
+    : `${devId} has no triggered metric-${M.RIP.maxMetric} poison for ${cidrStr} out ${ifaceName}` };
+}
 function eigrpNeighbor(net, devId, peerId) {
   const ns = M.EIGRP.neighbors(net, devId), hit = ns.some(n => n.id === peerId);
   const why = M.EIGRP.problems(net, devId).filter(p => p.peer === peerId).map(p => p.reason).join(', ');
@@ -525,4 +534,4 @@ function restconfCall(net, devId, want = {}) {
   return { ok: hit, reason: hit ? `${devId} handled matching RESTCONF ${want.method || 'API'} request` : `${devId} has no matching RESTCONF request recorded yet` };
 }
 
-module.exports = { spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { ripPoison, spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

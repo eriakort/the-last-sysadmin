@@ -25,6 +25,7 @@ function evalCheck(net, s) {
     case 'netflow_export': return C.netflowExport(net, s.dev, s.collector);
     case 'mcast_delivered': return C.mcastDelivered(net, s.source, s.group, s.receiver);
     case 'route_selected': return C.routeSelected(net, s.dev, s.cidr, { proto: s.proto, code: s.code, via: s.via, absent: s.absent, vrf: s.vrf });
+    case 'rip_poison': return C.ripPoison(net, s.dev, s.cidr, s.iface);
     case 'eigrp_neighbor': return C.eigrpNeighbor(net, s.dev, s.peer);
     case 'track_state':    return C.trackState(net, s.dev, s.track, s.up);
     case 'reachable_via':  return C.reachableVia(net, s.a, s.b, s.via, s.avoid);

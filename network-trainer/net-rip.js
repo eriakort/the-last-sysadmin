@@ -80,7 +80,18 @@ function create(H) {
     }
     // A changed topology can invalidate a previously installed path. Preserve
     // one triggered-update snapshot (metric 16) on surviving outbound links.
-    const poisoned = [];
+    // Keep a triggered update visible while its prefix remains absent. Other
+    // simulator activity can cause harmless recomputations before the learner
+    // inspects the update; dropping the snapshot on the next fingerprint change
+    // would make the evidence timing-dependent. Clear it once the route returns
+    // or its advertising interface is no longer active.
+    const poisoned = (previous && previous.poisoned || []).filter(p => {
+      const dev = net.devices[p.from];
+      return dev && table.has(p.from) && !table.get(p.from).has(p.dest + '/' + p.mask) &&
+        interfaces(dev).includes(p.iface) && !(dev.rip.passiveInterfaces || []).includes(p.iface);
+    });
+    const poisonKey = p => [p.from, p.iface, p.dest, p.mask].join('|');
+    const poisonKeys = new Set(poisoned.map(poisonKey));
     if (previous) for (const id of ids) {
       const now = table.get(id), old = previous.table.get(id);
       if (!old) continue;
@@ -89,7 +100,8 @@ function create(H) {
         const failedIface = route.connected ? route.originIface : route.iface;
         for (const iface of interfaces(net.devices[id])) {
           if (iface === failedIface) continue; // failed origin or old next-hop interface
-          poisoned.push({ from: id, iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, triggered: true, reason: 'route-invalidated' });
+          const p = { from: id, iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, triggered: true, reason: 'route-invalidated' };
+          if (!poisonKeys.has(poisonKey(p))) { poisoned.push(p); poisonKeys.add(poisonKey(p)); }
         }
       }
     }

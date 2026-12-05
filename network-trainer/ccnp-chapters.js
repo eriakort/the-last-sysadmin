@@ -4825,6 +4825,97 @@
           ['r1', 'show ip route eigrp'], ['h1', 'ping srv -p tcp --dport 443']
         ]
       },
+
+      {
+        id: 'ccnp-ent-enarsi-rip-route-poisoning',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["rip-route-poisoning"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Withdraw a retired prefix with RIPv2 route poisoning',
+        story: 'A branch subnet at 192.168.30.0/24 has been permanently decommissioned, but the routing team needs evidence that its withdrawal propagates cleanly through the RIPv2 domain. The surviving branch service subnet must remain reachable. Confirm the current route, shut the retired LAN interface on r3, inspect the triggered metric-16 poison at r3 and r2, and verify that r1 removes the obsolete route without losing the live service.',
+        objective: 'Use RIPv2 route poisoning to withdraw the retired 192.168.30.0/24 prefix. Trigger the connected-route failure on r3, verify metric 16 advertisements from r3 and the intermediate r2 toward r1, confirm the stale RIP route is removed at r1, and preserve HTTPS reachability to the live service.',
+        ticket: {
+          id: 'CCNP-ENT-073',
+          from: 'Enterprise Routing · Branch Decommission',
+          priority: 'P2',
+          symptom: 'A branch LAN is being retired. Confirm its prefix is poisoned and withdrawn across the RIPv2 domain without disrupting the remaining branch service.'
+        },
+        diagnose: {
+          q: 'When a RIP-connected network is permanently removed, how should the originating router inform its neighbors that the prefix is no longer reachable?',
+          options: [
+            'Advertise the invalidated prefix with the RIP infinity metric of 16 so downstream routers withdraw it',
+            'Keep advertising the last valid metric until the route ages out',
+            'Install a static route to the retired subnet on every router'
+          ],
+          answer: 0,
+          because: 'RIP uses metric 16 as infinity. When a route becomes invalid, the router advertises that prefix with metric 16 so neighbors can mark it unreachable and remove the stale route instead of continuing to forward traffic toward the retired network.'
+        },
+        console: 'r3',
+        hints: [
+          'Inspect show ip route rip and show ip rip on r1, r2 and r3. The retired 192.168.30.0/24 prefix is currently learned through the chain.',
+          'The subnet is permanently decommissioned on r3 eth2. Enter enable and configuration mode, select interface eth2, and issue shutdown.',
+          'Inspect show ip rip on r3 and r2 for triggered-poison advertisements with metric 16. Confirm r1 no longer has the RIP route, then test HTTPS from h1 to the surviving srv.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', {
+            eth0: iface('10.0.12.1', 30),
+            eth1: iface('192.168.1.1', 24)
+          });
+          r1.rip = { version: 2, networks: [
+            { address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') },
+            { address: ip('192.168.1.0'), wildcard: ip('0.0.0.255') }
+          ] };
+          const r2 = R('r2', 'router', {
+            eth0: iface('10.0.12.2', 30),
+            eth1: iface('10.0.23.2', 30)
+          });
+          r2.rip = { version: 2, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          const r3 = R('r3', 'router', {
+            eth0: iface('10.0.23.3', 30),
+            eth1: iface('192.168.3.1', 24),
+            eth2: iface('192.168.30.1', 24)
+          });
+          r3.rip = { version: 2, networks: [
+            { address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') },
+            { address: ip('192.168.3.0'), wildcard: ip('0.0.0.255') },
+            { address: ip('192.168.30.0'), wildcard: ip('0.0.0.255') }
+          ] };
+          return {
+            devices: {
+              h1: H('h1', '192.168.1.10', 24, '192.168.1.1'),
+              srv: SRV('srv', '192.168.3.10', 24, '192.168.3.1', { 443: 'https' }),
+              legacy: H('legacy', '192.168.30.10', 24, '192.168.30.1'),
+              r1, r2, r3
+            },
+            links: [
+              L('h1', 'eth0', 'r1', 'eth1'),
+              L('r1', 'eth0', 'r2', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth0'),
+              L('srv', 'eth0', 'r3', 'eth1'),
+              L('legacy', 'eth0', 'r3', 'eth2')
+            ]
+          };
+        },
+        success: [
+          { type: 'rip_poison', dev: 'r3', cidr: '192.168.30.0/24', iface: 'eth0' },
+          { type: 'rip_poison', dev: 'r2', cidr: '192.168.30.0/24', iface: 'eth0' },
+          { type: 'route_selected', dev: 'r1', cidr: '192.168.30.0/24', proto: 'rip', absent: true },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'show ip route rip'],
+          ['r3', 'enable'], ['r3', 'show ip rip'],
+          ['r3', 'configure terminal'], ['r3', 'interface eth2'], ['r3', 'shutdown'], ['r3', 'end'],
+          ['r3', 'show ip rip'],
+          ['r2', 'enable'], ['r2', 'show ip rip'],
+          ['r1', 'show ip route rip'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
     ];
 
     // -----------------------------------------------------------------------
