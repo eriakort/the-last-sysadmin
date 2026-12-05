@@ -3772,25 +3772,25 @@
         enarsiDomain: '1.0 Layer 3 Technologies',
         exams: ['300-410 ENARSI'],
         title: 'Redistribute EIGRP branch routes into OSPF',
-        story: 'A new legacy EIGRP branch is connected to the OSPF campus through ASBR r2. The EIGRP adjacency is healthy and the branch LAN is present in the EIGRP domain, but headquarters cannot reach the branch service because the redistribution policy was never enabled.',
-        objective: 'On r2, redistribute EIGRP AS 100 into OSPF process 1 with the subnets keyword. Verify the branch LAN is installed on r1 as an OSPF external type-2 route and confirm HTTPS reachability from h1 to the branch server.',
+        story: 'A new legacy EIGRP branch is connected to the OSPF campus through ASBR r2. The EIGRP adjacency is healthy and the branch LAN is present in the EIGRP domain, but redistribution is incomplete in both directions: headquarters cannot reach the branch LAN, and the branch has no usable campus route for return traffic.',
+        objective: 'On r2, redistribute EIGRP AS 100 into OSPF process 1 with the subnets keyword, and redistribute OSPF process 1 into EIGRP AS 100 with an explicit seed metric. Verify r1 learns the branch LAN as O E2, r3 learns the campus LAN as D EX, and HTTPS works end to end.',
         ticket: { id: 'CCNP-ENT-074', from: 'Enterprise Routing · Branch Integration', priority: 'P1',
-          symptom: 'r3 learns the campus routes through EIGRP, but r1 has no route to the branch service subnet 10.3.0.0/24.' },
+          symptom: 'r1 has no route to the EIGRP branch subnet 10.3.0.0/24, while r3 has no EIGRP external route back to the campus LAN 10.1.0.0/24.' },
         diagnose: {
           q: 'Why is the EIGRP branch LAN absent from the OSPF routing table on r1 even though r2 has both protocol adjacencies?',
           options: [
-            'An adjacency between routing domains does not redistribute routes; r2 must explicitly inject EIGRP routes into OSPF',
+            'The two routing protocols form separate routing domains; r2 needs explicit redistribution policies in both directions, including an EIGRP seed metric',
             'OSPF cannot install routes whose source protocol is EIGRP',
             'The branch LAN must be configured as an OSPF area on r3 before redistribution can work'
           ],
           answer: 0,
-          because: 'Routing protocol adjacencies exchange routes only within their own protocol. An ASBR must explicitly redistribute eligible EIGRP routes into OSPF.'
+          because: 'Routing protocol adjacencies exchange routes only within their own protocol. Bidirectional reachability requires explicit redistribution in both directions, and EIGRP needs a finite seed metric for OSPF routes.'
         },
         console: 'r2',
         hints: [
           'Check show ip route on r1 and r3, then confirm r2 has both an OSPF neighbor and an EIGRP neighbor.',
           'Enter router ospf 1 on r2 and use redistribute eigrp 100 subnets.',
-          'Verify r1 installs 10.3.0.0/24 as O E2 and test HTTPS from h1 to srv.'
+          'On r3, verify 10.1.0.0/24 appears as D EX; on r1, verify 10.3.0.0/24 appears as O E2, then test HTTPS from h1 to srv.'
         ],
         build: () => {
           const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
@@ -3799,7 +3799,7 @@
           const r2 = { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30) }),
             ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [],
               networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] },
-            eigrp: { asn: 100, networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }] } };
+            eigrp: { asn: 100, networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }], redistribute: { ospf: { pid: 1 } } } };
           const r3 = { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('10.3.0.1', 24) }),
             eigrp: { asn: 100, networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }, { address: ip('10.3.0.0'), wildcard: ip('0.0.0.255') }], passiveInterfaces: ['eth1'] } };
           return {
@@ -3813,11 +3813,14 @@
           { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
           { type: 'eigrp_neighbor', dev: 'r2', peer: 'r3' },
           { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', proto: 'ospf', code: 'O E2' },
+          { type: 'route_selected', dev: 'r3', cidr: '10.1.0.0/24', proto: 'eigrp', code: 'D EX' },
           { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
         ],
         solution: [
           ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
-          ['r2', 'redistribute eigrp 100 subnets'], ['r2', 'end'],
+          ['r2', 'redistribute eigrp 100 subnets'], ['r2', 'exit'],
+          ['r2', 'router eigrp 100'],
+          ['r2', 'redistribute ospf 1 metric 10000 100 255 1 1500'], ['r2', 'end'],
           ['r1', 'show ip route ospf'], ['h1', 'ping srv -p tcp --dport 443']
         ]
       },
