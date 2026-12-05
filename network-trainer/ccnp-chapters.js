@@ -3764,6 +3764,64 @@
         ]
       },
       {
+        id: 'ccnp-ent-enarsi-eigrp-to-ospf-redistribution',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-redistribution","eigrp-to-ospf-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Redistribute EIGRP branch routes into OSPF',
+        story: 'A new legacy EIGRP branch is connected to the OSPF campus through ASBR r2. The EIGRP adjacency is healthy and the branch LAN is present in the EIGRP domain, but headquarters cannot reach the branch service because the redistribution policy was never enabled.',
+        objective: 'On r2, redistribute EIGRP AS 100 into OSPF process 1 with the subnets keyword. Verify the branch LAN is installed on r1 as an OSPF external type-2 route and confirm HTTPS reachability from h1 to the branch server.',
+        ticket: { id: 'CCNP-ENT-074', from: 'Enterprise Routing · Branch Integration', priority: 'P1',
+          symptom: 'r3 learns the campus routes through EIGRP, but r1 has no route to the branch service subnet 10.3.0.0/24.' },
+        diagnose: {
+          q: 'Why is the EIGRP branch LAN absent from the OSPF routing table on r1 even though r2 has both protocol adjacencies?',
+          options: [
+            'An adjacency between routing domains does not redistribute routes; r2 must explicitly inject EIGRP routes into OSPF',
+            'OSPF cannot install routes whose source protocol is EIGRP',
+            'The branch LAN must be configured as an OSPF area on r3 before redistribution can work'
+          ],
+          answer: 0,
+          because: 'Routing protocol adjacencies exchange routes only within their own protocol. An ASBR must explicitly redistribute eligible EIGRP routes into OSPF.'
+        },
+        console: 'r2',
+        hints: [
+          'Check show ip route on r1 and r3, then confirm r2 has both an OSPF neighbor and an EIGRP neighbor.',
+          'Enter router ospf 1 on r2 and use redistribute eigrp 100 subnets.',
+          'Verify r1 installs 10.3.0.0/24 as O E2 and test HTTPS from h1 to srv.'
+        ],
+        build: () => {
+          const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
+            ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }] } };
+          const r2 = { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30) }),
+            ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] },
+            eigrp: { asn: 100, networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }] } };
+          const r3 = { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('10.3.0.1', 24) }),
+            eigrp: { asn: 100, networks: [{ address: ip('10.0.23.0'), wildcard: ip('0.0.0.3') }, { address: ip('10.3.0.0'), wildcard: ip('0.0.0.255') }], passiveInterfaces: ['eth1'] } };
+          return {
+            devices: { h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), srv: SRV('srv', '10.3.0.10', 24, '10.3.0.1', { 443: 'https' }),
+              sw1: SW2('sw1'), sw2: SW2('sw2'), r1, r2, r3 },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r2', peer: 'r3' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.0.0/24', proto: 'ospf', code: 'O E2' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
+          ['r2', 'redistribute eigrp 100 subnets'], ['r2', 'end'],
+          ['r1', 'show ip route ospf'], ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
         id: 'ccnp-ent-bpdu-guard-errdisable',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
