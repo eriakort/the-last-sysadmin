@@ -4765,7 +4765,7 @@
           r1.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
           const r2 = R('r2', 'router', {
             eth0: iface('10.0.12.2', 24),
-            eth1: iface('10.0.23.2', 24),
+            eth1: iface('10.0.23.2', 24, { ospf: '0' }),
             eth2: iface('10.2.0.1', 24)
           });
           r2.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
@@ -4779,8 +4779,8 @@
             eth0: iface('10.0.13.3', 24),
             eth1: iface('10.0.23.3', 24, { ospf: '0' }),
             eth2: iface('10.3.0.1', 24),
-            Loopback1: iface('172.17.1.1', 24, { kind: 'loopback', ospf: '0' })
-          }, [{ dest: ip('172.16.0.0'), mask: 16, via: ip('10.0.23.254') }]);
+            Loopback1: iface('172.17.1.1', 32, { kind: 'loopback', ospf: '0' })
+          }, [{ dest: ip('172.16.0.0'), mask: 16, via: ip('10.0.23.2') }]);
           r3.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
           r3.ospf = {
             processId: 1,
