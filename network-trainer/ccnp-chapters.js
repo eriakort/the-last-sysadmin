@@ -1488,7 +1488,7 @@
       },
       {
         id: 'ccnp-ent-ospf-summary-stub',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing","route-summarization"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
@@ -2161,7 +2161,7 @@
 
       {
         id: 'ccnp-ent-eigrp-auth-summary',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing","route-summarization"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
