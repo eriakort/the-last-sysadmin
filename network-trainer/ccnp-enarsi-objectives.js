@@ -14,7 +14,7 @@ const ENARSI_DOMAINS = [
 const ENARSI_OBJECTIVES = [
   { id: '1.1', domain: ENARSI_DOMAINS[0].id, title: 'Administrative distance', coverage: 'covered', slugs: ['admin-distance'] },
   { id: '1.2', domain: ENARSI_DOMAINS[0].id, title: 'Route maps: attributes, tagging and filtering', coverage: 'covered', slugs: ['route-policy', 'route-redistribution', 'route-map-redistribution'] },
-  { id: '1.3', domain: ENARSI_DOMAINS[0].id, title: 'Loop prevention: filtering, tagging, split horizon and route poisoning', coverage: 'covered', slugs: ['route-policy', 'route-redistribution', 'route-tag-loop-prevention', 'eigrp-split-horizon', 'rip-route-poisoning'] },
+  { id: '1.3', domain: ENARSI_DOMAINS[0].id, title: 'Loop prevention: filtering, tagging, split horizon and route poisoning', coverage: 'partial', slugs: ['route-policy', 'route-redistribution', 'route-tag-loop-prevention', 'eigrp-split-horizon', 'rip-route-poisoning'] },
   { id: '1.4', domain: ENARSI_DOMAINS[0].id, title: 'Redistribution between routing protocols or sources', coverage: 'partial', slugs: ['route-redistribution'] },
   { id: '1.5', domain: ENARSI_DOMAINS[0].id, title: 'Manual and automatic route summarization', coverage: 'covered', slugs: ['route-summarization', 'eigrp-auto-summarization'] },
   { id: '1.6', domain: ENARSI_DOMAINS[0].id, title: 'Policy-based routing', coverage: 'covered', slugs: ['policy-based-routing'] },
