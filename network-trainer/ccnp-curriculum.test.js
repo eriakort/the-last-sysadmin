@@ -161,16 +161,11 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(ENARSI_OBJECTIVES.length === 25 && Object.keys(objectiveById).length === 25,
       'ENARSI v1.1 matrix must contain all 25 numbered top-level objectives exactly once');
     const usedSlugs = new Set();
-    const verifyEnarsiAlignment = (item, kind) => {
-      const alignment = item.examAlignment && item.examAlignment.enarsi;
-      if (!alignment || !alignment.domain) {
-        assert(!alignment || alignment.objectives.length === 0,
-          `${kind} ${item.id} has objective slugs but no ENARSI domain`);
-        return;
-      }
-      assert(Array.isArray(alignment.objectives) && alignment.objectives.length > 0,
-        `${kind} ${item.id} has an ENARSI domain without objective slugs`);
-      for (const slug of alignment.objectives) {
+    // Each slug must belong to the domain it is listed under. The primary domain decides
+    // readiness; optional `secondary` entries record cross-domain evidence for objective
+    // coverage only (readiness reads `enarsi.domain` alone).
+    const verifySlugsInDomain = (item, kind, domain, slugs) => {
+      for (const slug of slugs) {
         usedSlugs.add(slug);
         const codes = ENARSI_SLUG_TO_OBJECTIVE_CODES[slug];
         assert(Array.isArray(codes) && codes.length > 0,
@@ -178,11 +173,38 @@ for (const [trackId, list, versions] of trackDatasets) {
         for (const code of codes) {
           const objective = objectiveById[code];
           assert(objective, `Unknown Cisco ENARSI objective ${code} for slug ${slug}`);
-          assert(objective.domain === alignment.domain,
-            `${kind} ${item.id} slug ${slug} maps to ${code} in ${objective.domain}, not ${alignment.domain}`);
+          assert(objective.domain === domain,
+            `${kind} ${item.id} slug ${slug} maps to ${code} in ${objective.domain}, not ${domain}`);
           assert(objective.slugs.includes(slug),
             `Objective ${code} must list mapped slug ${slug} in the reverse crosswalk`);
         }
+      }
+    };
+    const verifyEnarsiAlignment = (item, kind) => {
+      const alignment = item.examAlignment && item.examAlignment.enarsi;
+      if (!alignment || !alignment.domain) {
+        assert(!alignment || alignment.objectives.length === 0,
+          `${kind} ${item.id} has objective slugs but no ENARSI domain`);
+        assert(!alignment || !alignment.secondary,
+          `${kind} ${item.id} has secondary ENARSI evidence but no primary ENARSI domain`);
+        return;
+      }
+      assert(Array.isArray(alignment.objectives) && alignment.objectives.length > 0,
+        `${kind} ${item.id} has an ENARSI domain without objective slugs`);
+      verifySlugsInDomain(item, kind, alignment.domain, alignment.objectives);
+      if (alignment.secondary === undefined) return;
+      assert(Array.isArray(alignment.secondary) && alignment.secondary.length > 0,
+        `${kind} ${item.id} secondary ENARSI evidence must be a non-empty list`);
+      const seenDomains = new Set([alignment.domain]);
+      for (const entry of alignment.secondary) {
+        assert(entry && ENARSI_DOMAINS.some(d => d.id === entry.domain),
+          `${kind} ${item.id} secondary ENARSI evidence names an unknown domain`);
+        assert(!seenDomains.has(entry.domain),
+          `${kind} ${item.id} secondary ENARSI domain ${entry.domain} repeats the primary or another secondary domain`);
+        seenDomains.add(entry.domain);
+        assert(Array.isArray(entry.objectives) && entry.objectives.length > 0,
+          `${kind} ${item.id} secondary ENARSI domain ${entry.domain} needs objective slugs`);
+        verifySlugsInDomain(item, kind, entry.domain, entry.objectives);
       }
     };
     for (const mission of list) verifyEnarsiAlignment(mission, 'mission');
@@ -219,6 +241,15 @@ for (const [trackId, list, versions] of trackDatasets) {
       && objectiveById['1.3'].slugs.includes('route-tag-loop-prevention')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-tag-loop-prevention']?.includes('1.3'),
       'ENARSI 1.3 must map the authored route-tag loop-prevention lab without overstating full objective coverage');
+    const dmvpnEnarsi = byId['ccnp-ent-dmvpn-phase1'].examAlignment.enarsi;
+    assert(dmvpnEnarsi.secondary?.some(e => e.domain === '1.0 Layer 3 Technologies' && e.objectives.includes('eigrp-split-horizon'))
+      && objectiveById['1.3'].slugs.includes('eigrp-split-horizon')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['eigrp-split-horizon']?.includes('1.3'),
+      'The DMVPN hub mission must explicitly evidence ENARSI 1.3 EIGRP split-horizon control');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-dmvpn-phase1'], 'enarsi-v1.0') === '2.0 VPN Technologies',
+      'Secondary split-horizon evidence must not move the DMVPN lab out of ENARSI 2.0 readiness');
+    assert(objectiveById['1.3'].coverage === 'partial',
+      'ENARSI 1.3 stays partial until route poisoning has its own evidence');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),
