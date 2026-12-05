@@ -156,7 +156,7 @@ test('automatic summarization is configurable and visible in protocol state', ()
   c.cfg('r1', ['router eigrp 100', 'no auto-summary']);
   lacks(c.show('r1', 'show running-config'), ' auto-summary', 'default no-auto-summary is omitted');
   has(c.show('r1', 'show ip protocols'), 'Automatic summarization is not in effect', 'protocol state reports disabled');
-  c.run('exit');
+  c.on('r1'); c.run('enable'); c.run('configure terminal');
   has(c.run('router eigrp CORP').out, 'Named-mode EIGRP is not simulated', 'named mode is refused honestly');
   c.run('end');
   c.cfg('r1', ['router eigrp 100', 'eigrp router-id 1.1.1.1', 'variance 3', 'eigrp stub connected summary', 'interface eth0', 'delay 20', 'ip hello-interval eigrp 100 10', 'ip hold-time eigrp 100 30']);
