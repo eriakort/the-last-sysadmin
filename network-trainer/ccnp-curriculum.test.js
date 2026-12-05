@@ -204,7 +204,6 @@ for (const [trackId, list, versions] of trackDatasets) {
     }
 
     // Three previous mappings overstated or misclassified ENARSI coverage.
-    const byId = Object.fromEntries(list.map(m => [m.id, m]));
     assert(byId['ccnp-ent-floating-static-backup'].examAlignment.enarsi.objectives.includes('admin-distance'),
       'Floating static backup belongs under ENARSI 1.1 administrative distance');
     assert(byId['ccnp-ent-pece-as-override'].examAlignment.enarsi.domain === '2.0 VPN Technologies'
