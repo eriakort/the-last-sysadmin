@@ -219,6 +219,10 @@ for (const [trackId, list, versions] of trackDatasets) {
       && objectiveById['1.3'].slugs.includes('route-tag-loop-prevention')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-tag-loop-prevention']?.includes('1.3'),
       'ENARSI 1.3 must map the authored route-tag loop-prevention lab without overstating full objective coverage');
+    assert(byId['ccnp-ent-dmvpn-phase1'].examAlignment.enarsi.objectives.includes('eigrp-split-horizon')
+      && objectiveById['1.3'].slugs.includes('eigrp-split-horizon')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['eigrp-split-horizon']?.includes('1.3'),
+      'The DMVPN hub mission must explicitly evidence ENARSI 1.3 EIGRP split-horizon control');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),

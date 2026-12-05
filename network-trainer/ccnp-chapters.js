@@ -2854,7 +2854,7 @@
       },
       {
         id: 'ccnp-ent-dmvpn-phase1',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels","eigrp-routing"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["gre-ipsec-tunnels","eigrp-routing"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp","eigrp-split-horizon"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 2.0 Virtualization',
         domain: '2.0 Virtualization',
