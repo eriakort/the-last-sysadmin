@@ -3883,6 +3883,63 @@
         ]
       },
       {
+        id: 'ccnp-ent-enarsi-static-to-ospf-redistribution',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-redistribution","static-to-ospf-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Redistribute a static service route into OSPF',
+        story: 'A service segment has been added behind a non-OSPF edge router. The ASBR r2 already has a valid static route to the service subnet and a healthy OSPF adjacency to campus router r1, but the campus routing table does not contain the service prefix and users cannot reach HTTPS.',
+        objective: 'On r2, redistribute the existing static route for 203.0.113.0/24 into OSPF process 1 with the subnets keyword. Verify r1 installs the prefix as an OSPF external type-2 route (O E2), then prove h1 reaches the HTTPS service on srv.',
+        ticket: { id: 'CCNP-ENT-077', from: 'Enterprise Routing · Static Service Onboarding', priority: 'P1',
+          symptom: 'The ASBR can reach the new service subnet through its static route, but the OSPF campus has no route to 203.0.113.0/24.' },
+        diagnose: {
+          q: 'r2 has a valid static route to 203.0.113.0/24 and its OSPF adjacency is FULL, but r1 has no route to the service. What is missing?',
+          options: [
+            'Redistribution of static routes into OSPF process 1 on r2, including the subnets keyword for the classless /24 prefix',
+            'An OSPF neighbor statement on the service edge router r3',
+            'A default route on r1 pointing directly to the service subnet'
+          ],
+          answer: 0,
+          because: 'A static route in the ASBR routing table is not automatically advertised by OSPF. The boundary router must explicitly redistribute static routes; the subnets keyword includes classless prefixes such as this /24.'
+        },
+        console: 'r2',
+        hints: [
+          'Check show ip route on r2 and confirm 203.0.113.0/24 is already installed through next hop 10.0.23.2.',
+          'Confirm the r1-r2 OSPF adjacency is FULL; the missing step is route redistribution on r2.',
+          'Under router ospf 1 on r2, enter redistribute static subnets. Verify O E2 on r1 and test TCP/443 from h1 to srv.'
+        ],
+        build: () => {
+          const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
+            ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }] } };
+          const r2 = { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30) },
+            [{ dest: ip('203.0.113.0'), mask: 24, via: ip('10.0.23.2') }]),
+            ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] } };
+          const r3 = R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('203.0.113.1', 24) },
+            [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.23.1') }]);
+          return {
+            devices: { h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), srv: SRV('srv', '203.0.113.10', 24, '203.0.113.1', { 443: 'https' }),
+              sw1: SW2('sw1'), sw2: SW2('sw2'), r1, r2, r3 },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '203.0.113.0/24', proto: 'ospf', code: 'O E2' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
+          ['r2', 'redistribute static subnets'], ['r2', 'end'],
+          ['r1', 'show ip route ospf'], ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
         id: 'ccnp-ent-enarsi-bgp-to-ospf-redistribution',
         examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-redistribution","bgp-to-ospf-redistribution"]},"supplementary":false},
         track: ENT_TRACK,
