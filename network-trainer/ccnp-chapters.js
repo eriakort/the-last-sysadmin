@@ -4906,9 +4906,12 @@
           { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
         ],
         solution: [
-          ['r1', 'show ip route rip'], ['r3', 'show ip rip'],
-          ['r3', 'enable'], ['r3', 'configure terminal'], ['r3', 'interface eth2'], ['r3', 'shutdown'], ['r3', 'end'],
-          ['r3', 'show ip rip'], ['r2', 'show ip rip'], ['r1', 'show ip route rip'],
+          ['r1', 'enable'], ['r1', 'show ip route rip'],
+          ['r3', 'enable'], ['r3', 'show ip rip'],
+          ['r3', 'configure terminal'], ['r3', 'interface eth2'], ['r3', 'shutdown'], ['r3', 'end'],
+          ['r3', 'show ip rip'],
+          ['r2', 'enable'], ['r2', 'show ip rip'],
+          ['r1', 'show ip route rip'],
           ['h1', 'ping srv -p tcp --dport 443']
         ]
       },
