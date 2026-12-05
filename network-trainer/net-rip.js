@@ -119,9 +119,12 @@ function create(H) {
       const peers = st.edges.filter(e => (e.a === devId && e.ai === iface) || (e.b === devId && e.bi === iface));
       for (const route of (st.table.get(devId) || new Map()).values()) {
         if (route.connected && route.originIface === iface) continue;
-        if (!route.connected && route.iface === iface && dev.ifaces[iface].ripSplitHorizon !== false) {
-          if (dev.ifaces[iface].ripPoisonReverse) out.push({ iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, kind: 'poison-reverse' });
-          continue;
+        if (!route.connected && route.iface === iface) {
+          if (dev.ifaces[iface].ripPoisonReverse) {
+            out.push({ iface, dest: route.dest, mask: route.mask, metric: MAX_METRIC, kind: 'poison-reverse' });
+            continue;
+          }
+          if (dev.ifaces[iface].ripSplitHorizon !== false) continue;
         }
         out.push({ iface, dest: route.dest, mask: route.mask, metric: route.metric, kind: 'update' });
       }
