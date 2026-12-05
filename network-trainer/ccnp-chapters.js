@@ -2171,7 +2171,7 @@
         story: 'A branch migration moved the EIGRP domain from 10.0.0.0/8 onto a 172.16.12.0/24 transit link. The core now receives every branch subnet separately, although the design requires a single classful summary across that major-network boundary.',
         objective: 'On r2, enable classic EIGRP automatic summarisation in AS 100. Verify that r1 learns 10.0.0.0/8 instead of the individual 10.2.1.0/24 and 10.3.1.0/24 routes, and confirm both branch services remain reachable.',
         ticket: {
-          id: 'CCNP-ENT-033',
+          id: 'CCNP-ENT-070',
           from: 'Routing Architecture · Route Table Optimisation',
           priority: 'P2',
           symptom: 'show ip route eigrp on r1 lists multiple 10.x branch prefixes across a 172.16.x transit network instead of the approved classful summary.'
