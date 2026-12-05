@@ -2160,6 +2160,74 @@
       },
 
       {
+        id: 'ccnp-ent-eigrp-auto-summary',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-auto-summarization","route-summarization"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Restore classful EIGRP automatic summarisation',
+        story: 'A branch migration moved the EIGRP domain from 10.0.0.0/8 onto a 172.16.12.0/24 transit link. The core now receives every branch subnet separately, although the design requires a single classful summary across that major-network boundary.',
+        objective: 'On r2, enable classic EIGRP automatic summarisation in AS 100. Verify that r1 learns 10.0.0.0/8 instead of the individual 10.2.1.0/24 and 10.3.1.0/24 routes, and confirm both branch services remain reachable.',
+        ticket: {
+          id: 'CCNP-ENT-070',
+          from: 'Routing Architecture · Route Table Optimisation',
+          priority: 'P2',
+          symptom: 'show ip route eigrp on r1 lists multiple 10.x branch prefixes across a 172.16.x transit network instead of the approved classful summary.'
+        },
+        diagnose: {
+          q: 'Why does classic EIGRP automatic summarisation create a 10.0.0.0/8 summary on r2?',
+          options: [
+            'The 10.x component routes are advertised across an interface in a different classful major network, 172.16.0.0/16',
+            'EIGRP always summarises every route to /8 regardless of the outgoing interface',
+            'The neighbor has a lower administrative distance and requests a summary'
+          ],
+          answer: 0,
+          because: 'Classic EIGRP automatic summarisation applies at classful major-network boundaries. The 10.x component routes cross the 172.16.x transit boundary, so r2 advertises their classful 10.0.0.0/8 summary.'
+        },
+        console: 'r2',
+        hints: [
+          'Compare `show ip route eigrp` on r1 before and after the change; the current table contains the specific 10.2.1.0/24 and 10.3.1.0/24 routes.',
+          'The transit interface is in 172.16.0.0/16 while both branch LANs belong to 10.0.0.0/8.',
+          'On r2: `router eigrp 100`, then `auto-summary`. Verify with `show ip protocols` and `show ip route eigrp` on r1.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '192.0.2.10', 24, '192.0.2.1'),
+            srv1: SRV('srv1', '10.2.1.10', 24, '10.2.1.1', { 443: 'https' }),
+            srv2: SRV('srv2', '10.3.1.10', 24, '10.3.1.1', { 443: 'https' }),
+            r1: { ...R('r1', 'router', { eth0: iface('172.16.12.1', 24), eth1: iface('192.0.2.1', 24) }),
+              eigrp: { asn: 100, networks: [{ address: ip('172.16.0.0'), wildcard: ip('0.0.255.255') }, { address: ip('192.0.2.0'), wildcard: ip('0.0.0.255') }] } },
+            r2: { ...R('r2', 'router', { eth0: iface('172.16.12.2', 24), eth1: iface('10.2.1.1', 24), eth2: iface('10.3.1.1', 24) }),
+              eigrp: { asn: 100, networks: [{ address: ip('172.16.0.0'), wildcard: ip('0.0.255.255') }, { address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] } },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2'),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'),
+            L('r1', 'eth0', 'r2', 'eth0'),
+            L('srv1', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2'),
+            L('srv2', 'eth0', 'sw3', 'p1'), L('r2', 'eth2', 'sw3', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.0.0.0/8', code: 'D' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.2.1.0/24', absent: true },
+          { type: 'route_selected', dev: 'r1', cidr: '10.3.1.0/24', absent: true },
+          { type: 'reachable', a: 'h1', b: 'srv1' },
+          { type: 'reachable', a: 'h1', b: 'srv2' }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router eigrp 100'],
+          ['r2', 'auto-summary'], ['r2', 'end'],
+          ['r1', 'enable'], ['r1', 'show ip route eigrp'],
+          ['h1', 'ping srv1'], ['h1', 'ping srv2']
+        ]
+      },
+      {
         id: 'ccnp-ent-eigrp-auth-summary',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["eigrp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["eigrp-routing","route-summarization"]},"supplementary":false},
         track: ENT_TRACK,

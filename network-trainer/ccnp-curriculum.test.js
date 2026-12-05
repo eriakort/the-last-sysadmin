@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 69, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 70, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -214,8 +214,8 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(!byId['ccnp-ent-dhcp-snooping-dai'].exams.includes('300-410 ENARSI'),
       'DHCP Snooping/DAI must not advertise ENARSI exam alignment');
 
-    assert(objectiveById['1.5'].coverage === 'partial' && objectiveById['4.7'].coverage === 'gap',
-      'Manual route summarization must be credited while automatic summarization and Catalyst Center Assurance remain gaps');
+    assert(objectiveById['1.5'].coverage === 'covered' && objectiveById['4.7'].coverage === 'gap',
+      'Manual and automatic route summarization must be covered while Catalyst Center Assurance remains a gap');
     assert(objectiveById['1.5'].slugs.includes('route-summarization')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-summarization']?.includes('1.5'),
       'ENARSI 1.5 must have a bidirectional route-summarization crosswalk');
@@ -223,6 +223,11 @@ for (const [trackId, list, versions] of trackDatasets) {
       'OSPF ABR area-range lab must evidence manual route summarization');
     assert(byId['ccnp-ent-eigrp-auth-summary'].examAlignment.enarsi.objectives.includes('route-summarization'),
       'EIGRP interface summary-address lab must evidence manual route summarization');
+    assert(byId['ccnp-ent-eigrp-auto-summary'].examAlignment.enarsi.objectives.includes('eigrp-auto-summarization')
+      && byId['ccnp-ent-eigrp-auto-summary'].examAlignment.enarsi.objectives.includes('route-summarization'),
+      'Classic EIGRP auto-summary lab must evidence ENARSI automatic route summarization');
+    assert(ENARSI_SLUG_TO_OBJECTIVE_CODES['eigrp-auto-summarization']?.includes('1.5'),
+      'Automatic EIGRP summarization must have a bidirectional ENARSI 1.5 crosswalk');
     assert(objectiveById['1.3'].coverage === 'partial' && objectiveById['3.2'].coverage === 'partial',
       'Partial loop-prevention and router-security coverage must not be presented as complete');
     assert(computeCCNPReadiness(trackId, list, { 'ccnp-ent-dhcp-snooping-dai': true }, {}, 'enarsi-v1.0').weightedPct === 0,
