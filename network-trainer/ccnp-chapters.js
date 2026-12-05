@@ -3892,13 +3892,13 @@
         exams: ['300-410 ENARSI'],
         title: 'Redistribute an external BGP service route into OSPF',
         story: 'A newly connected external provider advertises the 203.0.113.0/24 service network to ASBR r2 over eBGP. The BGP session is established and r2 has selected the provider route, while the OSPF campus adjacency is healthy; however, campus router r1 has no route to the service and users cannot reach the HTTPS endpoint.',
-        objective: 'On r2, redistribute BGP AS 65002 into OSPF process 1 with the subnets keyword. Verify r1 installs 203.0.113.0/24 as an OSPF external type-2 route (O E2), then prove h1 reaches the HTTPS service on srv.',
+        objective: 'On r2, redistribute the locally configured BGP process (AS 65001) into OSPF process 1 with the subnets keyword. Verify r1 installs 203.0.113.0/24 as an OSPF external type-2 route (O E2), then prove h1 reaches the HTTPS service on srv.',
         ticket: { id: 'CCNP-ENT-076', from: 'Enterprise Routing · Provider Route Onboarding', priority: 'P1',
           symptom: 'The eBGP provider route is present on r2 but is not propagated into the OSPF campus, leaving 203.0.113.0/24 unreachable from h1.' },
         diagnose: {
           q: 'The eBGP peer is established and r2 selects 203.0.113.0/24, but r1 has no route to that service prefix. What is missing?',
           options: [
-            'Explicit redistribution of BGP AS 65002 into OSPF process 1 on r2, including the subnets keyword for the /24 network',
+            'Explicit redistribution of the local BGP process (AS 65001) into OSPF process 1 on r2, including the subnets keyword for the /24 network',
             'An OSPF neighbor statement on the provider router r3',
             'A BGP network statement for the campus LAN on r1'
           ],
@@ -3909,7 +3909,7 @@
         hints: [
           'Check show ip bgp and show ip route on r2. Confirm the eBGP session to r3 is established and 203.0.113.0/24 is selected.',
           'Confirm r1-r2 OSPF adjacency is already FULL; the missing step is redistribution on r2, not a new neighbor.',
-          'Under router ospf 1 on r2, enter redistribute bgp 65002 subnets. Verify O E2 on r1 and test TCP/443 from h1 to srv.'
+          'Under router ospf 1 on r2, enter redistribute bgp 65001 subnets. Verify O E2 on r1 and test TCP/443 from h1 to srv.'
         ],
         build: () => {
           const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
@@ -3938,7 +3938,7 @@
         ],
         solution: [
           ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
-          ['r2', 'redistribute bgp 65002 subnets'], ['r2', 'end'],
+          ['r2', 'redistribute bgp 65001 subnets'], ['r2', 'end'],
           ['r1', 'show ip route ospf'], ['h1', 'ping srv -p tcp --dport 443']
         ]
       },
