@@ -4641,7 +4641,87 @@
           ['r1', 'show ip ospf interface eth0'],
           ['h1', 'ping srv -p tcp --dport 443']
         ]
-      }
+      },
+      {
+        id: 'ccnp-ent-enarsi-route-map-redistribution-policy',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-policy","route-redistribution","route-map-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Filter and tag redistributed routes with a route map',
+        story: 'The branch router r3 redistributes static routes into EIGRP AS 100. A retired partner aggregate (172.16.0.0/16) is tagged 65010 and must never enter the enterprise routing domain. The approved services aggregate (198.51.100.0/24) must be advertised, tagged for downstream policy, and remain reachable alongside the branch LAN.',
+        objective: 'Build route-map EDGE-POLICY with a deny sequence matching tag 65010, followed by a permit sequence that sets tag 65020. Apply it to static-route redistribution under EIGRP 100. Verify the retired aggregate is filtered, the approved aggregate is learned as an external EIGRP route, and branch service connectivity remains intact.',
+        ticket: {
+          id: 'CCNP-ENT-071',
+          from: 'Enterprise Routing Policy',
+          priority: 'P1',
+          symptom: 'A retired partner aggregate is leaking into EIGRP while the approved services aggregate is missing its required route tag.'
+        },
+        diagnose: {
+          q: 'How should a route map both prevent a tagged route from being redistributed and tag the permitted routes?',
+          options: [
+            'Use an earlier deny sequence matching tag 65010, then a later permit sequence with set tag 65020',
+            'Use one permit sequence with set tag 65020; set commands implicitly filter tagged routes',
+            'Apply the route map inbound on every EIGRP interface instead of under redistribution'
+          ],
+          answer: 0,
+          because: 'Route maps are evaluated in sequence order. A matching deny prevents redistribution; a later permit sequence can set attributes on routes that pass the policy.'
+        },
+        console: 'r3',
+        hints: [
+          'Inspect show ip route and show ip protocols on r1 before changing the redistribution policy.',
+          'Create route-map EDGE-POLICY deny 10 with match tag 65010, then route-map EDGE-POLICY permit 20 with set tag 65020.',
+          'Under router eigrp 100, apply redistribute static route-map EDGE-POLICY, then verify the external routes on r1.'
+        ],
+        build: () => {
+          const r1 = R('r1', 'router', { eth0: iface('10.1.0.1', 24), eth1: iface('10.0.12.1', 30) });
+          r1.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          const r2 = R('r2', 'router', { eth0: iface('10.0.12.2', 30), eth1: iface('10.0.23.1', 30) });
+          r2.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          const r3 = R('r3', 'router', {
+            eth0: iface('10.0.23.2', 30),
+            eth1: iface('10.4.0.1', 24)
+          }, [
+            { dest: ip('172.16.0.0'), mask: 16, via: ip('10.0.23.1'), tag: 65010 },
+            { dest: ip('198.51.100.0'), mask: 24, via: ip('10.0.23.1') }
+          ]);
+          r3.eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }] };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              srv: SRV('srv', '10.4.0.10', 24, '10.4.0.1', { 443: 'https' }),
+              r1, r2, r3
+            },
+            links: [
+              L('h1', 'eth0', 'r1', 'eth0'),
+              L('r1', 'eth1', 'r2', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth0'),
+              L('srv', 'eth0', 'r3', 'eth1')
+            ]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r2', peer: 'r3' },
+          { type: 'route_selected', dev: 'r1', cidr: '198.51.100.0/24', proto: 'eigrp', code: 'D EX' },
+          { type: 'route_selected', dev: 'r1', cidr: '172.16.0.0/16', proto: 'eigrp', absent: true },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r3', 'enable'], ['r3', 'configure terminal'],
+          ['r3', 'route-map EDGE-POLICY deny 10'],
+          ['r3', 'match tag 65010'], ['r3', 'exit'],
+          ['r3', 'route-map EDGE-POLICY permit 20'],
+          ['r3', 'set tag 65020'], ['r3', 'exit'],
+          ['r3', 'router eigrp 100'],
+          ['r3', 'redistribute static route-map EDGE-POLICY'],
+          ['r3', 'end'],
+          ['r1', 'show ip route eigrp'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
     ];
 
     // -----------------------------------------------------------------------

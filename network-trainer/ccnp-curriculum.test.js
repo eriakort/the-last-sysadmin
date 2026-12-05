@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 70, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 71, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -214,6 +214,10 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(!byId['ccnp-ent-dhcp-snooping-dai'].exams.includes('300-410 ENARSI'),
       'DHCP Snooping/DAI must not advertise ENARSI exam alignment');
 
+    assert(objectiveById['1.2'].coverage === 'covered'
+      && objectiveById['1.2'].slugs.includes('route-map-redistribution')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),
+      'ENARSI 1.2 must have a bidirectional route-map redistribution policy crosswalk');
     assert(objectiveById['1.5'].coverage === 'covered' && objectiveById['4.7'].coverage === 'gap',
       'Manual and automatic route summarization must be covered while Catalyst Center Assurance remains a gap');
     assert(objectiveById['1.5'].slugs.includes('route-summarization')
