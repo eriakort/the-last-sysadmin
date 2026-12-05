@@ -180,7 +180,7 @@ function globalConfig(c) {
     return err('% Supported: ip nat inside source list <acl> interface <if> overload | ip nat inside source static tcp|udp <local-ip> <port> interface <if> <port>');
   }
 
-  if (routingCapable(dev)) { const r = routeMapGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || mcastGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
+  if (routingCapable(dev)) { const r = routeMapGlobal(c) || ripGlobal(c) || eigrpGlobal(c) || mplsGlobal(c) || qosGlobal(c) || mcastGlobal(c) || servicesGlobal(c) || ipv6Global(c); if (r) return r; }
 
   // interface Loopback<n> — a virtual interface that is always up
   if (w[0] === 'interface' && loopbackName(w.slice(1).join(''))) {
@@ -297,7 +297,7 @@ function interfaceConfig(c) {
   }
   { const r = switchInterface(c, p, neg, a); if (r) return r; }
   if (routingCapable(dev)) { const r = mplsInterface(c, p, neg, a) || qosInterface(c, p, neg, a) || mcastInterface(c, p, neg, a) || servicesInterface(c, p, neg, a); if (r) return r; }
-  if (routingCapable(dev)) { const r = eigrpInterface(c, p, neg, a); if (r) return r; }
+  if (routingCapable(dev)) { const r = ripInterface(c, p, neg, a) || eigrpInterface(c, p, neg, a); if (r) return r; }
   // bandwidth <kbit/s> — the value OSPF divides the reference bandwidth by
   if (a[0] === 'bandwidth') {
     if (!routingCapable(dev)) return undefined;
@@ -936,8 +936,8 @@ function routeTable(net, devId, dev, filter) {
   for (const r of M.allRoutes(net, devId)) { const k = r.dest + '/' + r.mask; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   for (const list of groups.values()) {
     const r = list[0], ad = M.adminDistance(r);
-    const code = r.proto === 'ospf' || r.proto === 'eigrp' ? r.code : r.proto === 'bgp' ? 'B' : 'S';
-    const metric = r.proto === 'ospf' || r.proto === 'eigrp' ? r.metric : 0;
+    const code = r.proto === 'ospf' || r.proto === 'eigrp' ? r.code : r.proto === 'rip' ? 'R' : r.proto === 'bgp' ? 'B' : 'S';
+    const metric = ['ospf', 'eigrp', 'rip'].includes(r.proto) ? r.metric : 0;
     const vias = list.map(x => '[' + ad + '/' + metric + '] via ' + M.ipStr(x.via) + (x.iface ? ', ' + x.iface : ''));
     rows.push({ dest: r.dest, mask: r.mask, code, text: ' ' + vias[0], more: vias.slice(1) });
   }
@@ -951,15 +951,21 @@ function routeTable(net, devId, dev, filter) {
   return lines;
 }
 function showRouting(net, devId, dev, q, ifaceOf) {
-  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp' || q === 'ip route eigrp') {
+  if (q === 'ip route' || q === 'route' || q === 'ip route ospf' || q === 'ip route static' || q === 'ip route connected' || q === 'ip route bgp' || q === 'ip route eigrp' || q === 'ip route rip') {
     const def = M.allRoutes(net, devId).find(r => r.mask === 0);
-    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
+    const filter = q.endsWith('ospf') ? r => r.code.startsWith('O') : q.endsWith('bgp') ? r => r.code === 'B' : q.endsWith('eigrp') ? r => r.code.startsWith('D') : q.endsWith('rip') ? r => r.code === 'R' : q.endsWith('static') ? r => r.code === 'S' : q.endsWith('connected') ? r => r.code === 'C' || r.code === 'L' : null;
     const lines = routeTable(net, devId, dev, filter);
     return ok('Codes: L - local, C - connected, S - static, B - BGP\n       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area\n       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2\n       E1 - OSPF external type 1, E2 - OSPF external type 2\n       * - candidate default\n\n' +
       (def ? 'Gateway of last resort is ' + M.ipStr(def.via) + ' to network 0.0.0.0' : 'Gateway of last resort is not set') + '\n\n' + lines.join('\n'));
   }
   const O = M.OSPF, o = dev.ospf;
   const ospfIfaces = () => Object.keys(dev.ifaces || {}).filter(n => dev.ifaces[n].ospf != null);
+  if (q === 'ip rip database' || q === 'ip rip') {
+    if (!dev.rip) return ok('% RIP is not configured');
+    const rows = M.RIP.database(net, devId).map(r => M.ipStr(r.dest) + '/' + r.mask + ' [metric ' + r.metric + ']' + (r.connected ? ' directly connected' : ' via ' + M.ipStr(r.via) + ', ' + r.iface));
+    const ads = M.RIP.advertisements(net, devId).map(a => '  ' + M.ipStr(a.dest) + '/' + a.mask + ' metric ' + a.metric + ' (' + a.kind + ') out ' + a.iface);
+    return ok('RIPv2 database for ' + (dev.hostname || devId) + '\\n' + (rows.join('\\n') || '(no RIP routes)') + (q === 'ip rip' ? '\\n\\nOutbound advertisements:\\n' + (ads.join('\\n') || '(none)') : ''));
+  }
   if (q === 'ip protocols') {
     const out = [];
     if (o && o.processId != null) {
@@ -985,6 +991,10 @@ function showRouting(net, devId, dev, q, ifaceOf) {
         ...(e.networks || []).map(n => '    ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard)));
       const pas = M.EIGRP.interfaces(net, devId).filter(i => i.passive);
       if (pas.length) out.push('  Passive Interface(s):', ...pas.map(i => '    ' + i.name));
+    }
+    if (dev.rip) {
+      out.push((out.length ? '\\n' : '') + 'Routing Protocol is "rip"', '  Sending updates every 30 seconds, next due in 00:00:xx', '  Default version control: send version ' + dev.rip.version + ', receive version ' + dev.rip.version,
+        '  Routing for Networks:', ...(dev.rip.networks || []).map(n => '    ' + M.ipStr(n.address)), '  Routing Information Sources:', ...M.RIP.neighbors(net, devId).map(n => '    ' + M.ipStr(n.ip) + ' via ' + n.iface));
     }
     if (dev.bgp && dev.bgp.asn != null) {
       out.push((out.length ? '\n' : '') + 'Routing Protocol is "bgp ' + dev.bgp.asn + '"', '  Neighbor(s):', ...(dev.bgp.neighbors || []).map(n => '    ' + M.ipStr(n.ip) + ' remote-as ' + n.remoteAs), '  Distance: external 20 internal 200 local 200');
@@ -3217,6 +3227,51 @@ function runConfigSwitchPort(p) {
   return out;
 }
 
+/* ---------- RIPv2 ---------- */
+function ripGlobal(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w;
+  if (a[0] !== 'router' || a[1] !== 'rip' || a.length !== 2) return undefined;
+  if (neg) { if (!dev.rip) return err('% RIP is not configured'); delete dev.rip; return ok(''); }
+  if (dev.rip) { cli.iosMode = 'router-rip'; return ok(''); }
+  dev.rip = { version: 2, networks: [], passiveInterfaces: [], autoSummary: false };
+  cli.iosMode = 'router-rip'; return ok('');
+}
+function routerRip(c) {
+  const { dev, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.rip;
+  if (!o) { c.cli.iosMode = 'config'; return err('% RIP process removed'); }
+  if (a[0] === 'version' && a.length === 2) {
+    if (neg) return err('% Use version 2; RIPv1 is not simulated');
+    if (a[1] !== '2') return err('% Only RIPv2 is simulated');
+    o.version = 2; return ok('');
+  }
+  if (a[0] === 'network' && a[1] && a.length === 2) {
+    const addr = v4(a[1]); if (addr == null) return err('% Use network <classful-major-network>');
+    const wc = classfulWildcard(addr), network = (addr & ~wc) >>> 0;
+    o.networks = (o.networks || []).filter(n => n.address !== network);
+    if (!neg) o.networks.push({ address: network, wildcard: wc });
+    return ok('');
+  }
+  if (a[0] === 'passive-interface' && a[1] && a.length === 2) {
+    const name = c.h.iface(dev, a[1]); if (!name) return err('% Invalid interface');
+    o.passiveInterfaces = (o.passiveInterfaces || []).filter(n => n !== name);
+    if (!neg) o.passiveInterfaces.push(name);
+    return ok('');
+  }
+  if (a[0] === 'no' && a[1] === 'auto-summary') { o.autoSummary = false; return ok(''); }
+  if (a[0] === 'auto-summary') { o.autoSummary = true; return err('% RIPv2 auto-summary is not simulated; use no auto-summary'); }
+  return err('% Use version 2, network, passive-interface or no auto-summary');
+}
+function ripInterface(c, p, neg, a) {
+  if (a[0] === 'ip' && a[1] === 'split-horizon' && a.length === 2) {
+    if (neg) p.ripSplitHorizon = false; else delete p.ripSplitHorizon;
+    return ok('');
+  }
+  if (a[0] === 'ip' && a[1] === 'rip' && a[2] === 'poison-reverse' && a.length === 3) {
+    if (neg) delete p.ripPoisonReverse; else p.ripPoisonReverse = true;
+    return ok('');
+  }
+  return undefined;
+}
 /* ---------- EIGRP ---------- */
 const classfulWildcard = a => { const o = a >>> 24; return o < 128 ? 0x00ffffff : o < 192 ? 0x0000ffff : 0x000000ff; };
 function eigrpGlobal(c) {
@@ -3580,6 +3635,12 @@ function runConfigGlobal(dev) {
     out.push('!', 'key chain ' + name);
     for (const [id, k] of Object.entries(ch.keys || {})) { out.push(' key ' + id); if (k.string != null) out.push('  key-string ' + k.string); }
   }
+  if (dev.rip) {
+    out.push('!', 'router rip', ' version ' + dev.rip.version);
+    for (const n of dev.rip.networks || []) out.push(' network ' + M.ipStr(n.address));
+    for (const n of dev.rip.passiveInterfaces || []) out.push(' passive-interface ' + n);
+    if (!dev.rip.autoSummary) out.push(' no auto-summary');
+  }
   if (dev.eigrp) {
     const e = dev.eigrp, mt = m => m.bw + ' ' + m.delay + ' ' + m.reliability + ' ' + m.load + ' ' + m.mtu;
     out.push('!', 'router eigrp ' + e.asn);
@@ -3630,4 +3691,4 @@ function runConfigGlobal(dev) {
   return out;
 }
 
-module.exports = { mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { ripGlobal, routerRip, mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
