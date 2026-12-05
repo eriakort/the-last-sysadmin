@@ -3883,6 +3883,66 @@
         ]
       },
       {
+        id: 'ccnp-ent-enarsi-bgp-to-ospf-redistribution',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["route-redistribution","bgp-to-ospf-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Redistribute an external BGP service route into OSPF',
+        story: 'A newly connected external provider advertises the 203.0.113.0/24 service network to ASBR r2 over eBGP. The BGP session is established and r2 has selected the provider route, while the OSPF campus adjacency is healthy; however, campus router r1 has no route to the service and users cannot reach the HTTPS endpoint.',
+        objective: 'On r2, redistribute BGP AS 65002 into OSPF process 1 with the subnets keyword. Verify r1 installs 203.0.113.0/24 as an OSPF external type-2 route (O E2), then prove h1 reaches the HTTPS service on srv.',
+        ticket: { id: 'CCNP-ENT-076', from: 'Enterprise Routing · Provider Route Onboarding', priority: 'P1',
+          symptom: 'The eBGP provider route is present on r2 but is not propagated into the OSPF campus, leaving 203.0.113.0/24 unreachable from h1.' },
+        diagnose: {
+          q: 'The eBGP peer is established and r2 selects 203.0.113.0/24, but r1 has no route to that service prefix. What is missing?',
+          options: [
+            'Explicit redistribution of BGP AS 65002 into OSPF process 1 on r2, including the subnets keyword for the /24 network',
+            'An OSPF neighbor statement on the provider router r3',
+            'A BGP network statement for the campus LAN on r1'
+          ],
+          answer: 0,
+          because: 'BGP and OSPF maintain separate routing information. The ASBR must explicitly inject the selected BGP route into OSPF; the subnets keyword ensures the classless /24 prefix is included.'
+        },
+        console: 'r2',
+        hints: [
+          'Check show ip bgp and show ip route on r2. Confirm the eBGP session to r3 is established and 203.0.113.0/24 is selected.',
+          'Confirm r1-r2 OSPF adjacency is already FULL; the missing step is redistribution on r2, not a new neighbor.',
+          'Under router ospf 1 on r2, enter redistribute bgp 65002 subnets. Verify O E2 on r1 and test TCP/443 from h1 to srv.'
+        ],
+        build: () => {
+          const r1 = { ...R('r1', 'router', { eth0: iface('10.1.0.1', 24, { ospf: '0' }), eth1: iface('10.0.12.1', 30, { ospf: '0' }) }),
+            ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.1.0.0'), wildcard: ip('0.0.0.255'), area: '0' }] } };
+          const r2 = { ...R('r2', 'router', { eth0: iface('10.0.12.2', 30, { ospf: '0' }), eth1: iface('10.0.23.1', 30) }),
+            ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: [],
+              networks: [{ address: ip('10.0.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] },
+            bgp: { asn: 65001, neighbors: [{ ip: ip('10.0.23.2'), remoteAs: 65002 }], networks: [], prefixLists: {} } };
+          const r3 = { ...R('r3', 'router', { eth0: iface('10.0.23.2', 30), eth1: iface('203.0.113.1', 24) },
+            [{ dest: ip('10.1.0.0'), mask: 24, via: ip('10.0.23.1') }]),
+            bgp: { asn: 65002, neighbors: [{ ip: ip('10.0.23.1'), remoteAs: 65001 }], networks: ['203.0.113.0/24'], prefixLists: {} } };
+          return {
+            devices: { h1: H('h1', '10.1.0.10', 24, '10.1.0.1'), srv: SRV('srv', '203.0.113.10', 24, '203.0.113.1', { 443: 'https' }),
+              sw1: SW2('sw1'), sw2: SW2('sw2'), r1, r2, r3 },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('r1', 'eth1', 'r2', 'eth0'),
+              L('r2', 'eth1', 'r3', 'eth0'), L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'bgp_session', dev: 'r2', peer: 'r3' },
+          { type: 'bgp_route', dev: 'r2', cidr: '203.0.113.0/24' },
+          { type: 'route_selected', dev: 'r1', cidr: '203.0.113.0/24', proto: 'ospf', code: 'O E2' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'], ['r2', 'router ospf 1'],
+          ['r2', 'redistribute bgp 65002 subnets'], ['r2', 'end'],
+          ['r1', 'show ip route ospf'], ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+      {
         id: 'ccnp-ent-bpdu-guard-errdisable',
         examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["spanning-tree"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
         track: ENT_TRACK,
