@@ -273,6 +273,12 @@ for (const [trackId, list, versions] of trackDatasets) {
       && objectiveById['1.4'].slugs.includes('bgp-to-ospf-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['bgp-to-ospf-redistribution']?.includes('1.4'),
       'ENARSI 1.4 must map BGP-to-OSPF redistribution without overstating full objective coverage');
+    const connectedOspfLab = byId['ccnp-ent-ospf-nssa-partner'];
+    assert(connectedOspfLab && connectedOspfLab.examAlignment.enarsi.objectives.includes('connected-to-ospf-redistribution')
+      && objectiveById['1.4'].coverage === 'partial'
+      && objectiveById['1.4'].slugs.includes('connected-to-ospf-redistribution')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['connected-to-ospf-redistribution']?.includes('1.4'),
+      'ENARSI 1.4 must map the connected-to-OSPF redistribution evidence in the NSSA partner lab without overstating full objective coverage');
     const staticEigrpLab = byId['ccnp-ent-enarsi-static-to-eigrp-redistribution'];
     assert(staticEigrpLab && staticEigrpLab.examAlignment.enarsi.objectives.includes('static-to-eigrp-redistribution')
       && objectiveById['1.4'].coverage === 'partial'
