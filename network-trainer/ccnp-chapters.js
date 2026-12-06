@@ -1736,7 +1736,7 @@
 
       {
         id: 'ccnp-ent-ospf-nssa-partner',
-        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing"]},"supplementary":false},
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["ospf-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-routing","connected-to-ospf-redistribution"]},"supplementary":false},
         track: ENT_TRACK,
         chapter: 'CCNP Enterprise · 3.0 Infrastructure',
         domain: '3.0 Infrastructure',
