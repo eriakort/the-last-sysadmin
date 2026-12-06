@@ -157,7 +157,7 @@ test('automatic summarization is configurable and visible in protocol state', ()
   lacks(c.show('r1', 'show running-config'), ' auto-summary', 'default no-auto-summary is omitted');
   has(c.show('r1', 'show ip protocols'), 'Automatic summarization is not in effect', 'protocol state reports disabled');
   c.on('r1'); c.run('enable'); c.run('configure terminal');
-  has(c.run('router eigrp CORP').out, 'Named-mode EIGRP is not simulated', 'named mode is refused honestly');
+  eq(c.run('router eigrp CORP').code, 1, 'rejects switching to named mode while classic AS is already active');
   c.run('end');
   c.cfg('r1', ['router eigrp 100', 'eigrp router-id 1.1.1.1', 'variance 3', 'eigrp stub connected summary', 'interface eth0', 'delay 20', 'ip hello-interval eigrp 100 10', 'ip hold-time eigrp 100 30']);
   const run = c.show('r1', 'show running-config');
@@ -200,5 +200,46 @@ test('OSPF-to-EIGRP redistribution denies previously tagged routes but permits a
   has(c.show('r2', 'show running-config'), 'redistribute ospf 1 metric 100000 10 255 1 1500 route-map BLOCK-RETURN',
     'running-config retains the loop-prevention policy');
 });
+
+test('named-mode EIGRP peers with classic EIGRP and configures af-interface and topology base', () => {
+  const net = { devices: { r1: router('r1'), r2: router('r2'), r3: router('r3') },
+    links: [link('r1', 'eth0', 'r2', 'eth0'), link('r1', 'eth1', 'r3', 'eth0'), link('r2', 'eth1', 'r3', 'eth1')] };
+  const inner = makeCLI(net, 'r1'), c = { net, on: d => inner.on(d), run: l => inner.run(l) };
+  c.cfg = (dev, cmds) => { c.on(dev); for (const l of ['enable', 'configure terminal', ...cmds, 'end']) { const r = c.run(l); if (r.code) throw new Error(dev + '# ' + l + ' -> ' + r.out); } };
+  c.show = (dev, q) => { c.on(dev); c.run('enable'); return c.run(q).out; };
+
+  c.cfg('r1', ['interface eth0', 'ip address 10.0.12.1 255.255.255.0',
+    'interface eth1', 'ip address 10.0.13.1 255.255.255.0', 'delay 3',
+    'interface eth2', 'ip address 10.1.0.1 255.255.255.0',
+    'key chain NAMED-KEYS', 'key 1', 'key-string LabPass1', 'exit', 'exit',
+    'router eigrp CORP', 'address-family ipv4 unicast autonomous-system 100',
+    'eigrp router-id 1.1.1.1', 'network 10.0.0.0 0.255.255.255',
+    'af-interface eth2', 'passive-interface', 'exit-af-interface',
+    'af-interface eth0', 'authentication mode md5', 'authentication key-chain NAMED-KEYS', 'hello-interval 10', 'hold-time 30', 'exit-af-interface',
+    'topology base', 'variance 2', 'exit-af-topology',
+    'exit-address-family']);
+
+  c.cfg('r2', ['key chain CLASSIC-KEYS', 'key 1', 'key-string LabPass1', 'exit', 'exit',
+    'interface eth0', 'ip address 10.0.12.2 255.255.255.0', 'ip authentication mode eigrp 100 md5', 'ip authentication key-chain eigrp 100 CLASSIC-KEYS',
+    'interface eth1', 'ip address 10.0.23.2 255.255.255.0',
+    'interface eth2', 'ip address 10.2.0.1 255.255.255.0',
+    'router eigrp 100', 'network 10.0.0.0']);
+
+  c.cfg('r3', ['interface eth0', 'ip address 10.0.13.3 255.255.255.0',
+    'interface eth1', 'ip address 10.0.23.3 255.255.255.0',
+    'interface eth2', 'ip address 10.3.0.1 255.255.255.0',
+    'router eigrp 100', 'network 10.0.0.0']);
+
+  eq(M.EIGRP.neighbors(c.net, 'r1').length, 2, 'named-mode router forms adjacencies with both classic neighbors');
+  eq(routes(c.net, 'r1', '10.3.0.0/24').length, 2, 'topology base variance 2 enables unequal-cost load sharing');
+  const passiveIf = M.EIGRP.interfaces(c.net, 'r1').find(x => x.name === 'eth2');
+  eq(passiveIf && passiveIf.passive, true, 'af-interface passive-interface sets passive state');
+  has(c.show('r1', 'show ip protocols'), 'EIGRP-IPv4 VR(CORP) Address-Family Topology(base) AS(100)', 'show ip protocols reflects named mode');
+  const run = c.show('r1', 'show running-config');
+  for (const l of ['router eigrp CORP', ' address-family ipv4 unicast autonomous-system 100', '  af-interface eth0', '   authentication mode md5', '   authentication key-chain NAMED-KEYS', '  topology base', '   variance 2']) {
+    has(run, l, 'running-config emits ' + l);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total.`);
 if (failed) process.exit(1);

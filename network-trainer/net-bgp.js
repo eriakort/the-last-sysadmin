@@ -217,13 +217,14 @@ function create(H) {
     const redist = (list, opt) => {
       for (const c of list) {
         if (c.mask === 0) continue;
-        const p = applyRouteMap(dev, opt.routeMap, basePath(c.dest, c.mask, { origin: '?', med: opt.metric != null ? opt.metric : (c.metric || 0) }));
+        const p = applyRouteMap(dev, opt.routeMap, basePath(c.dest, c.mask, { origin: '?', med: opt.metric != null ? opt.metric : (c.metric || 0), tag: c.tag || 0 }));
         if (p) add(p);
       }
     };
     if (rd.connected) redist(connected, rd.connected);
-    if (rd.static) redist(igp.filter(r => r.proto !== 'ospf' && r.proto !== 'bgp').map(r => ({ dest: r.dest, mask: r.mask, metric: 0 })), rd.static);
+    if (rd.static) redist(igp.filter(r => r.proto !== 'ospf' && r.proto !== 'eigrp' && r.proto !== 'rip' && r.proto !== 'bgp').map(r => ({ dest: r.dest, mask: r.mask, metric: 0, tag: r.tag || 0 })), rd.static);
     if (rd.ospf) redist(igp.filter(r => r.proto === 'ospf' && (r.code === 'O' || r.code === 'O IA')), rd.ospf);
+    if (rd.eigrp && dev.eigrp && dev.eigrp.asn === rd.eigrp.pid) redist(igp.filter(r => r.proto === 'eigrp'), rd.eigrp);
     return out;
   }
 

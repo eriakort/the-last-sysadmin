@@ -81,7 +81,11 @@ for (const newId of [
   'ccna-floating-static-route',
   'ccna-ssh-management-hardening',
   'ccna-storm-control-access',
-  'ccna-automation-drift-remediation'
+  'ccna-automation-drift-remediation',
+  'ccna-restconf-json-api',
+  'ccna-speed-duplex-link-recovery',
+  'ccna-tcp-udp-vlsm-connectivity',
+  'ccna-aaa-tacacs-local-fallback'
 ]) {
   const m = ccnaChapters.find(x => x.id === newId);
   assert(m, 'Missing new CCNA lab: ' + newId);
@@ -96,6 +100,7 @@ for (const newId of [
   assert(lab.done(), m.ticket.id + ' failed checks: ' + failedChecks);
   console.log('  ✓ ' + m.ticket.id + ' (' + m.id + ') verified');
 }
+assert(ccnaChapters.length === 68, 'Expected 68 CCNA labs, got ' + ccnaChapters.length);
 
 // 3. Exam blueprint weights, drills, and UI rendering logic
 for (const ver of ['v1.1', 'v2.0']) {

@@ -170,7 +170,11 @@
     'ccna-floating-static-route': '3.0 IP Routing',
     'ccna-ssh-management-hardening': '4.0 Network Services and Security',
     'ccna-storm-control-access': '2.0 Switching and Network Access',
-    'ccna-automation-drift-remediation': '5.0 AI and Network Operations and Management'
+    'ccna-automation-drift-remediation': '5.0 AI and Network Operations and Management',
+    'ccna-restconf-json-api': '5.0 AI and Network Operations and Management',
+    'ccna-speed-duplex-link-recovery': '1.0 Network Infrastructure and Connectivity',
+    'ccna-tcp-udp-vlsm-connectivity': '1.0 Network Infrastructure and Connectivity',
+    'ccna-aaa-tacacs-local-fallback': '4.0 Network Services and Security'
   };
 
   const CCNA_DRILLS = [

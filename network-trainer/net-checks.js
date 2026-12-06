@@ -286,6 +286,19 @@ function syslogReceived(net, collectorId, sourceId) {
   return { ok, reason: ok ? collectorId + ' has received syslog from ' + sourceId : collectorId + ' has not received syslog from ' + sourceId };
 }
 
+function syslogOptions(net, devId, want = {}) {
+  const dev = net.devices[devId], s = dev && dev.syslog;
+  if (!s) return { ok: false, reason: `${devId} has no syslog configuration` };
+  if (want.timestamps && s.timestamps !== want.timestamps) {
+    return { ok: false, reason: `${devId} log timestamps are "${s.timestamps || 'uptime'}", expected "${want.timestamps}"` };
+  }
+  if (want.buffered !== false && want.minBuffer != null) {
+    if (!s.buffered) return { ok: false, reason: `${devId} buffered logging is disabled` };
+    if ((s.bufferSize || 4096) < want.minBuffer) return { ok: false, reason: `${devId} buffered logging size is ${s.bufferSize || 4096}, expected at least ${want.minBuffer}` };
+  }
+  return { ok: true, reason: `${devId} logging timestamps (${s.timestamps || 'default'}) and buffered logging configured` };
+}
+
 function stpBlocked(net, switchId, port, vlan) {
   const tree = M.spanningTree(net, vlan), state = tree.switches[switchId], p = state && state.ports[port];
   const ok = !!(p && p.state === 'blocking');
@@ -534,4 +547,4 @@ function restconfCall(net, devId, want = {}) {
   return { ok: hit, reason: hit ? `${devId} handled matching RESTCONF ${want.method || 'API'} request` : `${devId} has no matching RESTCONF request recorded yet` };
 }
 
-module.exports = { ripPoison, spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { syslogOptions, ripPoison, spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };

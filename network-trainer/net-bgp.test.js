@@ -211,6 +211,30 @@ test('running-config records BGP neighbor options and policy objects', () => {
   has(c.run('set colour red').out, 'Use set', 'unknown set clause');
 });
 
+test('redistribution from EIGRP into BGP preserves tags for route-maps and persists in running-config', () => {
+  const c = lab(['e1', 'br', 'isp'], [link('e1', 'eth0', 'br', 'eth0'), link('br', 'eth1', 'isp', 'eth0')]);
+  c.cfg('e1', ['interface eth0', 'ip address 10.10.0.1 255.255.255.252',
+    'interface eth1', 'ip address 172.20.1.1 255.255.255.0',
+    'interface eth2', 'ip address 172.20.2.1 255.255.255.0',
+    'ip route 192.168.99.0 255.255.255.0 172.20.1.254',
+    'route-map TAG-99 permit 10', 'set tag 999',
+    'router eigrp 100', 'network 10.10.0.0 0.0.0.3', 'network 172.20.1.0 0.0.0.255', 'network 172.20.2.0 0.0.0.255',
+    'redistribute static route-map TAG-99']);
+  c.cfg('br', ['interface eth0', 'ip address 10.10.0.2 255.255.255.252',
+    'interface eth1', 'ip address 198.51.100.1 255.255.255.252',
+    'router eigrp 100', 'network 10.10.0.0 0.0.0.3',
+    'ip prefix-list ALLOW-CORP seq 5 permit 172.20.1.0/24',
+    'route-map EIGRP-TO-BGP deny 10', 'match tag 999',
+    'route-map EIGRP-TO-BGP permit 20', 'match ip address prefix-list ALLOW-CORP',
+    'router bgp 65001', 'neighbor 198.51.100.2 remote-as 65002', 'redistribute eigrp 100 route-map EIGRP-TO-BGP']);
+  c.cfg('isp', ['interface eth0', 'ip address 198.51.100.2 255.255.255.252',
+    'router bgp 65002', 'neighbor 198.51.100.1 remote-as 65001']);
+  eq(!!best(c, 'isp', '172.20.1.0/24'), true, 'permitted EIGRP prefix enters BGP and reaches eBGP peer');
+  eq(best(c, 'isp', '172.20.2.0/24'), null, 'unmatched EIGRP prefix is filtered by route-map');
+  eq(best(c, 'isp', '192.168.99.0/24'), null, 'tagged EIGRP external route is blocked by match tag 999');
+  has(c.show('br', 'show running-config'), ' redistribute eigrp 100 route-map EIGRP-TO-BGP', 'running-config saves EIGRP redistribution');
+});
+
 test('BGP computation is cached between lookups on an unchanged network', () => {
   const c = dualHomed(), t = Date.now();
   for (let i = 0; i < 40; i++) M.ping(c.net, 'r1', ip('198.51.100.1'));

@@ -40,10 +40,10 @@ const parseVlanId = value => /^\d{1,4}$/.test(String(value)) && Number(value) >=
 
 function makeCLI(net, cur) {
   if (!net || !net.devices || (cur != null && !net.devices[cur])) throw new Error('makeCLI: unknown device ' + cur);
-  const cli = { net, cur: cur == null ? null : cur, contextIface: null, lastPing: null, flows: [], iosMode: 'user', iosIface: null, iosOspf: null, asaMode: 'user', asaIface: null, asaObject: null, cfgMode: false, cfg: [], on(id) { if (!this.net.devices[id]) throw new Error('unknown device ' + id); if (this.cur !== id) { this.contextIface = null; this.iosIface = null; this.iosOspf = null; this.iosMode = 'user'; this.asaMode = 'user'; this.asaIface = null; this.asaObject = null; this.cfgMode = false; this.cfg = []; } this.cur = id; return this; } };
+  const cli = { net, cur: cur == null ? null : cur, contextIface: null, lastPing: null, flows: [], iosMode: 'user', iosIface: null, iosOspf: null, iosEigrpName: null, iosEigrpIf: null, asaMode: 'user', asaIface: null, asaObject: null, cfgMode: false, cfg: [], on(id) { if (!this.net.devices[id]) throw new Error('unknown device ' + id); if (this.cur !== id) { this.contextIface = null; this.iosIface = null; this.iosOspf = null; this.iosEigrpName = null; this.iosEigrpIf = null; this.iosMode = 'user'; this.asaMode = 'user'; this.asaIface = null; this.asaObject = null; this.cfgMode = false; this.cfg = []; } this.cur = id; return this; } };
   cli.run = line => {
     const command = String(line).trim(), result = runCisco(cli, command);
-    if (result.code === 0 && cli.cur && /^(?:ip dhcp|ip name-server|ip host|ip helper-address|ntp |no ntp|logging |no logging|hostname |interface |ip route|ip access-list|access-list|no ip dhcp|router ospf|network |no network|router-id |passive-interface |no passive-interface|bgp |write memory|copy running-config)/i.test(command))
+    if (result.code === 0 && cli.cur && /^(?:ip dhcp|ip name-server|ip host|ip helper-address|ntp |no ntp|logging |no logging|service timestamps|no service timestamps|hostname |interface |ip route|ip access-list|access-list|no ip dhcp|router ospf|network |no network|router-id |passive-interface |no passive-interface|bgp |write memory|copy running-config)/i.test(command))
       M.recordSyslog(cli.net, cli.cur, 'CONFIG: ' + command, 5);
     return result;
   };
@@ -176,6 +176,8 @@ function ciscoRunConfig(dev) {
   if (dev.ntp && dev.ntp.master) lines.push('ntp master ' + Number(dev.ntp.stratum || 8));
   for (const address of dev.ntp && dev.ntp.servers || []) lines.push('ntp server ' + M.ipStr(address));
   if (dev.syslog) {
+    if (dev.syslog.timestamps) lines.push('service timestamps log ' + dev.syslog.timestamps);
+    if (dev.syslog.buffered) lines.push('logging buffered' + (dev.syslog.bufferSize ? ' ' + dev.syslog.bufferSize : ''));
     for (const address of dev.syslog.hosts || []) lines.push('logging host ' + M.ipStr(address));
     if (dev.syslog.severity != null) lines.push('logging trap ' + Number(dev.syslog.severity));
     if (dev.syslog.sourceInterface) lines.push('logging source-interface ' + dev.syslog.sourceInterface);
@@ -278,7 +280,10 @@ function ciscoShow(cli, words) {
     const cfg = dev.syslog || {};
     const sys = M.systemLog(cli.net, cli.cur);
     const sysBlock = sys.length ? '\n--- System events (current state) ---\n' + sys.map(e => '*' + String(e.severity) + '* ' + e.message).join('\n') : '\n--- System events (current state) ---\n(no active faults)';
-    return ok('Syslog logging: ' + (cfg.enabled === false ? 'disabled' : 'enabled') + '\nTrap severity: ' + (cfg.severity ?? 6) + '\nSource interface: ' + (cfg.sourceInterface || 'default') + '\nHosts: ' + (cfg.hosts || []).map(M.ipStr).join(', ') + '\nLocal messages: ' + (cfg.local || []).length + '\nForwarded messages: ' + (cfg.forwarded || 0) + '\n' + (cfg.local || []).slice(-10).map(x => x.timestamp + ' ' + x.message).join('\n') + sysBlock);
+    return ok('Syslog logging: ' + (cfg.enabled === false ? 'disabled' : 'enabled') +
+      '\nLog timestamps: ' + (cfg.timestamps || 'uptime') +
+      '\nBuffered logging: ' + (cfg.buffered ? 'enabled' + (cfg.bufferSize ? ' (' + cfg.bufferSize + ' bytes)' : '') : 'disabled') +
+      '\nTrap severity: ' + (cfg.severity ?? 6) + '\nSource interface: ' + (cfg.sourceInterface || 'default') + '\nHosts: ' + (cfg.hosts || []).map(M.ipStr).join(', ') + '\nLocal messages: ' + (cfg.local || []).length + '\nForwarded messages: ' + (cfg.forwarded || 0) + '\n' + (cfg.local || []).slice(-10).map(x => x.timestamp + ' ' + x.message).join('\n') + sysBlock);
   }
   if (q === 'counters' || q === 'interface counters' || q === 'traffic counters') {
     const c = dev.counters || { forwarded: 0, delivered: 0, dropped: 0 };
@@ -1318,7 +1323,7 @@ function runSnort3(cli, line) {
 // sub-mode does not know is tried as a global configuration command, exactly as
 // IOS does; on success the CLI stays in global configuration (or the new
 // sub-mode that command opened). Rejected commands never change state.
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'router-eigrp-named', 'router-eigrp-af', 'router-eigrp-af-if', 'router-eigrp-af-topo', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
 function trackSnap(net, devId) {
   const d = net.devices[devId], out = {};
   if (d && d.tracks) for (const id of Object.keys(d.tracks)) out[id] = M.trackUp(net, devId, id) ? 'up' : 'down';
@@ -1329,7 +1334,7 @@ function runEemApplet(cli, dev, name) {
   if (!ap) return err('% EEM applet ' + name + ' not found');
   if (dev._eemRunning) return ok('');
   dev._eemRunning = true;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending, iosEigrpName: cli.iosEigrpName, iosEigrpIf: cli.iosEigrpIf };
   try {
     cli.iosMode = 'privileged'; cli.iosIface = null;
     for (const act of ap.actions || []) {
@@ -1379,7 +1384,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending, iosEigrpName: cli.iosEigrpName, iosEigrpIf: cli.iosEigrpIf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -1427,6 +1432,9 @@ function runCiscoMode(cli, line) {
     if (cli.iosMode === 'erspan-dst') { cli.iosMode = 'erspan-src'; return ok(''); }
     if (['acl6', 'erspan-src', 'eem'].includes(cli.iosMode)) { cli.iosMode = 'config'; cli.iosAcl6 = null; cli.iosSpanId = null; cli.iosEem = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-af-if' || cli.iosMode === 'router-eigrp-af-topo') { cli.iosMode = 'router-eigrp-af'; cli.iosEigrpIf = null; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-af') { cli.iosMode = 'router-eigrp-named'; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-named') { cli.iosMode = 'config'; cli.iosEigrpName = null; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
@@ -1519,8 +1527,37 @@ function runCiscoMode(cli, line) {
       dev.syslog = dev.syslog || { enabled: true, hosts: [], severity: 6, local: [], forwarded: 0 };
       dev.syslog.sourceInterface = name; return ok('');
     }
-    if (lower === 'logging on' || lower === 'logging buffered') {
+    if (lower === 'logging on') {
       dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 }; dev.syslog.enabled = true; return ok('');
+    }
+    if (words[0] === 'logging' && words[1] === 'buffered' && words.length <= 3) {
+      if (words.length === 3) {
+        const sz = Number(words[2]);
+        if (!Number.isInteger(sz) || sz < 4096 || sz > 2147483647) return err('% Use logging buffered [<4096-2147483647>]');
+        dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 };
+        dev.syslog.enabled = true; dev.syslog.buffered = true; dev.syslog.bufferSize = sz; return ok('');
+      }
+      dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 };
+      dev.syslog.enabled = true; dev.syslog.buffered = true; return ok('');
+    }
+    if (lower === 'no logging buffered') {
+      if (dev.syslog) { dev.syslog.buffered = false; delete dev.syslog.bufferSize; }
+      return ok('');
+    }
+    if (words[0] === 'service' && words[1] === 'timestamps' && words[2] === 'log') {
+      dev.syslog = dev.syslog || { enabled: true, hosts: [], severity: 6, local: [], forwarded: 0 };
+      if (words[3] === 'datetime') {
+        const opts = words.slice(4), valid = ['msec', 'localtime', 'show-timezone'];
+        if (opts.some(x => !valid.includes(x))) return err('% Use service timestamps log datetime [msec] [show-timezone] [localtime]');
+        dev.syslog.timestamps = ['datetime', ...valid.filter(k => opts.includes(k))].join(' ');
+        return ok('');
+      }
+      if (words[3] === 'uptime' && words.length === 4) { dev.syslog.timestamps = 'uptime'; return ok(''); }
+      return err('% Use service timestamps log datetime [msec] [show-timezone] | uptime');
+    }
+    if (words[0] === 'no' && words[1] === 'service' && words[2] === 'timestamps' && words[3] === 'log') {
+      if (dev.syslog) delete dev.syslog.timestamps;
+      return ok('');
     }
     if (lower === 'no logging on') { if (dev.syslog) dev.syslog.enabled = false; return ok(''); }
     if (words[0] === 'interface' && words[1]) {
@@ -1619,6 +1656,10 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-rip') return IOSCMD.routerRip(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
+  if (cli.iosMode === 'router-eigrp-named') return IOSCMD.routerEigrpNamed(ctx);
+  if (cli.iosMode === 'router-eigrp-af') return IOSCMD.routerEigrpAf(ctx);
+  if (cli.iosMode === 'router-eigrp-af-if') return IOSCMD.routerEigrpAfIf(ctx);
+  if (cli.iosMode === 'router-eigrp-af-topo') return IOSCMD.routerEigrpAfTopo(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
   if (cli.iosMode === 'line') return IOSCMD.lineMode(ctx);

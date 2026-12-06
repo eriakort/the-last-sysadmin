@@ -71,6 +71,7 @@ function evalCheck(net, s) {
     case 'bfd_neighbor':   return C.bfdNeighbor(net, s.dev, s.peer, s.proto);
     case 'eem_applet':     return C.eemApplet(net, s.dev, s.name, { eventType: s.eventType, pattern: s.pattern, track: s.track, state: s.state, actionCmd: s.actionCmd, actionMsg: s.actionMsg, minRuns: s.minRuns });
     case 'restconf_call':  return C.restconfCall(net, s.dev, { method: s.method, path: s.path, pathIncludes: s.pathIncludes, status: s.status, ok: s.ok, from: s.from, netconfYang: s.netconfYang, requireCall: s.requireCall });
+    case 'syslog_options': return C.syslogOptions(net, s.dev, { timestamps: s.timestamps, buffered: s.buffered, minBuffer: s.minBuffer });
     default:               return { ok: false, reason: `unknown check type: ${s.type}` };
   }
 }

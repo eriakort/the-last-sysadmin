@@ -3,7 +3,7 @@
 <link rel="icon" href="../icon.svg?v=d3b4de2f14" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icon-192.png?v=3e6f38e88d">
 <title>Networking Trainer — prototype</title><style>:root{--bg:#081318;--panel:#0e1f25;--raise:#152b32;--line:#213c44;--ink:#dcf3f6;--muted:#7ba7ae;--amber:#22d3ee;--good:#6ee7b7;--bad:#fb7185;--host:#38bdf8;--switch:#a78bfa;--router:#22d3ee;--fw:#fb7185}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif}#app{display:flex;flex-direction:column;height:100vh}#top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}.apphdr{display:flex;align-items:center;gap:22px}.brand{display:flex;align-items:center;gap:10px}.brand .name{font-weight:800;letter-spacing:.05em;font-size:17px;line-height:1.15;text-transform:uppercase;white-space:nowrap}.brand .sub{color:var(--muted);font-size:12px;line-height:1.25;letter-spacing:0;text-transform:none;font-weight:400;white-space:nowrap}.mark{width:24px;height:18px;border:1.5px solid var(--muted);border-radius:4px;position:relative;flex:none}.mark::after{content:"";position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--amber)}.apptabs{display:flex;gap:4px}.apptab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;color:var(--muted);font-size:13.5px;font-weight:600;text-decoration:none;border:1px solid transparent}.apptab:hover{color:var(--ink)}.apptab.on{color:var(--ink);border-color:var(--line);border-bottom:2px solid var(--amber)}.apptab svg{width:17px;height:17px}.hud{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted)}.hud b{color:var(--ink);font-size:14px;margin-left:4px}#cols{display:grid;grid-template-columns:320px 1fr 320px;flex:1;min-height:0}aside{background:var(--panel);overflow:auto;padding:16px;border-left:1px solid var(--line);border-right:1px solid var(--line)}#brief{border-left:none}.done{color:var(--good);font-weight:600}main{display:flex;flex-direction:column;min-width:0}#topoWrap{position:relative;flex:1;overflow:auto;padding:16px;display:flex;align-items:center;justify-content:center}svg#topo{max-width:100%;height:auto}.edge{stroke:#44506a;stroke-width:2}.topo-drawing{cursor:pointer;pointer-events:all}.topo-drawing.selected{stroke-width:4;filter:drop-shadow(0 0 2px #38bdf8) drop-shadow(0 0 4px #38bdf8)}.topo-drawing.draft{pointer-events:none}.draw-tool.active{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 18%,var(--raise));color:var(--ink);box-shadow:inset 0 0 0 1px var(--amber)}.edge.down{stroke:var(--bad);stroke-dasharray:5 4}.node{cursor:grab;color:var(--muted);touch-action:none}.node:active{cursor:grabbing}.pal-hint{font-size:11px;margin-top:5px}.node .ico{color:var(--muted)}.node .device-art{overflow:visible;filter:drop-shadow(0 3px 2px rgba(0,0,0,.28))}.node .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.node .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.node .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.palette-device-icon .device-art .iso-top{fill:#91b8ca !important;stroke:#d5eaf2;stroke-width:1.05}.palette-device-icon .device-art .iso-front{fill:#31566b !important;stroke:#a8c8d7;stroke-width:1.05}.palette-device-icon .device-art .iso-side{fill:#172f40 !important;stroke:#7898aa;stroke-width:1.05}.device-art .iso-screen{fill:#102a35;stroke:#8bdcf2;stroke-width:.8}.device-art .iso-screen-glint{fill:#8bdcf2;stroke:none;opacity:.78}.device-art .iso-detail,.device-art .iso-port,.device-art .iso-port-side{fill:none;stroke:color-mix(in srgb,currentColor 55%,#e2e8f0);stroke-width:1.05}.device-art .iso-led{fill:#6ee7b7;stroke:#d1fae5;stroke-width:.55}.device-art .iso-antenna{fill:none;stroke:color-mix(in srgb,currentColor 65%,#e2e8f0);stroke-width:1.5}.device-art .iso-brick{fill:color-mix(in srgb,currentColor 22%,#111827);stroke:color-mix(in srgb,currentColor 48%,#e2e8f0);stroke-width:.7}.device-art .iso-shield{fill:#451b27;stroke:#fecdd3;stroke-width:.8}.node:hover .device-art{filter:drop-shadow(0 4px 4px rgba(0,0,0,.42)) brightness(1.12)}.node.sel .device-art{filter:drop-shadow(0 0 5px var(--amber)) drop-shadow(0 3px 2px rgba(0,0,0,.35))}.node.k-host,.node.k-host .ico{color:var(--host)}.node.k-server,.node.k-server .ico{color:var(--host)}.node.k-switch,.node.k-switch .ico{color:var(--switch)}.node.k-router,.node.k-router .ico{color:var(--router)}.node.k-firewall,.node.k-fw,.node.k-firewall .ico,.node.k-fw .ico{color:var(--fw)}.node.sel .ico{color:var(--amber);filter:drop-shadow(0 0 4px var(--amber))}.node .n-id{fill:var(--ink);font-size:12px;font-weight:600}.node .n-sub{fill:var(--muted);font-size:10px}.topo-device-resize,.topo-label-resize{cursor:nwse-resize;touch-action:none}.topo-device-resize:hover,.topo-label-resize:hover{filter:drop-shadow(0 0 3px var(--amber))}.device-label{fill:var(--ink);font-size:12px;font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.device-label.type-label{fill:var(--muted);font-size:10px;font-weight:500}.device-label:focus,.topo-text:focus{outline:none;filter:drop-shadow(0 0 4px var(--amber))}.topo-text{font-weight:650;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:move;user-select:none}.topo-text.insert-ready{cursor:crosshair}.n-id{fill:var(--ink);font-size:13px;font-weight:600}.n-sub{fill:var(--muted);font-size:10.5px;font-family:ui-monospace,monospace}#flows{flex:none;max-height:132px;overflow:auto;border-top:1px solid var(--line);background:#0c161c;font-size:12px}.fl-h{padding:4px 12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:10px}.fl-empty{padding:6px 12px;color:var(--muted)}.fl-row{display:grid;grid-template-columns:70px 1fr 1.4fr 70px;gap:8px;padding:3px 12px;border-top:1px solid var(--line)}.fl-row.ok .fl-st{color:var(--good)}.fl-row.bad .fl-st{color:var(--bad)}.fl-proto{color:var(--amber);font-weight:600}.fl-path{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#term{height:40%;min-height:180px;border-top:1px solid var(--line);background:#0b0f16;display:flex;flex-direction:column}#tout{flex:1;margin:0;padding:12px;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfe}.tline{display:flex;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}.tline span{color:var(--amber);font-family:ui-monospace,monospace}#tin{flex:1;background:transparent;border:none;color:var(--ink);font:13px ui-monospace,monospace;outline:none}h1{font-size:20px;margin:6px 0}.eyebrow{color:var(--amber);font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}.story{color:var(--muted)}.label{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:14px 0 4px}.label2{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:12px 0 4px}.dim{color:var(--muted)}.ticket{background:var(--raise);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;margin:10px 0 4px}.tk-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.tk-id{font-family:ui-monospace,monospace;font-size:11.5px;letter-spacing:.06em;color:var(--muted);font-weight:600}.tk-pri{font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}.tk-pri.tk-p1{color:#26070b;background:var(--bad);border-color:var(--bad)}.tk-pri.tk-p2{color:var(--amber);border-color:var(--amber)}.tk-pri.tk-p3{color:var(--muted)}.tk-from{font-size:11.5px;color:var(--muted);margin-top:4px}.tk-sym{margin-top:6px;font-size:13px;line-height:1.5;color:var(--ink);font-style:italic}.diag-q{font-size:13.5px;line-height:1.5;margin:4px 0 10px}.diag-opts{display:flex;flex-direction:column;gap:6px}.rev-list{display:flex;flex-direction:column;gap:6px;margin:8px 0}.rev-row{display:flex;gap:8px;align-items:flex-start;font-size:13px}.diag-opt{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 11px;cursor:pointer;font:inherit;line-height:1.4;transition:border-color .12s}.diag-opt:hover{border-color:var(--amber)}.diag-opt.wrong{border-color:var(--bad);opacity:.6}.diag-fb{margin-top:8px;font-size:12.5px;min-height:0}.diag-fb.bad{color:#ffbcbc}.diag-tip{font-size:11.5px;margin-top:10px}.diag-done{background:rgba(110,231,183,.08);border:1px solid var(--good);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--ink);margin:10px 0 4px}.builder{border:1px solid var(--amber);border-radius:8px;padding:8px 10px;margin:0 0 12px;background:rgba(34,211,238,.04)}.pal-row{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0;align-items:center}.btn.pal{background:var(--raise)}.wire-on{font-size:11.5px;color:var(--amber)}.wide{width:100%;box-sizing:border-box;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit;margin-top:2px}textarea.wide{resize:vertical;font-family:inherit}.canvas-empty{padding:48px 16px;text-align:center;color:var(--muted);font-size:13px}.topo-context-menu{position:fixed;z-index:1000;min-width:198px;max-width:260px;padding:5px;background:var(--panel);border:1px solid var(--amber);border-radius:9px;box-shadow:0 14px 38px rgba(0,0,0,.48);color:var(--ink)}.topo-context-menu .ctx-heading{padding:6px 9px 5px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.topo-context-menu button{display:block;width:100%;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:12.5px;cursor:pointer}.topo-context-menu button:hover,.topo-context-menu button:focus-visible{outline:none;background:var(--raise);color:var(--amber)}.topo-context-menu button.danger{color:var(--bad)}.topo-context-menu button:disabled{opacity:.4;cursor:not-allowed}.topo-context-menu .ctx-separator{height:1px;margin:4px 2px;background:var(--line)}.cx-body{max-height:60vh;overflow:auto}.rlabel{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:12px 0 6px}.cx-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin:4px 0;font-size:13px}.row{display:flex;gap:8px;margin-top:12px}.btn{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:7px 12px;cursor:pointer;font:inherit}.btn.primary{background:var(--amber);color:#1a1205;border-color:var(--amber);font-weight:600}.btn.sm{padding:4px 8px;font-size:12px}select,input{background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 7px;font:inherit}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;padding-bottom:10px;border-bottom:1px solid var(--line)}.brandname{font-weight:700;font-size:13px;color:var(--ink)}.xlink{color:var(--amber);text-decoration:none;font-size:12px;font-weight:600}.xlink:hover{text-decoration:underline}#modal{position:fixed;inset:0;background:rgba(5,8,12,.7);display:flex;align-items:center;justify-content:center;z-index:1000}.sheet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(420px,92vw);max-height:85vh;overflow:auto}.sheet h2{margin:0 0 10px}.themes{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tm{text-align:left;background:var(--raise);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit}.tm.sel{border-color:var(--amber)}table.stats{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}table.stats th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;padding:4px 6px;border-bottom:1px solid var(--line)}table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}.finale{margin-top:8px;padding:8px 10px;border:1px solid var(--good);border-radius:8px;color:var(--ink)}#pick{width:100%;margin-bottom:10px}.ifrow,.rrow,.addrow{display:flex;gap:5px;align-items:center;margin:4px 0;flex-wrap:wrap;font-family:ui-monospace,monospace;font-size:12.5px}.ifrow .ip{width:110px}.ifn{color:var(--amber);width:38px}.up{display:flex;align-items:center;gap:3px;color:var(--muted);font-size:11px}.rrow{color:var(--ink)}.x{background:none;border:none;color:var(--bad);cursor:pointer;font-size:12px}.addrow input{flex:1;min-width:70px}#status{margin-top:12px;padding:10px;border-radius:8px;font-size:13px}#status.ok{background:rgba(125,255,158,.1);border:1px solid var(--good);color:var(--good)}#status.info{background:color-mix(in srgb,var(--host) 12%,transparent);border:1px solid color-mix(in srgb,var(--host) 55%,var(--line));color:var(--ink)}#status.bad{background:rgba(255,128,128,.08);border:1px solid #5a3b3b;color:#ffbcbc}#status ul{margin:6px 0 0;padding-left:18px}:root[data-theme="halcyon"]{--bg:#0f141c;--panel:#161d28;--raise:#1d2634;--line:#2a3545;--ink:#e6ecf5;--muted:#8da1bd;--amber:#f2b04b;--good:#7dff9e;--bad:#ff8080;--host:#3b82f6;--switch:#8b5cf6;--router:#f2b04b;--fw:#ef4444}:root[data-theme="amber"]{--bg:#120d02;--panel:#1a1304;--raise:#241905;--line:#3a2a08;--ink:#ffe8c2;--muted:#b89158;--amber:#ffb224}:root[data-theme="green"]{--bg:#02100a;--panel:#061a10;--raise:#0a2417;--line:#113524;--ink:#c8ffd9;--muted:#6fae86;--amber:#7dff9e}:root[data-theme="tokyo-night"]{--bg:#1a1b26;--panel:#1f2335;--raise:#24283b;--line:#2f334d;--ink:#c0caf5;--muted:#7982a9;--amber:#7aa2f7;--good:#9ece6a;--bad:#f7768e;--host:#7aa2f7;--switch:#bb9af7;--router:#7aa2f7;--fw:#f7768e;--surface-2:#1f2335;--surface-3:#24283b;--focus:#7aa2f7;color-scheme:dark}:root[data-theme="dracula"]{--bg:#282a36;--panel:#2d2f3b;--raise:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#8b93c4;--amber:#bd93f9;--good:#50fa7b;--bad:#ff5555;--host:#8be9fd;--switch:#ff79c6;--router:#bd93f9;--fw:#ff5555;--surface-2:#2d2f3b;--surface-3:#343746;--focus:#bd93f9;color-scheme:dark}:root[data-theme="catppuccin"]{--bg:#181825;--panel:#1e1e2e;--raise:#313244;--line:#45475a;--ink:#cdd6f4;--muted:#9399b2;--amber:#cba6f7;--good:#a6e3a1;--bad:#f38ba8;--host:#89b4fa;--switch:#f5c2e7;--router:#cba6f7;--fw:#f38ba8;--surface-2:#1e1e2e;--surface-3:#313244;--focus:#cba6f7;color-scheme:dark}:root[data-theme="gruvbox"]{--bg:#282828;--panel:#32302f;--raise:#3c3836;--line:#504945;--ink:#ebdbb2;--muted:#a89984;--amber:#fabd2f;--good:#b8bb26;--bad:#fb4934;--host:#83a598;--switch:#d3869b;--router:#fabd2f;--fw:#fb4934;--surface-2:#32302f;--surface-3:#3c3836;--focus:#fabd2f;color-scheme:dark}:root[data-theme="solarized"]{--bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#6d8086;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#073642;--surface-3:#0a4250;--focus:#b58900;color-scheme:dark}:root[data-theme="rose-pine"]{--bg:#191724;--panel:#1f1d2e;--raise:#26233a;--line:#403d52;--ink:#e0def4;--muted:#908caa;--amber:#ebbcba;--good:#31748f;--bad:#eb6f92;--host:#9ccfd8;--switch:#c4a7e7;--router:#ebbcba;--fw:#eb6f92;--surface-2:#1f1d2e;--surface-3:#26233a;--focus:#ebbcba;color-scheme:dark}:root[data-theme="latte"]{--bg:#eff1f5;--panel:#ffffff;--raise:#e6e9ef;--line:#ccd0da;--ink:#4c4f69;--muted:#6c6f85;--amber:#8839ef;--good:#40a02b;--bad:#d20f39;--host:#1e66f5;--switch:#ea76cb;--router:#8839ef;--fw:#d20f39;--surface-2:#ffffff;--surface-3:#e6e9ef;--focus:#8839ef;color-scheme:light}:root[data-theme="solarized-light"]{--bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#839496;--amber:#b58900;--good:#859900;--bad:#dc322f;--host:#268bd2;--switch:#6c71c4;--router:#b58900;--fw:#dc322f;--surface-2:#eee8d5;--surface-3:#e7e0cc;--focus:#b58900;color-scheme:light}#cols{grid-template-columns:minmax(270px,310px) minmax(0,1fr) minmax(280px,320px);gap:0}#brief,#config{background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 92%,var(--bg)));padding:17px 15px}#brief{border-right:1px solid var(--line)}#config{border-left:1px solid var(--line)}.workbench{background-color:var(--bg);background-image:linear-gradient(rgba(80,150,160,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(80,150,160,.045) 1px,transparent 1px);background-size:24px 24px}.deskbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:rgba(8,19,24,.82);flex:none}.deskbar>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.deskbar .eyebrow{font-size:9px}.deskbar strong{font-size:13px;letter-spacing:.04em;text-transform:uppercase}.desk-hint{font-size:11px;color:var(--muted)}.live-indicator{font:10px ui-monospace,monospace;letter-spacing:.1em;color:var(--good);white-space:nowrap}.live-indicator i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;box-shadow:0 0 9px var(--good)}#topoWrap{background-image:radial-gradient(circle at 50% 45%,rgba(34,211,238,.07),transparent 55%);min-height:250px}#topo{filter:drop-shadow(0 8px 22px rgba(0,0,0,.18))}#term{height:38%;min-height:210px;border-top:1px solid var(--line);background:#070d12}.term-head{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid #1b3038;background:#0c171d;color:var(--muted);font:10px ui-monospace,monospace;letter-spacing:.08em}.term-head b{color:var(--amber);font-size:10px}.term-head span{flex:1}#termTarget{color:var(--good);font-weight:700;min-width:90px}.tline{background:#091219}#tin{min-width:0}.help-launch{border-color:var(--amber);color:var(--amber);font-weight:700}.sheet-wide{width:min(880px,94vw)}.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.modal-head h2{margin:2px 0 4px}.modal-head .dim{margin:0 0 10px}.journal-compose{padding:12px;background:var(--raise);border:1px solid var(--line);border-radius:9px;margin:12px 0}.journal-compose label{display:block;font-size:12px;font-weight:700;margin-bottom:6px}.journal-list{max-height:48vh;overflow:auto;display:grid;gap:7px}.journal-entry{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(8,19,24,.35)}.journal-meta{display:flex;justify-content:space-between;gap:10px;font-size:12px}.journal-result{font:9px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em}.journal-result.success{color:var(--good)}.journal-result.error{color:var(--bad)}.journal-meta b{color:var(--amber);text-transform:uppercase;letter-spacing:.06em;font-size:10px}.journal-meta time,.journal-context{color:var(--muted);font-size:10.5px}.journal-context{margin:3px 0 6px}.journal-command{display:inline-block;color:var(--good);font:12px ui-monospace,monospace;background:#071016;padding:3px 6px;border-radius:4px}.journal-entry p{margin:6px 0 0;font-size:12.5px}.journal-entry pre{margin:6px 0 0;padding:7px;background:#071016;color:#b9d6dc;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 ui-monospace,monospace;max-height:150px;overflow:auto}.help-sheet{max-height:90vh}.help-key{font:10px ui-monospace,monospace;color:var(--amber);border:1px solid var(--line);border-radius:5px;padding:5px 7px;white-space:nowrap}.help-groups{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px;max-height:48vh;overflow:auto}.help-command{display:grid;grid-template-columns:minmax(170px,.85fr) 1.15fr;gap:9px;align-items:center;text-align:left;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:8px;color:var(--ink);cursor:pointer;font:inherit}.help-command:hover,.help-command:focus-visible{border-color:var(--amber);outline:none}.help-command b{display:block;color:var(--good);font:11.5px ui-monospace,monospace;overflow-wrap:anywhere}.help-command small{display:block;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.08em;margin-top:3px}.help-command>span:last-child{font-size:11px;color:var(--muted);line-height:1.4}.help-note{padding:10px 12px;border-left:3px solid var(--amber);background:rgba(34,211,238,.05);font-size:11.5px;color:var(--muted);margin-top:12px}.help-note b{color:var(--ink)}@media(max-width:1100px){#cols{grid-template-columns:minmax(240px,280px) minmax(0,1fr)}#config{grid-column:1/-1;border-top:1px solid var(--line);border-left:0;max-height:380px}}@media(max-width:760px){#top{flex-direction:column;align-items:stretch;gap:8px}.apphdr{width:100%;gap:8px;flex-wrap:wrap}.hud{justify-content:flex-start;flex-wrap:wrap}#app{height:auto;min-height:100vh}#cols{display:flex;flex-direction:column}#brief{order:1;max-height:none}main{order:2;min-height:650px}#config{order:3;max-height:none}.hud{gap:6px;flex-wrap:wrap;justify-content:flex-end}.hud>span{display:none}.apphdr{gap:8px;flex-wrap:wrap}.apptabs{display:flex;flex-wrap:wrap;gap:4px;width:100%}.apptab{padding:5px 8px;font-size:12px}.deskbar>div{gap:5px}.desk-hint{width:100%}.help-groups{grid-template-columns:1fr}.help-command{grid-template-columns:minmax(135px,.8fr) 1.2fr}.journal-list{max-height:42vh}}.diag-evidence{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:7px;background:var(--raise);color:var(--muted);font-size:12px;line-height:1.45}.queue-launch{border-color:var(--good);color:var(--good);font-weight:700}.queue-launch #queueOpenCount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--good);color:#071318;font:700 10px ui-monospace,monospace}.ticket-desk{max-height:94vh;overflow:auto}.queue-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}.queue-metrics>div{display:flex;align-items:baseline;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--raise)}.queue-metrics b{font-size:22px;color:var(--amber);font-variant-numeric:tabular-nums}.queue-metrics span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.queue-toolbar label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}.queue-toolbar select{background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px}.queue-toolbar .dim{margin-left:auto}.queue-list{display:grid;gap:8px;max-height:50vh;overflow:auto;padding-right:3px}.queue-ticket{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:rgba(12,27,33,.78)}.queue-ticket[hidden]{display:none}.qt-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.qt-top>b{font:700 11px ui-monospace,monospace;color:var(--amber)}.ticket-state{display:inline-flex;align-items:center;border-radius:20px;padding:2px 8px;background:var(--raise);border:1px solid var(--line);font-size:9px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}.state-new{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}.state-acknowledged{color:var(--amber)}.state-investigating{color:var(--host);border-color:color-mix(in srgb,var(--host) 40%,var(--line))}.state-resolved{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,var(--line))}.queue-ticket h3{font-size:14px;margin:7px 0 3px}.queue-ticket p{font-size:12px;color:var(--muted);margin:0 0 8px}.qt-meta{display:flex;gap:6px 14px;flex-wrap:wrap;color:var(--muted);font-size:10px}.qt-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}@media(max-width:650px){.queue-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.queue-ticket{grid-template-columns:1fr}.qt-actions{justify-content:flex-start}.queue-toolbar .dim{width:100%;margin:0}}@media(max-width:900px){#cols{grid-template-columns:1fr}#app{height:auto}aside{max-height:none}}</style><link rel="stylesheet" href="./workstation.css?v=51d0fa7bd7"></head>
-<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-chapters.js?v=e44c6f6977"></script><script src="./ccna-interface.js?v=8c5466e283"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=e88543ee5a"></script><script src="./ccnp-interface.js?v=c95d60e2f3"></script><script src="./track-quiz-bank-core.js?v=94185fe099"></script><script src="./track-quiz-bank-ccnp.js?v=5140e8c348"></script><script src="./track-quiz.js?v=d1e2451e2c"></script><script src="./terminal-console.js?v=6088a2630c"></script><script>
+<body><div id="app"></div><script src="./track-progress.js?v=3c542046b0"></script><script src="./ccna-chapters.js?v=e133d3d944"></script><script src="./ccna-interface.js?v=cffbeb9f01"></script><script src="./ccna-sec-chapters.js?v=fe758f8c57"></script><script src="./ccnp-chapters.js?v=c392de8651"></script><script src="./ccnp-interface.js?v=c95d60e2f3"></script><script src="./track-quiz-bank-core.js?v=94185fe099"></script><script src="./track-quiz-bank-ccnp.js?v=5140e8c348"></script><script src="./track-quiz.js?v=d1e2451e2c"></script><script src="./terminal-console.js?v=6efa821d0f"></script><script>
 var __mods = {};
 function __def(id, fn){ var m = { exports: {} }; fn(m, m.exports, require); __mods[id] = m; }
 function require(id){ if(!__mods[id]) throw new Error('module not found: '+id); return __mods[id].exports; }
@@ -1006,13 +1006,14 @@ function create(H) {
     const redist = (list, opt) => {
       for (const c of list) {
         if (c.mask === 0) continue;
-        const p = applyRouteMap(dev, opt.routeMap, basePath(c.dest, c.mask, { origin: '?', med: opt.metric != null ? opt.metric : (c.metric || 0) }));
+        const p = applyRouteMap(dev, opt.routeMap, basePath(c.dest, c.mask, { origin: '?', med: opt.metric != null ? opt.metric : (c.metric || 0), tag: c.tag || 0 }));
         if (p) add(p);
       }
     };
     if (rd.connected) redist(connected, rd.connected);
-    if (rd.static) redist(igp.filter(r => r.proto !== 'ospf' && r.proto !== 'bgp').map(r => ({ dest: r.dest, mask: r.mask, metric: 0 })), rd.static);
+    if (rd.static) redist(igp.filter(r => r.proto !== 'ospf' && r.proto !== 'eigrp' && r.proto !== 'rip' && r.proto !== 'bgp').map(r => ({ dest: r.dest, mask: r.mask, metric: 0, tag: r.tag || 0 })), rd.static);
     if (rd.ospf) redist(igp.filter(r => r.proto === 'ospf' && (r.code === 'O' || r.code === 'O IA')), rd.ospf);
+    if (rd.eigrp && dev.eigrp && dev.eigrp.asn === rd.eigrp.pid) redist(igp.filter(r => r.proto === 'eigrp'), rd.eigrp);
     return out;
   }
   
@@ -4255,6 +4256,18 @@ function syslogReceived(net, collectorId, sourceId) {
   const ok = events.some(x => x.deviceId === sourceId);
   return { ok, reason: ok ? collectorId + ' has received syslog from ' + sourceId : collectorId + ' has not received syslog from ' + sourceId };
 }
+function syslogOptions(net, devId, want = {}) {
+  const dev = net.devices[devId], s = dev && dev.syslog;
+  if (!s) return { ok: false, reason: `${devId} has no syslog configuration` };
+  if (want.timestamps && s.timestamps !== want.timestamps) {
+    return { ok: false, reason: `${devId} log timestamps are "${s.timestamps || 'uptime'}", expected "${want.timestamps}"` };
+  }
+  if (want.buffered !== false && want.minBuffer != null) {
+    if (!s.buffered) return { ok: false, reason: `${devId} buffered logging is disabled` };
+    if ((s.bufferSize || 4096) < want.minBuffer) return { ok: false, reason: `${devId} buffered logging size is ${s.bufferSize || 4096}, expected at least ${want.minBuffer}` };
+  }
+  return { ok: true, reason: `${devId} logging timestamps (${s.timestamps || 'default'}) and buffered logging configured` };
+}
 function stpBlocked(net, switchId, port, vlan) {
   const tree = M.spanningTree(net, vlan), state = tree.switches[switchId], p = state && state.ports[port];
   const ok = !!(p && p.state === 'blocking');
@@ -4458,7 +4471,7 @@ function restconfCall(net, devId, want = {}) {
   );
   return { ok: hit, reason: hit ? `${devId} handled matching RESTCONF ${want.method || 'API'} request` : `${devId} has no matching RESTCONF request recorded yet` };
 }
-module.exports = { ripPoison, spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
+module.exports = { syslogOptions, ripPoison, spanSession, stormControl, errdisableRecovery, urpfEnabled, spoofBlocked, ipv6AclBlocks, ipv6Fhs, bfdNeighbor, eemApplet, restconfCall, ospf6Neighbor, dhcpSnoopingOn, daiOn, dhcpBinding, rootGuardEnabled, portSecurityEnabled, cdpNeighbor, lldpNeighbor, ospfDr, portfastEnabled, bpduGuardEnabled, stpRootPort, mcastDelivered, flowQuality, netflowExport, ldpNeighbor, loginCheck, snmpPoll, trackState, reachableVia, routeSelected, staticConfigured, eigrpNeighbor, primaryIp, reachable, notReachable, routeExists, subnetCorrect, aclBlocks, serviceUp, resolves, ospfNeighbor, ospfRoute, bgpSession, bgpRoute, bgpRouteAbsent, hsrpState, portForward, macEntry, stpRoot, stpBlocked, dhcpLease, ntpSynchronized, syslogReceived, vpnUp, certValid, vrrpState, etherchannelUp, reachable6, logEvent, flowLogged };
 
 });
 __def("./net-ios", function(module, exports, require){
@@ -4820,16 +4833,20 @@ function routerBgp(c) {
     if (a[2] === 'shutdown' && a.length === 3) { if (neg) delete n.shutdown; else n.shutdown = true; return ok(''); }
     return bgpNeighborOption(c, n, neg, a);
   }
-  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf'].includes(a[1])) {
+  if (a[0] === 'redistribute' && ['connected', 'static', 'ospf', 'eigrp'].includes(a[1])) {
     cfg.redistribute = cfg.redistribute || {};
     let i = 2; const opt = {};
-    if (a[1] === 'ospf') { const pid = num(a[2], 1, 65535); if (pid == null) return err('% Use redistribute ospf <process-id> [route-map <name>] [metric <n>]'); opt.pid = pid; i = 3; }
+    if (a[1] === 'ospf' || a[1] === 'eigrp') {
+      const pid = num(a[2], 1, 65535);
+      if (pid == null) return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : ' <as>') + ' [route-map <name>] [metric <n>]');
+      opt.pid = pid; i = 3;
+    }
     if (neg) { delete cfg.redistribute[a[1]]; if (!Object.keys(cfg.redistribute).length) delete cfg.redistribute; return ok(''); }
     const raw = rawWords(c, neg);
     for (; i < a.length; i++) {
       if (a[i] === 'route-map' && a[i + 1]) opt.routeMap = routeMapConfigName(dev, raw[++i]);
       else if (a[i] === 'metric' && num(a[i + 1], 0, 4294967295) != null) opt.metric = Number(a[++i]);
-      else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : '') + ' [route-map <name>] [metric <n>]');
+      else return err('% Use redistribute ' + a[1] + (a[1] === 'ospf' ? ' <process-id>' : a[1] === 'eigrp' ? ' <as>' : '') + ' [route-map <name>] [metric <n>]');
     }
     cfg.redistribute[a[1]] = opt; return ok('');
   }
@@ -5374,10 +5391,12 @@ function showRouting(net, devId, dev, q, ifaceOf) {
       if (passive.length) out.push('  Passive Interface(s):', ...passive.map(n => '    ' + n));
       out.push('  Distance: (default is 110)' + (o.distance != null ? ', configured ' + o.distance : ''));
     }
-    if (dev.eigrp) {
+    if (dev.eigrp && dev.eigrp.asn != null) {
       const e = dev.eigrp, k = M.EIGRP.kValues(dev);
       if (out.length) out.push('');
-      out.push('Routing Protocol is "eigrp ' + e.asn + '"', '  EIGRP-IPv4 Protocol for AS(' + e.asn + ')', '    Metric weight K1=' + k[0] + ', K2=' + k[1] + ', K3=' + k[2] + ', K4=' + k[3] + ', K5=' + k[4],
+      out.push('Routing Protocol is "eigrp ' + e.asn + '"',
+        e.named ? '  EIGRP-IPv4 VR(' + e.named + ') Address-Family Topology(base) AS(' + e.asn + ')' : '  EIGRP-IPv4 Protocol for AS(' + e.asn + ')',
+        '    Metric weight K1=' + k[0] + ', K2=' + k[1] + ', K3=' + k[2] + ', K4=' + k[3] + ', K5=' + k[4],
         '    Router-ID: ' + M.ipStr(M.EIGRP.routerId(dev)));
       if (e.stub) out.push('    Stub, ' + (e.stub.receiveOnly ? 'receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).join(', ')));
       out.push('    Distance: internal ' + (e.distanceInternal || 90) + ' external ' + (e.distanceExternal || 170), '    Maximum metric variance ' + (e.variance || 1), '    Automatic summarization is ' + (e.autoSummary ? 'in effect' : 'not in effect'), '  Routing for Networks:',
@@ -6717,7 +6736,7 @@ function bgpAfMode(c) {
     return ok('');
   }
   if (a[0] === 'neighbor' && a[1]) {                     // PE-CE BGP: neighbors of the VRF's own BGP speaker
-    if (a[2] === 'activate' && a.length === 3) { const ipn = v4(a[1]); return (vaf.neighbors || []).some(x => x.ip === ipn) ? ok('') : err('% Specify remote-as or peer-group commands first'); }
+    if (a[2] === 'activate' && a.length === 3) { const ipn = v4(a[1]), hit = (vaf.neighbors || []).find(x => x.ip === ipn); if (!hit) return err('% Specify remote-as or peer-group commands first'); if (neg) delete hit.ipv4Activate; else hit.ipv4Activate = true; return ok(''); }
     if (['update-source', 'ebgp-multihop', 'route-reflector-client', 'next-hop-self'].includes(a[2])) return err('% neighbor ' + a[2] + ' is not simulated inside a VRF');
     const proxy = { asn: cfg.asn, neighbors: vaf.neighbors || [], networks: [], prefixLists: cfg.prefixLists };
     const pdev = Object.assign(Object.create(dev), { bgp: proxy });
@@ -7642,10 +7661,23 @@ const classfulWildcard = a => { const o = a >>> 24; return o < 128 ? 0x00ffffff 
 function eigrpGlobal(c) {
   const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg);
   if (a[0] === 'router' && a[1] === 'eigrp' && a.length === 3) {
+    if (!/^\d+$/.test(a[2])) {
+      const name = raw[2];
+      if (neg) {
+        if (!dev.eigrp || !dev.eigrp.named || dev.eigrp.named.toLowerCase() !== name.toLowerCase()) return err('% EIGRP process ' + name + ' is not running');
+        delete dev.eigrp; return ok('');
+      }
+      if (dev.eigrp) {
+        if (dev.eigrp.named && dev.eigrp.named.toLowerCase() !== name.toLowerCase()) return err('% This simulator runs one EIGRP process per router; EIGRP ' + dev.eigrp.named + ' is already configured');
+        if (!dev.eigrp.named) return err('% This simulator runs one EIGRP process per router; EIGRP ' + dev.eigrp.asn + ' is already configured');
+      }
+      dev.eigrp = dev.eigrp || { asn: null, named: name, networks: [] };
+      cli.iosEigrpName = dev.eigrp.named; cli.iosMode = 'router-eigrp-named'; return ok('');
+    }
     const asn = num(a[2], 1, 65535);
-    if (asn == null) return err(/^\d+$/.test(a[2]) ? '% AS number must be 1-65535' : '% Named-mode EIGRP is not simulated; use router eigrp <1-65535>');
+    if (asn == null) return err('% AS number must be 1-65535');
     if (neg) { if (!dev.eigrp || dev.eigrp.asn !== asn) return err('% EIGRP process ' + asn + ' is not running'); delete dev.eigrp; return ok(''); }
-    if (dev.eigrp && dev.eigrp.asn !== asn) return err('% This simulator runs one EIGRP process per router; EIGRP ' + dev.eigrp.asn + ' is already configured');
+    if (dev.eigrp && (dev.eigrp.named || dev.eigrp.asn !== asn)) return err('% This simulator runs one EIGRP process per router; EIGRP ' + (dev.eigrp.named || dev.eigrp.asn) + ' is already configured');
     dev.eigrp = dev.eigrp || { asn, networks: [] };
     cli.iosMode = 'router-eigrp'; return ok('');
   }
@@ -7754,6 +7786,98 @@ function routerEigrp(c) {
     return ok('');
   }
   return err('% Use network, eigrp router-id, eigrp stub, auto-summary, variance, metric weights, distance eigrp, default-metric, redistribute, passive-interface');
+}
+function routerEigrpNamed(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.eigrp;
+  if (!o || !o.named) { cli.iosMode = 'config'; cli.iosEigrpName = null; return err('% EIGRP process removed'); }
+  if (a[0] === 'address-family' && a[1] === 'ipv4') {
+    const hasUnicast = a[2] === 'unicast';
+    const asKwIdx = hasUnicast ? 3 : 2, asnIdx = hasUnicast ? 4 : 3;
+    const asn = a[asKwIdx] === 'autonomous-system' && a.length === asnIdx + 1 ? num(a[asnIdx], 1, 65535) : null;
+    if (asn == null) return err('% Use address-family ipv4 [unicast] autonomous-system <1-65535>');
+    if (neg) { if (o.asn !== asn) return err('% Address-family for AS ' + asn + ' not found'); o.asn = null; return ok(''); }
+    if (o.asn != null && o.asn !== asn) return err('% Address-family already configured for AS ' + o.asn);
+    o.asn = asn; cli.iosMode = 'router-eigrp-af'; return ok('');
+  }
+  return err('% Use address-family ipv4 [unicast] autonomous-system <1-65535>, or exit');
+}
+function routerEigrpAf(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg), o = dev.eigrp;
+  if (!o || !o.named || o.asn == null) { cli.iosMode = 'router-eigrp-named'; return err('% EIGRP address-family removed'); }
+  if (a[0] === 'exit-address-family' && !neg && a.length === 1) { cli.iosMode = 'router-eigrp-named'; return ok(''); }
+  if (a[0] === 'af-interface' && a[1] && !neg) {
+    if (a[1] === 'default' && a.length === 2) { cli.iosEigrpIf = 'default'; cli.iosMode = 'router-eigrp-af-if'; return ok(''); }
+    const parts = raw.slice(1);
+    const name = parts.length === 1 ? c.h.iface(dev, parts[0]) : parts.length === 2 ? c.h.iface(dev, parts.join('')) : null;
+    if (!name) return err('% Invalid interface — use af-interface default or af-interface <interface>');
+    cli.iosEigrpIf = name; cli.iosMode = 'router-eigrp-af-if'; return ok('');
+  }
+  if (a[0] === 'topology' && a[1] === 'base' && a.length === 2 && !neg) { cli.iosMode = 'router-eigrp-af-topo'; return ok(''); }
+  if (a[0] === 'network' || a[0] === 'eigrp' || (a[0] === 'metric' && a[1] === 'weights')) return routerEigrp(c);
+  return err('% Use network, eigrp router-id, eigrp stub, metric weights, af-interface <if|default>, topology base, exit-address-family');
+}
+function routerEigrpAfTopo(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, o = dev.eigrp;
+  if (!o || !o.named || o.asn == null) { cli.iosMode = 'router-eigrp-named'; return err('% EIGRP address-family removed'); }
+  if (a[0] === 'exit-af-topology' && !neg && a.length === 1) { cli.iosMode = 'router-eigrp-af'; return ok(''); }
+  if (['variance', 'distance', 'redistribute', 'default-metric', 'auto-summary'].includes(a[0])) return routerEigrp(c);
+  return err('% Use variance, distance eigrp, redistribute, default-metric, auto-summary, exit-af-topology');
+}
+function routerEigrpAfIf(c) {
+  const { dev, cli, words: w } = c, neg = w[0] === 'no', a = neg ? w.slice(1) : w, raw = rawWords(c, neg), o = dev.eigrp;
+  if (!o || !o.named || o.asn == null) { cli.iosMode = 'router-eigrp-af'; cli.iosEigrpIf = null; return err('% EIGRP address-family removed'); }
+  if (a[0] === 'exit-af-interface' && !neg && a.length === 1) { cli.iosMode = 'router-eigrp-af'; cli.iosEigrpIf = null; return ok(''); }
+  if (cli.iosEigrpIf === 'default') {
+    if (a[0] === 'passive-interface' && a.length === 1) {
+      if (neg) { delete o.passiveDefault; o.activeInterfaces = []; }
+      else { o.passiveDefault = true; o.passiveInterfaces = []; o.activeInterfaces = []; }
+      return ok('');
+    }
+    return err('% Use passive-interface, no passive-interface, or exit-af-interface');
+  }
+  const ifName = cli.iosEigrpIf, p = dev.ifaces[ifName];
+  if (!p) { cli.iosMode = 'router-eigrp-af'; cli.iosEigrpIf = null; return err('% Interface not found'); }
+  if (a[0] === 'passive-interface' && a.length === 1) {
+    o.passiveInterfaces = (o.passiveInterfaces || []).filter(x => x !== ifName);
+    o.activeInterfaces = (o.activeInterfaces || []).filter(x => x !== ifName);
+    if (neg && o.passiveDefault) o.activeInterfaces.push(ifName);
+    if (!neg && !o.passiveDefault) o.passiveInterfaces.push(ifName);
+    return ok('');
+  }
+  if (a[0] === 'authentication' && a[1] === 'mode') {
+    if (!neg && (a[2] !== 'md5' || a.length !== 3)) return err('% Use authentication mode md5');
+    if (neg) { delete p.eigrpAuthMode; delete p.eigrpAuthAsn; } else { p.eigrpAuthMode = 'md5'; p.eigrpAuthAsn = o.asn; }
+    return ok('');
+  }
+  if (a[0] === 'authentication' && a[1] === 'key-chain') {
+    if (!neg && (!raw[2] || a.length !== 3)) return err('% Use authentication key-chain <name>');
+    if (neg) { delete p.eigrpKeyChain; delete p.eigrpKeyChainAsn; } else { p.eigrpKeyChain = raw[2]; p.eigrpKeyChainAsn = o.asn; }
+    return ok('');
+  }
+  if (a[0] === 'summary-address') {
+    const addr = v4(a[1]), prefix = maskPrefix(a[2]);
+    if (addr == null || prefix == null || a.length !== 3) return err('% Use summary-address <address> <mask>');
+    const dest = M.networkOf(addr, prefix);
+    p.eigrpSummaries = (p.eigrpSummaries || []).filter(x => !(x.asn === o.asn && x.dest === dest && x.mask === prefix));
+    if (!neg) p.eigrpSummaries.push({ asn: o.asn, dest, mask: prefix });
+    if (!p.eigrpSummaries.length) delete p.eigrpSummaries;
+    return ok('');
+  }
+  if (a[0] === 'hello-interval' || a[0] === 'hold-time') {
+    const key = a[0] === 'hello-interval' ? 'eigrpHello' : 'eigrpHold';
+    if (neg) { delete p[key]; return ok(''); }
+    const v = num(a[1], 1, 65535); if (v == null || a.length !== 2) return err('% Use ' + a[0] + ' <1-65535>');
+    p[key] = v; p.eigrpTimerAsn = o.asn; return ok('');
+  }
+  if (a[0] === 'split-horizon' && a.length === 1) {
+    if (neg) { p.eigrpNoSplitHorizon = true; p.eigrpNoSplitHorizonAsn = o.asn; } else { delete p.eigrpNoSplitHorizon; delete p.eigrpNoSplitHorizonAsn; }
+    return ok('');
+  }
+  if (a[0] === 'next-hop-self' && a.length === 1) {
+    if (neg) { p.eigrpNoNextHopSelf = true; p.eigrpNoNextHopSelfAsn = o.asn; } else { delete p.eigrpNoNextHopSelf; delete p.eigrpNoNextHopSelfAsn; }
+    return ok('');
+  }
+  return err('% Use passive-interface, authentication mode md5, authentication key-chain <name>, summary-address <net> <mask>, hello-interval <n>, hold-time <n>, split-horizon, next-hop-self, exit-af-interface');
 }
 function eigrpInterface(c, p, neg, a) {
   const raw = rawWords(c, neg);
@@ -7949,14 +8073,16 @@ function runConfigInterface(dev, name, p) {
   out.push(...runConfigIpv6Interface(p));
   if (p.bandwidth != null) out.push(' bandwidth ' + p.bandwidth);
   if (p.adjustMss != null) out.push(' ip tcp adjust-mss ' + p.adjustMss);
-  if (p.eigrpNoSplitHorizon) out.push(' no ip split-horizon eigrp ' + p.eigrpNoSplitHorizonAsn);
-  if (p.eigrpNoNextHopSelf) out.push(' no ip next-hop-self eigrp ' + p.eigrpNoNextHopSelfAsn);
-  if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
-  for (const sm of p.eigrpSummaries || []) out.push(' ip summary-address eigrp ' + sm.asn + ' ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
-  if (p.eigrpHello != null) out.push(' ip hello-interval eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHello);
-  if (p.eigrpHold != null) out.push(' ip hold-time eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHold);
-  if (p.eigrpAuthMode) out.push(' ip authentication mode eigrp ' + p.eigrpAuthAsn + ' md5');
-  if (p.eigrpKeyChain) out.push(' ip authentication key-chain eigrp ' + p.eigrpKeyChainAsn + ' ' + p.eigrpKeyChain);
+  if (!(dev.eigrp && dev.eigrp.named)) {
+    if (p.eigrpNoSplitHorizon) out.push(' no ip split-horizon eigrp ' + p.eigrpNoSplitHorizonAsn);
+    if (p.eigrpNoNextHopSelf) out.push(' no ip next-hop-self eigrp ' + p.eigrpNoNextHopSelfAsn);
+    if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
+    for (const sm of p.eigrpSummaries || []) out.push(' ip summary-address eigrp ' + sm.asn + ' ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
+    if (p.eigrpHello != null) out.push(' ip hello-interval eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHello);
+    if (p.eigrpHold != null) out.push(' ip hold-time eigrp ' + p.eigrpTimerAsn + ' ' + p.eigrpHold);
+    if (p.eigrpAuthMode) out.push(' ip authentication mode eigrp ' + p.eigrpAuthAsn + ' md5');
+    if (p.eigrpKeyChain) out.push(' ip authentication key-chain eigrp ' + p.eigrpKeyChainAsn + ' ' + p.eigrpKeyChain);
+  } else if (p.eigrpDelay != null) out.push(' delay ' + p.eigrpDelay);
   if (p.mtu != null) out.push(' ip mtu ' + p.mtu);
   if (p.ospfIface) out.push(' ip ospf ' + p.ospfIface.pid + ' area ' + p.ospfIface.area);
   if (p.ospfNetwork) out.push(' ip ospf network ' + p.ospfNetwork);
@@ -8006,18 +8132,52 @@ function runConfigGlobal(dev) {
   }
   if (dev.eigrp) {
     const e = dev.eigrp, mt = m => m.bw + ' ' + m.delay + ' ' + m.reliability + ' ' + m.load + ' ' + m.mtu;
-    out.push('!', 'router eigrp ' + e.asn);
-    if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
-    if (e.k) out.push(' metric weights 0 ' + e.k.join(' '));
-    for (const n of e.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
-    if (e.autoSummary) out.push(' auto-summary');
-    if (e.passiveDefault) { out.push(' passive-interface default'); for (const n of e.activeInterfaces || []) out.push(' no passive-interface ' + n); }
-    else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
-    if (e.variance) out.push(' variance ' + e.variance);
-    if (e.defaultMetric) out.push(' default-metric ' + mt(e.defaultMetric));
-    for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : '') + (opt.routeMap ? ' route-map ' + opt.routeMap : ''));
-    if (e.distanceInternal) out.push(' distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
-    if (e.stub) out.push(' eigrp stub' + (e.stub.receiveOnly ? ' receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).map(x => ' ' + x).join('')));
+    const stubStr = () => 'eigrp stub' + (e.stub.receiveOnly ? ' receive-only' : ['connected', 'summary', 'static', 'redistributed'].filter(x => e.stub[x]).map(x => ' ' + x).join(''));
+    if (e.named) {
+      out.push('!', 'router eigrp ' + e.named);
+      if (e.asn != null) {
+        out.push(' !', ' address-family ipv4 unicast autonomous-system ' + e.asn);
+        if (e.routerId != null) out.push('  eigrp router-id ' + M.ipStr(e.routerId));
+        if (e.k) out.push('  metric weights 0 ' + e.k.join(' '));
+        for (const n of e.networks || []) out.push('  network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
+        if (e.stub) out.push('  ' + stubStr());
+        if (e.passiveDefault) out.push('  af-interface default', '   passive-interface', '  exit-af-interface');
+        for (const [ifn, ipf] of Object.entries(dev.ifaces || {})) {
+          const il = [];
+          if (e.passiveDefault && (e.activeInterfaces || []).includes(ifn)) il.push('   no passive-interface');
+          else if (!e.passiveDefault && (e.passiveInterfaces || []).includes(ifn)) il.push('   passive-interface');
+          if (ipf.eigrpAuthMode && ipf.eigrpAuthAsn === e.asn) il.push('   authentication mode md5');
+          if (ipf.eigrpKeyChain && ipf.eigrpKeyChainAsn === e.asn) il.push('   authentication key-chain ' + ipf.eigrpKeyChain);
+          for (const sm of ipf.eigrpSummaries || []) if (sm.asn === e.asn) il.push('   summary-address ' + M.ipStr(sm.dest) + ' ' + prefixMask(sm.mask));
+          if (ipf.eigrpHello != null && ipf.eigrpTimerAsn === e.asn) il.push('   hello-interval ' + ipf.eigrpHello);
+          if (ipf.eigrpHold != null && ipf.eigrpTimerAsn === e.asn) il.push('   hold-time ' + ipf.eigrpHold);
+          if (ipf.eigrpNoSplitHorizon && ipf.eigrpNoSplitHorizonAsn === e.asn) il.push('   no split-horizon');
+          if (ipf.eigrpNoNextHopSelf && ipf.eigrpNoNextHopSelfAsn === e.asn) il.push('   no next-hop-self');
+          if (il.length) out.push('  af-interface ' + ifn, ...il, '  exit-af-interface');
+        }
+        const tl = [];
+        if (e.autoSummary) tl.push('   auto-summary');
+        if (e.variance) tl.push('   variance ' + e.variance);
+        if (e.defaultMetric) tl.push('   default-metric ' + mt(e.defaultMetric));
+        for (const [src, opt] of Object.entries(e.redistribute || {})) tl.push('   redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : '') + (opt.routeMap ? ' route-map ' + opt.routeMap : ''));
+        if (e.distanceInternal) tl.push('   distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
+        if (tl.length) out.push('  topology base', ...tl, '  exit-af-topology');
+        out.push(' exit-address-family');
+      }
+    } else {
+      out.push('!', 'router eigrp ' + e.asn);
+      if (e.routerId != null) out.push(' eigrp router-id ' + M.ipStr(e.routerId));
+      if (e.k) out.push(' metric weights 0 ' + e.k.join(' '));
+      for (const n of e.networks || []) out.push(' network ' + M.ipStr(n.address) + ' ' + M.ipStr(n.wildcard));
+      if (e.autoSummary) out.push(' auto-summary');
+      if (e.passiveDefault) { out.push(' passive-interface default'); for (const n of e.activeInterfaces || []) out.push(' no passive-interface ' + n); }
+      else for (const n of e.passiveInterfaces || []) out.push(' passive-interface ' + n);
+      if (e.variance) out.push(' variance ' + e.variance);
+      if (e.defaultMetric) out.push(' default-metric ' + mt(e.defaultMetric));
+      for (const [src, opt] of Object.entries(e.redistribute || {})) out.push(' redistribute ' + src + (opt.pid != null ? ' ' + opt.pid : '') + (opt.metric ? ' metric ' + mt(opt.metric) : '') + (opt.routeMap ? ' route-map ' + opt.routeMap : ''));
+      if (e.distanceInternal) out.push(' distance eigrp ' + e.distanceInternal + ' ' + e.distanceExternal);
+      if (e.stub) out.push(' ' + stubStr());
+    }
   }
   if (dev.communityNewFormat) out.push('ip bgp-community new-format');
   for (const [id, list] of Object.entries(dev.asPathLists || {})) for (const e of list) out.push('ip as-path access-list ' + id + ' ' + e.action + ' ' + e.regex);
@@ -8053,7 +8213,7 @@ function runConfigGlobal(dev) {
   }
   return out;
 }
-module.exports = { ripGlobal, routerRip, mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
+module.exports = { ripGlobal, routerRip, mcastPing, runConfigMcastGlobal, mstMode, qosMode, runConfigQos, bgpAfMode, ospfVrfMode, lineMode, debugCommand, runConfigAccess, ipv6RouterMode, ipv6AclMode, erspanMode, eemMode, servicesMode, iosPing, runConfigServices, runConfigSwitching, runConfigSwitchPort, globalConfig, interfaceConfig, routerBgp, routerOspf, routeMapEntry, routerEigrp, routerEigrpNamed, routerEigrpAf, routerEigrpAfIf, routerEigrpAfTopo, keyChainMode, runConfigOspf, loopbackName, pkiTrustpoint, show, runConfigInterface, runConfigGlobal, syncNat, tunnelName };
 
 });
 __def("./net-cli", function(module, exports, require){
@@ -8090,10 +8250,10 @@ const err = s => ({ out: s, code: 1 });
 const parseVlanId = value => /^\d{1,4}$/.test(String(value)) && Number(value) >= 1 && Number(value) <= 4094 ? Number(value) : null;
 function makeCLI(net, cur) {
   if (!net || !net.devices || (cur != null && !net.devices[cur])) throw new Error('makeCLI: unknown device ' + cur);
-  const cli = { net, cur: cur == null ? null : cur, contextIface: null, lastPing: null, flows: [], iosMode: 'user', iosIface: null, iosOspf: null, asaMode: 'user', asaIface: null, asaObject: null, cfgMode: false, cfg: [], on(id) { if (!this.net.devices[id]) throw new Error('unknown device ' + id); if (this.cur !== id) { this.contextIface = null; this.iosIface = null; this.iosOspf = null; this.iosMode = 'user'; this.asaMode = 'user'; this.asaIface = null; this.asaObject = null; this.cfgMode = false; this.cfg = []; } this.cur = id; return this; } };
+  const cli = { net, cur: cur == null ? null : cur, contextIface: null, lastPing: null, flows: [], iosMode: 'user', iosIface: null, iosOspf: null, iosEigrpName: null, iosEigrpIf: null, asaMode: 'user', asaIface: null, asaObject: null, cfgMode: false, cfg: [], on(id) { if (!this.net.devices[id]) throw new Error('unknown device ' + id); if (this.cur !== id) { this.contextIface = null; this.iosIface = null; this.iosOspf = null; this.iosEigrpName = null; this.iosEigrpIf = null; this.iosMode = 'user'; this.asaMode = 'user'; this.asaIface = null; this.asaObject = null; this.cfgMode = false; this.cfg = []; } this.cur = id; return this; } };
   cli.run = line => {
     const command = String(line).trim(), result = runCisco(cli, command);
-    if (result.code === 0 && cli.cur && /^(?:ip dhcp|ip name-server|ip host|ip helper-address|ntp |no ntp|logging |no logging|hostname |interface |ip route|ip access-list|access-list|no ip dhcp|router ospf|network |no network|router-id |passive-interface |no passive-interface|bgp |write memory|copy running-config)/i.test(command))
+    if (result.code === 0 && cli.cur && /^(?:ip dhcp|ip name-server|ip host|ip helper-address|ntp |no ntp|logging |no logging|service timestamps|no service timestamps|hostname |interface |ip route|ip access-list|access-list|no ip dhcp|router ospf|network |no network|router-id |passive-interface |no passive-interface|bgp |write memory|copy running-config)/i.test(command))
       M.recordSyslog(cli.net, cli.cur, 'CONFIG: ' + command, 5);
     return result;
   };
@@ -8214,6 +8374,8 @@ function ciscoRunConfig(dev) {
   if (dev.ntp && dev.ntp.master) lines.push('ntp master ' + Number(dev.ntp.stratum || 8));
   for (const address of dev.ntp && dev.ntp.servers || []) lines.push('ntp server ' + M.ipStr(address));
   if (dev.syslog) {
+    if (dev.syslog.timestamps) lines.push('service timestamps log ' + dev.syslog.timestamps);
+    if (dev.syslog.buffered) lines.push('logging buffered' + (dev.syslog.bufferSize ? ' ' + dev.syslog.bufferSize : ''));
     for (const address of dev.syslog.hosts || []) lines.push('logging host ' + M.ipStr(address));
     if (dev.syslog.severity != null) lines.push('logging trap ' + Number(dev.syslog.severity));
     if (dev.syslog.sourceInterface) lines.push('logging source-interface ' + dev.syslog.sourceInterface);
@@ -8316,7 +8478,10 @@ function ciscoShow(cli, words) {
     const cfg = dev.syslog || {};
     const sys = M.systemLog(cli.net, cli.cur);
     const sysBlock = sys.length ? '\n--- System events (current state) ---\n' + sys.map(e => '*' + String(e.severity) + '* ' + e.message).join('\n') : '\n--- System events (current state) ---\n(no active faults)';
-    return ok('Syslog logging: ' + (cfg.enabled === false ? 'disabled' : 'enabled') + '\nTrap severity: ' + (cfg.severity ?? 6) + '\nSource interface: ' + (cfg.sourceInterface || 'default') + '\nHosts: ' + (cfg.hosts || []).map(M.ipStr).join(', ') + '\nLocal messages: ' + (cfg.local || []).length + '\nForwarded messages: ' + (cfg.forwarded || 0) + '\n' + (cfg.local || []).slice(-10).map(x => x.timestamp + ' ' + x.message).join('\n') + sysBlock);
+    return ok('Syslog logging: ' + (cfg.enabled === false ? 'disabled' : 'enabled') +
+      '\nLog timestamps: ' + (cfg.timestamps || 'uptime') +
+      '\nBuffered logging: ' + (cfg.buffered ? 'enabled' + (cfg.bufferSize ? ' (' + cfg.bufferSize + ' bytes)' : '') : 'disabled') +
+      '\nTrap severity: ' + (cfg.severity ?? 6) + '\nSource interface: ' + (cfg.sourceInterface || 'default') + '\nHosts: ' + (cfg.hosts || []).map(M.ipStr).join(', ') + '\nLocal messages: ' + (cfg.local || []).length + '\nForwarded messages: ' + (cfg.forwarded || 0) + '\n' + (cfg.local || []).slice(-10).map(x => x.timestamp + ' ' + x.message).join('\n') + sysBlock);
   }
   if (q === 'counters' || q === 'interface counters' || q === 'traffic counters') {
     const c = dev.counters || { forwarded: 0, delivered: 0, dropped: 0 };
@@ -9296,7 +9461,7 @@ function runSnort3(cli, line) {
   if (lower[0] === 'snort' && lower[1] === 'alerts' && lower[2] === 'clear') { cfg.alerts = []; return ok('Snort alert log cleared'); }
   return err('unknown Snort command — type help');
 }
-const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
+const IOS_SUBMODES = ['interface', 'vlan', 'router-ospf', 'router-bgp', 'dhcp-pool', 'acl', 'acl6', 'erspan-src', 'erspan-dst', 'eem', 'pki', 'route-map', 'router-eigrp', 'router-eigrp-named', 'router-eigrp-af', 'router-eigrp-af-if', 'router-eigrp-af-topo', 'keychain', 'keychain-key', 'ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf', 'router-bgp-af', 'qos-cmap', 'qos-pmap', 'qos-pclass', 'qos-record', 'qos-exporter', 'qos-monitor', 'mst-cfg'];
 function trackSnap(net, devId) {
   const d = net.devices[devId], out = {};
   if (d && d.tracks) for (const id of Object.keys(d.tracks)) out[id] = M.trackUp(net, devId, id) ? 'up' : 'down';
@@ -9307,7 +9472,7 @@ function runEemApplet(cli, dev, name) {
   if (!ap) return err('% EEM applet ' + name + ' not found');
   if (dev._eemRunning) return ok('');
   dev._eemRunning = true;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending, iosEigrpName: cli.iosEigrpName, iosEigrpIf: cli.iosEigrpIf };
   try {
     cli.iosMode = 'privileged'; cli.iosIface = null;
     for (const act of ap.actions || []) {
@@ -9357,7 +9522,7 @@ function runCiscoInner(cli, line) {
   if (!r.code || !IOS_SUBMODES.includes(cli.iosMode) || !line || !String(line).trim()) return r;
   const dev = cli.cur == null ? null : cli.net.devices[cli.cur];
   if (!dev || deviceDialect(dev) !== 'ios') return r;
-  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending };
+  const saved = { iosMode: cli.iosMode, iosIface: cli.iosIface, iosVlan: cli.iosVlan, iosOspf: cli.iosOspf, iosAcl: cli.iosAcl, iosAcl6: cli.iosAcl6, iosSpanId: cli.iosSpanId, iosEem: cli.iosEem, iosDhcpPool: cli.iosDhcpPool, iosTrustpoint: cli.iosTrustpoint, iosRouteMap: cli.iosRouteMap, iosKeyChain: cli.iosKeyChain, iosKey: cli.iosKey, iosSla: cli.iosSla, iosTrack: cli.iosTrack, iosVrf: cli.iosVrf, iosLine: cli.iosLine, iosOspfVrf: cli.iosOspfVrf, iosBgpAf: cli.iosBgpAf, iosQos: cli.iosQos, iosMstPending: cli.iosMstPending, iosEigrpName: cli.iosEigrpName, iosEigrpIf: cli.iosEigrpIf };
   cli.iosMode = 'config';
   const g = runCiscoMode(cli, line);
   if (!g.code) return g;
@@ -9401,6 +9566,9 @@ function runCiscoMode(cli, line) {
     if (cli.iosMode === 'erspan-dst') { cli.iosMode = 'erspan-src'; return ok(''); }
     if (['acl6', 'erspan-src', 'eem'].includes(cli.iosMode)) { cli.iosMode = 'config'; cli.iosAcl6 = null; cli.iosSpanId = null; cli.iosEem = null; return ok(''); }
     if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'router-ospf6', 'router-eigrp6', 'line', 'router-ospf-vrf'].includes(cli.iosMode)) { cli.iosMode = 'config'; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-af-if' || cli.iosMode === 'router-eigrp-af-topo') { cli.iosMode = 'router-eigrp-af'; cli.iosEigrpIf = null; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-af') { cli.iosMode = 'router-eigrp-named'; return ok(''); }
+    if (cli.iosMode === 'router-eigrp-named') { cli.iosMode = 'config'; cli.iosEigrpName = null; return ok(''); }
     if (cli.iosMode === 'keychain' || cli.iosMode === 'router-eigrp') { cli.iosMode = 'config'; return ok(''); }
     if (cli.iosMode === 'acl' || cli.iosMode === 'dhcp-pool' || cli.iosMode === 'router-ospf' || cli.iosMode === 'router-bgp' || cli.iosMode === 'pki' || cli.iosMode === 'route-map') { cli.iosMode = 'config'; cli.iosAcl = null; cli.iosDhcpPool = null; cli.iosOspf = null; cli.iosTrustpoint = null; return ok(''); }
     if (cli.iosMode === 'interface' || cli.iosMode === 'vlan') { cli.iosMode = 'config'; cli.iosIface = null; return ok(''); }
@@ -9493,8 +9661,37 @@ function runCiscoMode(cli, line) {
       dev.syslog = dev.syslog || { enabled: true, hosts: [], severity: 6, local: [], forwarded: 0 };
       dev.syslog.sourceInterface = name; return ok('');
     }
-    if (lower === 'logging on' || lower === 'logging buffered') {
+    if (lower === 'logging on') {
       dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 }; dev.syslog.enabled = true; return ok('');
+    }
+    if (words[0] === 'logging' && words[1] === 'buffered' && words.length <= 3) {
+      if (words.length === 3) {
+        const sz = Number(words[2]);
+        if (!Number.isInteger(sz) || sz < 4096 || sz > 2147483647) return err('% Use logging buffered [<4096-2147483647>]');
+        dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 };
+        dev.syslog.enabled = true; dev.syslog.buffered = true; dev.syslog.bufferSize = sz; return ok('');
+      }
+      dev.syslog = dev.syslog || { hosts: [], severity: 6, local: [], forwarded: 0 };
+      dev.syslog.enabled = true; dev.syslog.buffered = true; return ok('');
+    }
+    if (lower === 'no logging buffered') {
+      if (dev.syslog) { dev.syslog.buffered = false; delete dev.syslog.bufferSize; }
+      return ok('');
+    }
+    if (words[0] === 'service' && words[1] === 'timestamps' && words[2] === 'log') {
+      dev.syslog = dev.syslog || { enabled: true, hosts: [], severity: 6, local: [], forwarded: 0 };
+      if (words[3] === 'datetime') {
+        const opts = words.slice(4), valid = ['msec', 'localtime', 'show-timezone'];
+        if (opts.some(x => !valid.includes(x))) return err('% Use service timestamps log datetime [msec] [show-timezone] [localtime]');
+        dev.syslog.timestamps = ['datetime', ...valid.filter(k => opts.includes(k))].join(' ');
+        return ok('');
+      }
+      if (words[3] === 'uptime' && words.length === 4) { dev.syslog.timestamps = 'uptime'; return ok(''); }
+      return err('% Use service timestamps log datetime [msec] [show-timezone] | uptime');
+    }
+    if (words[0] === 'no' && words[1] === 'service' && words[2] === 'timestamps' && words[3] === 'log') {
+      if (dev.syslog) delete dev.syslog.timestamps;
+      return ok('');
     }
     if (lower === 'no logging on') { if (dev.syslog) dev.syslog.enabled = false; return ok(''); }
     if (words[0] === 'interface' && words[1]) {
@@ -9590,6 +9787,10 @@ function runCiscoMode(cli, line) {
   if (cli.iosMode === 'pki') return IOSCMD.pkiTrustpoint(ctx);
   if (cli.iosMode === 'router-rip') return IOSCMD.routerRip(ctx);
   if (cli.iosMode === 'router-eigrp') return IOSCMD.routerEigrp(ctx);
+  if (cli.iosMode === 'router-eigrp-named') return IOSCMD.routerEigrpNamed(ctx);
+  if (cli.iosMode === 'router-eigrp-af') return IOSCMD.routerEigrpAf(ctx);
+  if (cli.iosMode === 'router-eigrp-af-if') return IOSCMD.routerEigrpAfIf(ctx);
+  if (cli.iosMode === 'router-eigrp-af-topo') return IOSCMD.routerEigrpAfTopo(ctx);
   if (['ip-sla', 'ip-sla-echo', 'track', 'vrf', 'vrf-af'].includes(cli.iosMode)) return IOSCMD.servicesMode(ctx);
   if (cli.iosMode === 'router-ospf6' || cli.iosMode === 'router-eigrp6') return IOSCMD.ipv6RouterMode(ctx);
   if (cli.iosMode === 'line') return IOSCMD.lineMode(ctx);
@@ -10842,6 +11043,7 @@ function evalCheck(net, s) {
     case 'bfd_neighbor':   return C.bfdNeighbor(net, s.dev, s.peer, s.proto);
     case 'eem_applet':     return C.eemApplet(net, s.dev, s.name, { eventType: s.eventType, pattern: s.pattern, track: s.track, state: s.state, actionCmd: s.actionCmd, actionMsg: s.actionMsg, minRuns: s.minRuns });
     case 'restconf_call':  return C.restconfCall(net, s.dev, { method: s.method, path: s.path, pathIncludes: s.pathIncludes, status: s.status, ok: s.ok, from: s.from, netconfYang: s.netconfYang, requireCall: s.requireCall });
+    case 'syslog_options': return C.syslogOptions(net, s.dev, { timestamps: s.timestamps, buffered: s.buffered, minBuffer: s.minBuffer });
     default:               return { ok: false, reason: `unknown check type: ${s.type}` };
   }
 }

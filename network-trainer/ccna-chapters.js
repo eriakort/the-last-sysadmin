@@ -2621,6 +2621,250 @@ const ccnaChapters = [
       ['r1', 'end'],
       ['r1', 'write memory']
     ]
+  },
+
+  {
+    id: 'ccna-restconf-json-api',
+    chapter: C6,
+    track: T,
+    domain: D6,
+    title: 'Automate interface provisioning with RESTCONF JSON APIs',
+    story: 'To comply with controller-led NetOps standards, branch router r1 must expose HTTPS RESTCONF/YANG APIs so controller host ctrl can configure wan interface eth1 (`10.65.12.1/30`) using HTTP PATCH and JSON without logging into the CLI for interface commands.',
+    objective: 'On r1, create privilege-15 user `automation` (`secret AutoPass1!`), enable `ip http secure-server`, `ip http authentication local`, `restconf`, and `netconf-yang`, then execute a RESTCONF `PATCH` request from `ctrl` bringing `eth1` up with `10.65.12.1/30` so OSPF converges and `ctrl` reaches `srv`.',
+    ticket: { id: 'CCNA-065', from: 'NetDevOps Automation', priority: 'P1', symptom: 'HTTPS RESTCONF requests to https://10.65.1.1/restconf fail; branch uplink eth1 remains unconfigured.' },
+    diagnose: {
+      q: 'Which HTTP method updates targeted fields inside an existing RESTCONF JSON YANG resource (such as enabling an interface and adding an IPv4 address)?',
+      options: [
+        'PATCH updates only the specified resource fields while leaving unrelated configuration intact',
+        'GET overwrites the router startup configuration',
+        'DELETE creates new OSPF router processes'
+      ],
+      answer: 0,
+      because: 'In RESTCONF CRUD semantics, GET reads state/config, POST creates resources, PUT replaces a full resource, and PATCH merges partial JSON edits safely.'
+    },
+    console: 'r1',
+    hints: [
+      'On r1: `username automation privilege 15 secret AutoPass1!`, `ip http secure-server`, `ip http authentication local`, `restconf`, `netconf-yang`.',
+      'From ctrl, inspect `curl -k -u automation:AutoPass1! https://10.65.1.1/restconf/data/ietf-interfaces:interfaces`.',
+      'Send `curl -k -u automation:AutoPass1! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"BRANCH-WAN","ietf-ip:ipv4":{"address":[{"ip":"10.65.12.1","netmask":"255.255.255.252"}]}}}\' https://10.65.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1` from `ctrl`.'
+    ],
+    build: () => ({
+      devices: {
+        ctrl: H('ctrl', '10.65.1.10', 24, '10.65.1.1'),
+        srv: SRV('srv', '10.65.2.10', 24, '10.65.2.1', { 443: 'https' }),
+        r1: {
+          ...R('r1', 'router', { eth0: Object.assign(iface('10.65.1.1', 24), { ospf: '0' }), eth1: { up: false, ospf: '0' } }),
+          hostname: 'BR-R1',
+          ospf: { processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.65.1.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.65.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] }
+        },
+        r2: {
+          ...R('r2', 'router', { eth0: Object.assign(iface('10.65.2.1', 24), { ospf: '0' }), eth1: Object.assign(iface('10.65.12.2', 30), { ospf: '0' }) }),
+          hostname: 'HQ-R2',
+          ospf: { processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.65.2.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.65.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] }
+        },
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
+      },
+      links: [
+        L('ctrl', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+        L('r1', 'eth1', 'r2', 'eth1'),
+        L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+      ]
+    }),
+    success: [
+      { type: 'restconf_call', dev: 'r1', method: 'PATCH', pathIncludes: 'interface=eth1', status: 204, netconfYang: true },
+      { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+      { type: 'reachable', a: 'ctrl', b: 'srv', proto: 'tcp', dport: 443 }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'username automation privilege 15 secret AutoPass1!'],
+      ['r1', 'ip http secure-server'],
+      ['r1', 'ip http authentication local'],
+      ['r1', 'restconf'],
+      ['r1', 'netconf-yang'],
+      ['r1', 'end'],
+      ['ctrl', 'curl -k -u automation:AutoPass1! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"BRANCH-WAN","ietf-ip:ipv4":{"address":[{"ip":"10.65.12.1","netmask":"255.255.255.252"}]}}}\' https://10.65.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1'],
+      ['ctrl', 'ping srv -p tcp --dport 443']
+    ]
+  },
+
+  {
+    id: 'ccna-speed-duplex-link-recovery',
+    chapter: C1,
+    track: T,
+    domain: D1,
+    title: 'Restore physical uplink state and Ethernet port speed',
+    story: 'Users on access switch sw1 report severe congestion toward server srv on sw2. The direct 1 Gbps trunk between sw1 (`p3`) and sw2 (`p1`) was administratively shut down during cabling work and sw2 `p1` was left forced to `speed 10` (path cost 100), forcing traffic over a slow 100 Mbps backup loop via sw3.',
+    objective: 'Re-enable sw1 `p3` (`no shutdown`, `speed 1000`) and restore `speed 1000` on sw2 `p1` so the direct Gigabit link wins forwarding (Root Port `sw2/p1` with redundant backup port `sw3/p2` blocking) while preserving `h1` -> `srv` reachability.',
+    ticket: { id: 'CCNA-066', from: 'Campus cabling desk', priority: 'P2', symptom: 'Direct fiber link sw1/p3 <-> sw2/p1 is down/throttled to 10 Mbps; traffic detours through backup hop sw3.' },
+    diagnose: {
+      q: 'How does changing a switch uplink speed from 10 Mbps to 1000 Mbps impact Layer 2 forwarding?',
+      options: [
+        'Gigabit speed reduces IEEE STP port path cost from 100 to 4, restoring direct forwarding across the high-speed trunk',
+        'Speed 1000 converts an 802.1Q trunk into a routed Layer 3 host port automatically',
+        'Port speed settings only affect Telnet management sessions'
+      ],
+      answer: 0,
+      because: 'Physical port speed determines Ethernet throughput and IEEE 802.1D/w spanning-tree cost (10M=100, 100M=19, 1G=4), directly steering which redundant uplink carries frames.'
+    },
+    console: 'sw1',
+    hints: [
+      'Inspect `show interfaces status` / `show running-config` and `show spanning-tree vlan 10` on sw1 and sw2.',
+      'On `sw1 interface p3`: run `no shutdown` and `speed 1000`.',
+      'On `sw2 interface p1`: run `speed 1000`, then verify `show spanning-tree vlan 10` on `sw2` (`p1` root forwarding) and `sw3` (`p2` alternate blocking).'
+    ],
+    build: () => {
+      const sw1 = SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2' }, { n: 'p3' }]);
+      sw1.stp = { priority: 4096 };
+      sw1.ifaces.p2 = { up: true, mode: 'trunk', allowedVlans: [1, 10], speed: 100 };
+      sw1.ifaces.p3 = { up: false, mode: 'trunk', allowedVlans: [1, 10], speed: 10 };
+      const sw2 = SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3', v: 10 }]);
+      sw2.ifaces.p1 = { up: true, mode: 'trunk', allowedVlans: [1, 10], speed: 10 };
+      sw2.ifaces.p2 = { up: true, mode: 'trunk', allowedVlans: [1, 10], speed: 100 };
+      const sw3 = SW('sw3', [{ n: 'p1' }, { n: 'p2' }]);
+      sw3.ifaces.p1 = { up: true, mode: 'trunk', allowedVlans: [1, 10], speed: 100 };
+      sw3.ifaces.p2 = { up: true, mode: 'trunk', allowedVlans: [1, 10], speed: 100 };
+      return {
+        devices: {
+          h1: H('h1', '10.66.10.10', 24),
+          srv: SRV('srv', '10.66.10.50', 24, null, { 80: 'http' }),
+          sw1, sw2, sw3
+        },
+        links: [
+          L('h1', 'eth0', 'sw1', 'p1'),
+          L('sw1', 'p3', 'sw2', 'p1'),
+          L('sw1', 'p2', 'sw3', 'p1'),
+          L('sw3', 'p2', 'sw2', 'p2'),
+          L('srv', 'eth0', 'sw2', 'p3')
+        ]
+      };
+    },
+    success: [
+      { type: 'stp_root', dev: 'sw1', vlan: 10, root: 'sw1' },
+      { type: 'stp_root_port', dev: 'sw2', vlan: 10, port: 'p1' },
+      { type: 'stp_blocked', dev: 'sw3', vlan: 10, port: 'p2' },
+      { type: 'reachable', a: 'h1', b: 'srv' }
+    ],
+    solution: [
+      ['sw1', 'enable'], ['sw1', 'configure terminal'],
+      ['sw1', 'interface p3'], ['sw1', 'no shutdown'], ['sw1', 'speed 1000'], ['sw1', 'end'],
+      ['sw2', 'enable'], ['sw2', 'configure terminal'],
+      ['sw2', 'interface p1'], ['sw2', 'speed 1000'], ['sw2', 'end'],
+      ['sw2', 'show spanning-tree vlan 10'],
+      ['h1', 'ping srv']
+    ]
+  },
+
+  {
+    id: 'ccna-tcp-udp-vlsm-connectivity',
+    chapter: C1,
+    track: T,
+    domain: D1,
+    title: 'Fix VLSM /27 boundaries and validate UDP/TCP reachability',
+    story: 'Client subnet `172.20.40.32/27` cannot resolve `api.corp.local` (UDP/53) or connect to HTTPS (TCP/443) on server `srv` (`172.20.40.150/27`). Workstation `h1` was mistakenly assigned `.70/27` (outside the `.32/27` block), and router `r1` `eth1` carries a `/28` mask (`255.255.255.240`) that stops short of `.150`.',
+    objective: 'Readdress `h1 eth0` to `172.20.40.40/27`, update `r1 eth1` to `172.20.40.129 255.255.255.224` (/27), and verify both UDP/53 DNS resolution of `api.corp.local` and TCP/443 HTTPS delivery from `h1` to `srv`.',
+    ticket: { id: 'CCNA-067', from: 'NOC Tier 1', priority: 'P1', symptom: 'Workstation h1 fails DNS (UDP/53) and HTTPS (TCP/443) lookups against server 172.20.40.150.' },
+    diagnose: {
+      q: 'What valid host range belongs to a `172.20.40.32/27` IPv4 VLSM subnet?',
+      options: [
+        '172.20.40.33 through 172.20.40.62 (network .32, broadcast .63, block size 32)',
+        '172.20.40.64 through 172.20.40.94',
+        '172.20.40.1 through 172.20.40.254'
+      ],
+      answer: 0,
+      because: 'A /27 prefix (255.255.255.224) uses a fourth-octet block size of 32 (.0, .32, .64, .96, .128...), making .70 part of a different subnet (.64/27).'
+    },
+    console: 'h1',
+    hints: [
+      'On h1: run `ip addr del 172.20.40.70/27 dev eth0` then `ip addr add 172.20.40.40/27 dev eth0`.',
+      'On r1 interface `eth1`: change the mask from `/28` (`255.255.255.240`, covering only `.128–.143`) to `/27` (`ip address 172.20.40.129 255.255.255.224`).',
+      'Verify `h1`: `nslookup api.corp.local` (UDP/53) and `ping srv -p tcp --dport 443` (TCP/443).'
+    ],
+    build: () => {
+      const h1 = { ...H('h1', '172.20.40.70', 27, '172.20.40.33'), resolver: ip('172.20.40.150') };
+      const srv = { ...SRV('srv', '172.20.40.150', 27, '172.20.40.129', { 53: 'dns', 443: 'https' }), dns: { 'api.corp.local': ip('172.20.40.150') } };
+      const r1 = R('r1', 'router', { eth0: iface('172.20.40.33', 27), eth1: iface('172.20.40.129', 28) });
+      return {
+        devices: { h1, srv, r1, sw1: SW2('sw1'), sw2: SW2('sw2') },
+        links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+      };
+    },
+    success: [
+      { type: 'subnet_correct', dev: 'h1', iface: 'eth0', cidr: '172.20.40.32/27' },
+      { type: 'subnet_correct', dev: 'r1', iface: 'eth1', cidr: '172.20.40.128/27' },
+      { type: 'resolves', dev: 'h1', name: 'api.corp.local', ip: '172.20.40.150' },
+      { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+    ],
+    solution: [
+      ['h1', 'ip addr del 172.20.40.70/27 dev eth0'],
+      ['h1', 'ip addr add 172.20.40.40/27 dev eth0'],
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'interface eth1'], ['r1', 'ip address 172.20.40.129 255.255.255.224'], ['r1', 'end'],
+      ['h1', 'ping srv -p tcp --dport 443']
+    ]
+  },
+
+  {
+    id: 'ccna-aaa-tacacs-local-fallback',
+    chapter: C5,
+    track: T,
+    domain: D5,
+    title: 'Enforce AAA authentication method lists and VTY ACL hardening',
+    story: 'Router `r1` already holds SSH RSA keys (`SEC-R1.sec.local`), but lacks centralized AAA authentication structure: any host segment can attempt Telnet, and no AAA named login method list or privilege-15 admin account is enforced on `line vty 0 4`.',
+    objective: 'On `r1`, enable `aaa new-model`, define `aaa authentication login VTY-LOCAL local`, create `username secadmin privilege 15 secret AuthCCNA!`, permit only management subnet `10.68.0.0/24` in `access-list 10`, and bind `login authentication VTY-LOCAL`, `transport input ssh`, `access-class 10 in`, and `exec-timeout 5 0` on `line vty 0 4`.',
+    ticket: { id: 'CCNA-068', from: 'Security Compliance', priority: 'P1', symptom: 'VTY access lacks AAA authentication method enforcement, ACL filtering, and SSH-only transport restriction.' },
+    diagnose: {
+      q: 'What advantage does `aaa new-model` with a named `aaa authentication login` method list provide over bare `login local`?',
+      options: [
+        'It standardizes ordered authentication methods (for example remote TACACS+/RADIUS or local fallback database) and decouples policy definition from individual line configurations',
+        'It disables SSHv2 host key verification automatically',
+        'It grants all users privilege level 15 without credentials'
+      ],
+      answer: 0,
+      because: 'IOS AAA method lists cleanly enforce authentication sources (and fallback order when central AAA servers are reachable or configured) consistently across VTY and console lines.'
+    },
+    console: 'r1',
+    hints: [
+      'Enable `aaa new-model`, configure `aaa authentication login VTY-LOCAL local`, and add `username secadmin privilege 15 secret AuthCCNA!`.',
+      'Create `access-list 10 permit 10.68.0.0 0.0.0.255`.',
+      'Under `line vty 0 4`: configure `login authentication VTY-LOCAL`, `transport input ssh`, `access-class 10 in`, and `exec-timeout 5 0`.'
+    ],
+    build: () => ({
+      devices: {
+        admin: H('admin', '10.68.0.10', 24, '10.68.0.1'),
+        guest: H('guest', '10.68.1.10', 24, '10.68.1.1'),
+        r1: {
+          ...R('r1', 'router', { eth0: iface('10.68.0.1', 24), eth1: iface('10.68.1.1', 24) }),
+          hostname: 'SEC-R1',
+          domainName: 'sec.local',
+          ssh: { keyBits: 2048, version: 2 },
+          vty: { range: [0, 4], login: 'line', password: 'cisco', transport: ['all'] }
+        },
+        sw1: SW2('sw1'),
+        sw2: SW2('sw2')
+      },
+      links: [L('admin', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('guest', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+    }),
+    success: [
+      { type: 'login', from: 'admin', ip: '10.68.0.1', proto: 'ssh', user: 'secadmin', expect: true },
+      { type: 'login', from: 'admin', ip: '10.68.0.1', proto: 'telnet', user: 'secadmin', expect: false },
+      { type: 'login', from: 'guest', ip: '10.68.1.1', proto: 'ssh', user: 'secadmin', expect: false }
+    ],
+    solution: [
+      ['r1', 'enable'], ['r1', 'configure terminal'],
+      ['r1', 'aaa new-model'],
+      ['r1', 'aaa authentication login VTY-LOCAL local'],
+      ['r1', 'username secadmin privilege 15 secret AuthCCNA!'],
+      ['r1', 'access-list 10 permit 10.68.0.0 0.0.0.255'],
+      ['r1', 'line vty 0 4'],
+      ['r1', 'login authentication VTY-LOCAL'],
+      ['r1', 'transport input ssh'],
+      ['r1', 'access-class 10 in'],
+      ['r1', 'exec-timeout 5 0'],
+      ['r1', 'end'],
+      ['r1', 'show line vty 0 4']
+    ]
   }
 
 ];

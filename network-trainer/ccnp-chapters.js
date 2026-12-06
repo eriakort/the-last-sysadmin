@@ -5628,6 +5628,610 @@
         ]
       },
 
+      {
+        id: 'ccnp-ent-named-eigrp-af',
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["named-eigrp","eigrp-dual-variance"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["named-eigrp","eigrp-dual-variance"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Deploy EIGRP Named Mode address-family with MD5 auth and variance',
+        story: 'Edge router `r1` is migrating to Named-Mode EIGRP (`router eigrp CORP`) while peering with classic AS 100 routers `r2` and `r3` that already enforce MD5 key-chain `EIGRP-KEY`. Configure `r1` Named Mode so it authenticates both WAN links, marks LAN `eth2` passive, and applies `variance 2` in topology base.',
+        objective: 'On `r1`, configure `key chain EIGRP-KEY` (`key 1`, `key-string C1scoEIGRP!`), enter `router eigrp CORP` -> `address-family ipv4 unicast autonomous-system 100`, advertise `network 10.85.0.0 0.0.255.255`, make `af-interface default` `passive-interface`, enable `no passive-interface`, `authentication mode md5`, and `authentication key-chain EIGRP-KEY` on `eth0` and `eth1`, and set `variance 2` under `topology base`.',
+        ticket: {
+          id: 'CCNP-ENT-085',
+          from: 'Enterprise Core Routing · EIGRP Modernization',
+          priority: 'P1',
+          symptom: 'Named-Mode EIGRP process CORP has zero active neighbor adjacencies and sends EIGRP hellos out the user LAN.'
+        },
+        diagnose: {
+          q: 'How does EIGRP Named Mode separate process naming from the autonomous system number and interface settings?',
+          options: [
+            'The virtual instance name (`CORP`) is locally significant, while `address-family ipv4 unicast autonomous-system <asn>` sets the peering AS and houses `af-interface` and `topology base` submodes',
+            'Named Mode drops compatibility with Classic IOS EIGRP neighbors completely',
+            'Named Mode replaces EIGRP AS numbers with OSPF area numbers'
+          ],
+          answer: 0,
+          because: 'Named-Mode EIGRP consolidates address-family networks, per-interface timers/auth (`af-interface`), and topology policy (`topology base`) under one hierarchical stanza while interoperating cleanly with Classic mode sharing the same AS.'
+        },
+        console: 'r1',
+        hints: [
+          'First create `key chain EIGRP-KEY`, `key 1`, `key-string C1scoEIGRP!`.',
+          'Under `router eigrp CORP` -> `address-family ipv4 unicast autonomous-system 100`, add `network 10.85.0.0 0.0.255.255`.',
+          'Configure `af-interface default` (`passive-interface`), enable MD5 auth + `no passive-interface` on `af-interface eth0` and `eth1`, and set `variance 2` under `topology base`.'
+        ],
+        build: () => {
+          const eigrpClassic = { asn: 100, networks: [{ address: ip('10.85.0.0'), wildcard: ip('0.0.255.255') }] };
+          const authIf = (a, p, extra = {}) => iface(a, p, { eigrpAuthMode: 'md5', eigrpAuthAsn: 100, eigrpKeyChain: 'EIGRP-KEY', eigrpKeyChainAsn: 100, ...extra });
+          const chains = { 'EIGRP-KEY': { keys: { 1: { string: 'C1scoEIGRP!' } } } };
+          return {
+            devices: {
+              h1: H('h1', '10.85.1.10', 24, '10.85.1.1'),
+              srv: SRV('srv', '10.85.2.10', 24, '10.85.2.1', { 443: 'https' }),
+              r1: { ...R('r1', 'router', { eth0: iface('10.85.12.1', 30), eth1: iface('10.85.13.1', 30), eth2: iface('10.85.1.1', 24) }), hostname: 'R1' },
+              r2: { ...R('r2', 'router', { eth0: authIf('10.85.12.2', 30), eth1: iface('10.85.2.1', 24) }), eigrp: { ...eigrpClassic, passiveInterfaces: ['eth1'] }, keyChains: JSON.parse(JSON.stringify(chains)) },
+              r3: { ...R('r3', 'router', { eth0: authIf('10.85.13.2', 30), eth1: iface('10.85.2.2', 24, { eigrpDelay: 1500 }) }), eigrp: { ...eigrpClassic, passiveInterfaces: ['eth1'] }, keyChains: JSON.parse(JSON.stringify(chains)) },
+              sw1: SW2('sw1'),
+              sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+            },
+            links: [
+              L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth2', 'sw1', 'p2'),
+              L('r1', 'eth0', 'r2', 'eth0'), L('r1', 'eth1', 'r3', 'eth0'),
+              L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2'), L('r3', 'eth1', 'sw2', 'p3')
+            ]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r3' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.85.2.0/24', code: 'D', via: '10.85.12.2' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'key chain EIGRP-KEY'], ['r1', 'key 1'], ['r1', 'key-string C1scoEIGRP!'], ['r1', 'exit'], ['r1', 'exit'],
+          ['r1', 'router eigrp CORP'],
+          ['r1', 'address-family ipv4 unicast autonomous-system 100'],
+          ['r1', 'network 10.85.0.0 0.0.255.255'],
+          ['r1', 'af-interface default'], ['r1', 'passive-interface'], ['r1', 'exit'],
+          ['r1', 'af-interface eth0'], ['r1', 'no passive-interface'], ['r1', 'authentication mode md5'], ['r1', 'authentication key-chain EIGRP-KEY'], ['r1', 'exit'],
+          ['r1', 'af-interface eth1'], ['r1', 'no passive-interface'], ['r1', 'authentication mode md5'], ['r1', 'authentication key-chain EIGRP-KEY'], ['r1', 'exit'],
+          ['r1', 'topology base'], ['r1', 'variance 2'], ['r1', 'end'],
+          ['r1', 'show ip eigrp neighbors'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-enarsi-ospf-to-eigrp-seed-metric',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-to-eigrp-redistribution","route-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Resolve missing seed metric in OSPF-to-EIGRP redistribution',
+        story: 'Branch EIGRP domain `r1` (`10.86.1.0/24`) relies on border router `r2` to redistribute HQ OSPF subnets (`10.86.3.0/24` behind `r3`). While `r3` sees branch routes cleanly from `redistribute eigrp 100 subnets`, `r1` has zero external `D EX` routes because `r2` omitted a composite seed metric on `redistribute ospf 10`.',
+        objective: 'On `r2` under `router eigrp 100`, update OSPF redistribution with a valid EIGRP seed metric (`redistribute ospf 10 metric 100000 10 255 1 1500`) so `r1` installs `10.86.3.0/24` as `D EX` and `h1` reaches `srv`.',
+        ticket: {
+          id: 'CCNP-ENT-086',
+          from: 'WAN Routing Engineering · Redistribution Incident',
+          priority: 'P1',
+          symptom: 'EIGRP router r1 lacks HQ prefix 10.86.3.0/24 even though redistribute ospf 10 is present on r2.'
+        },
+        diagnose: {
+          q: 'Why does EIGRP fail to advertise OSPF routes when `redistribute ospf <pid>` is entered without `metric` or `default-metric`?',
+          options: [
+            'OSPF cost does not map automatically into EIGRP K-values; without a 5-part composite seed metric (bandwidth, delay, reliability, load, MTU), EIGRP treats the metric as infinite and drops redistribution',
+            'EIGRP refuses to peer over Ethernet interfaces when OSPF runs anywhere on the router',
+            'OSPF Type 1 LSAs automatically convert into EIGRP Hello packets'
+          ],
+          answer: 0,
+          because: 'Unlike connected/static interfaces that carry local bandwidth/delay defaults, dynamic protocols redistributed into EIGRP require an explicit seed metric (`metric <bw> <delay> <rel> <load> <mtu>` or `default-metric`).'
+        },
+        console: 'r2',
+        hints: [
+          'Inspect `show running-config` and `show ip route` on `r2` and `r1`.',
+          'Under `router eigrp 100` on `r2`: configure `redistribute ospf 10 metric 100000 10 255 1 1500`.',
+          'Verify `show ip route eigrp` on `r1` shows `D EX 10.86.3.0/24` and ping `srv` from `h1`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.86.1.10', 24, '10.86.1.1'),
+            srv: SRV('srv', '10.86.3.10', 24, '10.86.3.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.86.1.1', 24), eth1: iface('10.86.12.1', 30) }),
+              eigrp: { asn: 100, passiveInterfaces: ['eth0'], networks: [{ address: ip('10.86.1.0'), wildcard: ip('0.0.0.255') }, { address: ip('10.86.12.0'), wildcard: ip('0.0.0.3') }] }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.86.12.2', 30), eth1: iface('10.86.23.1', 30, { ospf: '0' }) }),
+              eigrp: { asn: 100, networks: [{ address: ip('10.86.12.0'), wildcard: ip('0.0.0.3') }], redistribute: { ospf: { pid: 10 } } },
+              ospf: { processId: 10, routerId: ip('2.2.2.2'), networks: [{ address: ip('10.86.23.0'), wildcard: ip('0.0.0.3'), area: '0' }], redistribute: { eigrp: { asn: 100, subnets: true } } }
+            },
+            r3: {
+              ...R('r3', 'router', { eth0: iface('10.86.23.2', 30, { ospf: '0' }), eth1: iface('10.86.3.1', 24, { ospf: '0' }) }),
+              ospf: { processId: 10, routerId: ip('3.3.3.3'), passiveInterfaces: ['eth1'], networks: [{ address: ip('10.86.23.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.86.3.0'), wildcard: ip('0.0.0.255'), area: '0' }] }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'eigrp_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'route_selected', dev: 'r1', cidr: '10.86.3.0/24', proto: 'eigrp', code: 'D EX' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'router eigrp 100'],
+          ['r2', 'redistribute ospf 10 metric 100000 10 255 1 1500'],
+          ['r2', 'end'],
+          ['r1', 'show ip route eigrp'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-enarsi-ospf-to-bgp-redistribution',
+        examAlignment: {"encor":{"domain":null,"objectives":[]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["ospf-to-bgp-redistribution","route-map-redistribution"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['300-410 ENARSI'],
+        title: 'Filter OSPF-to-BGP redistribution with a prefix-list route-map',
+        story: 'Edge router `r2` peers via eBGP (AS `65001`) with partner gateway `r3` (AS `65002`) while running OSPF Area 0 internally toward `r1`. Security requires advertising only corporate subnet `10.87.10.0/24` into BGP and suppressing internal lab network `10.87.99.0/24`.',
+        objective: 'On `r2`, create `ip prefix-list CORP-ONLY seq 5 permit 10.87.10.0/24`, build `route-map OSPF-TO-BGP permit 10` matching `ip address prefix-list CORP-ONLY`, and apply `redistribute ospf 10 route-map OSPF-TO-BGP` under `router bgp 65001`.',
+        ticket: {
+          id: 'CCNP-ENT-087',
+          from: 'Partner Interconnect · BGP Policy',
+          priority: 'P1',
+          symptom: 'Partner r3 has no BGP route to corporate segment 10.87.10.0/24; internal lab 10.87.99.0/24 must remain private.'
+        },
+        diagnose: {
+          q: 'Why should `redistribute ospf` into eBGP always pass through a `route-map` backed by an explicit prefix-list?',
+          options: [
+            'Unfiltered redistribution leaks internal transit links and sensitive subnets into BGP; a route-map permits only approved prefixes and implicitly denies the rest',
+            'BGP automatically blocks OSPF routes unless a route-map resets the AS number to 0',
+            'Prefix-lists encrypt eBGP TCP sessions without needing passwords'
+          ],
+          answer: 0,
+          because: 'Applying a route-map to `redistribute ospf` acts as an outbound export filter so only authorized IGP prefixes enter the BGP Loc-RIB.'
+        },
+        console: 'r2',
+        hints: [
+          'Check `show ip ospf route` on `r2` and `show ip bgp` on `r3`.',
+          'Define `ip prefix-list CORP-ONLY seq 5 permit 10.87.10.0/24`, then `route-map OSPF-TO-BGP permit 10` -> `match ip address prefix-list CORP-ONLY`.',
+          'Under `router bgp 65001`: `redistribute ospf 10 route-map OSPF-TO-BGP`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.87.10.10', 24, '10.87.10.1'),
+            srv: SRV('srv', '10.87.3.10', 24, '10.87.3.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.87.10.1', 24, { ospf: '0' }), eth1: iface('10.87.12.1', 30, { ospf: '0' }), Loopback99: iface('10.87.99.1', 24, { kind: 'loopback', ospf: '0' }) }),
+              ospf: { processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0', 'Loopback99'], networks: [{ address: ip('10.87.10.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.87.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.87.99.0'), wildcard: ip('0.0.0.255'), area: '0' }] }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.87.12.2', 30, { ospf: '0' }), eth1: iface('10.87.23.1', 30) }),
+              ospf: { processId: 10, routerId: ip('2.2.2.2'), networks: [{ address: ip('10.87.12.0'), wildcard: ip('0.0.0.3'), area: '0' }], redistribute: { bgp: { asn: 65001, subnets: true } } },
+              bgp: { asn: 65001, routerId: ip('2.2.2.2'), neighbors: [{ ip: ip('10.87.23.2'), remoteAs: 65002 }], networks: [] }
+            },
+            r3: {
+              ...R('r3', 'router', { eth0: iface('10.87.23.2', 30), eth1: iface('10.87.3.1', 24) }),
+              bgp: { asn: 65002, routerId: ip('3.3.3.3'), neighbors: [{ ip: ip('10.87.23.1'), remoteAs: 65001 }], networks: ['10.87.3.0/24'] }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth0'), L('r2', 'eth1', 'r3', 'eth0'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r3', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'bgp_route', dev: 'r3', cidr: '10.87.10.0/24' },
+          { type: 'bgp_route_absent', dev: 'r3', cidr: '10.87.99.0/24' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'ip prefix-list CORP-ONLY seq 5 permit 10.87.10.0/24'],
+          ['r2', 'route-map OSPF-TO-BGP permit 10'],
+          ['r2', 'match ip address prefix-list CORP-ONLY'],
+          ['r2', 'exit'],
+          ['r2', 'router bgp 65001'],
+          ['r2', 'redistribute ospf 10 route-map OSPF-TO-BGP'],
+          ['r2', 'end'],
+          ['r3', 'show ip bgp'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-bgp-vrf-lite-peering',
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["vrf-lite","bgp-routing"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["vrf-lite-bgp","vrf-lite","bgp-routing"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Establish VRF-Lite per-tenant eBGP address-family peering',
+        story: 'Multi-tenant distribution hub `pe` (AS `65000`) isolates customer segments `CORP` and `GUEST` into separate VRF instances. Site 1 (`ce1`, AS `65101`) is active in `vrf CORP`, whereas Site 2 (`ce2`, AS `65102`) cannot exchange prefixes because `pe` has a wrong `remote-as 65999` and lacks `activate` under `address-family ipv4 vrf CORP`.',
+        objective: 'On `pe`, under `router bgp 65000` -> `address-family ipv4 vrf CORP`, remove or correct neighbor `192.168.2.2` to `remote-as 65102` and `activate` it so both CE sites exchange prefixes while `guestHost` in `vrf GUEST` remains strictly isolated.',
+        ticket: {
+          id: 'CCNP-ENT-088',
+          from: 'Multi-Tenant Edge · VRF BGP Peering',
+          priority: 'P1',
+          symptom: 'ce1 establishes eBGP in VRF CORP, but ce2 stays Idle and h1 cannot reach h2 while GUEST stays separate.'
+        },
+        diagnose: {
+          q: 'Why must VRF-Lite BGP peers be defined and activated inside `address-family ipv4 vrf <VRF>` rather than the global BGP table?',
+          options: [
+            'VRF-scoped BGP address-families bind neighbor sockets and NLRI tables to that VRF routing instance, preserving tenant isolation from global and other VRFs',
+            'Global BGP peers automatically copy prefixes into every VRF without route-targets',
+            'Address-family ipv4 vrf disables TCP port 179 authentication'
+          ],
+          answer: 0,
+          because: 'BGP inside `address-family ipv4 vrf` runs within the dedicated VRF RIB/FIB context so customer prefixes never mix into the global table or sibling tenant VRFs.'
+        },
+        console: 'pe',
+        hints: [
+          'Check `show ip bgp vpnv4 vrf CORP summary` and `show running-config` on `pe`.',
+          'Enter `router bgp 65000` then `address-family ipv4 vrf CORP`.',
+          'Set `neighbor 192.168.2.2 remote-as 65102` and `neighbor 192.168.2.2 activate`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.88.1.10', 24, '10.88.1.1'),
+            h2: H('h2', '10.88.2.10', 24, '10.88.2.1'),
+            guestHost: H('guestHost', '10.88.9.10', 24, '10.88.9.1'),
+            pe: {
+              ...R('pe', 'router', {
+                eth0: iface('192.168.1.1', 30, { vrf: 'CORP' }),
+                eth1: iface('192.168.2.1', 30, { vrf: 'CORP' }),
+                eth2: iface('192.168.9.1', 30, { vrf: 'GUEST' })
+              }),
+              hostname: 'PE-VRF',
+              vrfs: { CORP: { rd: '65000:10' }, GUEST: { rd: '65000:90' } },
+              bgp: {
+                asn: 65000, routerId: ip('1.1.1.1'), noDefaultIpv4: true, neighbors: [], networks: [],
+                vrfAf: {
+                  CORP: {
+                    neighbors: [
+                      { ip: ip('192.168.1.2'), remoteAs: 65101, ipv4Activate: true },
+                      { ip: ip('192.168.2.2'), remoteAs: 65999, ipv4Activate: false }
+                    ],
+                    networks: [], redistribute: {}
+                  }
+                }
+              }
+            },
+            ce1: {
+              ...R('ce1', 'router', { eth0: iface('192.168.1.2', 30), eth1: iface('10.88.1.1', 24) }),
+              bgp: { asn: 65101, routerId: ip('10.88.1.1'), neighbors: [{ ip: ip('192.168.1.1'), remoteAs: 65000 }], networks: ['10.88.1.0/24'] }
+            },
+            ce2: {
+              ...R('ce2', 'router', { eth0: iface('192.168.2.2', 30), eth1: iface('10.88.2.1', 24) }),
+              bgp: { asn: 65102, routerId: ip('10.88.2.1'), neighbors: [{ ip: ip('192.168.2.1'), remoteAs: 65000 }], networks: ['10.88.2.0/24'] }
+            },
+            guestRtr: R('guestRtr', 'router', { eth0: iface('192.168.9.2', 30), eth1: iface('10.88.9.1', 24) }, [{ dest: 0, mask: 0, via: ip('192.168.9.1') }]),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2'),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('ce1', 'eth1', 'sw1', 'p2'),
+            L('h2', 'eth0', 'sw2', 'p1'), L('ce2', 'eth1', 'sw2', 'p2'),
+            L('guestHost', 'eth0', 'sw3', 'p1'), L('guestRtr', 'eth1', 'sw3', 'p2'),
+            L('pe', 'eth0', 'ce1', 'eth0'), L('pe', 'eth1', 'ce2', 'eth0'), L('pe', 'eth2', 'guestRtr', 'eth0')
+          ]
+        }),
+        success: [
+          { type: 'bgp_session', dev: 'ce1' },
+          { type: 'bgp_session', dev: 'ce2' },
+          { type: 'route_selected', dev: 'pe', vrf: 'CORP', cidr: '10.88.1.0/24', proto: 'bgp' },
+          { type: 'route_selected', dev: 'pe', vrf: 'CORP', cidr: '10.88.2.0/24', proto: 'bgp' },
+          { type: 'reachable', a: 'h1', b: 'h2' },
+          { type: 'not_reachable', a: 'guestHost', b: 'h2' }
+        ],
+        solution: [
+          ['pe', 'enable'], ['pe', 'configure terminal'],
+          ['pe', 'router bgp 65000'],
+          ['pe', 'address-family ipv4 vrf CORP'],
+          ['pe', 'neighbor 192.168.2.2 remote-as 65102'],
+          ['pe', 'neighbor 192.168.2.2 activate'],
+          ['pe', 'end'],
+          ['pe', 'show ip route vrf CORP'],
+          ['h1', 'ping h2']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-eem-track-failover',
+        examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["eem-applet","ip-sla"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
+        domain: '6.0 Automation and Artificial Intelligence',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
+        title: 'Automate warm-standby WAN bring-up with IP SLA track and EEM',
+        story: 'Branch router `r1` sends traffic across primary link `eth1` (`10.89.12.0/30` -> `r2`) while cold-standby metered uplink `eth2` (`10.89.13.0/30` -> `r3`) stays administratively shutdown. Pair an IP SLA reachability track with an Embedded Event Manager applet so `r1` brings `eth2` up automatically when `eth1` fails.',
+        objective: 'On `r1`, configure `ip sla 10` (`icmp-echo 10.89.12.2 source-interface eth1`), schedule `ip sla schedule 10 life forever start-time now`, bind `track 10 ip sla 10 reachability`, create EEM applet `BACKUP-FAILOVER` (`event track 10 state down`, syslog alert + CLI actions bringing `eth2` `no shutdown`), and shut `eth1` to test live failover so `h1` reaches `srv` via `r3`.',
+        ticket: {
+          id: 'CCNP-ENT-089',
+          from: 'Branch Resilience · Event Automation',
+          priority: 'P1',
+          symptom: 'Standby interface eth2 stays shutdown during primary WAN outages because no IP SLA track or EEM failover policy is configured.'
+        },
+        diagnose: {
+          q: 'Why pair `track <n> ip sla <id> reachability` with an EEM `event track <n> state down` applet?',
+          options: [
+            'The IP SLA probe monitors end-to-end peer reachability even across intact Layer 1 links, and its Down transition deterministically executes EEM CLI actions to unshut the cold-standby interface',
+            'EEM runs BGP hello timers inside Layer 2 spanning-tree frames',
+            'IP SLA automatically encrypts EEM syslog messages with AES-256'
+          ],
+          answer: 0,
+          because: 'Combining active IP SLA probing, tracked route withdrawal, and an EEM track event detector lets a router unshut standby WAN circuits on demand during failover.'
+        },
+        console: 'r1',
+        hints: [
+          'Configure `ip sla 10` -> `icmp-echo 10.89.12.2 source-interface eth1`, exit, `ip sla schedule 10 life forever start-time now`, and `track 10 ip sla 10 reachability`.',
+          'Under `event manager applet BACKUP-FAILOVER`: `event track 10 state down`, `action 1.0 syslog msg "Primary WAN down"`, `action 1.5 cli command "configure terminal"`, `action 2.0 cli command "interface eth2"`, `action 3.0 cli command "no shutdown"`.',
+          'Shut `r1 eth1` to verify `track 10` drops Down, `BACKUP-FAILOVER` increments `runs:1`, and `h1` reaches `srv` via `r3`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.89.1.10', 24, '10.89.1.1'),
+            srv: SRV('srv', '10.89.2.10', 24, '10.89.2.1', { 443: 'https' }),
+            r1: R('r1', 'router', {
+              eth0: iface('10.89.1.1', 24),
+              eth1: iface('10.89.12.1', 30),
+              eth2: iface('10.89.13.1', 30, { up: false })
+            }, [
+              { dest: ip('10.89.2.0'), mask: 24, via: ip('10.89.12.2'), ad: 1 },
+              { dest: ip('10.89.2.0'), mask: 24, via: ip('10.89.13.2'), ad: 20 }
+            ]),
+            r2: { ...R('r2', 'router', { eth0: iface('10.89.12.2', 30), eth1: iface('10.89.2.1', 24) }, [{ dest: ip('10.89.1.0'), mask: 24, via: ip('10.89.12.1'), track: 1 }, { dest: ip('10.89.1.0'), mask: 24, via: ip('10.89.2.2'), ad: 20 }]), tracks: { 1: { type: 'interface', iface: 'eth0', mode: 'line-protocol' } } },
+            r3: R('r3', 'router', { eth0: iface('10.89.13.2', 30), eth1: iface('10.89.2.2', 24) }, [{ dest: ip('10.89.1.0'), mask: 24, via: ip('10.89.13.1') }]),
+            sw1: SW2('sw1'),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth0'), L('r1', 'eth2', 'r3', 'eth0'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2'), L('r3', 'eth1', 'sw2', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'track_state', dev: 'r1', track: 10, up: false },
+          { type: 'eem_applet', dev: 'r1', name: 'BACKUP-FAILOVER', eventType: 'track', track: 10, state: 'down', actionCmd: 'no shutdown', minRuns: 1 },
+          { type: 'reachable_via', a: 'h1', b: 'srv', via: 'r3', avoid: 'r2' }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip sla 10'], ['r1', 'icmp-echo 10.89.12.2 source-interface eth1'], ['r1', 'exit'],
+          ['r1', 'ip sla schedule 10 life forever start-time now'],
+          ['r1', 'track 10 ip sla 10 reachability'], ['r1', 'exit'],
+          ['r1', 'event manager applet BACKUP-FAILOVER'],
+          ['r1', 'event track 10 state down'],
+          ['r1', 'action 1.0 syslog msg "Primary WAN failed; activating backup eth2"'],
+          ['r1', 'action 1.5 cli command "configure terminal"'],
+          ['r1', 'action 2.0 cli command "interface eth2"'],
+          ['r1', 'action 3.0 cli command "no shutdown"'],
+          ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'shutdown'], ['r1', 'end'],
+          ['r1', 'show event manager policy registered'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-enarsi-timestamps-logging-vty',
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["syslog","ntp"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["logging-timestamps","syslog","ntp","secure-management"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Standardize NTP log timestamps, buffered logging, and VTY ACL security',
+        story: 'Audit findings on core router `r1` flagged unsynchronized syslog messages missing millisecond datetime timestamps, disabled local buffered logging, and permissive VTY 0–4 lines allowing cleartext Telnet from any subnet without an idle timeout.',
+        objective: 'On `r1`, synchronize clocks via `ntp server 10.90.0.50`, enable `service timestamps log datetime msec`, `logging buffered 16384`, and `logging host 10.90.0.50`, permit only admin subnet `10.90.0.0/24` in `access-list 15`, and harden `line vty 0 4` (`login local`, `transport input ssh`, `access-class 15 in`, `exec-timeout 5 0`).',
+        ticket: {
+          id: 'CCNP-ENT-090',
+          from: 'SOC & Assurance · Management Plane Audit',
+          priority: 'P1',
+          symptom: 'Logs arrive at 10.90.0.50 with uptime stamps only, local buffer is off, and VTY lines accept Telnet from untrusted subnets.'
+        },
+        diagnose: {
+          q: 'Why must `ntp server` and `service timestamps log datetime msec` be paired together for incident correlation?',
+          options: [
+            '`datetime msec` formats timestamps with wall-clock time down to milliseconds, and NTP keeps all routers synchronized so multi-device logs align accurately',
+            '`datetime msec` turns off syslog forwarding to external collectors',
+            'NTP replaces VTY access-class ACLs during SSH sessions'
+          ],
+          answer: 0,
+          because: 'Default IOS `uptime` timestamps cannot be correlated across devices after reboots; synchronized NTP clocks plus `datetime msec` make both local buffered and remote syslog timelines forensic-grade.'
+        },
+        console: 'r1',
+        hints: [
+          'Configure `ntp server 10.90.0.50`, `service timestamps log datetime msec`, `logging buffered 16384`, and `logging host 10.90.0.50`.',
+          'Add `access-list 15 permit 10.90.0.0 0.0.0.255`.',
+          'Under `line vty 0 4`: set `login local`, `transport input ssh`, `access-class 15 in`, and `exec-timeout 5 0`.'
+        ],
+        build: () => {
+          const ops = { ...SRV('ops', '10.90.0.50', 24, '10.90.0.1', { 123: 'ntp', 514: 'syslog' }), ntp: { master: true, stratum: 2 }, syslogCollector: true };
+          const r1 = {
+            ...R('r1', 'router', { eth0: iface('10.90.0.1', 24), eth1: iface('10.90.1.1', 24) }),
+            hostname: 'CORE-90',
+            domainName: 'corp.local',
+            ssh: { keyBits: 2048, version: 2 },
+            users: { netops: { privilege: 15, secret: 'Str0ng90!' } },
+            vty: { range: [0, 4], login: 'local', transport: ['all'] },
+            syslog: { enabled: true, hosts: [], severity: 6, local: [], forwarded: 0 }
+          };
+          return {
+            devices: { ops, untrusted: H('untrusted', '10.90.1.50', 24, '10.90.1.1'), r1, sw1: SW2('sw1'), sw2: SW2('sw2') },
+            links: [L('ops', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('untrusted', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ntp_sync', dev: 'r1' },
+          { type: 'syslog_options', dev: 'r1', timestamps: 'datetime msec', minBuffer: 16384 },
+          { type: 'syslog_received', collector: 'ops', source: 'r1' },
+          { type: 'login', from: 'ops', ip: '10.90.0.1', proto: 'ssh', user: 'netops', expect: true },
+          { type: 'login', from: 'ops', ip: '10.90.0.1', proto: 'telnet', user: 'netops', expect: false },
+          { type: 'login', from: 'untrusted', ip: '10.90.1.1', proto: 'ssh', user: 'netops', expect: false }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ntp server 10.90.0.50'],
+          ['r1', 'service timestamps log datetime msec'],
+          ['r1', 'logging buffered 16384'],
+          ['r1', 'logging host 10.90.0.50'],
+          ['r1', 'access-list 15 permit 10.90.0.0 0.0.0.255'],
+          ['r1', 'line vty 0 4'],
+          ['r1', 'login local'], ['r1', 'transport input ssh'], ['r1', 'access-class 15 in'], ['r1', 'exec-timeout 5 0'],
+          ['r1', 'end'],
+          ['r1', 'show logging']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-enarsi-dmvpn-nhrp-phase3',
+        examAlignment: {"encor":{"domain":"2.0 Virtualization","objectives":["gre-ipsec-tunnels","dmvpn-phase3"]},"enarsi":{"domain":"2.0 VPN Technologies","objectives":["dmvpn-nhrp","dmvpn-phase3"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 2.0 Virtualization',
+        domain: '2.0 Virtualization',
+        enarsiDomain: '2.0 VPN Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Repair DMVPN NHRP authentication and cut over to Phase 3 shortcuts',
+        story: 'Branch 2 (`s2`) vanished from the enterprise DMVPN after a security key update, and traffic between surviving spokes still hair-pins through the hub tunnel interface. Hub and spoke 1 already use `ip nhrp authentication DMVPN3` and `tunnel key 300`, whereas `s2` still holds a mismatched secret/key and none of the routers run Phase 3 NHRP signaling.',
+        objective: 'On `s2 Tunnel0`, align `ip nhrp authentication DMVPN3` and `tunnel key 300` so EIGRP forms with the hub, then enable DMVPN Phase 3 (`ip nhrp redirect` on `hub Tunnel0` and `ip nhrp shortcut` on `s1 Tunnel0` and `s2 Tunnel0`) so `h1` reaches `h2` directly spoke-to-spoke.',
+        ticket: {
+          id: 'CCNP-ENT-091',
+          from: 'WAN Overlay Team · DMVPN Phase 3 Cutover',
+          priority: 'P1',
+          symptom: 'Spoke s2 never forms an EIGRP adjacency over Tunnel0; spoke-to-spoke traffic crosses the hub.'
+        },
+        diagnose: {
+          q: 'Which mismatched parameters prevent NHRP spoke registration, and how does Phase 3 enable direct spoke tunnels?',
+          options: [
+            'Mismatched `ip nhrp authentication` or `tunnel key` blocks NHRP registration, while hub `ip nhrp redirect` + spoke `ip nhrp shortcut` trigger direct NHRP spoke-to-spoke shortcuts',
+            'Phase 3 deletes the hub tunnel interface completely and removes NHRP maps',
+            'NHRP authentication only affects OSPF Area 0 routers'
+          ],
+          answer: 0,
+          because: 'Every DMVPN tunnel endpoint must agree on `tunnel key` and `ip nhrp authentication`; once registered, Phase 3 `redirect`/`shortcut` messages bypass the hub on the data plane.'
+        },
+        console: 's2',
+        hints: [
+          'Compare `show running-config` on `hub` and `s2` under `interface Tunnel0` (`ip nhrp authentication` and `tunnel key`).',
+          'On `s2 Tunnel0`: set `tunnel key 300`, `ip nhrp authentication DMVPN3`, and `ip nhrp shortcut`.',
+          'Enable `ip nhrp redirect` on `hub Tunnel0` and `ip nhrp shortcut` on `s1 Tunnel0`.'
+        ],
+        build: () => {
+          const tun = (a, src, extra) => ({ kind: 'tunnel', up: true, ios: true, ip: ip(a), mask: 24, tunnelSrc: ip(src), tunnelSrcIf: 'eth0', tunnelMode: 'mgre', ...extra });
+          const spokeNhrp = (auth) => ({ networkId: 1, auth, nhs: [ip('172.16.0.1')], maps: [{ tunnelIp: ip('172.16.0.1'), nbma: ip('203.0.113.1') }], mcast: [ip('203.0.113.1')] });
+          const eigrp = { asn: 100, networks: [{ address: ip('10.0.0.0'), wildcard: ip('0.255.255.255') }, { address: ip('172.16.0.0'), wildcard: ip('0.0.0.255') }] };
+          return {
+            devices: {
+              h1: H('h1', '10.1.0.10', 24, '10.1.0.1'),
+              h2: H('h2', '10.2.0.10', 24, '10.2.0.1'),
+              inet: R('inet', 'router', { eth0: iface('203.0.113.2', 30), eth1: iface('198.51.100.2', 30), eth2: iface('192.0.2.2', 30) }),
+              hub: { ...R('hub', 'router', { eth0: iface('203.0.113.1', 30), Tunnel0: tun('172.16.0.1', '203.0.113.1', { tunnelKey: 300, nhrp: { networkId: 1, auth: 'DMVPN3', mcast: ['dynamic'] }, eigrpNoSplitHorizon: true, eigrpNoSplitHorizonAsn: 100 }) }, [{ dest: 0, mask: 0, via: ip('203.0.113.2') }]), eigrp: { ...eigrp } },
+              s1: { ...R('s1', 'router', { eth0: iface('198.51.100.1', 30), eth1: iface('10.1.0.1', 24), Tunnel0: tun('172.16.0.2', '198.51.100.1', { tunnelKey: 300, nhrp: spokeNhrp('DMVPN3') }) }, [{ dest: 0, mask: 0, via: ip('198.51.100.2') }]), eigrp: { ...eigrp } },
+              s2: { ...R('s2', 'router', { eth0: iface('192.0.2.1', 30), eth1: iface('10.2.0.1', 24), Tunnel0: tun('172.16.0.3', '192.0.2.1', { tunnelKey: 999, nhrp: spokeNhrp('WRONGKEY') }) }, [{ dest: 0, mask: 0, via: ip('192.0.2.2') }]), eigrp: { ...eigrp } }
+            },
+            links: [L('hub', 'eth0', 'inet', 'eth0'), L('s1', 'eth0', 'inet', 'eth1'), L('s2', 'eth0', 'inet', 'eth2'), L('h1', 'eth0', 's1', 'eth1'), L('h2', 'eth0', 's2', 'eth1')]
+          };
+        },
+        success: [
+          { type: 'eigrp_neighbor', dev: 'hub', peer: 's1' },
+          { type: 'eigrp_neighbor', dev: 'hub', peer: 's2' },
+          { type: 'reachable_via', a: 'h1', b: 'h2', via: 's2', avoid: 'hub' },
+          { type: 'route_selected', dev: 's1', cidr: '10.2.0.0/24', via: '172.16.0.1' }
+        ],
+        solution: [
+          ['s2', 'enable'], ['s2', 'configure terminal'], ['s2', 'interface tunnel 0'],
+          ['s2', 'tunnel key 300'], ['s2', 'ip nhrp authentication DMVPN3'], ['s2', 'ip nhrp shortcut'], ['s2', 'end'],
+          ['hub', 'enable'], ['hub', 'configure terminal'], ['hub', 'interface tunnel 0'], ['hub', 'ip nhrp redirect'], ['hub', 'end'],
+          ['s1', 'enable'], ['s1', 'configure terminal'], ['s1', 'interface tunnel 0'], ['s1', 'ip nhrp shortcut'], ['s1', 'end'],
+          ['h1', 'ping h2']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-hsrp-qos-architecture',
+        examAlignment: {"encor":{"domain":"1.0 Architecture","objectives":["fhrp","qos"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 1.0 Architecture',
+        domain: '1.0 Architecture',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
+        title: 'Design resilient HSRP gateway HA and MQC LLQ WAN protection',
+        story: 'A collapsed-core branch runs voice, video, and bulk SMB backups through `r1` (`eth1` 2 Mbps WAN) while `r2` sits ready as standby gateway (`10.1.0.1`). Both LAN HA and WAN QoS are incomplete: HSRP group 10 is missing on `r1 eth0` (making `r2` active), and bulk SMB floods `r1 eth1` starving real-time voice.',
+        objective: 'On `r1`, configure HSRP group 10 on `eth0` (`ip 10.1.0.1`, `priority 110`, `preempt`, `track eth1 decrement 30`) so `r1` takes Active over standby `r2`, and apply MQC policy `WAN-EDGE` (`VOICE` `match dscp ef` -> `priority 512`, `VIDEO` `match dscp af41` -> `bandwidth 800`, `class-default` -> `fair-queue`) outbound on `r1 eth1`.',
+        ticket: {
+          id: 'CCNP-ENT-092',
+          from: 'Enterprise Architecture · Branch Standard',
+          priority: 'P1',
+          symptom: 'Standby gateway r2 holds HSRP Active role unexpectedly and voice traffic suffers high loss during SMB backups.'
+        },
+        diagnose: {
+          q: 'Why must enterprise branch architecture combine deterministic FHRP gateway election with egress MQC LLQ queuing?',
+          options: [
+            'FHRP guarantees traffic exits the intended primary WAN router during normal operation while allowing fast failover, and egress LLQ prevents bulk TCP flows on that congested WAN uplink from starving latency-sensitive voice',
+            'HSRP preempt disables DSCP markings on Ethernet trunks',
+            'LLQ fair-queue forces HSRP standby routers to forward half of all LAN traffic simultaneously'
+          ],
+          answer: 0,
+          because: 'Architecture resiliency requires both symmetric primary gateway control (HSRP priority/preempt/tracking) and per-hop QoS scheduling (LLQ/CBWFQ) on the congested WAN edge.'
+        },
+        console: 'r1',
+        hints: [
+          'Check `show standby brief` and `show policy-map interface eth1` on `r1`.',
+          'Under `r1 interface eth0`: set `standby 10 ip 10.1.0.1`, `standby 10 priority 110`, `standby 10 preempt`, and `standby 10 track eth1 decrement 30`.',
+          'Build `class-map`s (`VOICE`/`VIDEO`) and `policy-map WAN-EDGE`, then apply `service-policy output WAN-EDGE` on `r1 interface eth1`.'
+        ],
+        build: () => {
+          const net = qosLab();
+          net.devices.phone.routes = [{ dest: 0, mask: 0, via: ip('10.1.0.1') }];
+          net.devices.pc.routes = [{ dest: 0, mask: 0, via: ip('10.1.0.1') }];
+          net.devices.r1.ifaces.eth0 = iface('10.1.0.2', 24);
+          net.devices.r2.ifaces.eth3 = iface('10.1.0.3', 24, { hsrp: { group: 10, virtualIp: ip('10.1.0.1'), priority: 100, preempt: true } });
+          net.links.push(L('sw1', 'p4', 'r2', 'eth3'));
+          net.devices.sw1.ifaces.p4 = { up: true };
+          return net;
+        },
+        success: [
+          { type: 'hsrp_state', dev: 'r1', iface: 'eth0', state: 'Active' },
+          { type: 'hsrp_state', dev: 'r2', iface: 'eth3', state: 'Standby' },
+          { type: 'flow_quality', flow: 'voice', maxLossPct: 1, lowDelay: true },
+          { type: 'flow_quality', flow: 'video', maxLossPct: 1 },
+          { type: 'flow_quality', flow: 'backup', minKbps: 500 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth0'],
+          ['r1', 'standby 10 ip 10.1.0.1'], ['r1', 'standby 10 priority 110'], ['r1', 'standby 10 preempt'], ['r1', 'standby 10 track eth1 decrement 30'], ['r1', 'exit'],
+          ['r1', 'class-map match-any VOICE'], ['r1', 'match dscp ef'], ['r1', 'class-map match-any VIDEO'], ['r1', 'match dscp af41'], ['r1', 'exit'],
+          ['r1', 'policy-map WAN-EDGE'],
+          ['r1', 'class VOICE'], ['r1', 'priority 512'],
+          ['r1', 'class VIDEO'], ['r1', 'bandwidth 800'],
+          ['r1', 'class class-default'], ['r1', 'fair-queue'], ['r1', 'exit'], ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'service-policy output WAN-EDGE'], ['r1', 'end'],
+          ['r1', 'show standby brief'], ['r1', 'show policy-map interface eth1']
+        ]
+      },
+
     ];
 
     // -----------------------------------------------------------------------

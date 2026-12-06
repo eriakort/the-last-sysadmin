@@ -520,7 +520,14 @@ test('IOS syslog forwards configuration events to a reachable collector and appl
   has(collector,'BRANCH-R1','collector sees sender');
   has(collector,'CONFIG: hostname BRANCH-R1','collector sees configuration change');
   has(collector,'10.0.2.1','configured source-interface address is used');
-  has(cli.run('show running-config').out,'logging host 10.0.2.10','syslog config persists');
+  eq(cli.run('service timestamps log datetime msec').code,0,'enable millisecond datetime log timestamps');
+  eq(cli.run('logging buffered 16384').code,0,'enable buffered logging with custom size');
+  has(cli.run('show logging').out,'Log timestamps: datetime msec','show logging shows datetime msec timestamps');
+  has(cli.run('show logging').out,'Buffered logging: enabled (16384 bytes)','show logging shows buffered size');
+  const rc = cli.run('show running-config').out;
+  has(rc,'service timestamps log datetime msec','service timestamps persists');
+  has(rc,'logging buffered 16384','logging buffered persists');
+  has(rc,'logging host 10.0.2.10','syslog config persists');
 });
 
 

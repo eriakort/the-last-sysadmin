@@ -51,7 +51,7 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 84, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 92, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
 verifyTrackMissions('CCNP Security', 28, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
@@ -117,7 +117,7 @@ for (const [trackId, list, versions] of trackDatasets) {
     for (const id of ['ccnp-ent-hsrp-dual-gateway', 'ccnp-ent-stp-root-loop-guard', 'ccnp-ent-lacp-portchannel', 'ccnp-ent-qos-llq-wan', 'ccnp-ent-mst-region', 'ccnp-ent-span-capture', 'ccnp-ent-l3-switch-intervlan', 'ccnp-ent-bpdu-guard-errdisable', 'ccnp-ent-storm-control-access']) {
       assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === null, `${id} is not an ENARSI exam objective and must not affect readiness`);
     }
-    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services'], ['ccnp-ent-bgp-community-tag', '1.0 Layer 3 Technologies'], ['ccnp-ent-copp-acl-policing', '3.0 Infrastructure Security'], ['ccnp-ent-netops-telemetry-intent', '4.0 Infrastructure Services'], ['ccnp-ent-ad-conflict-redistribution', '1.0 Layer 3 Technologies'], ['ccnp-ent-ipsec-gre-psk-recovery', '2.0 VPN Technologies'], ['ccnp-ent-loose-urpf-asymmetric', '3.0 Infrastructure Security'], ['ccnp-ent-ospf-dr-broadcast-tuning', '1.0 Layer 3 Technologies']]) {
+    for (const [id, expected] of [['ccnp-ent-ospf-summary-stub', '1.0 Layer 3 Technologies'], ['ccnp-ent-dmvpn-phase1', '2.0 VPN Technologies'], ['ccnp-ent-dhcp-exhaustion-relay', '4.0 Infrastructure Services'], ['ccnp-ent-bgp-community-tag', '1.0 Layer 3 Technologies'], ['ccnp-ent-copp-acl-policing', '3.0 Infrastructure Security'], ['ccnp-ent-netops-telemetry-intent', '4.0 Infrastructure Services'], ['ccnp-ent-ad-conflict-redistribution', '1.0 Layer 3 Technologies'], ['ccnp-ent-ipsec-gre-psk-recovery', '2.0 VPN Technologies'], ['ccnp-ent-loose-urpf-asymmetric', '3.0 Infrastructure Security'], ['ccnp-ent-ospf-dr-broadcast-tuning', '1.0 Layer 3 Technologies'], ['ccnp-ent-named-eigrp-af', '1.0 Layer 3 Technologies'], ['ccnp-ent-enarsi-ospf-to-eigrp-seed-metric', '1.0 Layer 3 Technologies'], ['ccnp-ent-enarsi-ospf-to-bgp-redistribution', '1.0 Layer 3 Technologies'], ['ccnp-ent-bgp-vrf-lite-peering', '1.0 Layer 3 Technologies'], ['ccnp-ent-enarsi-timestamps-logging-vty', '4.0 Infrastructure Services'], ['ccnp-ent-enarsi-dmvpn-nhrp-phase3', '2.0 VPN Technologies']]) {
       assert(domainKeyFor(trackId, byId[id], 'enarsi-v1.0') === expected, `${id} must map to ENARSI ${expected}`);
     }
     assert(domainKeyFor(trackId, byId['ccnp-ent-bgp-community-tag'], 'encor-v1.2') === null, 'ccnp-ent-bgp-community-tag is ENARSI-only and must not count toward ENCOR readiness');
@@ -313,6 +313,26 @@ for (const [trackId, list, versions] of trackDatasets) {
       && objectiveById['1.4'].slugs.includes('static-to-eigrp-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['static-to-eigrp-redistribution']?.includes('1.4'),
       'ENARSI 1.4 must map static-to-EIGRP redistribution without overstating full objective coverage');
+    const ospfEigrpLab = byId['ccnp-ent-enarsi-ospf-to-eigrp-seed-metric'];
+    assert(ospfEigrpLab && ospfEigrpLab.examAlignment.enarsi.objectives.includes('ospf-to-eigrp-redistribution')
+      && objectiveById['1.4'].slugs.includes('ospf-to-eigrp-redistribution')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['ospf-to-eigrp-redistribution']?.includes('1.4'),
+      'ENARSI 1.4 must map OSPF-to-EIGRP redistribution cleanly');
+    const ospfBgpLab = byId['ccnp-ent-enarsi-ospf-to-bgp-redistribution'];
+    assert(ospfBgpLab && ospfBgpLab.examAlignment.enarsi.objectives.includes('ospf-to-bgp-redistribution')
+      && objectiveById['1.4'].slugs.includes('ospf-to-bgp-redistribution')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['ospf-to-bgp-redistribution']?.includes('1.4'),
+      'ENARSI 1.4 must map OSPF-to-BGP redistribution cleanly');
+    const vrfBgpLab = byId['ccnp-ent-bgp-vrf-lite-peering'];
+    assert(vrfBgpLab && vrfBgpLab.examAlignment.enarsi.objectives.includes('vrf-lite-bgp')
+      && objectiveById['1.11'].slugs.includes('vrf-lite-bgp')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['vrf-lite-bgp']?.includes('1.11'),
+      'ENARSI 1.11 must map VRF-Lite BGP peering cleanly');
+    const timestampsLab = byId['ccnp-ent-enarsi-timestamps-logging-vty'];
+    assert(timestampsLab && timestampsLab.examAlignment.enarsi.objectives.includes('logging-timestamps')
+      && objectiveById['4.3'].slugs.includes('logging-timestamps')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['logging-timestamps']?.includes('4.3'),
+      'ENARSI 4.3 must map syslog timestamps and buffered logging cleanly');
     assert(objectiveById['1.2'].coverage === 'covered'
       && objectiveById['1.2'].slugs.includes('route-map-redistribution')
       && ENARSI_SLUG_TO_OBJECTIVE_CODES['route-map-redistribution']?.includes('1.2'),
