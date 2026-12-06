@@ -3512,6 +3512,7 @@ function boot() {
   $('#navProtocols').addEventListener('click', () => showWorkspaceView('protocols'));
   $('#navDesign').addEventListener('click', () => showWorkspaceView('design'));
   $('#navAutomation').addEventListener('click', () => showWorkspaceView('automation'));
+  $('#navQuiz')?.addEventListener('click', () => showWorkspaceView('quiz'));
   $('#navKnowledge').addEventListener('click', () => showWorkspaceView('knowledge'));
   $('#navJournal').addEventListener('click', () => showWorkspaceView('journal'));
   $('#navChanges').addEventListener('click', () => showWorkspaceView('changes'));

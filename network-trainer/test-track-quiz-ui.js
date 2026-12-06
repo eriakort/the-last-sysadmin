@@ -38,11 +38,13 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   page.on('console', msg => { if (msg.type() === 'error') errors.push('console: ' + msg.text()); });
 
   for (const [trackId, minBank] of [['network', 72], ['ccna', 72], ['ccna-sec', 72], ['ccnp-ent', 72], ['ccnp-sec', 72]]) {
-    const url = `http://127.0.0.1:${port}/network-trainer/index.html?track=${encodeURIComponent(trackId)}&view=quiz`;
+    const url = `http://127.0.0.1:${port}/network-trainer/index.html?track=${encodeURIComponent(trackId)}`;
     await page.goto(url, { waitUntil: 'load' });
+    await page.locator('#navQuiz').click();
     await page.waitForSelector('#quizView .tq-shell');
     const visible = await page.locator('#quizView').isVisible();
-    if (!visible) throw new Error(`${trackId}: #quizView did not become visible`);
+    if (!visible) throw new Error(`${trackId}: #quizView did not become visible after clicking #navQuiz`);
+    if (!page.url().includes('view=quiz')) throw new Error(`${trackId}: URL did not update to view=quiz after clicking #navQuiz`);
     const countText = await page.locator('#quizView .tq-metric-val').first().innerText();
     const bankCount = Number(countText.trim());
     if (!Number.isFinite(bankCount) || bankCount < minBank) {
@@ -52,8 +54,10 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
     if (navCurrent !== 'page') throw new Error(`${trackId}: #navQuiz missing aria-current="page"`);
   }
 
-  // Exercise interactive quiz workflow on CCNP Enterprise
-  await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccnp-ent&view=quiz`, { waitUntil: 'load' });
+  // Exercise clicking from Workbench into Test Knowledge and completing a quiz on CCNP Enterprise
+  await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccnp-ent`, { waitUntil: 'load' });
+  await page.locator('#navWorkbench').click();
+  await page.locator('#navQuiz').click();
   await page.waitForSelector('#tqCountSelect');
   await page.selectOption('#tqCountSelect', '10');
   await page.click('#tqStartBtn');
