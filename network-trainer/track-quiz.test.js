@@ -6,13 +6,15 @@ const assert = require('node:assert/strict');
 
 require('./track-quiz-bank-core');
 require('./track-quiz-bank-ccnp');
+require('./track-quiz-bank-expansion');
 const Engine = require('./track-quiz');
 
 const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  assert.ok(Array.isArray(bank) && bank.length >= 70, `${trackId} must contain at least 70 questions, got ${bank && bank.length}`);
+  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 82 : 70;
+  assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
   const seenPrompts = new Set();
@@ -33,6 +35,16 @@ for (const trackId of TRACKS) {
   const domains = Engine.listDomains(trackId);
   assert.ok(domains.length >= 5, `${trackId} must cover multiple domains, got ${domains.length}`);
   console.log(`  ✓ ${trackId}: ${bank.length} questions across ${domains.length} domains verified`);
+}
+
+// New expansion entries must be unique and retain exam-style answer/rationale structure.
+for (const trackId of ['network','ccna','ccnp-ent','ccnp-sec']) {
+  const bank = Engine.getTrackBank(trackId);
+  const ids = bank.map(q => q.id);
+  assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
+  const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
+  assert.equal(added.length, 10, `${trackId} must include 10 new expansion questions`);
+  assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
 }
 
 // CCNP new banks should also distribute native answer indices evenly
