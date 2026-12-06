@@ -86,8 +86,9 @@ const targets = [
     // OSPF area-range mission (+0.7 KiB gzip).
     // The 256-byte tolerance covers gzip metadata variation at the boundary.
     gzipBudget: 360 * 1024,
-    // 256-byte tolerance covers the measured Brotli increase from quiz navigation.
-    brotliBudget: 285 * 1024 + 256
+    // The batch 4 quiz-asset fingerprint shifts page Brotli output by 118 bytes
+    // locally; keep the existing 256-byte toolchain cushion above that variance.
+    brotliBudget: 285 * 1024 + 512
   }
 ];
 

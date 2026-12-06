@@ -13,7 +13,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 102 : 70;
+  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 112 : 70;
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -44,8 +44,13 @@ for (const trackId of ['network','ccna','ccnp-ent','ccnp-sec']) {
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
   const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  assert.equal(added.length, 30, `${trackId} must include 30 expansion questions`);
+  assert.equal(added.length, 40, `${trackId} must include 40 expansion questions`);
   assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
+  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= 103);
+  assert.equal(latestBatch.length, 10, `${trackId} must include ten questions in the latest batch`);
+  const answerCounts = [0, 0, 0, 0];
+  latestBatch.forEach(q => answerCounts[q.answer]++);
+  assert.ok(answerCounts.every(count => count >= 2 && count <= 3), `${trackId} latest-batch answers should be distributed across A/B/C/D, got ${JSON.stringify(answerCounts)}`);
   const normalizedPrompts = bank.map(q => q.q.trim().toLowerCase().replace(/\s+/g, ' '));
   assert.equal(new Set(normalizedPrompts).size, normalizedPrompts.length, `${trackId} contains duplicate normalized prompts`);
 }

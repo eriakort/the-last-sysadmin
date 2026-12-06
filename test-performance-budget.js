@@ -16,7 +16,7 @@ assert.deepEqual(
   targets.map(({ file, gzipBudget, brotliBudget }) => ({ file, gzipBudget, brotliBudget })),
   [
     { file: 'index.html', gzipBudget: 242 * 1024, brotliBudget: 200 * 1024 },
-    { file: 'network-trainer/index.html', gzipBudget: 360 * 1024, brotliBudget: 285 * 1024 + 256 }
+    { file: 'network-trainer/index.html', gzipBudget: 360 * 1024, brotliBudget: 285 * 1024 + 512 }
   ],
   'both generated pages should retain explicit compressed-transfer budgets'
 );
