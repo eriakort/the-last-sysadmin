@@ -27,6 +27,9 @@ const PUBLIC_FILES = [
   'network-trainer/ccnp-interface.js',
   'network-trainer/terminal-console.js',
   'network-trainer/track-progress.js',
+  'network-trainer/track-quiz-bank-core.js',
+  'network-trainer/track-quiz-bank-ccnp.js',
+  'network-trainer/track-quiz.js',
   'network-trainer/workstation-shell.js',
 ];
 

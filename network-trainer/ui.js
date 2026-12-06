@@ -382,7 +382,7 @@ function dashboardSnapshot() {
     solved: chapters.filter(c => PROG.done[c.id]).length, total: chapters.length
   };
 }
-const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes', 'ccna-domains', 'ccna-labs']);
+const WORKSPACE_VIEWS = new Set(['overview', 'incidents', 'workbench', 'build', 'infrastructure', 'protocols', 'design', 'automation', 'knowledge', 'journal', 'changes', 'ccna-domains', 'ccna-labs', 'quiz']);
 function workspaceViewFromUrl() {
   const requested = new URLSearchParams(window.location.search).get('view');
   if (IS_EXAM_TRACK && ['incidents','infrastructure','protocols','design','automation','changes'].includes(requested)) return 'overview';
@@ -399,8 +399,8 @@ function showWorkspaceView(view, options = {}) {
     if (historyMode === 'replace') window.history.replaceState({ networkWorkspaceView: view }, '', url);
     else if (current !== view) window.history.pushState({ networkWorkspaceView: view }, '', url);
   }
-  const overview = $('#overview'), incidents = $('#incidentsView'), infrastructure = $('#infrastructureView'), protocols = $('#protocolsView'), design = $('#designView'), automation = $('#automationView'), knowledge = $('#knowledgeView'), journal = $('#journalView'), changes = $('#changeView'), ccnaDomains = $('#ccnaDomainsView'), ccnaLabs = $('#ccnaLabsView'), cols = $('#cols');
-  if (!overview || !incidents || !infrastructure || !protocols || !design || !automation || !knowledge || !journal || !changes || !ccnaDomains || !ccnaLabs || !cols) return;
+  const overview = $('#overview'), incidents = $('#incidentsView'), infrastructure = $('#infrastructureView'), protocols = $('#protocolsView'), design = $('#designView'), automation = $('#automationView'), knowledge = $('#knowledgeView'), journal = $('#journalView'), changes = $('#changeView'), ccnaDomains = $('#ccnaDomainsView'), ccnaLabs = $('#ccnaLabsView'), quiz = $('#quizView'), cols = $('#cols');
+  if (!overview || !incidents || !infrastructure || !protocols || !design || !automation || !knowledge || !journal || !changes || !ccnaDomains || !ccnaLabs || !quiz || !cols) return;
   overview.hidden = view !== 'overview';
   incidents.hidden = view !== 'incidents';
   infrastructure.hidden = view !== 'infrastructure';
@@ -412,6 +412,7 @@ function showWorkspaceView(view, options = {}) {
   changes.hidden = view !== 'changes';
   ccnaDomains.hidden = view !== 'ccna-domains';
   ccnaLabs.hidden = view !== 'ccna-labs';
+  quiz.hidden = view !== 'quiz';
   cols.hidden = view !== 'workbench' && view !== 'build';
   // The floating console is explicitly minimized when leaving the workbench; its
   // restore action remains available from the fixed top-bar "Build ▾" menu.
@@ -425,6 +426,7 @@ function showWorkspaceView(view, options = {}) {
   if (view === 'overview') renderOverview();
   if (view === 'ccna-domains') renderCCNADomains();
   if (view === 'ccna-labs') renderCCNALabs();
+  if (view === 'quiz') renderQuizView();
   if (view === 'workbench') setTimeout(() => $('#tin') && $('#tin').focus(), 0);
   if (view === 'incidents') renderIncidentCenter();
   if (view === 'infrastructure') renderInfrastructureView();
@@ -452,6 +454,10 @@ function getCCNAInterface() {
 function renderCCNADashboard() { return getCCNAInterface().renderCCNADashboard(); }
 function renderCCNADomains() { return getCCNAInterface().renderCCNADomains(); }
 function renderCCNALabs() { return getCCNAInterface().renderCCNALabs(); }
+function renderQuizView() {
+  if (typeof window.renderTrackQuiz !== 'function') return;
+  return window.renderTrackQuiz({ activeTrackId: ACTIVE_TRACK_ID, isExamTrack: IS_EXAM_TRACK, PROG, saveProg, esc, showWorkspaceView, getRoot: () => $('#quizView') });
+}
 
 function renderOverview() {
   if (IS_EXAM_TRACK) return renderCCNADashboard();
@@ -3342,7 +3348,7 @@ let PALETTE_RESULTS = [], PALETTE_ACTIVE = 0;
 function collectPaletteResults(query) {
   const q=query.trim().toLowerCase(), results=[];
   const add=(kind,title,detail,action)=>{if(!q||[kind,title,detail].join(' ').toLowerCase().includes(q))results.push({kind,title,detail,action});};
-  [['overview','Operations overview','Shift dashboard'],['incidents','Incident queue','Tickets and investigation'],['workbench','Network Workbench','Topology, device console and inspector'],['infrastructure','Infrastructure inventory','Devices, interfaces, routes and services'],['knowledge','Network knowledge','Cisco command reference and playbooks'],['journal','Engineering journal','Commands, evidence and notes'],['changes','Change management','Planned network changes']].forEach(([view,title,detail])=>add('Workspace',title,detail,()=>showWorkspaceView(view)));
+  [['overview','Operations overview','Shift dashboard'],['quiz','Test your knowledge','Exam-style track quizzes'],['incidents','Incident queue','Tickets and investigation'],['workbench','Network Workbench','Topology, device console and inspector'],['infrastructure','Infrastructure inventory','Devices, interfaces, routes and services'],['knowledge','Network knowledge','Cisco command reference and playbooks'],['journal','Engineering journal','Commands, evidence and notes'],['changes','Change management','Planned network changes']].forEach(([view,title,detail])=>add('Workspace',title,detail,()=>showWorkspaceView(view)));
   if(RUN&&RUN.net) Object.entries(RUN.net.devices||{}).forEach(([id,d])=>add('Device',id,(d.kind||'device')+' · '+(primaryIp(d)||'no IP'),()=>{showWorkspaceView('workbench');selectDevice(id);}));
   allTickets().forEach(t=>add('Incident',t.id+' · '+t.title,[t.priority,t.status,t.service,t.symptom].join(' · '),()=>{INCIDENT_SELECTED=t.id;INCIDENT_FILTERS.query='';INCIDENT_FILTERS.status='all';showWorkspaceView('incidents');}));
   (PROG.changes||[]).forEach(c=>add('Change',c.id+' · '+c.title,[changeStateLabel(c.status),c.affected].join(' · '),()=>{CHANGE_SELECTED=c.id;showWorkspaceView('changes');}));
@@ -3442,6 +3448,7 @@ function boot() {
         <button class="nav-item" id="navDesign" title="Practise enterprise network architecture decisions" data-view="design" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⌘</span>Design academy</button>
         <button class="nav-item" id="navAutomation" title="Practise repeatable network configuration workflows" data-view="automation" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⚙</span>Automation lab</button>
         <div class="nav-section">Resources</div>
+        <button class="nav-item" id="navQuiz" title="Test your knowledge with exam-style questions" data-view="quiz" type="button"><span class="nav-glyph">✎</span>Test knowledge</button>
         <button class="nav-item" id="navKnowledge" title="Browse command references and troubleshooting playbooks" data-view="knowledge" type="button"><span class="nav-glyph">⌕</span>Knowledge</button>
         <button class="nav-item" id="navJournal" title="Review saved investigation notes and evidence" data-view="journal" type="button"><span class="nav-glyph">▧</span>Journal</button>
         <button class="nav-item" id="navChanges" title="Review configuration changes and history" data-view="changes" ${IS_EXAM_TRACK ? 'hidden' : ''} type="button"><span class="nav-glyph">⇄</span>Changes</button>
@@ -3459,6 +3466,7 @@ function boot() {
     <section id="changeView" aria-label="Change management" hidden></section>
     <section id="ccnaDomainsView" aria-label="CCNA exam domains" hidden></section>
     <section id="ccnaLabsView" aria-label="CCNA practice labs" hidden></section>
+    <section id="quizView" aria-label="Test your knowledge" hidden></section>
     <div id="cols" hidden>
       <aside id="brief"></aside>
       <main class="workbench"><div class="deskbar"><div><span class="eyebrow">Operations floor</span><strong>Live network topology</strong><span class="desk-hint">Double-click a device or click Console to run CLI commands</span></div><div class="desk-tools" aria-label="Topology controls"><button class="btn sm primary console-launch" id="workbenchTerminalBtn" type="button" aria-pressed="false" title="Toggle the floating device console">&gt;_ Console</button><button class="btn sm" id="topoZoomOut" type="button" title="Zoom out" aria-label="Zoom out topology">−</button><button class="btn sm" id="topoZoomIn" type="button" title="Zoom in" aria-label="Zoom in topology">＋</button><button class="btn sm" id="topoFit" title="Fit topology">Fit</button><button class="btn sm" id="topoFocus" title="Center selected device">Focus</button><button class="btn sm" id="topoPorts" title="Toggle interface labels on links">Ports</button><button class="btn sm" id="topoArrange" title="Auto-arrange devices">Arrange</button></div><span class="live-indicator"><i></i> SIMULATION LIVE</span></div><div id="topoWrap"></div><div id="flows"></div><section id="term"><div id="sessionBar" class="session-bar"><div class="session-meta"><span class="session-label">DEVICE SESSIONS</span><span class="session-shortcuts">Alt + ← / → to switch</span></div><div id="sessionTabs"></div><div class="session-actions"><button class="btn sm" id="sessionPrev" type="button" title="Previous device session" aria-label="Previous device session">‹</button><button class="btn sm" id="sessionNext" type="button" title="Next device session" aria-label="Next device session">›</button><button class="btn sm" id="sessionClear" title="Clear output; keep command history">Clear output</button></div></div><div class="term-head"><b class="term-title"><i class="term-led" aria-hidden="true"></i><span id="termTarget">—</span> · console</b><span>Per-device history and output</span><button class="btn sm" id="termCopyOutput">Copy output</button><label class="term-evidence-ticket">Incident <select id="termEvidenceTicket" aria-label="Link evidence to incident"><option value="">Unlinked evidence</option></select></label><button class="btn sm" id="termSaveEvidence">Save evidence</button><button class="btn sm" id="termDownload">Download</button><button class="btn sm" id="termConfigSave">Save checkpoint</button><button class="btn sm" id="termConfigReview">Review drift</button><button class="btn sm" id="termConfigHistory">History</button><button class="btn sm" id="termConfigExport">Export archive</button><button class="btn sm" id="termHelp">Command help</button><span id="termEvidenceStatus" role="status" aria-live="polite"></span></div><pre id="tout"></pre><div class="tline"><span id="termPrompt" class="t-prompt"></span><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command for the selected device" placeholder="type a command — help lists them"/></div></section></main>
