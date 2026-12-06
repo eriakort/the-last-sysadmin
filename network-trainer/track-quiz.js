@@ -6,7 +6,7 @@
     'ccna': { id: 'ccna', label: 'CCNA 200-301', subtitle: 'CCNA v1.1 domains 1.0–6.0' },
     'ccna-sec': { id: 'ccna-sec', label: 'CCNA Security', subtitle: '210-260 IINS core security & firewalls' },
     'ccnp-ent': { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', subtitle: '350-401 ENCOR v1.2 & 300-410 ENARSI v1.1' },
-    'ccnp-sec': { id: 'ccnp-sec', label: 'CCNP Security', subtitle: '350-701 SCOR, 300-710 SNCF & 300-730 SVPN' }
+    'ccnp-sec': { id: 'ccnp-sec', label: 'CCNP Security', subtitle: '350-701 SCOR v2.0 & 300-710 SNCF' }
   };
 
   function allBanks() {

@@ -13,7 +13,7 @@ const NETWORK_TRACKS = Object.freeze([
   { id: 'ccna', label: 'CCNA 200-301', description: 'Cisco-oriented CCNA exam preparation' },
   { id: 'ccna-sec', label: 'CCNA Security', description: '210-260 IINS firewall, VPN, AAA, L2 & IPS defense' },
   { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', description: '350-401 ENCOR & 300-410 ENARSI routing and switching' },
-  { id: 'ccnp-sec', label: 'CCNP Security', description: '350-701 SCOR, SNCF & SVPN security engineering' }
+  { id: 'ccnp-sec', label: 'CCNP Security', description: '350-701 SCOR v2.0 & 300-710 SNCF enterprise defense' }
 ]);
 const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
 const ACTIVE_TRACK_ID = NETWORK_TRACKS.some(track => track.id === urlParams.get('track')) ? urlParams.get('track') : 'network';
@@ -3402,7 +3402,7 @@ const EXAM_META = {
   ccna: ['C', 'CCNA ACADEMY', 'CCNA 200-301 Exam Preparation', 'CCNA 200-301 · PRACTICE LABS'],
   'ccna-sec': ['S', 'CCNA SECURITY', 'CCNA Security (210-260 IINS)', 'CCNA SECURITY · REAL-WORLD LABS'],
   'ccnp-ent': ['E', 'CCNP ENTERPRISE', 'CCNP Enterprise (350-401 ENCOR / 300-410 ENARSI)', 'CCNP ENTERPRISE · R&S LABS'],
-  'ccnp-sec': ['S', 'CCNP SECURITY', 'CCNP Security (350-701 SCOR / SNCF / SVPN)', 'CCNP SECURITY · DEFENSE LABS']
+  'ccnp-sec': ['S', 'CCNP SECURITY', 'CCNP Security (350-701 SCOR v2.0 / 300-710 SNCF)', 'CCNP SECURITY · DEFENSE LABS']
 };
 function boot() {
   const xm = EXAM_META[ACTIVE_TRACK_ID];

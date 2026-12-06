@@ -51,10 +51,10 @@ function verifyTrackMissions(trackLabel, expectedCount, expectedPrefix, expected
 }
 
 console.log('Verifying CCNP Enterprise (R&S) missions...');
-verifyTrackMissions('CCNP Enterprise', 77, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
+verifyTrackMissions('CCNP Enterprise', 84, 'ccnp-ent-', 'CCNP-ENT-', ccnpEnterpriseChapters);
 
 console.log('Verifying CCNP Security missions...');
-verifyTrackMissions('CCNP Security', 20, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
+verifyTrackMissions('CCNP Security', 28, 'ccnp-sec-', 'CCNP-SEC-', ccnpSecurityChapters);
 
 // Validate blueprint domain weights, lab mappings, drills, and readiness scoring
 const trackDatasets = [
@@ -127,9 +127,8 @@ for (const [trackId, list, versions] of trackDatasets) {
     assert(domainKeyFor(trackId, byId['ccnp-ent-loose-urpf-asymmetric'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-loose-urpf-asymmetric must map to ENCOR 5.0 Security');
     assert(domainKeyFor(trackId, byId['ccnp-ent-dhcp-snooping-dai'], 'encor-v1.2') === '5.0 Security', 'ccnp-ent-dhcp-snooping-dai must map to ENCOR 5.0 Security');
 
-    // ENARSI 1.8 explicitly calls out BFD. Keep its drill in the Layer 3
-    // assessment pool so this feature work contributes to readiness only via
-    // an exam-aligned knowledge check, not via engine/unit tests.
+    // ENARSI 1.8 explicitly calls out BFD. Keep both the BFD drill and the
+    // hands-on BFD timers lab aligned to ENARSI Layer 3 Technologies.
     const bfdDrill = spec.drills.find(d => d.id === 'ccnp-ent-drill-bfd-timers');
     assert(bfdDrill, 'ENARSI BFD objective 1.8 requires a dedicated BFD drill');
     assert(bfdDrill.examAlignment.enarsi.domain === '1.0 Layer 3 Technologies'
@@ -137,6 +136,35 @@ for (const [trackId, list, versions] of trackDatasets) {
       'BFD drill must map to ENARSI 1.8 in Layer 3 Technologies');
     assert(drillDomainFor(trackId, bfdDrill, 'enarsi-v1.0') === '1.0 Layer 3 Technologies',
       'BFD drill must be included in ENARSI Layer 3 readiness');
+
+    const bfdLab = byId['ccnp-ent-bfd-ospf-bgp-failover'];
+    assert(bfdLab && domainKeyFor(trackId, bfdLab, 'encor-v1.2') === '3.0 Infrastructure'
+      && domainKeyFor(trackId, bfdLab, 'enarsi-v1.0') === '1.0 Layer 3 Technologies'
+      && bfdLab.examAlignment.enarsi.objectives.includes('bfd-timers'),
+      'BFD failover lab must map to ENCOR 3.0 and ENARSI 1.8 (bfd-timers)');
+
+    // ENCOR 6.0 Automation and Artificial Intelligence must include hands-on labs.
+    assert(domainKeyFor(trackId, byId['ccnp-ent-eem-syslog-remediation'], 'encor-v1.2') === '6.0 Automation and Artificial Intelligence'
+      && domainKeyFor(trackId, byId['ccnp-ent-eem-syslog-remediation'], 'enarsi-v1.0') === null,
+      'EEM syslog remediation lab must map to ENCOR 6.0 Automation & AI only');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-restconf-yang-automation'], 'encor-v1.2') === '6.0 Automation and Artificial Intelligence'
+      && domainKeyFor(trackId, byId['ccnp-ent-restconf-yang-automation'], 'enarsi-v1.0') === null,
+      'RESTCONF/YANG automation lab must map to ENCOR 6.0 Automation & AI only');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-rspan-erspan-capture'], 'encor-v1.2') === '4.0 Network Assurance'
+      && domainKeyFor(trackId, byId['ccnp-ent-rspan-erspan-capture'], 'enarsi-v1.0') === null,
+      'RSPAN/ERSPAN capture lab must map to ENCOR 4.0 Network Assurance only');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-ipv6-acl-traffic-filter'], 'encor-v1.2') === '5.0 Security'
+      && domainKeyFor(trackId, byId['ccnp-ent-ipv6-acl-traffic-filter'], 'enarsi-v1.0') === '3.0 Infrastructure Security'
+      && byId['ccnp-ent-ipv6-acl-traffic-filter'].examAlignment.enarsi.objectives.includes('ipv6-traffic-filter'),
+      'IPv6 ACL traffic-filter lab must map to ENCOR 5.0 Security and ENARSI 3.2');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-ipv6-fhs-guard'], 'encor-v1.2') === '5.0 Security'
+      && domainKeyFor(trackId, byId['ccnp-ent-ipv6-fhs-guard'], 'enarsi-v1.0') === '3.0 Infrastructure Security'
+      && byId['ccnp-ent-ipv6-fhs-guard'].examAlignment.enarsi.objectives.includes('ipv6-first-hop-security'),
+      'IPv6 FHS RA/DHCPv6 Guard lab must map to ENCOR 5.0 Security and ENARSI 3.4');
+    assert(domainKeyFor(trackId, byId['ccnp-ent-snmpv3-authpriv'], 'encor-v1.2') === '4.0 Network Assurance'
+      && domainKeyFor(trackId, byId['ccnp-ent-snmpv3-authpriv'], 'enarsi-v1.0') === '4.0 Infrastructure Services'
+      && byId['ccnp-ent-snmpv3-authpriv'].examAlignment.enarsi.objectives.includes('snmp'),
+      'SNMPv3 authPriv lab must map to ENCOR 4.0 and ENARSI 4.2');
 
     // The integrated redistribution incident is operational practice in the
     // broader Network Sysadmin curriculum. It is intentionally not an ENARSI
@@ -303,11 +331,24 @@ for (const [trackId, list, versions] of trackDatasets) {
       'Classic EIGRP auto-summary lab must evidence ENARSI automatic route summarization');
     assert(ENARSI_SLUG_TO_OBJECTIVE_CODES['eigrp-auto-summarization']?.includes('1.5'),
       'Automatic EIGRP summarization must have a bidirectional ENARSI 1.5 crosswalk');
-    assert(objectiveById['1.3'].coverage === 'partial' && objectiveById['3.2'].coverage === 'partial',
-      'Partial loop-prevention and router-security coverage must not be presented as complete');
+    assert(objectiveById['1.3'].coverage === 'partial',
+      'Partial loop-prevention coverage must not be presented as complete');
+    assert(objectiveById['3.2'].coverage === 'covered'
+      && objectiveById['3.2'].slugs.includes('ipv6-traffic-filter')
+      && ENARSI_SLUG_TO_OBJECTIVE_CODES['ipv6-traffic-filter']?.includes('3.2'),
+      'ENARSI 3.2 router security must now be covered with IPv4 ACLs, IPv6 traffic filters, and uRPF');
     assert(computeCCNPReadiness(trackId, list, { 'ccnp-ent-dhcp-snooping-dai': true }, {}, 'enarsi-v1.0').weightedPct === 0,
       'Completing the unaligned DHCP Snooping/DAI lab must not inflate ENARSI readiness');
 
+  } else if (trackId === 'ccnp-sec') {
+    assert(spec.drills.length === 20, `CCNP Security must have 20 drills, got ${spec.drills.length}`);
+    for (const m of list) {
+      assert(!String(m.concentration || '').includes('300-730 SVPN'), `${m.id} must not reference retired 300-730 SVPN concentration`);
+      assert(!String(m.ticket?.from || '').includes('300-730 SVPN'), `${m.id} ticket must not reference retired 300-730 SVPN`);
+    }
+    const scorV2 = spec.versions['scor-v2.0'];
+    assert(!scorV2.window.includes('300-730 SVPN') && scorV2.domains.every(d => !String(d.focus + ' ' + d.summary).includes('300-730 SVPN')),
+      'SCOR v2.0 active metadata must not advertise retired 300-730 SVPN exam');
   }
 
   for (const d of spec.drills) {

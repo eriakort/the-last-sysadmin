@@ -2,7 +2,7 @@
   'use strict';
 
   // Exam-style question banks for CCNP Enterprise (ENCOR 350-401 v1.2 + ENARSI 300-410 v1.1)
-  // and CCNP Security (SCOR 350-701 v2.0/v1.1 + SNCF 300-710 + SVPN 300-730).
+  // and CCNP Security (SCOR 350-701 v2.0/v1.1 + SNCF 300-710).
   // Minimum 70 realistic CLI, show-output, and troubleshooting questions per track.
   const BANK_CCNP = {
   "ccnp-ent": [

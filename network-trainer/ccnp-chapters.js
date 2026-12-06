@@ -5152,10 +5152,486 @@
         ]
       },
 
+      {
+        id: 'ccnp-ent-bfd-ospf-bgp-failover',
+        examAlignment: {"encor":{"domain":"3.0 Infrastructure","objectives":["bfd-timers"]},"enarsi":{"domain":"1.0 Layer 3 Technologies","objectives":["bfd-timers"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 3.0 Infrastructure',
+        domain: '3.0 Infrastructure',
+        enarsiDomain: '1.0 Layer 3 Technologies',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Enable sub-second BFD failover for OSPF and eBGP',
+        story: 'Edge WAN routers r1 and r2 run OSPFv2 (area 0) and eBGP across a dark-fiber transit link. During a silent optical transport outage, routing timers took over 40 seconds to react. Standardize sub-second BFD liveness detection (100 ms / 100 ms / multiplier 3) across both protocols.',
+        objective: 'Configure `bfd interval 100 min_rx 100 multiplier 3` on r1 and r2 transit `eth0`, enable `bfd all-interfaces` under `router ospf 1`, add `fall-over bfd` on both eBGP peers, and confirm BFD `Up` sessions for both OSPF and BGP plus end-to-end reachability.',
+        ticket: {
+          id: 'CCNP-ENT-078',
+          from: 'Enterprise Core · Convergence Engineering',
+          priority: 'P1',
+          symptom: 'Silent optical carrier drops wait for OSPF 40s dead timer and BGP 180s holddown because BFD is unconfigured.'
+        },
+        diagnose: {
+          q: 'Why does Bidirectional Forwarding Detection (BFD) outperform tuning routing protocol hellos to milliseconds?',
+          options: [
+            'BFD offloads lightweight sub-second link-liveness probing and notifies all registered protocols (OSPF, BGP, static) simultaneously on failure',
+            'BFD encrypts OSPF LSA payloads with AES-GCM',
+            'BFD replaces TCP/179 for BGP prefix exchange'
+          ],
+          answer: 0,
+          because: 'BFD provides fast, protocol-independent forwarding-plane failure detection so OSPF and BGP react in milliseconds without flooding the control-plane CPU with aggressive hellos.'
+        },
+        console: 'r1',
+        hints: [
+          'Check `show bfd neighbors details` on r1.',
+          'On both r1 and r2 `interface eth0`: set `bfd interval 100 min_rx 100 multiplier 3`.',
+          'Under `router ospf 1` run `bfd all-interfaces`; under `router bgp 65001` (r1) and `65002` (r2) set `neighbor <peer> fall-over bfd`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.78.1.10', 24, '10.78.1.1'),
+            srv: SRV('srv', '10.78.2.10', 24, '10.78.2.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.78.12.1', 30, { ospf: '0' }), eth1: iface('10.78.1.1', 24, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth1'], networks: [{ address: ip('10.78.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.78.1.0'), wildcard: ip('0.0.0.255'), area: '0' }] },
+              bgp: { asn: 65001, neighbors: [{ ip: ip('10.78.12.2'), remoteAs: 65002 }], networks: [{ net: ip('10.78.1.0'), mask: 24 }], prefixLists: {} }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.78.12.2', 30, { ospf: '0' }), eth1: iface('10.78.2.1', 24, { ospf: '0' }) }),
+              ospf: { processId: 1, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth1'], networks: [{ address: ip('10.78.12.0'), wildcard: ip('0.0.0.3'), area: '0' }, { address: ip('10.78.2.0'), wildcard: ip('0.0.0.255'), area: '0' }] },
+              bgp: { asn: 65002, neighbors: [{ ip: ip('10.78.12.1'), remoteAs: 65001 }], networks: [{ net: ip('10.78.2.0'), mask: 24 }], prefixLists: {} }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth1', 'sw1', 'p2'),
+            L('r1', 'eth0', 'r2', 'eth0'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'bfd_neighbor', dev: 'r1', peer: 'r2', proto: 'OSPF' },
+          { type: 'bfd_neighbor', dev: 'r1', peer: 'r2', proto: 'BGP' },
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'bgp_session', dev: 'r1', peer: 'r2' },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'interface eth0'], ['r1', 'bfd interval 100 min_rx 100 multiplier 3'], ['r1', 'exit'],
+          ['r1', 'router ospf 1'], ['r1', 'bfd all-interfaces'], ['r1', 'exit'],
+          ['r1', 'router bgp 65001'], ['r1', 'neighbor 10.78.12.2 fall-over bfd'], ['r1', 'end'],
+          ['r2', 'enable'], ['r2', 'configure terminal'],
+          ['r2', 'interface eth0'], ['r2', 'bfd interval 100 min_rx 100 multiplier 3'], ['r2', 'exit'],
+          ['r2', 'router ospf 1'], ['r2', 'bfd all-interfaces'], ['r2', 'exit'],
+          ['r2', 'router bgp 65002'], ['r2', 'neighbor 10.78.12.1 fall-over bfd'], ['r2', 'end'],
+          ['r1', 'show bfd neighbors details'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-eem-syslog-remediation',
+        examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["eem-applet"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
+        domain: '6.0 Automation and Artificial Intelligence',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
+        title: 'Automate self-healing uplink recovery with an on-box EEM applet',
+        story: 'Remote branch router r1 occasionally suffers accidental `shutdown` changes on critical WAN uplink `eth1` during maintenance windows. Deploy an on-box Embedded Event Manager (EEM) applet that watches Syslog for `LINK-5-CHANGED.*eth1.*administratively down`, logs an audit message, and immediately re-enables `eth1`.',
+        objective: 'Create EEM applet `RECOVER-ETH1` on r1 triggered by `event syslog pattern "LINK-5-CHANGED.*eth1.*administratively down"` with syslog and CLI `no shutdown` actions, then test it by shutting down `eth1` and confirming automatic recovery plus `h1 -> srv` connectivity.',
+        ticket: {
+          id: 'CCNP-ENT-079',
+          from: 'NetOps Automation · Event-Driven Assurance',
+          priority: 'P2',
+          symptom: 'Accidental shutdown on r1 eth1 requires manual console intervention because no EEM event policy is registered.'
+        },
+        diagnose: {
+          q: 'How does an on-box Embedded Event Manager (EEM) applet respond faster than external polling tools during an unplanned interface shutdown?',
+          options: [
+            'EEM subscribes locally to IOS syslog/track event detectors and executes scripted CLI remediation actions on-box immediately',
+            'EEM requires an external Ansible playbook over SSH to run every second',
+            'EEM converts Ethernet links into BGP route reflectors'
+          ],
+          answer: 0,
+          because: 'EEM runs inside IOS XE and reacts deterministically to syslog patterns, IP SLA track changes, or CLI events without waiting for external NMS polling cycles.'
+        },
+        console: 'r1',
+        hints: [
+          'Enter `event manager applet RECOVER-ETH1` in global configuration mode on r1.',
+          'Set `event syslog pattern "LINK-5-CHANGED.*eth1.*administratively down"`, then add actions `action 1.0 syslog msg "Auto-recovering eth1"`, `action 1.5 cli command "configure terminal"`, `action 2.0 cli command "interface eth1"`, `action 3.0 cli command "no shutdown"`.',
+          'Trigger and verify the applet by running `interface eth1` -> `shutdown`, then inspect `show event manager policy registered` and `ping srv` from `h1`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.79.1.10', 24, '10.79.1.1'),
+            srv: SRV('srv', '10.79.2.10', 24, '10.79.2.1', { 443: 'https' }),
+            r1: R('r1', 'router', { eth0: iface('10.79.1.1', 24), eth1: iface('10.79.12.1', 30) }, [{ dest: ip('10.79.2.0'), mask: 24, via: ip('10.79.12.2') }]),
+            r2: R('r2', 'router', { eth0: iface('10.79.2.1', 24), eth1: iface('10.79.12.2', 30) }, [{ dest: ip('10.79.1.0'), mask: 24, via: ip('10.79.12.1') }]),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth1'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'eem_applet', dev: 'r1', name: 'RECOVER-ETH1', eventType: 'syslog', pattern: 'LINK-5-CHANGED', actionCmd: 'no shutdown', minRuns: 1 },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'event manager applet RECOVER-ETH1'],
+          ['r1', 'event syslog pattern "LINK-5-CHANGED.*eth1.*administratively down"'],
+          ['r1', 'action 1.0 syslog msg "Auto-recovering eth1"'],
+          ['r1', 'action 1.5 cli command "configure terminal"'],
+          ['r1', 'action 2.0 cli command "interface eth1"'],
+          ['r1', 'action 3.0 cli command "no shutdown"'],
+          ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'shutdown'], ['r1', 'end'],
+          ['r1', 'show event manager policy registered'],
+          ['h1', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-restconf-yang-automation',
+        examAlignment: {"encor":{"domain":"6.0 Automation and Artificial Intelligence","objectives":["restconf-yang"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 6.0 Automation and Artificial Intelligence',
+        domain: '6.0 Automation and Artificial Intelligence',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
+        title: 'Provision IOS XE interface state via RESTCONF and YANG JSON APIs',
+        story: 'Automation controller `ctrl` (`10.88.1.10`) needs to query and remediate unconfigured WAN interface `eth1` on IOS XE router `r1` using RESTCONF over HTTPS (`ietf-interfaces`). Currently `r1` lacks RESTCONF/YANG services enabled, and `eth1` is shutdown without its `10.88.12.1/30` transit IP.',
+        objective: 'On `r1`, create privilege-15 user `netops` (`secret Net0psPass!`), enable `ip http secure-server`, `ip http authentication local`, `restconf`, and `netconf-yang`. Then from `ctrl` inspect `ietf-interfaces:interfaces` via `curl` and send an HTTPS `PATCH` bringing `eth1` up with `10.88.12.1/30` so OSPF converges and `ctrl` reaches `srv`.',
+        ticket: {
+          id: 'CCNP-ENT-080',
+          from: 'NetOps Platform · API Automation',
+          priority: 'P1',
+          symptom: 'curl -k https://10.88.1.1/restconf/data/ietf-interfaces:interfaces fails with Connection refused; eth1 stays shutdown.'
+        },
+        diagnose: {
+          q: 'Which IOS XE prerequisites and HTTP verb allow a controller to merge updated IPv4 settings onto an existing `ietf-interfaces` YANG resource without replacing other interfaces?',
+          options: [
+            'Enable `ip http secure-server`, local/AAA auth with privilege 15, `restconf`, and send HTTPS `PATCH` with JSON (`application/yang-data+json`)',
+            'Enable Telnet port 23 and send SNMPv1 SET packets',
+            'Use HTTP GET to modify interface operational state'
+          ],
+          answer: 0,
+          because: 'RESTCONF uses HTTPS with privilege-15 authorization and YANG JSON payloads; PATCH updates targeted interface fields idempotently without wiping sibling interfaces.'
+        },
+        console: 'r1',
+        hints: [
+          'On r1: `username netops privilege 15 secret Net0psPass!`, `ip http secure-server`, `ip http authentication local`, `restconf`, `netconf-yang`.',
+          'Test read access from ctrl: `curl -k -u netops:Net0psPass! https://10.88.1.1/restconf/data/ietf-interfaces:interfaces`.',
+          'Update eth1 from ctrl with `curl -k -u netops:Net0psPass! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"WAN-UPLINK","ietf-ip:ipv4":{"address":[{"ip":"10.88.12.1","netmask":"255.255.255.252"}]}}}\' https://10.88.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1`.'
+        ],
+        build: () => ({
+          devices: {
+            ctrl: H('ctrl', '10.88.1.10', 24, '10.88.1.1'),
+            srv: SRV('srv', '10.88.2.10', 24, '10.88.2.1', { 443: 'https' }),
+            r1: {
+              ...R('r1', 'router', { eth0: iface('10.88.1.1', 24, { ospf: '0' }), eth1: { up: false, ospf: '0' } }),
+              hostname: 'R1',
+              ospf: { processId: 10, routerId: ip('1.1.1.1'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.88.1.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.88.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] }
+            },
+            r2: {
+              ...R('r2', 'router', { eth0: iface('10.88.2.1', 24, { ospf: '0' }), eth1: iface('10.88.12.2', 30, { ospf: '0' }) }),
+              hostname: 'R2',
+              ospf: { processId: 10, routerId: ip('2.2.2.2'), passiveInterfaces: ['eth0'], networks: [{ address: ip('10.88.2.0'), wildcard: ip('0.0.0.255'), area: '0' }, { address: ip('10.88.12.0'), wildcard: ip('0.0.0.3'), area: '0' }] }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('ctrl', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth1', 'r2', 'eth1'),
+            L('srv', 'eth0', 'sw2', 'p1'), L('r2', 'eth0', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'restconf_call', dev: 'r1', method: 'PATCH', pathIncludes: 'interface=eth1', status: 204, netconfYang: true },
+          { type: 'ospf_neighbor', dev: 'r1', peer: 'r2' },
+          { type: 'reachable', a: 'ctrl', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'username netops privilege 15 secret Net0psPass!'],
+          ['r1', 'ip http secure-server'],
+          ['r1', 'ip http authentication local'],
+          ['r1', 'restconf'],
+          ['r1', 'netconf-yang'],
+          ['r1', 'end'],
+          ['ctrl', 'curl -k -u netops:Net0psPass! https://10.88.1.1/restconf/data/ietf-interfaces:interfaces'],
+          ['ctrl', 'curl -k -u netops:Net0psPass! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"WAN-UPLINK","ietf-ip:ipv4":{"address":[{"ip":"10.88.12.1","netmask":"255.255.255.252"}]}}}\' https://10.88.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1'],
+          ['r1', 'show platform software yang-management process'],
+          ['ctrl', 'ping srv -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-rspan-erspan-capture',
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["span-rspan-erspan"]},"enarsi":{"domain":null,"objectives":[]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR'],
+        title: 'Extend packet capture across trunks and L3 WAN with RSPAN and ERSPAN',
+        story: 'Assurance engineers need mirrored packet streams in two places: a Layer 2 capture probe `probeL2` connected to distribution switch `sw2` (across an 802.1Q trunk from `sw1`), and a central SOC collector `capL3` (`10.90.2.10`) across the routed core from `r1`.',
+        objective: 'Create RSPAN VLAN `99` (`remote-span`) on `sw1` and `sw2`, mirror `sw1/p1` into `remote vlan 99` (`session 1`), forward `source remote vlan 99` to `sw2/p3`, and configure ERSPAN (`session 5 type erspan-source`, `erspan-id 55`, `dst 10.90.2.10`, `origin 10.90.12.1`, `no shutdown`) on `r1` mirroring `eth1`.',
+        ticket: {
+          id: 'CCNP-ENT-081',
+          from: 'Enterprise Assurance · Remote Capture',
+          priority: 'P2',
+          symptom: 'Distributed probes cannot see remote switchport frames (RSPAN) or routed WAN traffic (ERSPAN).'
+        },
+        diagnose: {
+          q: 'How do RSPAN and ERSPAN differ when the packet analyzer does not sit directly on the source switch?',
+          options: [
+            'RSPAN transports mirrored frames across Layer 2 trunks using a dedicated `remote-span` VLAN, while ERSPAN encapsulates mirrored frames inside GRE IP packets across routed Layer 3 hops',
+            'RSPAN requires BGP VPNv4 while ERSPAN operates exclusively inside one switch VLAN',
+            'Both RSPAN and ERSPAN disable IP forwarding on router interfaces'
+          ],
+          answer: 0,
+          because: 'RSPAN relies on an L2 trunked `remote-span` VLAN with MAC learning disabled, whereas ERSPAN uses Type-III GRE tunneling to reach an IP collector anywhere on the routed network.'
+        },
+        console: 'sw1',
+        hints: [
+          'On `sw1` and `sw2`: create `vlan 99`, enter `remote-span`, and make sure the inter-switch trunk carries VLAN 99.',
+          'On `sw1`: `monitor session 1 source interface p1` and `monitor session 1 destination remote vlan 99`. On `sw2`: `monitor session 1 source remote vlan 99` and `monitor session 1 destination interface p3`.',
+          'On `r1`: `monitor session 5 type erspan-source`, `source interface eth1`, `destination`, `erspan-id 55`, `ip address 10.90.2.10`, `origin ip address 10.90.12.1`, `exit`, `no shutdown`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.90.1.10', 24, '10.90.1.1'),
+            probeL2: H('probeL2', '10.90.1.99', 24),
+            capL3: SRV('capL3', '10.90.2.10', 24, '10.90.2.1', { 443: 'https' }),
+            sw1: SW('sw1', [{ n: 'p1', v: 10 }, { n: 'p2', mode: 'trunk', allowedVlans: [10, 99] }], { vlans: [1, 10] }),
+            sw2: SW('sw2', [{ n: 'p1', mode: 'trunk', allowedVlans: [10, 99] }, { n: 'p2', v: 10 }, { n: 'p3', v: 10 }], { vlans: [1, 10] }),
+            r1: R('r1', 'router', { eth0: iface('10.90.12.1', 30), eth1: iface('10.90.1.1', 24) }, [{ dest: ip('10.90.2.0'), mask: 24, via: ip('10.90.12.2') }]),
+            r2: R('r2', 'router', { eth0: iface('10.90.12.2', 30), eth1: iface('10.90.2.1', 24) }, [{ dest: ip('10.90.1.0'), mask: 24, via: ip('10.90.12.1') }]),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'),
+            L('sw1', 'p2', 'sw2', 'p1'),
+            L('r1', 'eth1', 'sw2', 'p2'),
+            L('probeL2', 'eth0', 'sw2', 'p3'),
+            L('r1', 'eth0', 'r2', 'eth0'),
+            L('capL3', 'eth0', 'sw3', 'p1'),
+            L('r2', 'eth1', 'sw3', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'span_session', dev: 'sw1', session: 1, sources: ['p1'], remoteVlan: 99 },
+          { type: 'span_session', dev: 'sw2', session: 1, sourceRemoteVlan: 99, destination: 'p3' },
+          { type: 'span_session', dev: 'r1', session: 5, sources: ['eth1'], erspan: { id: 55, dstIp: '10.90.2.10', originIp: '10.90.12.1' } },
+          { type: 'reachable', a: 'h1', b: 'capL3', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'vlan 99'], ['sw1', 'remote-span'], ['sw1', 'exit'],
+          ['sw1', 'monitor session 1 source interface p1'],
+          ['sw1', 'monitor session 1 destination remote vlan 99'], ['sw1', 'end'],
+          ['sw2', 'enable'], ['sw2', 'configure terminal'],
+          ['sw2', 'vlan 99'], ['sw2', 'remote-span'], ['sw2', 'exit'],
+          ['sw2', 'monitor session 1 source remote vlan 99'],
+          ['sw2', 'monitor session 1 destination interface p3'], ['sw2', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'monitor session 5 type erspan-source'],
+          ['r1', 'source interface eth1'],
+          ['r1', 'destination'], ['r1', 'erspan-id 55'], ['r1', 'ip address 10.90.2.10'], ['r1', 'origin ip address 10.90.12.1'], ['r1', 'exit'],
+          ['r1', 'no shutdown'], ['r1', 'end'],
+          ['h1', 'ping capL3 -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ipv6-acl-traffic-filter',
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["ipv6-traffic-filter"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["ipv6-traffic-filter"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Filter IPv6 transit exposure with `ipv6 traffic-filter` ACLs',
+        story: 'Dual-stack campus edge router `r1` forwards IPv6 traffic between user segment `2001:db8:82:1::/64` and data-center server `srv6` (`2001:db8:82:2::10`). Security audit discovered legacy cleartext Telnet (`23`) is reachable over IPv6 while no `ipv6 traffic-filter` is bound on `r1 eth0`.',
+        objective: 'Create named IPv6 ACL `EDGE-V6` on `r1` denying `tcp 2001:db8:82:1::/64 host 2001:db8:82:2::10 eq 23` while permitting remaining IPv6 (`permit ipv6 any any`), bind `ipv6 traffic-filter EDGE-V6 in` on `r1 eth0`, and verify Telnet is blocked while HTTPS (`443`) succeeds.',
+        ticket: {
+          id: 'CCNP-ENT-082',
+          from: 'SecOps · IPv6 Perimeter Audit',
+          priority: 'P1',
+          symptom: 'IPv6 hosts reach server Telnet (tcp/23) unblocked because only IPv4 ACLs were deployed.'
+        },
+        diagnose: {
+          q: 'Why can IPv6 traffic bypass an interface protected solely by an IPv4 `ip access-group`?',
+          options: [
+            'IPv4 ACLs evaluate EtherType 0x0800 only; IPv6 (0x86DD) requires a separate `ipv6 access-list` bound with `ipv6 traffic-filter`',
+            'IPv6 packets ignore Layer 3 routing tables completely',
+            'Extending an IPv4 ACL automatically translates IPv4 masks into /64 prefixes'
+          ],
+          answer: 0,
+          because: 'Dual-stack routers maintain independent IPv4 (`ip access-group`) and IPv6 (`ipv6 traffic-filter`) packet filters; leaving IPv6 unfiltered exposes services on dual-stack hosts.'
+        },
+        console: 'r1',
+        hints: [
+          'Check `show ipv6 interface brief` and `show ipv6 access-lists` on r1.',
+          'Create `ipv6 access-list EDGE-V6`: `deny tcp 2001:db8:82:1::/64 host 2001:db8:82:2::10 eq 23` then `permit ipv6 any any`.',
+          'Apply `ipv6 traffic-filter EDGE-V6 in` under `interface eth0` on r1.'
+        ],
+        build: () => {
+          const h1 = { ...H('h1'), ifaces: { eth0: { up: true, ip6: '2001:db8:82:1::10', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:82:1::1' }] };
+          const srv6 = { ...SRV('srv6', null, null, null, { 23: 'telnet', 443: 'https' }), ifaces: { eth0: { up: true, ip6: '2001:db8:82:2::10', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:82:2::1' }] };
+          const r1 = { ...R('r1', 'router', { eth0: { up: true, ip6: '2001:db8:82:1::1', mask6: 64 }, eth1: { up: true, ip6: '2001:db8:82:2::1', mask6: 64 } }), ipv6UnicastRouting: true, routes6: [] };
+          return {
+            devices: { h1, srv6, r1, sw1: SW2('sw1'), sw2: SW2('sw2') },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('srv6', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ipv6_acl_blocks', src: 'h1', dst: '2001:db8:82:2::10', proto: 'tcp', dport: 23 },
+          { type: 'reachable6', a: 'h1', b: 'srv6', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ipv6 access-list EDGE-V6'],
+          ['r1', 'deny tcp 2001:db8:82:1::/64 host 2001:db8:82:2::10 eq 23'],
+          ['r1', 'permit ipv6 any any'],
+          ['r1', 'exit'],
+          ['r1', 'interface eth0'],
+          ['r1', 'ipv6 traffic-filter EDGE-V6 in'],
+          ['r1', 'end'],
+          ['r1', 'show ipv6 access-lists'],
+          ['h1', 'ping6 2001:db8:82:2::10 -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-ipv6-fhs-guard',
+        examAlignment: {"encor":{"domain":"5.0 Security","objectives":["ipv6-first-hop-security"]},"enarsi":{"domain":"3.0 Infrastructure Security","objectives":["ipv6-first-hop-security"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 5.0 Security',
+        domain: '5.0 Security',
+        enarsiDomain: '3.0 Infrastructure Security',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Block rogue IPv6 RAs and DHCPv6 servers with First-Hop Security',
+        story: 'During an IPv6 campus rollout, a misconfigured lab machine on `sw1/p1` began emitting spoofed ICMPv6 Router Advertisements and rogue DHCPv6 replies. Protect host access port `sw1/p1` with RA Guard and DHCPv6 Guard while explicitly trusting the legitimate router (`p2`) and server (`p3`) uplinks.',
+        objective: 'On `sw1`, enable `ipv6 nd raguard` and `ipv6 dhcp guard` on host port `p1`, attach trusted role policies (`attach-policy ROUTER-UPLINK` and `attach-policy SERVER-UPLINK`) on `p2` and `p3`, and verify host-port blocking + IPv6 reachability.',
+        ticket: {
+          id: 'CCNP-ENT-083',
+          from: 'Campus SecOps · IPv6 Access Hardening',
+          priority: 'P1',
+          symptom: 'Access switch sw1 has no IPv6 First-Hop Security policies preventing rogue RA or DHCPv6 server spoofing.'
+        },
+        diagnose: {
+          q: 'Why must IPv6 RA Guard and DHCPv6 Guard trust policies explicitly exempt router/server uplinks when enforced on an access switch?',
+          options: [
+            'Default RA Guard and DHCPv6 Guard operate in host/client role, dropping Router Advertisements and DHCPv6 server replies unless uplink ports attach router/server policies',
+            'RA Guard disables IPv6 routing on upstream routers unless disabled globally',
+            'DHCPv6 Guard replaces IPv4 DAI ARP bindings automatically'
+          ],
+          answer: 0,
+          because: 'IPv6 FHS inspects ICMPv6 Type 134 (RA) and UDP/547 DHCPv6 server messages at Layer 2, dropping them on untrusted host ports while permitting them on trusted router/server uplinks.'
+        },
+        console: 'sw1',
+        hints: [
+          'Check `show ipv6 nd raguard` and `show ipv6 dhcp guard` on sw1.',
+          'On access port `p1`: `ipv6 nd raguard` and `ipv6 dhcp guard`.',
+          'On trusted uplinks: `p2` -> `ipv6 nd raguard attach-policy ROUTER-UPLINK` and `p3` -> `ipv6 dhcp guard attach-policy SERVER-UPLINK`.'
+        ],
+        build: () => {
+          const h1 = { ...H('h1'), ifaces: { eth0: { up: true, ip6: '2001:db8:83:1::10', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:83:1::1' }] };
+          const dhcp6 = { ...SRV('dhcp6', null, null, null, { 443: 'https' }), ifaces: { eth0: { up: true, ip6: '2001:db8:83:1::50', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:83:1::1' }] };
+          const r1 = { ...R('r1', 'router', { eth0: { up: true, ip6: '2001:db8:83:1::1', mask6: 64 }, eth1: { up: true, ip6: '2001:db8:83:2::1', mask6: 64 } }), ipv6UnicastRouting: true, routes6: [] };
+          const srv6 = { ...SRV('srv6', null, null, null, { 443: 'https' }), ifaces: { eth0: { up: true, ip6: '2001:db8:83:2::10', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:83:2::1' }] };
+          return {
+            devices: { h1, dhcp6, r1, srv6, sw1: SW('sw1', [{ n: 'p1', v: 1 }, { n: 'p2', v: 1 }, { n: 'p3', v: 1 }]), sw2: SW2('sw2') },
+            links: [L('h1', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('dhcp6', 'eth0', 'sw1', 'p3'), L('srv6', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+          };
+        },
+        success: [
+          { type: 'ipv6_fhs', dev: 'sw1', port: 'p1', kind: 'ra' },
+          { type: 'ipv6_fhs', dev: 'sw1', port: 'p1', kind: 'dhcpv6' },
+          { type: 'reachable6', a: 'h1', b: 'srv6', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'interface p1'], ['sw1', 'ipv6 nd raguard'], ['sw1', 'ipv6 dhcp guard'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'ipv6 nd raguard attach-policy ROUTER-UPLINK'], ['sw1', 'exit'],
+          ['sw1', 'interface p3'], ['sw1', 'ipv6 dhcp guard attach-policy SERVER-UPLINK'], ['sw1', 'end'],
+          ['sw1', 'show ipv6 nd raguard'], ['sw1', 'show ipv6 dhcp guard'],
+          ['h1', 'ping6 2001:db8:83:2::10 -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-ent-snmpv3-authpriv',
+        examAlignment: {"encor":{"domain":"4.0 Network Assurance","objectives":["snmp"]},"enarsi":{"domain":"4.0 Infrastructure Services","objectives":["snmp"]},"supplementary":false},
+        track: ENT_TRACK,
+        chapter: 'CCNP Enterprise · 4.0 Network Assurance',
+        domain: '4.0 Network Assurance',
+        enarsiDomain: '4.0 Infrastructure Services',
+        exams: ['350-401 ENCOR', '300-410 ENARSI'],
+        title: 'Migrate cleartext SNMPv2c to ACL-restricted SNMPv3 authPriv',
+        story: 'Core router `r1` still exposes cleartext SNMPv2c `public` while the enterprise NMS (`10.95.0.50`) requires encrypted SNMPv3 USM (`authPriv` using SHA + AES-128) restricted to the NMS subnet.',
+        objective: 'On `r1`, remove `public`, create `access-list 25 permit host 10.95.0.50`, configure `snmp-server group NOC v3 priv access 25` and `snmp-server user monitor NOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!`. Verify authenticated `authPriv` polling succeeds from `nms` while `authNoPriv`, wrong keys, and `user1` fail.',
+        ticket: {
+          id: 'CCNP-ENT-084',
+          from: 'Assurance & Compliance · SNMPv3 Migration',
+          priority: 'P2',
+          symptom: 'Security compliance flagged cleartext SNMPv2c community strings; SNMPv3 authPriv polling from NMS times out.'
+        },
+        diagnose: {
+          q: 'What security properties distinguish SNMPv3 `authPriv` from SNMPv2c communities and `authNoPriv`?',
+          options: [
+            'authPriv verifies packet integrity/origin via HMAC-SHA/MD5 AND encrypts variable bindings with AES/DES, whereas v2c sends communities in cleartext',
+            'authPriv disables ACL filtering on the SNMP agent',
+            'SNMPv3 runs inside ICMP echo packets on port 0'
+          ],
+          answer: 0,
+          because: 'SNMPv3 User-based Security Model (USM) with `priv` (authPriv) enforces both per-user authentication and payload encryption, and pairing the group with an ACL restricts valid NMS sources.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show snmp community`, `show snmp group`, and `show snmp user` on r1.',
+          'Remove `no snmp-server community public`, add `access-list 25 permit host 10.95.0.50`, and create `snmp-server group NOC v3 priv access 25`.',
+          'Add user `snmp-server user monitor NOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!`, then test `snmpget -v 3 -l authPriv -u monitor -a SHA -A AuthPass1! -x AES -X PrivPass1! 10.95.0.1 sysName.0` from `nms`.'
+        ],
+        build: () => ({
+          devices: {
+            nms: H('nms', '10.95.0.50', 24, '10.95.0.1'),
+            user1: H('user1', '10.95.1.10', 24, '10.95.1.1'),
+            r1: { ...R('r1', 'router', { eth0: iface('10.95.0.1', 24), eth1: iface('10.95.1.1', 24) }), hostname: 'R1', snmp: { communities: { public: { mode: 'ro', acl: null } } } },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [L('nms', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'), L('user1', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2')]
+        }),
+        success: [
+          { type: 'snmp_poll', from: 'nms', ip: '10.95.0.1', v3: { version: '3', user: 'monitor', level: 'authPriv', authProto: 'SHA', authPass: 'AuthPass1!', privProto: 'AES', privPass: 'PrivPass1!' } },
+          { type: 'snmp_poll', from: 'nms', ip: '10.95.0.1', v3: { version: '3', user: 'monitor', level: 'authNoPriv', authProto: 'SHA', authPass: 'AuthPass1!' }, expect: false },
+          { type: 'snmp_poll', from: 'user1', ip: '10.95.1.1', v3: { version: '3', user: 'monitor', level: 'authPriv', authProto: 'SHA', authPass: 'AuthPass1!', privProto: 'AES', privPass: 'PrivPass1!' }, expect: false },
+          { type: 'snmp_poll', from: 'user1', ip: '10.95.1.1', community: 'public', expect: false }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'no snmp-server community public'],
+          ['r1', 'access-list 25 permit host 10.95.0.50'],
+          ['r1', 'snmp-server group NOC v3 priv access 25'],
+          ['r1', 'snmp-server user monitor NOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!'],
+          ['r1', 'end'],
+          ['nms', 'snmpget -v 3 -l authPriv -u monitor -a SHA -A AuthPass1! -x AES -X PrivPass1! 10.95.0.1 sysName.0']
+        ]
+      },
+
     ];
 
     // -----------------------------------------------------------------------
-    // CCNP Security: 350-701 SCOR v2.0 (Aug 2026+) / SCOR v1.1 + SNCF / SVPN
+    // CCNP Security: 350-701 SCOR v2.0 (Aug 2026+) / SCOR v1.1 + 300-710 SNCF
     // -----------------------------------------------------------------------
     const SEC_TRACK = 'ccnp-sec';
     const ccnpSecurityChapters = [
@@ -5430,13 +5906,13 @@
         chapter: 'CCNP Security · 2.0 Network Security',
         domain: '2.0 Network Security',
         v1Domain: '2.0 Network Security',
-        concentration: '300-730 SVPN',
+        concentration: '350-701 SCOR',
         title: 'Troubleshoot site-to-site VPN key mismatch & steering route',
         story: 'Branch gateway r2 awaits HQ peering using pre-shared key SVPN-P2S-8842. A hurried maintenance change on r1 configured a mismatched tunnel key and omitted the branch LAN tunnel route, keeping the site-to-site VPN down.',
         objective: 'Correct r1 Tunnel0 key to SVPN-P2S-8842, add static route 10.2.0.0/24 via dev Tunnel0, and confirm tunnel establishment plus h1-to-srv reachability.',
         ticket: {
           id: 'CCNP-SEC-005',
-          from: 'VPN Engineering · 300-730 SVPN',
+          from: 'VPN Engineering · 350-701 SCOR',
           priority: 'P1',
           symptom: 'Underlay IP connectivity works across ISP, yet encrypted tunnel never establishes and branch LAN is unreachable.'
         },
@@ -5496,13 +5972,13 @@
         chapter: 'CCNP Security · 2.0 Network Security',
         domain: '2.0 Network Security',
         v1Domain: '2.0 Network Security',
-        concentration: '300-730 SVPN',
+        concentration: '350-701 SCOR',
         title: 'Restore certificate trust anchor for IKEv2/PKI VPN',
         story: 'Headquarters migrated site-to-site VPN authentication from static PSK to X.509 certificates signed by SecOps-RootCA. Branch gateway r2 trusts the CA, but HQ router r1 fails peer verification because it has no trustpoint anchor.',
         objective: 'Install trust anchor SecOps-RootCA on r1 (`crypto pki trustpoint SecOps-RootCA`, then `crypto pki authenticate SecOps-RootCA`) and verify valid certificate trust, tunnel up state, and end-to-end reachability.',
         ticket: {
           id: 'CCNP-SEC-006',
-          from: 'PKI & VPN · 300-730 SVPN',
+          from: 'PKI & VPN · 350-701 SCOR',
           priority: 'P1',
           symptom: 'IKE certificate validation fails on HQ gateway despite valid, non-expired peer certificates.'
         },
@@ -6097,7 +6573,7 @@
         chapter: 'CCNP Security · 2.0 Network Security',
         domain: '2.0 Network Security',
         v1Domain: '2.0 Network Security',
-        concentration: '300-730 SVPN',
+        concentration: '350-701 SCOR',
         title: 'Restore mutual IKEv2 VPN trust after Root CA rotation',
         story: 'PKI Rollover Postmortem Pattern (CA Migration Outage): HQ and Branch migrated to rotated certificates (`HQ-RootCA-v2` and `Branch-RootCA-v2`), but neither gateway imported the partner’s rotated CA anchor and Branch omitted the `Tunnel0` return route.',
         objective: 'Trust `Branch-RootCA-v2` on r1 and `HQ-RootCA-v2` on r2 (`crypto pki trustpoint` / `crypto pki authenticate`), add `ip route 10.66.1.0 255.255.255.0 Tunnel0` on r2, confirming mutual PKI trust, VPN UP state, and h1 -> srv traffic.',
@@ -6516,6 +6992,626 @@
           ['r1', 'interface eth1'], ['r1', 'ip access-group QUARANTINE-DACL in'], ['r1', 'end'],
           ['qhost', 'ping remedy -p tcp --dport 443'],
           ['corp1', 'ping db01 -p tcp --dport 5432']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-restconf-api-rbac',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 1.0 Security Concepts',
+        domain: '1.0 Security Concepts',
+        v1Domain: '1.0 Security Concepts',
+        concentration: '350-701 SCOR',
+        title: 'Enforce RESTCONF API privilege-15 RBAC & secure management plane',
+        story: 'Security audit on core gateway `r1` flagged two management-plane violations: `restconf` control APIs are unreachable over HTTPS (`ip http secure-server`), while unauthenticated transit subnet `10.121.99.0/24` can still reach administrative SSH (`22`) on `eth1`.',
+        objective: 'On `r1`, configure privilege-15 user `secadmin` (`secret SecAdm1n!`), low-privilege read user `auditor` (`privilege 5 secret AuditPass1!`), enable `ip http secure-server`, `ip http authentication local`, `restconf`, and `netconf-yang`, restrict SSH via `MGMT-ONLY` ACL blocking `10.121.99.0/24`, and execute an authorized RESTCONF `PATCH` from `soc_ctrl` enabling `eth1`.',
+        ticket: {
+          id: 'CCNP-SEC-021',
+          from: 'SecOps Architecture · API & Management Plane',
+          priority: 'P1',
+          symptom: 'Authorized RESTCONF API management fails while untrusted host subnet probes TCP/22.'
+        },
+        diagnose: {
+          q: 'Why must RESTCONF automation endpoints pair HTTPS TLS transport with privilege-level RBAC and edge ACLs?',
+          options: [
+            'HTTPS protects credentials in transit, privilege 15 restricts write/PATCH authorization to admin accounts, and edge ACLs shrink management exposure to approved SOC jump hosts',
+            'RESTCONF sends plaintext credentials inside SNMPv1 traps by default',
+            'Privilege 5 users are automatically permitted to PATCH routing interfaces'
+          ],
+          answer: 0,
+          because: 'Defense-in-depth for network APIs combines TLS (`ip http secure-server`), least-privilege authorization (`privilege 15` for changes), and source-restricted management ACLs.'
+        },
+        console: 'r1',
+        hints: [
+          'On `r1`: create `username secadmin privilege 15 secret SecAdm1n!`, `username auditor privilege 5 secret AuditPass1!`, `ip http secure-server`, `ip http authentication local`, `restconf`, `netconf-yang`.',
+          'Add ACL `MGMT-ONLY` inbound on `eth2` denying `tcp 10.121.99.0 0.0.0.255 any eq 22` and permitting remaining IP.',
+          'From `soc_ctrl` run `curl -k -u secadmin:SecAdm1n! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"DMZ-SYNC"}}\' https://10.121.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1`.'
+        ],
+        build: () => ({
+          devices: {
+            soc_ctrl: H('soc_ctrl', '10.121.1.10', 24, '10.121.1.1'),
+            rogue_scan: H('rogue_scan', '10.121.99.50', 24, '10.121.99.1'),
+            dmz_app: SRV('dmz_app', '10.121.2.10', 24, '10.121.2.1', { 443: 'https', 22: 'ssh' }),
+            r1: {
+              ...R('r1', 'router', {
+                eth0: iface('10.121.1.1', 24),
+                eth1: { ip: ip('10.121.2.1'), mask: 24, up: false },
+                eth2: iface('10.121.99.1', 24)
+              }),
+              services: { 22: 'ssh' }
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2'),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('soc_ctrl', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('dmz_app', 'eth0', 'sw2', 'p1'), L('r1', 'eth1', 'sw2', 'p2'),
+            L('rogue_scan', 'eth0', 'sw3', 'p1'), L('r1', 'eth2', 'sw3', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'restconf_call', dev: 'r1', method: 'PATCH', pathIncludes: 'interface=eth1', status: 204, netconfYang: true },
+          { type: 'acl_blocks', src: 'rogue_scan', dst: '10.121.2.10', proto: 'tcp', dport: 22 },
+          { type: 'reachable', a: 'soc_ctrl', b: 'dmz_app', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'username secadmin privilege 15 secret SecAdm1n!'],
+          ['r1', 'username auditor privilege 5 secret AuditPass1!'],
+          ['r1', 'ip http secure-server'],
+          ['r1', 'ip http authentication local'],
+          ['r1', 'restconf'],
+          ['r1', 'netconf-yang'],
+          ['r1', 'ip access-list extended MGMT-ONLY'],
+          ['r1', '10 deny tcp 10.121.99.0 0.0.0.255 any eq 22'],
+          ['r1', '20 permit ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth2'], ['r1', 'ip access-group MGMT-ONLY in'], ['r1', 'end'],
+          ['soc_ctrl', 'curl -k -u secadmin:SecAdm1n! -X PATCH -H "Content-Type: application/yang-data+json" -d \'{"ietf-interfaces:interface":{"enabled":true,"description":"DMZ-SYNC"}}\' https://10.121.1.1/restconf/data/ietf-interfaces:interfaces/interface=eth1'],
+          ['soc_ctrl', 'ping dmz_app -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-copp-control-plane-defense',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 1.0 Security Concepts',
+        domain: '1.0 Security Concepts',
+        v1Domain: '1.0 Security Concepts',
+        concentration: '350-701 SCOR',
+        title: 'Protect control-plane availability against ICMP flood via MQC policing',
+        story: 'Edge router `r1` shares a 2 Mbit/s upstream link (`eth1`) to core bastion `bastion01`. A 4 Mbit/s volumetric ICMP probe flood from compromised host `probe` saturates the link, causing over 50% packet loss on operator SSH sessions (`ssh_mgmt`).',
+        objective: 'On `r1`, match ICMP flood traffic via ACL `FLOOD-ICMP` and class-map `CM-FLOOD-ICMP`, rate-limit it to `400000` bps (`exceed-action drop`) inside policy-map `PM-COPP-EDGE`, and apply `service-policy input PM-COPP-EDGE` on `eth0` so `ssh_mgmt` passes cleanly.',
+        ticket: {
+          id: 'CCNP-SEC-022',
+          from: 'SecOps Availability · Control-Plane Defense',
+          priority: 'P1',
+          symptom: 'Administrative SSH sessions to bastion01 experience severe packet loss during ICMP volumetric flood.'
+        },
+        diagnose: {
+          q: 'How does ingress MQC policing protect Availability (CIA triad) without dropping legitimate SSH traffic?',
+          options: [
+            'Matching and rate-limiting flood traffic at ingress drops excess ICMP packets before they fill downstream queues used by SSH',
+            'Policing converts all ICMP traffic into encrypted GRE tunnels',
+            'Shutting down `eth0` preserves remote administrative SSH'
+          ],
+          answer: 0,
+          because: 'Class-based policing isolates abusive traffic classes and drops excess packets immediately at ingress so control-plane/SSH traffic keeps clean queue headroom.'
+        },
+        console: 'r1',
+        hints: [
+          'Inspect `show policy-map interface eth0` on r1.',
+          'Create `ip access-list extended FLOOD-ICMP` (`permit icmp any any`) and `class-map match-any CM-FLOOD-ICMP` (`match access-group name FLOOD-ICMP`).',
+          'Under `policy-map PM-COPP-EDGE` -> `class CM-FLOOD-ICMP`: `police 400000 conform-action transmit exceed-action drop`, then apply `service-policy input PM-COPP-EDGE` on `eth0`.'
+        ],
+        build: () => ({
+          devices: {
+            admin_pc: H('admin_pc', '10.122.0.10', 24, '10.122.0.1'),
+            probe: H('probe', '10.122.0.20', 24, '10.122.0.1'),
+            bastion01: SRV('bastion01', '10.122.2.10', 24, '10.122.2.1', { 22: 'ssh' }),
+            r1: R('r1', 'router', { eth0: iface('10.122.0.1', 24), eth1: iface('10.122.12.1', 30, { rateKbps: 2000 }) },
+              [{ dest: ip('10.122.2.0'), mask: 24, via: ip('10.122.12.2') }]),
+            r2: R('r2', 'router', { eth0: iface('10.122.12.2', 30), eth1: iface('10.122.2.1', 24) },
+              [{ dest: ip('10.122.0.0'), mask: 24, via: ip('10.122.12.1') }]),
+            sw1: SW('sw1', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }]),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('admin_pc', 'eth0', 'sw1', 'p1'), L('probe', 'eth0', 'sw1', 'p2'), L('r1', 'eth0', 'sw1', 'p3'),
+            L('r1', 'eth1', 'r2', 'eth0'),
+            L('bastion01', 'eth0', 'sw2', 'p1'), L('r2', 'eth1', 'sw2', 'p2')
+          ],
+          traffic: [
+            { id: 'ssh_mgmt', src: 'admin_pc', dst: 'bastion01', proto: 'tcp', dport: 22, dscp: 24, kbps: 400 },
+            { id: 'icmp_flood', src: 'probe', dst: 'bastion01', proto: 'icmp', dscp: 0, kbps: 4000 }
+          ]
+        }),
+        success: [
+          { type: 'flow_quality', flow: 'ssh_mgmt', maxLossPct: 1, lowDelay: true },
+          { type: 'reachable', a: 'admin_pc', b: 'bastion01', proto: 'tcp', dport: 22 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended FLOOD-ICMP'],
+          ['r1', 'permit icmp any any'], ['r1', 'exit'],
+          ['r1', 'class-map match-any CM-FLOOD-ICMP'],
+          ['r1', 'match access-group name FLOOD-ICMP'], ['r1', 'exit'],
+          ['r1', 'policy-map PM-COPP-EDGE'],
+          ['r1', 'class CM-FLOOD-ICMP'],
+          ['r1', 'police 400000 conform-action transmit exceed-action drop'], ['r1', 'exit'], ['r1', 'exit'],
+          ['r1', 'interface eth0'], ['r1', 'service-policy input PM-COPP-EDGE'], ['r1', 'end']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-asa-multizone-dmz-nat',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 2.0 Network Security',
+        domain: '2.0 Network Security',
+        v1Domain: '2.0 Network Security',
+        concentration: '300-710 SNCF',
+        title: 'Repair ASA multi-zone DMZ NAT, ACL policy & trace with packet-tracer',
+        story: 'Perimeter Cisco ASA `asa1` separates `outside` (eth0, security-level 0), `dmz` (eth1, security-level 50), and `inside` (eth2, security-level 100). After a template migration, external clients cannot reach published DMZ HTTPS portal `web01` (`10.23.50.10:443` via `198.51.100.10:443`), while unapproved TCP/22 must remain blocked.',
+        objective: 'On `asa1`, configure `object network WEB_DMZ` (`host 10.23.50.10`, `nat (dmz,outside) static interface service tcp 443 443`), allow only TCP/443 to `198.51.100.10` in `OUTSIDE_IN` inbound on `outside` (plus explicit deny), verify with `packet-tracer`, and confirm `extClient` reaches HTTPS `443` while SSH `22` is denied.',
+        ticket: {
+          id: 'CCNP-SEC-023',
+          from: 'Perimeter Firewalls · 300-710 SNCF',
+          priority: 'P1',
+          symptom: 'External HTTPS traffic to 198.51.100.10:443 fails due to missing DMZ static PAT and missing outside ingress permit.'
+        },
+        diagnose: {
+          q: 'Why does traffic from `outside` (level 0) to `dmz` (level 50) require both an inbound ACL on `outside` and static NAT translation?',
+          options: [
+            'ASA blocks lower-to-higher security traffic by default unless permitted by `access-group ... in interface outside`, and static PAT maps the public VIP port 443 to the private DMZ server IP',
+            'DMZ interfaces automatically NAT inbound connections without configuration',
+            'Setting security-level 50 disables ACL inspection on outside'
+          ],
+          answer: 0,
+          because: 'Traffic traversing from lower security-level (`outside` 0) to higher (`dmz` 50) needs an explicit inbound ACL permit on `outside` paired with `nat (dmz,outside) static interface service tcp 443 443`.'
+        },
+        console: 'asa1',
+        hints: [
+          'Inspect `show interface ip brief`, `show nat`, and `show access-list` on `asa1`.',
+          'Add `object network WEB_DMZ` -> `host 10.23.50.10` -> `nat (dmz,outside) static interface service tcp 443 443`.',
+          'Create `access-list OUTSIDE_IN line 10 extended permit tcp any host 198.51.100.10 eq 443`, `line 20 extended deny ip any any`, bind `access-group OUTSIDE_IN in interface outside`, and test with `packet-tracer input outside tcp 198.51.100.50 12345 198.51.100.10 443`.'
+        ],
+        build: () => ({
+          devices: {
+            extClient: H('extClient', '198.51.100.50', 24, '198.51.100.10'),
+            web01: SRV('web01', '10.23.50.10', 24, '10.23.50.1', { 443: 'https', 22: 'ssh' }),
+            corpUser: H('corpUser', '10.23.100.10', 24, '10.23.100.1'),
+            asa1: {
+              ...R('asa1', 'firewall', {
+                eth0: { ip: ip('198.51.100.10'), mask: 24, up: true, nameif: 'outside', securityLevel: 0 },
+                eth1: { ip: ip('10.23.50.1'), mask: 24, up: true, nameif: 'dmz', securityLevel: 50 },
+                eth2: { ip: ip('10.23.100.1'), mask: 24, up: true, nameif: 'inside', securityLevel: 100 }
+              }),
+              firewallOS: 'asa'
+            },
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('extClient', 'eth0', 'asa1', 'eth0'),
+            L('web01', 'eth0', 'sw1', 'p1'), L('asa1', 'eth1', 'sw1', 'p2'),
+            L('corpUser', 'eth0', 'sw2', 'p1'), L('asa1', 'eth2', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'port_forward', from: 'extClient', public: '198.51.100.10', dport: 443, server: 'web01', proto: 'tcp' },
+          { type: 'acl_blocks', src: 'extClient', dst: '10.23.50.10', proto: 'tcp', dport: 22 },
+          { type: 'reachable', a: 'corpUser', b: 'web01', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['asa1', 'enable'], ['asa1', 'configure terminal'],
+          ['asa1', 'object network WEB_DMZ'],
+          ['asa1', 'host 10.23.50.10'],
+          ['asa1', 'nat (dmz,outside) static interface service tcp 443 443'], ['asa1', 'exit'],
+          ['asa1', 'access-list OUTSIDE_IN line 10 extended permit tcp any host 198.51.100.10 eq 443'],
+          ['asa1', 'access-list OUTSIDE_IN line 20 extended deny ip any any'],
+          ['asa1', 'access-group OUTSIDE_IN in interface outside'], ['asa1', 'end'],
+          ['asa1', 'packet-tracer input outside tcp 198.51.100.50 12345 198.51.100.10 443'],
+          ['asa1', 'write memory']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-snort3-multi-vector-ips',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 2.0 Network Security',
+        domain: '2.0 Network Security',
+        v1Domain: '2.0 Network Security',
+        concentration: '300-710 SNCF',
+        title: 'Contain multi-vector web exploit and Telnet backdoor in Snort 3 IPS',
+        story: 'Cisco Secure Firewall sensor `ftd1` is currently running Snort 3 in passive IDS mode. Attackers are simultaneously probing legacy Telnet (`23`) and cleartext HTTP (`80`) RCE endpoints on `app01`, while legitimate encrypted HTTPS (`443`) API traffic must stay online.',
+        objective: 'Add Snort 3 drop rules for TCP/80 (`SID 1000201`) and TCP/23 (`SID 1000202`) on `ftd1`, activate inline prevention (`snort mode ips`), validate syntax (`snort test`), and confirm HTTP/80 + Telnet/23 are blocked while HTTPS/443 works.',
+        ticket: {
+          id: 'CCNP-SEC-024',
+          from: 'NGFW Intrusion Prevention · 300-710 SNCF',
+          priority: 'P1',
+          symptom: 'Multiple exploit vectors (HTTP/80 and Telnet/23) pass through Snort 3 sensor in non-blocking IDS mode.'
+        },
+        diagnose: {
+          q: 'When transitioning an intrusion policy from passive detection to active prevention, what two conditions must hold for blocking?',
+          options: [
+            'Targeted signatures must use action `drop` AND the Snort engine must operate in inline IPS mode',
+            'Signatures must use `alert` while the sensor sits out-of-band on SPAN',
+            'Port 443 must be shut down on the destination server'
+          ],
+          answer: 0,
+          because: 'IPS enforcement requires both an active `drop` rule action for each unwanted signature and inline IPS engine mode (`snort mode ips`).'
+        },
+        console: 'ftd1',
+        hints: [
+          'Check `show snort status` and `show snort rules` on ftd1.',
+          'Run `snort rule add 1000201 tcp 80 drop HTTP RCE Exploit` and `snort rule add 1000202 tcp 23 drop Telnet Backdoor`.',
+          'Enable `snort mode ips` and verify with `snort test`.'
+        ],
+        build: () => ({
+          devices: {
+            h1: H('h1', '10.24.1.10', 24, '10.24.1.1'),
+            app01: SRV('app01', '10.24.2.10', 24, '10.24.2.1', { 80: 'http', 23: 'telnet', 443: 'https' }),
+            ftd1: {
+              id: 'ftd1',
+              kind: 'router',
+              brand: 'snort3',
+              displayType: 'Snort 3 FTD',
+              ifaces: { eth0: iface('10.24.1.1', 24), eth1: iface('10.24.2.1', 24) },
+              routes: [],
+              acls: [],
+              snort3: { enabled: true, mode: 'ids', rules: [], alerts: [] }
+            }
+          },
+          links: [
+            L('h1', 'eth0', 'ftd1', 'eth0'),
+            L('ftd1', 'eth1', 'app01', 'eth0')
+          ]
+        }),
+        success: [
+          { type: 'not_reachable', a: 'h1', b: 'app01', proto: 'tcp', dport: 80 },
+          { type: 'not_reachable', a: 'h1', b: 'app01', proto: 'tcp', dport: 23 },
+          { type: 'reachable', a: 'h1', b: 'app01', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['ftd1', 'snort rule add 1000201 tcp 80 drop HTTP RCE Exploit'],
+          ['ftd1', 'snort rule add 1000202 tcp 23 drop Telnet Backdoor'],
+          ['ftd1', 'snort mode ips'],
+          ['ftd1', 'snort test'],
+          ['h1', 'ping app01 -p tcp --dport 443']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-cloud-workload-segmentation',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 3.0 Cloud Security',
+        domain: '3.0 Cloud Security',
+        v1Domain: '3.0 Securing the Cloud',
+        concentration: '350-701 SCOR',
+        title: 'Enforce hybrid cloud BGP route hygiene & east-west DB segmentation',
+        story: 'A cloud transit router `edge` advertises both public SaaS CIDR `198.51.100.0/24` and private internal DB CIDR `10.25.2.0/24` over eBGP to `cloud_gw`. In addition, compromised web pod `webPod` can currently probe SSH (`22`) directly on `dbPod` (`10.25.2.10`) instead of only SQL (`5432`).',
+        objective: 'On `edge`, filter outbound eBGP to `cloud_gw` using `CLOUD-PUB` permitting `198.51.100.0/24` and denying `10.25.2.0/24`, AND bind `EAST-WEST-DB` inbound on `eth0` permitting `webPod` only to `dbPod` TCP/5432 + external `saas` 443 while blocking SSH `22`.',
+        ticket: {
+          id: 'CCNP-SEC-025',
+          from: 'Cloud Workload Security · Zero Trust Micro-Segmentation',
+          priority: 'P1',
+          symptom: 'Private database subnet leaks into transit BGP and web tier reaches DB administrative SSH directly.'
+        },
+        diagnose: {
+          q: 'Why combine BGP prefix filtering at the cloud interconnect with east-west ACLs between application and database tiers?',
+          options: [
+            'BGP prefix-lists prevent private internal subnets from leaking outside the VPC, while east-west filtering enforces least-privilege lateral segmentation between tiers',
+            'Prefix-lists encrypt PostgreSQL queries on TCP/5432',
+            'Disabling eBGP automatically segments internal application tiers'
+          ],
+          answer: 0,
+          because: 'Cloud defense-in-depth restricts both north-south routing advertisement scope and east-west inter-tier ports (permitting 5432 while blocking SSH 22).'
+        },
+        console: 'edge',
+        hints: [
+          'Create `ip prefix-list CLOUD-PUB seq 5 permit 198.51.100.0/24` and `seq 10 deny 10.25.2.0/24`, then apply outbound to `203.0.113.1` under `router bgp 65025`.',
+          'Add ACL `EAST-WEST-DB` on `edge eth0` (`in`): permit TCP `10.25.1.0/24` to `10.25.2.10` eq `5432`, permit TCP `10.25.1.0/24` to `192.0.2.10` eq `443`, deny TCP `any` to `10.25.2.10` eq `22`, and permit remaining IP or explicit deny.',
+          'Verify `show ip bgp` on `cloud_gw` no longer contains `10.25.2.0/24`.'
+        ],
+        build: () => ({
+          devices: {
+            webPod: H('webPod', '10.25.1.10', 24, '10.25.1.1'),
+            dbPod: SRV('dbPod', '10.25.2.10', 24, '10.25.2.1', { 5432: 'postgres', 22: 'ssh' }),
+            extApp: SRV('extApp', '192.0.2.10', 24, '192.0.2.1', { 443: 'https' }),
+            edge: Object.assign(R('edge', 'router', {
+              eth0: iface('10.25.1.1', 24),
+              eth1: iface('10.25.2.1', 24),
+              eth2: iface('203.0.113.2', 30),
+              eth3: iface('198.51.100.1', 24)
+            }), {
+              bgp: { asn: 65025, neighbors: [{ ip: ip('203.0.113.1'), remoteAs: 64500 }], networks: ['198.51.100.0/24', '10.25.2.0/24', '10.25.1.0/24'], prefixLists: {} }
+            }),
+            cloud_gw: Object.assign(R('cloud_gw', 'router', {
+              eth0: iface('203.0.113.1', 30),
+              eth1: iface('192.0.2.1', 24)
+            }), {
+              bgp: { asn: 64500, neighbors: [{ ip: ip('203.0.113.2'), remoteAs: 65025 }], networks: ['192.0.2.0/24'], prefixLists: {} }
+            }),
+            sw1: SW2('sw1'),
+            sw2: SW2('sw2'),
+            sw3: SW2('sw3')
+          },
+          links: [
+            L('webPod', 'eth0', 'sw1', 'p1'), L('edge', 'eth0', 'sw1', 'p2'),
+            L('dbPod', 'eth0', 'sw2', 'p1'), L('edge', 'eth1', 'sw2', 'p2'),
+            L('edge', 'eth2', 'cloud_gw', 'eth0'),
+            L('extApp', 'eth0', 'sw3', 'p1'), L('cloud_gw', 'eth1', 'sw3', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'bgp_route', dev: 'cloud_gw', cidr: '198.51.100.0/24' },
+          { type: 'bgp_route_absent', dev: 'cloud_gw', cidr: '10.25.2.0/24' },
+          { type: 'acl_blocks', src: 'webPod', dst: '10.25.2.10', proto: 'tcp', dport: 22 },
+          { type: 'reachable', a: 'webPod', b: 'dbPod', proto: 'tcp', dport: 5432 },
+          { type: 'reachable', a: 'webPod', b: 'extApp', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['edge', 'enable'], ['edge', 'configure terminal'],
+          ['edge', 'ip prefix-list CLOUD-PUB seq 5 permit 198.51.100.0/24'],
+          ['edge', 'ip prefix-list CLOUD-PUB seq 10 permit 10.25.1.0/24'],
+          ['edge', 'ip prefix-list CLOUD-PUB seq 20 deny 10.25.2.0/24'],
+          ['edge', 'router bgp 65025'],
+          ['edge', 'neighbor 203.0.113.1 prefix-list CLOUD-PUB out'], ['edge', 'exit'],
+          ['edge', 'ip access-list extended EAST-WEST-DB'],
+          ['edge', '10 deny tcp any host 10.25.2.10 eq 22'],
+          ['edge', '20 permit tcp 10.25.1.0 0.0.0.255 host 10.25.2.10 eq 5432'],
+          ['edge', '30 permit tcp 10.25.1.0 0.0.0.255 host 192.0.2.10 eq 443'],
+          ['edge', '40 deny ip any any'], ['edge', 'exit'],
+          ['edge', 'interface eth0'], ['edge', 'ip access-group EAST-WEST-DB in'], ['edge', 'end'],
+          ['webPod', 'ping dbPod -p tcp --dport 5432']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-sse-ztna-app-broker',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 4.0 Secure Service Edge (SSE)',
+        domain: '4.0 Secure Service Edge (SSE)',
+        v1Domain: '4.0 Content Security',
+        concentration: '350-701 SCOR',
+        title: 'Enforce ZTNA per-application access & block lateral SMB/SSH',
+        story: 'Remote contractors previously accessed internal network `10.26.2.0/24` over legacy full-tunnel VPN, giving them broad visibility to SMB (`445`) and SSH (`22`). Enforce Zero Trust Network Access (ZTNA) policy permitting remote user `remoteUser` exclusively to approved ZTNA app proxy `ztnaApp` (`10.26.2.10:443`) while blocking direct SMB (`445`) and SSH (`22`).',
+        objective: 'Configure `ZTNA-APP-ONLY` inbound on `r1 eth0` permitting `10.26.1.0/24` only to `10.26.2.10` TCP/443 and denying SMB/445 + SSH/22 + all other direct traffic, then verify FORWARD (`443`) and DENY (`445`, `22`) flow logs.',
+        ticket: {
+          id: 'CCNP-SEC-026',
+          from: 'Cisco Secure Access · ZTNA Migration',
+          priority: 'P1',
+          symptom: 'Remote users reach backend fileserver SMB/445 and SSH/22 instead of brokered HTTPS app access only.'
+        },
+        diagnose: {
+          q: 'How does Zero Trust Network Access (ZTNA) reduce blast radius compared to legacy subnet-based remote access VPNs?',
+          options: [
+            'ZTNA restricts sessions to explicitly authorized per-application endpoints (tcp/443) and blocks broad network-level lateral ports like SMB and SSH',
+            'ZTNA places every contractor onto VLAN 1 of the datacenter switch',
+            'ZTNA exposes internal RDP and SMB ports directly on public IPs'
+          ],
+          answer: 0,
+          because: 'ZTNA grants least-privilege application access without exposing the underlying corporate LAN subnet or administrative/file-sharing ports.'
+        },
+        console: 'r1',
+        hints: [
+          'On `r1`, create `ip access-list extended ZTNA-APP-ONLY` permitting TCP `10.26.1.0 0.0.0.255` to `host 10.26.2.10 eq 443`, explicitly denying SMB (`445`) and SSH (`22`), followed by `deny ip any any`.',
+          'Apply `ip access-group ZTNA-APP-ONLY in` on `r1 eth0`.',
+          'Test `ping ztnaApp -p tcp --dport 443` and `ping filesrv -p tcp --dport 445` from `remoteUser`.'
+        ],
+        build: () => ({
+          devices: {
+            remoteUser: H('remoteUser', '10.26.1.10', 24, '10.26.1.1'),
+            ztnaApp: SRV('ztnaApp', '10.26.2.10', 24, '10.26.2.1', { 443: 'https' }),
+            filesrv: SRV('filesrv', '10.26.2.20', 24, '10.26.2.1', { 445: 'smb', 22: 'ssh' }),
+            r1: R('r1', 'router', { eth0: iface('10.26.1.1', 24), eth1: iface('10.26.2.1', 24) }),
+            sw1: SW2('sw1'),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }])
+          },
+          links: [
+            L('remoteUser', 'eth0', 'sw1', 'p1'), L('r1', 'eth0', 'sw1', 'p2'),
+            L('ztnaApp', 'eth0', 'sw2', 'p1'), L('filesrv', 'eth0', 'sw2', 'p2'), L('r1', 'eth1', 'sw2', 'p3')
+          ]
+        }),
+        success: [
+          { type: 'reachable', a: 'remoteUser', b: 'ztnaApp', proto: 'tcp', dport: 443 },
+          { type: 'acl_blocks', src: 'remoteUser', dst: '10.26.2.20', proto: 'tcp', dport: 445 },
+          { type: 'acl_blocks', src: 'remoteUser', dst: '10.26.2.20', proto: 'tcp', dport: 22 },
+          { type: 'flow_log', dev: 'r1', action: 'FORWARD', proto: 'tcp', dport: 443 },
+          { type: 'flow_log', dev: 'r1', action: 'DENY', proto: 'tcp', dport: 445 }
+        ],
+        solution: [
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended ZTNA-APP-ONLY'],
+          ['r1', '10 permit tcp 10.26.1.0 0.0.0.255 host 10.26.2.10 eq 443'],
+          ['r1', '20 deny tcp any host 10.26.2.20 eq 445'],
+          ['r1', '30 deny tcp any host 10.26.2.20 eq 22'],
+          ['r1', '40 deny ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth0'], ['r1', 'ip access-group ZTNA-APP-ONLY in'], ['r1', 'end'],
+          ['remoteUser', 'ping ztnaApp -p tcp --dport 443'],
+          ['remoteUser', 'ping filesrv -p tcp --dport 445']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-endpoint-xdr-isolation',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 5.0 Endpoint Protection and Detection',
+        domain: '5.0 Endpoint Protection and Detection',
+        v1Domain: '5.0 Endpoint Protection and Detection',
+        concentration: '350-701 SCOR',
+        title: 'Contain EDR-flagged endpoint lateral spread & verify SIEM telemetry',
+        story: 'Cisco XDR flagged workstation `wkst2` (`10.27.99.10`) attempting east-west SMB (`445`) propagation against finance server `fin_srv` (`10.27.2.10`). Currently `wkst2` sits on `sw1/p2` in CORP VLAN 10 alongside healthy workstation `wkst1`, and `r1` lacks Syslog SIEM forwarding.',
+        objective: 'Create VLAN `99` (`ISOLATE`) on `sw1` and move compromised `wkst2` (`p2`) into VLAN `99`, configure `r1` ACL `ISOLATE-EDR` inbound on `eth1` blocking SMB `445` while allowing only HTTPS `443` to `edr_cloud`, forward `r1` Syslog (`logging host 10.27.2.50`, `logging trap informational`), and confirm `fin_srv` is protected + `siem` receives logs.',
+        ticket: {
+          id: 'CCNP-SEC-027',
+          from: 'SOC / Cisco XDR · Host Containment',
+          priority: 'P1',
+          symptom: 'Compromised endpoint shares CORP VLAN 10 with finance server access and gateway syslog is unconfigured.'
+        },
+        diagnose: {
+          q: 'Why does XDR host containment pair L2 quarantine VLAN isolation with L3 lateral-port blocking and centralized SIEM logging?',
+          options: [
+            'L2 isolation removes intra-VLAN lateral reachability, L3 ACLs block SMB/445 while permitting EDR remediation check-ins, and SIEM syslog preserves forensic evidence',
+            'Moving a port to VLAN 99 automatically patches the endpoint OS',
+            'SIEM forwarding disables switch MAC address tables'
+          ],
+          answer: 0,
+          because: 'Rapid EDR/network containment cuts off east-west propagation across both Layer 2 and Layer 3 while keeping management/telemetry visibility alive.'
+        },
+        console: 'sw1',
+        hints: [
+          'On `sw1`: `vlan 99`, `name ISOLATE`, and move `interface p2` to `switchport access vlan 99`.',
+          'On `r1`: create `ISOLATE-EDR` (`10 deny tcp any host 10.27.2.10 eq 445`, `20 permit tcp 10.27.99.0 0.0.0.255 host 10.27.2.20 eq 443`, `30 deny ip any any`) applied `in` on `eth1`.',
+          'On `r1` enable `logging host 10.27.2.50` and `logging trap informational`.'
+        ],
+        build: () => ({
+          devices: {
+            wkst1: H('wkst1', '10.27.10.10', 24, '10.27.10.1'),
+            wkst2: H('wkst2', '10.27.99.10', 24, '10.27.99.1'),
+            fin_srv: SRV('fin_srv', '10.27.2.10', 24, '10.27.2.1', { 445: 'smb', 443: 'https' }),
+            edr_cloud: SRV('edr_cloud', '10.27.2.20', 24, '10.27.2.1', { 443: 'https' }),
+            siem: Object.assign(SRV('siem', '10.27.2.50', 24, '10.27.2.1', { 514: 'syslog' }), { syslogCollector: true }),
+            sw1: SW('sw1', [
+              { n: 'p1', v: 10, mode: 'access' },
+              { n: 'p2', v: 10, mode: 'access' },
+              { n: 'p3', v: 10, mode: 'access' },
+              { n: 'p4', v: 99, mode: 'access' }
+            ], { vlans: [1, 10], vlanNames: { 10: 'CORP' } }),
+            r1: R('r1', 'router', {
+              eth0: iface('10.27.10.1', 24),
+              eth1: iface('10.27.99.1', 24),
+              eth2: iface('10.27.2.1', 24)
+            }),
+            sw2: SW('sw2', [{ n: 'p1' }, { n: 'p2' }, { n: 'p3' }, { n: 'p4' }])
+          },
+          links: [
+            L('wkst1', 'eth0', 'sw1', 'p1'),
+            L('wkst2', 'eth0', 'sw1', 'p2'),
+            L('r1', 'eth0', 'sw1', 'p3'),
+            L('r1', 'eth1', 'sw1', 'p4'),
+            L('fin_srv', 'eth0', 'sw2', 'p1'),
+            L('edr_cloud', 'eth0', 'sw2', 'p2'),
+            L('siem', 'eth0', 'sw2', 'p3'),
+            L('r1', 'eth2', 'sw2', 'p4')
+          ]
+        }),
+        success: [
+          { type: 'mac_entry', dev: 'sw1', device: 'wkst2', vlan: 99, port: 'p2' },
+          { type: 'not_reachable', a: 'wkst2', b: 'fin_srv', proto: 'tcp', dport: 445 },
+          { type: 'reachable', a: 'wkst2', b: 'edr_cloud', proto: 'tcp', dport: 443 },
+          { type: 'reachable', a: 'wkst1', b: 'fin_srv', proto: 'tcp', dport: 445 },
+          { type: 'syslog_received', collector: 'siem', source: 'r1' }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'vlan 99'], ['sw1', 'name ISOLATE'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'switchport access vlan 99'], ['sw1', 'end'],
+          ['r1', 'enable'], ['r1', 'configure terminal'],
+          ['r1', 'ip access-list extended ISOLATE-EDR'],
+          ['r1', '10 deny tcp any host 10.27.2.10 eq 445'],
+          ['r1', '20 permit tcp 10.27.99.0 0.0.0.255 host 10.27.2.20 eq 443'],
+          ['r1', '30 deny ip any any'], ['r1', 'exit'],
+          ['r1', 'interface eth1'], ['r1', 'ip access-group ISOLATE-EDR in'], ['r1', 'exit'],
+          ['r1', 'logging host 10.27.2.50'], ['r1', 'logging trap informational'], ['r1', 'end'],
+          ['wkst2', 'ping edr_cloud -p tcp --dport 443'],
+          ['wkst1', 'ping fin_srv -p tcp --dport 445']
+        ]
+      },
+
+      {
+        id: 'ccnp-sec-nac-l2-fhs-snmpv3',
+        track: SEC_TRACK,
+        chapter: 'CCNP Security · 6.0 Network Access, Visibility, and Enforcement',
+        domain: '6.0 Network Access, Visibility, and Enforcement',
+        v1Domain: '6.0 Secure Network Access, Visibility, and Enforcement',
+        concentration: '350-701 SCOR',
+        title: 'Harden switch access with DAI, DHCP Snooping, IPv6 FHS & SNMPv3 audit',
+        story: 'A campus access switch `sw1` carries both IPv4 DHCP clients and IPv6 endpoints (`2001:db8:28::/64`). Currently access port `p1` lacks DHCP Snooping, Dynamic ARP Inspection, and IPv6 RA Guard, while `sw1` exposes cleartext SNMPv2c instead of encrypted SNMPv3 `authPriv` monitoring.',
+        objective: 'On `sw1`, enable `ip dhcp snooping` (`vlan 1`), `ip arp inspection vlan 1`, trust uplink `p2` (`ip dhcp snooping trust`, `ip arp inspection trust`, `ipv6 nd raguard attach-policy ROUTER-UPLINK`), block untrusted RAs on `p1` (`ipv6 nd raguard`), and migrate SNMP on `sw1` (`10.28.1.2`) to SNMPv3 user `secmon` (`group SECNOC v3 priv access 25`, `sha AuthPass1!`, `aes 128 PrivPass1!`).',
+        ticket: {
+          id: 'CCNP-SEC-028',
+          from: 'Campus NAC & Visibility · L2 + Telemetry Audit',
+          priority: 'P1',
+          symptom: 'Access switch lacks L2 anti-spoofing defenses (DAI/RA Guard) and uses unencrypted SNMPv2c.'
+        },
+        diagnose: {
+          q: 'Why do DHCP Snooping, Dynamic ARP Inspection, and IPv6 RA Guard all rely on separating trusted uplinks from untrusted user ports?',
+          options: [
+            'Trusted uplink designations permit legitimate DHCP servers, gateway ARPs, and router RAs while dropping forged server/gateway frames originating from user access ports',
+            'Trusting every access port speeds up ARP poisoning detection',
+            'SNMPv3 replaces Layer 2 DHCP Snooping binding tables'
+          ],
+          answer: 0,
+          because: 'First-Hop Security enforces asymmetry at Layer 2: only infrastructure uplinks may source DHCP offers, unverified ARPs, and ICMPv6 Router Advertisements.'
+        },
+        console: 'sw1',
+        hints: [
+          'Globally on `sw1`: `ip dhcp snooping`, `ip dhcp snooping vlan 1`, `ip arp inspection vlan 1`, `no snmp-server community public`, `access-list 25 permit host 10.28.1.50`, `snmp-server group SECNOC v3 priv access 25`, `snmp-server user secmon SECNOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!`.',
+          'On `sw1 p1`: `ipv6 nd raguard`. On `sw1 p2` (uplink): `ip dhcp snooping trust`, `ip arp inspection trust`, `ipv6 nd raguard attach-policy ROUTER-UPLINK`.',
+          'Renew lease with `dhclient eth0` on `h1` so the snooping binding populates.'
+        ],
+        build: () => ({
+          devices: {
+            h1: { ...H('h1', null, 24, null), ifaces: { eth0: { up: true, mask: 24, ip6: '2001:db8:28::10', mask6: 64 } }, routes6: [{ dest: '::', prefix: 0, via: '2001:db8:28::1' }] },
+            nms: H('nms', '10.28.1.50', 24, '10.28.1.1'),
+            sw1: {
+              ...SW('sw1', [{ n: 'p1', v: 1 }, { n: 'p2', v: 1 }, { n: 'p3', v: 1 }], { vlans: [1] }),
+              hostname: 'SW1',
+              mgmtIp: ip('10.28.1.2'),
+              ifaces: {
+                p1: { up: true, mode: 'access', vlan: 1, accessVlan: 1 },
+                p2: { up: true, mode: 'access', vlan: 1, accessVlan: 1 },
+                p3: { up: true, mode: 'access', vlan: 1, accessVlan: 1 },
+                Vlan1: { kind: 'svi', vlan: 1, up: true, ip: ip('10.28.1.2'), mask: 24 }
+              },
+              routes: [{ dest: 0, mask: 0, via: ip('10.28.1.1') }],
+              snmp: { communities: { public: { mode: 'ro', acl: null } } }
+            },
+            r1: {
+              ...R('r1', 'router', {
+                eth0: { ...iface('10.28.1.1', 24), ip6: '2001:db8:28::1', mask6: 64 },
+                eth1: iface('10.28.2.1', 24)
+              }),
+              ipv6UnicastRouting: true,
+              routes6: [],
+              services: { 67: 'dhcp' },
+              dhcp: { network: { net: ip('10.28.1.0'), prefix: 24 }, gw: ip('10.28.1.1'), dns: ip('10.28.2.10'), range: [ip('10.28.1.10'), ip('10.28.1.40')] }
+            },
+            srv: SRV('srv', '10.28.2.10', 24, '10.28.2.1', { 443: 'https' }),
+            sw2: SW2('sw2')
+          },
+          links: [
+            L('h1', 'eth0', 'sw1', 'p1'),
+            L('r1', 'eth0', 'sw1', 'p2'),
+            L('nms', 'eth0', 'sw1', 'p3'),
+            L('srv', 'eth0', 'sw2', 'p1'),
+            L('r1', 'eth1', 'sw2', 'p2')
+          ]
+        }),
+        success: [
+          { type: 'dhcp_snooping', dev: 'sw1', vlan: 1 },
+          { type: 'dai', dev: 'sw1' },
+          { type: 'dhcp_binding', dev: 'sw1', host: 'h1' },
+          { type: 'ipv6_fhs', dev: 'sw1', port: 'p1', kind: 'ra' },
+          { type: 'snmp_poll', from: 'nms', ip: '10.28.1.2', v3: { version: '3', user: 'secmon', level: 'authPriv', authProto: 'SHA', authPass: 'AuthPass1!', privProto: 'AES', privPass: 'PrivPass1!' } },
+          { type: 'snmp_poll', from: 'nms', ip: '10.28.1.2', community: 'public', expect: false },
+          { type: 'reachable', a: 'h1', b: 'srv', proto: 'tcp', dport: 443 }
+        ],
+        solution: [
+          ['sw1', 'enable'], ['sw1', 'configure terminal'],
+          ['sw1', 'ip dhcp snooping'],
+          ['sw1', 'ip dhcp snooping vlan 1'],
+          ['sw1', 'ip arp inspection vlan 1'],
+          ['sw1', 'interface p1'], ['sw1', 'ipv6 nd raguard'], ['sw1', 'exit'],
+          ['sw1', 'interface p2'], ['sw1', 'ip dhcp snooping trust'], ['sw1', 'ip arp inspection trust'], ['sw1', 'ipv6 nd raguard attach-policy ROUTER-UPLINK'], ['sw1', 'exit'],
+          ['sw1', 'no snmp-server community public'],
+          ['sw1', 'access-list 25 permit host 10.28.1.50'],
+          ['sw1', 'snmp-server group SECNOC v3 priv access 25'],
+          ['sw1', 'snmp-server user secmon SECNOC v3 auth sha AuthPass1! priv aes 128 PrivPass1!'],
+          ['sw1', 'end'],
+          ['h1', 'dhclient eth0'],
+          ['h1', 'ping srv -p tcp --dport 443']
         ]
       }
     ];

@@ -678,7 +678,7 @@
           id: 'scor-v2.0',
           label: '350-701 SCOR v2.0',
           shortSub: 'Effective Aug 27, 2026',
-          window: 'Current Core Exam · SecOps, NGFW/SNCF, SVPN, Cloud & SSE',
+          window: 'Current Core Exam · SCOR v2.0 & 300-710 SNCF',
           domains: [
             {
               id: '1.0 Security Concepts',
@@ -691,8 +691,8 @@
             {
               id: '2.0 Network Security',
               weight: 25,
-              focus: 'ASA/FTD firewall object-groups, Snort 3 inline IPS/IDS signatures, site-to-site IPsec/GRE & IKEv2 PKI VPNs (SNCF & SVPN)',
-              summary: 'Combines perimeter firewalling, intrusion prevention, and encrypted WAN connectivity (SNCF + SVPN). Covers Cisco ASA/FTD security-levels and object-groups, deploying and tuning Snort 3 inline IPS rules without false-positive outages, IKEv2 PSK/PKI VPN tunnels, and CA rollover trustpoints.',
+              focus: 'ASA/FTD firewall object-groups, Snort 3 inline IPS/IDS signatures, site-to-site IPsec/GRE & IKEv2 PKI VPNs (SCOR & 300-710 SNCF)',
+              summary: 'Combines perimeter firewalling, intrusion prevention, and encrypted WAN connectivity (SCOR v2.0 + 300-710 SNCF). Covers Cisco ASA/FTD security-levels and object-groups, deploying and tuning Snort 3 inline IPS rules without false-positive outages, IKEv2 PSK/PKI VPN tunnels, and CA rollover trustpoints.',
               studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/snort_3_in_firepower_threat_defense.html',
               studyLabel: 'Cisco Docs · Secure Firewall & Snort 3 IPS'
             },
@@ -734,7 +734,7 @@
           id: 'scor-v1.1',
           label: '350-701 SCOR v1.1',
           shortSub: 'Legacy Reference',
-          window: 'Prior SCOR v1.1 Blueprint + SNCF (300-710) & SVPN (300-730)',
+          window: 'Prior SCOR v1.1 Blueprint + 300-710 SNCF (300-730 SVPN retired Aug 2026)',
           domains: [
             {
               id: '1.0 Security Concepts',
@@ -747,7 +747,7 @@
             {
               id: '2.0 Network Security',
               weight: 20,
-              focus: 'Cisco FTD/ASA perimeter defense, Snort IPS, site-to-site & remote-access VPN (SNCF / SVPN)',
+              focus: 'Cisco FTD/ASA perimeter defense, Snort IPS, site-to-site & remote-access VPN (SCOR / SNCF)',
               summary: 'Perimeter defense with Cisco ASA/FTD firewalls, Snort inline intrusion prevention policies, and IPsec/IKEv2 site-to-site and remote-access VPN architectures.',
               studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
               studyLabel: 'Cisco Docs · ASA/FTD & VPN Engineering'
@@ -848,7 +848,7 @@
           id: 'ccnp-sec-drill-svpn-ikev2',
           primary: '2.0 Network Security',
           secondary: '2.0 Network Security',
-          kind: '300-730 SVPN · IKEv2 / PKI',
+          kind: '350-701 SCOR · IKEv2 / PKI',
           q: 'Both IKEv2 VPN peers hold unexpired certificates issued by `SecOps-RootCA`, Phase 1 routing works, yet authentication fails on HQ. What is the likeliest cause?',
           options: [
             'HQ lacks `SecOps-RootCA` installed in its trustpoint/trusted-CA store to validate the remote peer certificate chain',
@@ -955,6 +955,118 @@
           ],
           answer: 0,
           because: 'DAI enforces IP-MAC integrity at Layer 2 by checking ARP requests/replies against trusted DHCP Snooping bindings (or static ARP ACLs).'
+        },
+        {
+          id: 'ccnp-sec-drill-ai-llm-risks',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Security Concepts',
+          kind: 'SCOR v2.0 · AI Security',
+          q: 'Under SCOR v2.0, which control best mitigates prompt-injection and excessive agency risks when integrating generative AI assistants with network automation APIs?',
+          options: [
+            'Enforce least-privilege API tokens, human-in-the-loop approval for state-changing PATCH/POST calls, and strict schema validation before execution',
+            'Grant every LLM agent unrestricted privilege-15 SSH access across all core routers',
+            'Disable HTTPS TLS verification on RESTCONF interfaces'
+          ],
+          answer: 0,
+          because: 'Zero-Trust principles for AI NetOps constrain API credentials to minimal scope, sanitize tool outputs, and gate destructive mutations behind verification.'
+        },
+        {
+          id: 'ccnp-sec-drill-restconf-rbac',
+          primary: '1.0 Security Concepts',
+          secondary: '1.0 Security Concepts',
+          kind: 'API Hardening',
+          q: 'A privilege-5 monitoring account tries to send an HTTP PATCH to `/restconf/data/ietf-interfaces:interfaces/interface=eth1` on IOS XE. What response occurs?',
+          options: [
+            'HTTP 403 Forbidden because modifying configuration via RESTCONF requires privilege level 15',
+            'HTTP 200 OK followed by automatic privilege escalation',
+            'UDP 161 timeout on the SNMP manager'
+          ],
+          answer: 0,
+          because: 'IOS XE enforces privilege-15 authorization for RESTCONF write/PATCH operations; read-only lower privilege users receive 403 Forbidden.'
+        },
+        {
+          id: 'ccnp-sec-drill-asa-packet-tracer',
+          primary: '2.0 Network Security',
+          secondary: '2.0 Network Security',
+          kind: '300-710 SNCF · ASA Diagnostics',
+          q: 'When running `packet-tracer input outside tcp 203.0.113.50 12345 198.51.100.10 443` on a Cisco ASA firewall, what does an `ACTION: drop` at the `ACCESS-LIST` phase indicate?',
+          options: [
+            'Ingress packet reached the `outside` interface and matched an explicit/implicit deny in the bound inbound `access-group` ACL before forwarding',
+            'The internal DMZ switchport has PortFast disabled',
+            'The ASA translated the destination IP to 0.0.0.0 successfully'
+          ],
+          answer: 0,
+          because: '`packet-tracer` walks every ASA pipeline stage (ROUTE-LOOKUP, NAT, ACCESS-LIST, IP-OPTIONS); a drop in `ACCESS-LIST` pinpoints missing or mismatched ACL rules.'
+        },
+        {
+          id: 'ccnp-sec-drill-snort-tuning',
+          primary: '2.0 Network Security',
+          secondary: '2.0 Network Security',
+          kind: '300-710 SNCF · Snort 3 Tuning',
+          q: 'An inline Snort 3 rule blocks legitimate HTTPS/443 API traffic while an attacker still exploits Cleartext HTTP/80. What surgical remediation restores service without leaving HTTP exposed?',
+          options: [
+            'Disable or remove the false-positive 443 rule while keeping active inline IPS `drop` rules targeting malicious TCP/80 traffic',
+            'Switch the entire FTD sensor permanently to passive IDS mode',
+            'Delete all firewall interfaces and disable Snort globally'
+          ],
+          answer: 0,
+          because: 'Effective IPS operations suppress or tune false-positive SIDs cleanly rather than disabling inline prevention globally.'
+        },
+        {
+          id: 'ccnp-sec-drill-cloud-microseg',
+          primary: '3.0 Cloud Security',
+          secondary: '3.0 Securing the Cloud',
+          kind: 'Cloud Micro-Segmentation',
+          q: 'In a multi-tier cloud VPC architecture, why should east-west security rules allow web pods to reach database pods only on TCP/5432 rather than permitting `any` between subnets?',
+          options: [
+            'Restricting east-west ports stops lateral SSH/SMB pivoting if a public-facing web container is compromised',
+            'Allowing TCP/5432 disables BGP route advertisements automatically',
+            'Security groups only inspect traffic after it leaves the internet gateway'
+          ],
+          answer: 0,
+          because: 'Workload micro-segmentation enforces least-privilege east-west connectivity so compromised front-end nodes cannot exploit administrative services on back-end databases.'
+        },
+        {
+          id: 'ccnp-sec-drill-sse-casb',
+          primary: '4.0 Secure Service Edge (SSE)',
+          secondary: '4.0 Content Security',
+          kind: 'SSE · CASB & SWG',
+          q: 'How do Cloud Access Security Broker (CASB) policies and Secure Web Gateway (SWG) TLS inspection complement each other inside SSE?',
+          options: [
+            'SWG decrypts and inspects inline HTTPS traffic for malware/DLP while CASB governs sanctioned/unsanctioned SaaS app usage and cloud API posture',
+            'CASB replaces 802.1X authentication on campus access switches',
+            'SWG drops all encrypted TLS 1.3 traffic automatically'
+          ],
+          answer: 0,
+          because: 'Together, SWG inline web inspection and CASB API/inline SaaS governance give visibility and DLP control across cloud applications.'
+        },
+        {
+          id: 'ccnp-sec-drill-xdr-containment',
+          primary: '5.0 Endpoint Protection and Detection',
+          secondary: '5.0 Endpoint Protection and Detection',
+          kind: 'EDR / XDR Containment',
+          q: 'After Cisco XDR detects ransomware SMB scanning from workstation `wkst2`, why must containment leave HTTPS/443 to the EDR cloud reachable when moving `wkst2` to Quarantine VLAN 99?',
+          options: [
+            'Maintaining narrow management reachability lets SecOps keep EDR telemetry, isolate the process, and push remediation without allowing lateral SMB/445',
+            'VLAN 99 requires port 445 open to every database server',
+            'EDR agents communicate over ICMP echo broadcasts only'
+          ],
+          answer: 0,
+          because: 'Controlled quarantine ACLs cut east-west lateral movement while preserving the narrow control channel required for endpoint triage and remediation.'
+        },
+        {
+          id: 'ccnp-sec-drill-trustsec-coa',
+          primary: '6.0 Network Access, Visibility, and Enforcement',
+          secondary: '6.0 Secure Network Access, Visibility, and Enforcement',
+          kind: 'TrustSec · CoA',
+          q: 'How do Cisco ISE Change of Authorization (CoA) and TrustSec Security Group Tags (SGTs) respond when an already-connected endpoint fails a posture check?',
+          options: [
+            'ISE issues a dynamic RADIUS CoA (`UDP/1700` or `3799`) to re-assign the endpoint’s dACL, quarantine VLAN, or SGT without waiting for re-authentication',
+            'The switch waits 30 days until DHCP lease expiration before applying new policy',
+            'SGTs force every frame to cross an external BGP internet peer'
+          ],
+          answer: 0,
+          because: 'RADIUS CoA pushes real-time policy updates (quarantine VLAN, dACL, or updated TrustSec SGT) mid-session whenever posture or threat intelligence changes.'
         }
       ]
     },
