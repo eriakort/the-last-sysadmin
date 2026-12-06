@@ -13,7 +13,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 82 : 70;
+  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 92 : 70;
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -28,6 +28,7 @@ for (const trackId of TRACKS) {
     assert.ok(item.q && typeof item.q === 'string' && !seenPrompts.has(item.q), `Duplicate or empty prompt on ${item.id}`);
     seenPrompts.add(item.q);
     assert.ok(Array.isArray(item.options) && item.options.length === 4, `${item.id} must have 4 options`);
+    assert.equal(new Set(item.options).size, 4, `${item.id} must have four distinct options`);
     assert.ok(Number.isInteger(item.answer) && item.answer >= 0 && item.answer < 4, `${item.id} answer out of bounds`);
     assert.ok(item.because && typeof item.because === 'string' && item.because.length > 15, `Missing rationale on ${item.id}`);
   }
@@ -43,8 +44,10 @@ for (const trackId of ['network','ccna','ccnp-ent','ccnp-sec']) {
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
   const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  assert.equal(added.length, 10, `${trackId} must include 10 new expansion questions`);
+  assert.equal(added.length, 20, `${trackId} must include 20 expansion questions`);
   assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
+  const normalizedPrompts = bank.map(q => q.q.trim().toLowerCase().replace(/\s+/g, ' '));
+  assert.equal(new Set(normalizedPrompts).size, normalizedPrompts.length, `${trackId} contains duplicate normalized prompts`);
 }
 
 // CCNP new banks should also distribute native answer indices evenly
