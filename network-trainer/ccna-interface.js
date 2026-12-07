@@ -60,51 +60,91 @@
     'v2.0': {
       id: 'v2.0',
       label: '200-301 v2.0',
-      window: 'Next revision · effective Feb 3, 2027 (troubleshoot-focused)',
+      window: 'Next revision · first test date Feb 3, 2027 (v1.1 retires Feb 2, 2027)',
       domains: [
         {
           id: '1.0 Network Infrastructure and Connectivity',
           weight: 25,
-          focus: 'Infrastructure topologies, IPv4/IPv6 subnetting, address translation & end-to-end connectivity diagnostics',
-          summary: 'Unifies physical/virtual network fundamentals with practical address translation and reachability troubleshooting. Focuses on validating host IPv4/IPv6 masks and gateways, diagnosing NAT/PAT overload mappings, interpreting packet paths across campus/cloud topologies, and isolating link- or transport-layer breaks.',
-          studyUrl: 'https://learningnetwork.cisco.com/s/ccna-exam-topics',
-          studyLabel: 'Cisco Learning Network · CCNA v2.0 Topics'
+          focus: 'Diagnose cabling, virtualization, IPv4/IPv6 addressing, wireless RF and DHCPv4 end-host connectivity',
+          objectives: [
+            { id: '1.1', text: 'Diagnose interface and cable issues: collisions, errors, duplex, speed, distance, interface, signal levels, pin-out and cable types.' },
+            { id: '1.2', text: 'Describe the role and function of hypervisors, virtual machines and containers.' },
+            { id: '1.3', text: 'Troubleshoot IPv4 address configuration, assignment and subnetting (public versus private).' },
+            { id: '1.4', text: 'Troubleshoot IPv6 address configuration, assignment and prefix sizing (unicast, modified EUI-64).' },
+            { id: '1.5', text: 'Describe wireless principles: band and channel selection, RF characteristics, security protocols and interference.' },
+            { id: '1.6', text: 'Troubleshoot wired and wireless client connectivity, including IP configuration, reachability and wireless security parameters on Windows, macOS and Linux.' },
+            { id: '1.7', text: 'Troubleshoot DHCPv4 client, server and relay operation on IOS devices.' }
+          ],
+          summary: 'The diagnostic foundation of the 2027 exam. Candidates read interface counters to separate physical faults from configuration faults, troubleshoot host IPv4/IPv6 addressing (masks, gateways, EUI-64 and prefix sizing), reason about hypervisors, VMs and containers, and fix DHCPv4 client/server/relay plus wireless association problems from the endpoint up.',
+          studyUrl: 'https://learningnetwork.cisco.com/s/ccna-v2-exam-topics',
+          studyLabel: 'Cisco Learning Network · CCNA v2.0 Exam Topics'
         },
         {
           id: '2.0 Switching and Network Access',
           weight: 25,
-          focus: 'Diagnose VLANs, trunk pruning, STP root election, LACP EtherChannel & Layer 2 port recovery',
-          summary: 'Prioritizes hands-on Layer 2 fault diagnosis across enterprise access and distribution switches. Focuses on repairing mismatched access VLANs, trunk allowed-VLAN lists and native VLANs, verifying Rapid PVST+ root bridges and blocked ports, fixing asymmetric LACP bundles, and recovering err-disabled ports.',
+          focus: 'Build and verify access connectivity: trunks, LACP port-channels, SVIs, edge port attributes and Rapid PVST+',
+          objectives: [
+            { id: '2.1', text: 'Configure infrastructure connectivity: Layer 2/Layer 3 physical interfaces, 802.1Q trunks, Layer 2/Layer 3 LACP port-channels and SVIs.' },
+            { id: '2.2', text: 'Configure Layer 2 switch port attributes for edge-host connectivity (VLAN, PoE, port channel, LACP) for desktops, printers, IoT, standalone and controller-managed APs, VoIP phones, virtualized hosts and appliances.' },
+            { id: '2.3', text: 'Validate the accuracy of network documentation using CDP and LLDP.' },
+            { id: '2.4', text: 'Troubleshoot basic Layer 2/Layer 3 connectivity and device operations using show commands (including show logs), ping, extended ping, traceroute and packet capture output.' },
+            { id: '2.5', text: 'Configure Rapid PVST+: root port/root bridge (primary and secondary) and port names, port states and roles, PortFast, root guard, loop guard and BPDU guard.' }
+          ],
+          summary: 'Moves from describing Layer 2 to building and validating it. Covers switch-to-switch and switch-to-router connectivity through trunks, LACP EtherChannels and SVIs, correct edge-port treatment for phones, APs, IoT and virtualized hosts, documentation checks with CDP/LLDP, structured troubleshooting with logs, extended ping, traceroute and packet captures, and hardening Rapid PVST+ with root placement and guard features.',
           studyUrl: 'https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/5234-5.html',
           studyLabel: 'Cisco Docs · Switching, Trunks & STP Troubleshooting'
         },
         {
           id: '3.0 IP Routing',
           weight: 20,
-          focus: 'Troubleshoot routing tables, IPv4/IPv6 static routes, single-area OSPF, FHRP failover & BGP peering',
-          summary: 'Targets diagnostic mastery of Layer 3 forwarding and dynamic adjacencies. Covers identifying wrong or undersized static routes, resolving single-area OSPF area/network/passive-interface faults, validating HSRP/VRRP active gateway election, and verifying eBGP neighbor AS numbers and advertised prefixes.',
+          focus: 'Read routing tables, repair static routes, configure single-area OSPFv2/OSPFv3 and interpret HSRP/VRRP status',
+          objectives: [
+            { id: '3.1', text: 'Interpret the routing table to identify the next hop: routing protocol, prefix/mask, administrative distance, metric and default route.' },
+            { id: '3.2', text: 'Troubleshoot IPv4 and IPv6 static routing: default, network, host and floating static routes.' },
+            { id: '3.3', text: 'Configure single-area OSPFv2 for IPv4 and OSPFv3 for IPv6: neighbor adjacencies, point-to-point, broadcast (DR/BDR) and router ID.' },
+            { id: '3.4', text: 'Interpret the operational status of FHRP (HSRP and VRRP).' }
+          ],
+          summary: 'Routing is now judged by correct interpretation and repair rather than breadth. Candidates read administrative distance, metrics and prefix lengths to predict the installed next hop, fix default/network/host/floating static routes for both address families, configure single-area OSPFv2 and OSPFv3 (adjacency, network type, DR/BDR, router ID), and read HSRP/VRRP state to confirm gateway redundancy.',
           studyUrl: 'https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/7039-1.html',
-          studyLabel: 'Cisco Docs · IP Routing, OSPF & BGP Diagnostics'
+          studyLabel: 'Cisco Docs · IP Routing, OSPF & FHRP Diagnostics'
         },
         {
           id: '4.0 Network Services and Security',
           weight: 20,
-          focus: 'Configure and diagnose DHCP, DNS, NTP, Syslog, ACLs, static PAT & certificate VPNs',
-          summary: 'Combines critical IP services with perimeter enforcement and troubleshooting. Focuses on fixing DHCP pools/exclusions/relays, DNS resolvers, NTP peer reachability, Syslog severity traps, extended ACLs, DMZ static PAT publishing, and X.509 certificate trust for site-to-site VPNs.',
+          focus: 'AAA for management, SFTP/SCP file handling, NAT/PAT, DNS records, IPsec VPNs, IPv4 ACLs and Layer 2 security',
+          objectives: [
+            { id: '4.1', text: 'Configure devices with local usernames and as an AAA client (TACACS+ and RADIUS) for management access.' },
+            { id: '4.2', text: 'Manage device configuration and software files using SFTP/SCP.' },
+            { id: '4.3', text: 'Configure NAT/PAT on IOS XE routers.' },
+            { id: '4.4', text: 'Diagnose DNS record issues (A, AAAA, CNAME, MX, NS, PTR).' },
+            { id: '4.5', text: 'Describe IPsec remote-access and site-to-site VPNs, including protocols and transport modes.' },
+            { id: '4.6', text: 'Configure IPv4 ACLs (standard, extended, numbered, named).' },
+            { id: '4.7', text: 'Configure Layer 2 security features: DHCP snooping, dynamic ARP inspection, storm control, RA guard and port security.' }
+          ],
+          summary: 'Combines management-plane services with edge enforcement. Covers local users plus TACACS+/RADIUS AAA client configuration, transferring configurations and images with SFTP/SCP, NAT/PAT on IOS XE, diagnosing A/AAAA/CNAME/MX/NS/PTR records, describing IPsec remote-access versus site-to-site and transport versus tunnel mode, IPv4 standard/extended/numbered/named ACLs, and Layer 2 protections from DHCP snooping and DAI to storm control, RA guard and port security.',
           studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html',
           studyLabel: 'Cisco Docs · Services, ACLs & VPN Reference'
         },
         {
           id: '5.0 AI and Network Operations and Management',
           weight: 10,
-          focus: 'Intent-based automation, REST/JSON APIs, idempotent baselines & AI-assisted network operations',
-          summary: 'Focuses on repeatable, telemetry-backed network operations at scale. Covers deploying standardized golden configuration baselines, working with REST APIs and JSON models, applying Ansible/Terraform idempotency, and using AI/ML anomaly baselining safely with human-in-the-loop verification.',
+          focus: 'Agentic and generative AI in operations, management approaches and IaC, SNMP, Ansible and syslog interpretation',
+          objectives: [
+            { id: '5.1', text: 'Describe the role of agentic AI in network operations.' },
+            { id: '5.2', text: 'Select a prompt for a generative AI system: data classification, output format, persona and instructions.' },
+            { id: '5.3', text: 'Compare network management approaches: device-based, cloud-based, controller-based, automation-based and infrastructure as code.' },
+            { id: '5.4', text: 'Describe the function of SNMP.' },
+            { id: '5.5', text: 'Use configuration management mechanisms such as Ansible to execute commands.' },
+            { id: '5.6', text: 'Interpret syslog message content, severity levels and facilities.' }
+          ],
+          summary: 'The smallest domain but entirely rewritten for the AI era. Covers what agentic AI can and cannot do in operations (bounded actions, verification, human approval), how to write a usable generative-AI prompt (data classification, output format, persona, instructions), comparing device-based, cloud-based, controller-based, automation-based and IaC management, SNMP monitoring roles, running commands through Ansible inventories/playbooks, and decoding syslog severity levels and facilities.',
           studyUrl: 'https://developer.cisco.com/learning/tracks/devnet-beginner/',
           studyLabel: 'Cisco DevNet · AI NetOps & Automation'
         }
       ]
     }
   };
+
 
   const V2_DOMAIN_MAP = {
     'ccna-subnet-basics': '1.0 Network Infrastructure and Connectivity',
@@ -176,6 +216,84 @@
     'ccna-tcp-udp-vlsm-connectivity': '1.0 Network Infrastructure and Connectivity',
     'ccna-aaa-tacacs-local-fallback': '4.0 Network Services and Security'
   };
+
+  // ---- CCNA v2.0 quiz-bank tagging -------------------------------------------
+  // The 200-301 v2.0 blueprint (first test date Feb 3, 2027) replaces the six v1.1
+  // domains with five. Quiz questions are authored against the v1.1 domain names,
+  // so every CCNA question is tagged with the v2.0 domain it belongs to. The
+  // default is a straight v1.1 -> v2.0 domain mapping; overrides cover objectives
+  // whose home moved (syslog/SNMP into operations, wireless security into 1.5).
+  const CCNA_V2_QUIZ_DOMAIN_MAP = {
+    '1.0 Network Fundamentals': '1.0 Network Infrastructure and Connectivity',
+    '2.0 Network Access': '2.0 Switching and Network Access',
+    '3.0 IP Connectivity': '3.0 IP Routing',
+    '4.0 IP Services': '4.0 Network Services and Security',
+    '5.0 Security Fundamentals': '4.0 Network Services and Security',
+    '6.0 Automation and Programmability': '5.0 AI and Network Operations and Management'
+  };
+
+  const CCNA_V2_QUIZ_OVERRIDES = {
+    'q-ccna-97': '5.0 AI and Network Operations and Management',   // syslog severity -> 5.6
+    'q-ccna-112': '5.0 AI and Network Operations and Management',  // syslog source interface -> 5.6
+    'q-ccna-130': '5.0 AI and Network Operations and Management',  // syslog severity -> 5.6
+    'q-ccna-98': '5.0 AI and Network Operations and Management',   // SNMPv3 security -> 5.4
+    'q-ccna-125': '5.0 AI and Network Operations and Management',  // SNMP polling -> 5.4
+    'q-ccna-63': '1.0 Network Infrastructure and Connectivity',    // wireless security protocols -> 1.5
+    'q-ccna-90': '1.0 Network Infrastructure and Connectivity',    // WPA3 -> 1.5
+    'q-ccna-106': '1.0 Network Infrastructure and Connectivity'    // WPA2 Enterprise -> 1.5
+  };
+
+  // v1.1 objectives that v2.0 dropped (NTP, QoS, REST/JSON data formats). The
+  // questions stay in the bank for practice but are flagged as legacy.
+  const CCNA_V2_LEGACY_IDS = [
+    'q-ccna-79', 'q-ccna-118',  // NTP client/server roles
+    'q-ccna-116',               // QoS classification and marking
+    'q-ccna-82', 'q-ccna-91', 'q-ccna-100', 'q-ccna-101' // REST/JSON data formats
+  ];
+
+  function ccnaV2QuizDomain(question) {
+    if (!question) return null;
+    if (question.v2) return question.v2;
+    return CCNA_V2_QUIZ_OVERRIDES[question.id] ||
+      CCNA_V2_QUIZ_DOMAIN_MAP[question.domain] ||
+      '1.0 Network Infrastructure and Connectivity';
+  }
+
+  function tagCCNAv2Questions(bank) {
+    const legacy = new Set(CCNA_V2_LEGACY_IDS);
+    for (const q of Array.isArray(bank) ? bank : []) {
+      if (!q || typeof q !== 'object') continue;
+      q.v2 = ccnaV2QuizDomain(q);
+      q.v2Legacy = legacy.has(q.id);
+    }
+    return bank;
+  }
+
+  // Weight alignment report: how the tagged bank distributes against the v2.0
+  // domain weights, so the UI and tests can show whether practice matches the exam.
+  function ccnaV2QuizCoverage(bank) {
+    const buckets = new Map();
+    for (const d of CCNA_VERSIONS['v2.0'].domains) {
+      buckets.set(d.id, { domain: d.id, weight: d.weight, total: 0, legacy: 0, objectives: {} });
+    }
+    let total = 0;
+    for (const q of Array.isArray(bank) ? bank : []) {
+      const bucket = buckets.get(ccnaV2QuizDomain(q));
+      if (!bucket) continue;
+      total++;
+      bucket.total++;
+      if (CCNA_V2_LEGACY_IDS.indexOf(q.id) !== -1) bucket.legacy++;
+      if (q.objective) bucket.objectives[q.objective] = (bucket.objectives[q.objective] || 0) + 1;
+    }
+    const domains = [...buckets.values()].map(b => ({
+      ...b,
+      sharePct: total ? Math.round((b.total / total) * 1000) / 10 : 0,
+      deltaPct: total ? Math.round(((b.total / total) * 100 - b.weight) * 10) / 10 : 0
+    }));
+    return { total, domains };
+  }
+
+  if (global.TRACK_QUIZ_BANKS && global.TRACK_QUIZ_BANKS.ccna) tagCCNAv2Questions(global.TRACK_QUIZ_BANKS.ccna);
 
   const CCNA_DRILLS = [
     {
@@ -858,8 +976,17 @@
 
   global.createCCNAInterface = createCCNAInterface;
   global.NETWORK_TIER_NOTES = NETWORK_TIER_NOTES;
-  global.CCNA_BLUEPRINT = { CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, domainKeyFor, drillDomainFor, computeReadiness };
+  global.CCNA_BLUEPRINT = {
+    CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, domainKeyFor, drillDomainFor, computeReadiness,
+    CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS,
+    ccnaV2QuizDomain, tagCCNAv2Questions, ccnaV2QuizCoverage
+  };
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { createCCNAInterface, CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, NETWORK_TIER_NOTES, domainKeyFor, drillDomainFor, computeReadiness };
+    module.exports = {
+      createCCNAInterface, CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, NETWORK_TIER_NOTES,
+      domainKeyFor, drillDomainFor, computeReadiness,
+      CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS,
+      ccnaV2QuizDomain, tagCCNAv2Questions, ccnaV2QuizCoverage
+    };
   }
 })(typeof window !== 'undefined' ? window : globalThis);
