@@ -25,7 +25,7 @@
     "test:health": "node test-server-health.js"
   },
   "devDependencies": {
-    "playwright": "^1.65.1"
+    "playwright": "^1.65.2"
   },
   "license": "MIT",
   "dependencies": {
