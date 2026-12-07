@@ -94,6 +94,19 @@
     return ordered;
   }
 
+  function objectiveCoverageFor(trackId, version) {
+    const mod = global.CCNA_OBJECTIVE_COVERAGE;
+    if (!mod || typeof mod.coverageByDomain !== 'function') return null;
+    if (trackId !== CCNA_TRACK_ID || !version) return null;
+    const bank = getTrackBank(trackId);
+    if (!bank || !bank.length) return null;
+    const report = mod.coverageByDomain(bank, version, {
+      skip: q => isV2OnlyQuestion(q, trackId, version)
+    });
+    if (!report || !report.summary || !report.summary.objectives) return null;
+    return report;
+  }
+
   function ensureQuizStore(PROG, trackId) {
     if (!PROG || typeof PROG !== 'object') return { byTrack: {} };
     if (!PROG.quizStats || typeof PROG.quizStats !== 'object') PROG.quizStats = {};
@@ -417,6 +430,7 @@
       const meta = TRACK_META[state.selectedTrack] || TRACK_META.network;
       const summary = summarizeTrackQuizProgress(ctx.PROG, state.selectedTrack, state.version);
       const domains = listDomains(state.selectedTrack, state.version);
+      const coverage = objectiveCoverageFor(state.selectedTrack, state.version);
       const versions = trackVersions(state.selectedTrack);
       const activeVersion = versions ? (versions.find(v => v.id === state.version) || versions[0]) : null;
       const versionFieldHtml = versions ? `<div class="tq-field">
@@ -461,6 +475,29 @@
           <div class="tq-bar"><i style="width:${pct}%"></i></div>
         </div>`;
       }).join('');
+
+      const coverageHtml = coverage ? `<section class="tq-panel" aria-label="Exam objective coverage">
+              <div class="tq-panel-head">
+                <h2>Objective coverage</h2>
+                <span class="tq-obj-summary">${coverage.summary.covered}/${coverage.summary.objectives} objectives</span>
+              </div>
+              <div class="tq-obj-list">
+                ${coverage.domains.map(d => {
+                  const tested = d.objectives.length - d.gaps;
+                  const pct = d.objectives.length ? Math.round((tested / d.objectives.length) * 100) : 0;
+                  const gapText = d.objectives.filter(o => !o.count).map(o => o.id + ' ' + o.label);
+                  return `<div class="tq-obj-dom">
+                    <div class="tq-obj-dom-head">
+                      <span class="tq-obj-dom-name">${esc(d.domain)}</span>
+                      <strong class="tq-obj-dom-stat">${tested}/${d.objectives.length}</strong>
+                    </div>
+                    <div class="tq-bar"><i style="width:${pct}%"></i></div>
+                    ${gapText.length ? `<p class="tq-obj-gap">No questions yet: ${esc(gapText.join(' · ').slice(0, 180))}</p>` : ''}
+                  </div>`;
+                }).join('')}
+              </div>
+              <p class="tq-empty">${coverage.summary.gaps === 0 ? 'Every objective has practice questions.' : coverage.summary.gaps + ' objective' + (coverage.summary.gaps === 1 ? '' : 's') + ' still have no questions.'}${coverage.unmapped ? ' ' + coverage.unmapped + ' question' + (coverage.unmapped === 1 ? '' : 's') + ' could not be matched to a single objective.' : ''}</p>
+            </section>` : '';
 
       const recentHtml = store.history.length
         ? store.history.slice(0, 4).map(h => `<div class="tq-hist-row">
@@ -581,6 +618,7 @@
               <div class="tq-dom-list">${domainRows}</div>
             </section>
 
+            ${coverageHtml}
             <section class="tq-panel" aria-label="Recent sessions">
               <h2>Recent results</h2>
               <div class="tq-hist-list">${recentHtml}</div>
