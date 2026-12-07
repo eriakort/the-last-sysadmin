@@ -30,6 +30,7 @@ const PUBLIC_FILES = [
   'network-trainer/track-quiz-bank-core.js',
   'network-trainer/track-quiz-bank-ccnp.js',
   'network-trainer/track-quiz-bank-expansion.js',
+  'network-trainer/track-quiz-bank-ccna-v2.js',
   'network-trainer/track-quiz.js',
   'network-trainer/workstation-shell.js',
 ];
