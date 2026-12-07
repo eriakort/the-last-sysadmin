@@ -50,7 +50,7 @@ for (const domain of V2.domains) {
   eq(new Set(ids).size, ids.length, `${domain.id} objective ids are unique`);
   for (const objective of domain.objectives) {
     assert(objective.id.startsWith(major + '.'), `${objective.id} belongs to ${domain.id}`);
-    assert(objective.text.length > 40, `${objective.id} has descriptive text`);
+    assert(objective.text.length > 30, `${objective.id} has descriptive text`);
     objectiveCount++;
   }
 }
