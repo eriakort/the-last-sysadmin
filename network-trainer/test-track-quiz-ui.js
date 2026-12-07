@@ -75,6 +75,42 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   const titleText = await page.locator('#quizView .tq-title').innerText();
   if (!/\/ 10/.test(titleText)) throw new Error('Expected scored result out of 10, got: ' + titleText);
 
+  // CCNA exam-version toggle: v1.1 view must stay 132 questions, v2.0 must add the delta bank
+  await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccna`, { waitUntil: 'load' });
+  await page.locator('#navQuiz').click();
+  await page.waitForSelector('#quizView .tq-shell');
+  const metricText = async () => Number((await page.locator('#quizView .tq-metric-val').first().innerText()).trim());
+  const v11Count = await metricText();
+  if (v11Count !== 132) throw new Error(`ccna v1.1 view should hold 132 questions, saw ${v11Count}`);
+  await page.click('[data-tq-version="v2.0"]');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#quizView .tq-metric-val');
+    return el && el.textContent.trim() === '185';
+  }, null, { timeout: 5000 });
+  const v2Domains = await page.locator('#tqDomainSelect option').allInnerTexts();
+  const aiDomain = '5.0 AI and Network Operations and Management';
+  if (!v2Domains.some(t => t.includes(aiDomain))) {
+    throw new Error('v2.0 domain list missing the AI/operations domain: ' + v2Domains.join(' | '));
+  }
+  if (v2Domains.filter(t => /^[1-5]\.0 /.test(t.trim())).length !== 6) {
+    throw new Error('v2.0 domain select should offer five domains plus "all": ' + v2Domains.join(' | '));
+  }
+  await page.selectOption('#tqDomainSelect', { label: v2Domains.find(t => t.includes(aiDomain)) });
+  await page.selectOption('#tqCountSelect', '10');
+  await page.click('#tqStartBtn');
+  await page.waitForSelector('#quizView .tq-question-card');
+  const aiPrompt = await page.locator('#quizView .tq-q-prompt').innerText();
+  if (!aiPrompt.trim()) throw new Error('Empty prompt in the v2.0 AI/operations quiz');
+  await page.locator('#quizView .tq-option').first().click();
+  await page.waitForSelector('#quizView .tq-feedback');
+  await page.click('#tqEndBtn');
+  await page.waitForSelector('#quizView .tq-review-section');
+  await page.click('[data-tq-version="v1.1"]');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#quizView .tq-metric-val');
+    return el && el.textContent.trim() === '132';
+  }, null, { timeout: 5000 });
+
   await browser.close();
   server.close();
   if (errors.length) throw new Error('Browser errors: ' + errors.join('; '));
