@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Unit tests for all 5 track knowledge banks (>= 162 in expanded tracks) and
+// Unit tests for all 5 track knowledge banks (>= 172 in expanded tracks) and
 // the Test Your Knowledge engine (filtering, option shuffling, scoring, persistence).
 'use strict';
 const assert = require('node:assert/strict');
@@ -13,7 +13,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 162 : 70;
+  const minimum = trackId === 'ccna-sec' ? 82 : 172;
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -39,14 +39,17 @@ for (const trackId of TRACKS) {
 }
 
 // New expansion entries must be unique and retain exam-style answer/rationale structure.
-for (const trackId of ['network','ccna','ccnp-ent','ccnp-sec']) {
+for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
   const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  assert.equal(added.length, 90, `${trackId} must include 90 expansion questions`);
+  const expectedAdded = trackId === 'ccna-sec' ? 10 : 100;
+  assert.equal(added.length, expectedAdded, `${trackId} must include ${expectedAdded} expansion questions`);
   assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
-  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= 153 && Number(q.id.split('-').pop()) <= 162);
+  const batchStart = trackId === 'ccna-sec' ? 73 : 163;
+  const batchEnd = trackId === 'ccna-sec' ? 82 : 172;
+  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= batchStart && Number(q.id.split('-').pop()) <= batchEnd);
   assert.equal(latestBatch.length, 10, `${trackId} must include ten questions in the latest batch`);
   const answerCounts = [0, 0, 0, 0];
   latestBatch.forEach(q => answerCounts[q.answer]++);
