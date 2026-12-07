@@ -37,7 +37,7 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', msg => { if (msg.type() === 'error') errors.push('console: ' + msg.text()); });
 
-  for (const [trackId, minBank] of [['network', 72], ['ccna', 72], ['ccna-sec', 72], ['ccnp-ent', 72], ['ccnp-sec', 72]]) {
+  for (const [trackId, minBank] of [['network', 172], ['ccna', 172], ['ccna-sec', 82], ['ccnp-ent', 172], ['ccnp-sec', 172]]) {
     const url = `http://127.0.0.1:${port}/network-trainer/index.html?track=${encodeURIComponent(trackId)}`;
     await page.goto(url, { waitUntil: 'load' });
     await page.locator('#navQuiz').click();
