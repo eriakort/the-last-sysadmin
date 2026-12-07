@@ -3,7 +3,7 @@
 
   const TRACK_META = {
     'network': { id: 'network', label: 'Network Sysadmin', subtitle: 'Tier 1–5 operations, Linux & IOS troubleshooting' },
-    'ccna': { id: 'ccna', label: 'CCNA 200-301', subtitle: 'CCNA v1.1 domains 1.0–6.0' },
+    'ccna': { id: 'ccna', label: 'CCNA 200-301', subtitle: 'v1.1 (through Feb 2, 2027) and v2.0 (from Feb 3, 2027) blueprints' },
     'ccna-sec': { id: 'ccna-sec', label: 'CCNA Security', subtitle: '210-260 IINS core security & firewalls' },
     'ccnp-ent': { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', subtitle: '350-401 ENCOR v1.2 & 300-410 ENARSI v1.1' },
     'ccnp-sec': { id: 'ccnp-sec', label: 'CCNP Security', subtitle: '350-701 SCOR v2.0 & 300-710 SNCF' }
@@ -20,12 +20,78 @@
     return raw;
   }
 
-  function listDomains(trackId) {
+
+  // CCNA 200-301 is the only track with two blueprints in circulation, so its bank
+  // is filtered and grouped by exam version (v1.1 until Feb 2, 2027; v2.0 after).
+  const CCNA_TRACK_ID = 'ccna';
+
+  function trackVersions(trackId) {
+    if (trackId !== CCNA_TRACK_ID) return null;
+    const blueprint = global.CCNA_BLUEPRINT;
+    if (!blueprint || !blueprint.CCNA_VERSIONS) return null;
+    const ids = ['v1.1', 'v2.0'].filter(v => blueprint.CCNA_VERSIONS[v]);
+    if (!ids.length) return null;
+    return ids.map(v => ({
+      id: v,
+      label: blueprint.CCNA_VERSIONS[v].label,
+      window: blueprint.CCNA_VERSIONS[v].window || ''
+    }));
+  }
+
+  function resolveQuizVersion(trackId, requested) {
+    const versions = trackVersions(trackId);
+    if (!versions) return null;
+    return versions.some(v => v.id === requested) ? requested : versions[0].id;
+  }
+
+  function versionFromProgress(trackId, PROG) {
+    return resolveQuizVersion(trackId, PROG && PROG.ccnaVersion);
+  }
+
+  function quizDomainOf(question, trackId, version) {
+    if (!question) return null;
+    if (trackId === CCNA_TRACK_ID && version === 'v2.0') {
+      if (question.v2) return question.v2;
+      const blueprint = global.CCNA_BLUEPRINT;
+      if (blueprint && typeof blueprint.ccnaV2QuizDomain === 'function') return blueprint.ccnaV2QuizDomain(question);
+    }
+    return question.domain;
+  }
+
+  function isV2OnlyQuestion(question, trackId, version) {
+    return trackId === CCNA_TRACK_ID && version === 'v1.1' && !!question.v2Only;
+  }
+
+  function isLegacyQuestion(question, trackId, version) {
+    return trackId === CCNA_TRACK_ID && version === 'v2.0' && !!question.v2Legacy;
+  }
+
+  function blueprintDomainMeta(trackId, version) {
+    const blueprint = global.CCNA_BLUEPRINT;
+    if (trackId !== CCNA_TRACK_ID || !version || !blueprint || !blueprint.CCNA_VERSIONS[version]) return [];
+    return blueprint.CCNA_VERSIONS[version].domains.map(d => ({ id: d.id, weight: d.weight, focus: d.focus }));
+  }
+
+  function listDomains(trackId, version) {
     const counts = new Map();
     for (const q of getTrackBank(trackId)) {
-      counts.set(q.domain, (counts.get(q.domain) || 0) + 1);
+      if (isV2OnlyQuestion(q, trackId, version)) continue;
+      const domain = version ? quizDomainOf(q, trackId, version) : q.domain;
+      const entry = counts.get(domain) || { domain, count: 0, legacy: 0 };
+      entry.count++;
+      if (isLegacyQuestion(q, trackId, version)) entry.legacy++;
+      counts.set(domain, entry);
     }
-    return [...counts.entries()].map(([domain, count]) => ({ domain, count }));
+    const meta = blueprintDomainMeta(trackId, version);
+    if (!meta.length) return [...counts.values()];
+    const ordered = meta.map(m => {
+      const entry = counts.get(m.id) || { domain: m.id, count: 0, legacy: 0 };
+      return { ...entry, weight: m.weight, focus: m.focus };
+    });
+    for (const [domain, entry] of counts) {
+      if (!meta.some(m => m.id === domain)) ordered.push(entry);
+    }
+    return ordered;
   }
 
   function ensureQuizStore(PROG, trackId) {
@@ -42,7 +108,7 @@
     return store;
   }
 
-  function summarizeTrackQuizProgress(PROG, trackId) {
+  function summarizeTrackQuizProgress(PROG, trackId, version) {
     const bank = getTrackBank(trackId);
     const store = ensureQuizStore(PROG, trackId);
     let mastered = 0;
@@ -51,8 +117,9 @@
     const domainStats = new Map();
 
     for (const q of bank) {
-      if (!domainStats.has(q.domain)) domainStats.set(q.domain, { domain: q.domain, total: 0, attempted: 0, correct: 0, missed: 0 });
-      const ds = domainStats.get(q.domain);
+      if (isV2OnlyQuestion(q, trackId, version)) continue;
+      if (!domainStats.has(quizDomainOf(q, trackId, version))) domainStats.set(quizDomainOf(q, trackId, version), { domain: quizDomainOf(q, trackId, version), total: 0, attempted: 0, correct: 0, missed: 0 });
+      const ds = domainStats.get(quizDomainOf(q, trackId, version));
       ds.total++;
       const rec = store.questions[q.id];
       if (rec) {
@@ -79,7 +146,8 @@
 
     return {
       trackId,
-      total: bank.length,
+      version: version || null,
+      total: bank.filter(q => !isV2OnlyQuestion(q, trackId, version)).length,
       attempted,
       mastered,
       missed,
@@ -120,7 +188,7 @@
     };
   }
 
-  function presentQuestion(q, seed) {
+  function presentQuestion(q, seed, domainOverride) {
     const opts = Array.isArray(q.options) ? q.options.slice() : [];
     const rng = makeRng(seededHash(q.id + ':' + (seed || 1)));
     const indexed = opts.map((text, origIdx) => ({ text, origIdx }));
@@ -128,6 +196,7 @@
     const answerIndex = shuffled.findIndex(x => x.origIdx === q.answer);
     return {
       ...q,
+      ...(domainOverride ? { domain: domainOverride, domainV11: q.domain } : {}),
       displayOptions: shuffled.map(x => x.text),
       displayAnswer: answerIndex >= 0 ? answerIndex : 0
     };
@@ -141,7 +210,8 @@
     const store = PROG ? ensureQuizStore(PROG, trackId) : null;
 
     return bank.filter(q => {
-      if (domain !== 'all' && q.domain !== domain) return false;
+      if (isV2OnlyQuestion(q, trackId, opts.version)) return false;
+      if (domain !== 'all' && quizDomainOf(q, trackId, opts.version) !== domain) return false;
       if (difficulty !== 'all' && q.difficulty !== difficulty) return false;
       if (focus === 'missed' && store) {
         const rec = store.questions[q.id];
@@ -160,7 +230,7 @@
     const rng = makeRng(seed);
     const ordered = opts.shuffle !== false ? shuffleArray(pool, rng) : pool.slice();
     const limit = opts.count === 'all' ? ordered.length : Math.min(ordered.length, Math.max(1, Number(opts.count) || 10));
-    return ordered.slice(0, limit).map(q => presentQuestion(q, seed));
+    return ordered.slice(0, limit).map(q => presentQuestion(q, seed, opts.version ? quizDomainOf(q, trackId, opts.version) : null));
   }
 
   function scoreQuizSession(questions, answers) {
@@ -213,6 +283,7 @@
     const esc = s => (ctx && ctx.esc ? ctx.esc : defaultEsc)(s);
     const state = {
       selectedTrack: TRACK_META[ctx.activeTrackId] ? ctx.activeTrackId : 'network',
+      version: versionFromProgress(TRACK_META[ctx.activeTrackId] ? ctx.activeTrackId : 'network', ctx.PROG),
       domain: 'all',
       difficulty: 'all',
       focus: 'all',
@@ -297,8 +368,9 @@
       const focus = override.focus != null ? override.focus : state.focus;
       const count = override.count != null ? override.count : state.count;
       const mode = override.mode || state.mode;
+      const version = override.version != null ? override.version : state.version;
 
-      const questions = buildSessionQuestions(trackId, { domain, difficulty, focus, count, seed: Date.now() }, ctx.PROG);
+      const questions = buildSessionQuestions(trackId, { version, domain, difficulty, focus, count, seed: Date.now() }, ctx.PROG);
       if (!questions.length) return;
 
       const timeBudgetSec = mode === 'exam' ? Math.max(300, Math.round(questions.length * 90)) : null;
@@ -343,12 +415,22 @@
 
     function renderSetup(root) {
       const meta = TRACK_META[state.selectedTrack] || TRACK_META.network;
-      const summary = summarizeTrackQuizProgress(ctx.PROG, state.selectedTrack);
-      const domains = listDomains(state.selectedTrack);
+      const summary = summarizeTrackQuizProgress(ctx.PROG, state.selectedTrack, state.version);
+      const domains = listDomains(state.selectedTrack, state.version);
+      const versions = trackVersions(state.selectedTrack);
+      const activeVersion = versions ? (versions.find(v => v.id === state.version) || versions[0]) : null;
+      const versionFieldHtml = versions ? `<div class="tq-field">
+              <span class="tq-label">Exam version</span>
+              <div class="tq-mode-group" role="radiogroup" aria-label="Exam version">
+                ${versions.map(v => `<button type="button" class="tq-mode-btn${state.version === v.id ? ' is-selected' : ''}" data-tq-version="${esc(v.id)}" aria-pressed="${state.version === v.id}"><strong>${esc(v.label)}</strong></button>`).join('')}
+              </div>
+              <p class="tq-empty">${esc(activeVersion ? activeVersion.window : '')}</p>
+            </div>` : '';
       const matchingCount = filterBankQuestions(state.selectedTrack, {
         domain: state.domain,
         difficulty: state.difficulty,
-        focus: state.focus
+        focus: state.focus,
+        version: state.version
       }, ctx.PROG).length;
       const store = ensureQuizStore(ctx.PROG, state.selectedTrack);
 
@@ -358,7 +440,7 @@
       }).join('');
 
       const domainOptions = `<option value="all"${state.domain === 'all' ? ' selected' : ''}>All blueprint domains (${summary.total})</option>` +
-        domains.map(d => `<option value="${esc(d.domain)}"${state.domain === d.domain ? ' selected' : ''}>${esc(d.domain)} (${d.count})</option>`).join('');
+        domains.map(d => `<option value="${esc(d.domain)}"${state.domain === d.domain ? ' selected' : ''}>${esc(d.domain)}${d.weight != null ? ' · ' + d.weight + '% of exam' : ''} (${d.count} Qs)</option>`).join('');
 
       const focusOptions = [
         ['all', 'All matching questions'],
@@ -431,6 +513,8 @@
               <label for="tqTrackSelect">Certification / skill track</label>
               <select id="tqTrackSelect">${trackOptions}</select>
             </div>
+
+            ${versionFieldHtml}
 
             <div class="tq-field-row">
               <div class="tq-field">
@@ -511,9 +595,21 @@
       });
       root.querySelector('#tqTrackSelect')?.addEventListener('change', e => {
         state.selectedTrack = e.target.value;
+        state.version = versionFromProgress(e.target.value, ctx.PROG);
         state.domain = 'all';
         state.confirmReset = false;
         render();
+      });
+      root.querySelectorAll('[data-tq-version]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const next = btn.getAttribute('data-tq-version');
+          if (!next || next === state.version) return;
+          state.version = resolveQuizVersion(state.selectedTrack, next);
+          state.domain = 'all';
+          if (ctx.PROG) ctx.PROG.ccnaVersion = state.version;
+          if (typeof ctx.saveProg === 'function') ctx.saveProg();
+          render();
+        });
       });
       root.querySelector('#tqDomainSelect')?.addEventListener('change', e => {
         state.domain = e.target.value;
@@ -870,6 +966,13 @@
   global.TrackQuizEngine = {
     TRACK_META,
     getTrackBank,
+    trackVersions,
+    resolveQuizVersion,
+    versionFromProgress,
+    quizDomainOf,
+    isLegacyQuestion,
+    isV2OnlyQuestion,
+    blueprintDomainMeta,
     listDomains,
     ensureQuizStore,
     summarizeTrackQuizProgress,
