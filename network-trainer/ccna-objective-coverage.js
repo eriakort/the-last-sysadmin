@@ -220,6 +220,7 @@
       summary: report.summary,
       unmapped: report.unmapped,
       total: report.total,
+      gapList: report.gapList,
       domains: order.map(function (d) { return map[d]; })
     };
   }
