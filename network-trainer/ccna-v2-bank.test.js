@@ -45,7 +45,7 @@ for (const domain of V2.domains) {
   assert(domain.summary.length > 60, `${domain.id} has a study summary`);
   assert(/^https:\/\//.test(domain.studyUrl), `${domain.id} studyUrl is https`);
   assert(domain.studyLabel.length > 5, `${domain.id} studyLabel is descriptive`);
-  const major = domain.id.split(' ')[0];
+  const major = domain.id.split('.')[0]; // '1' for '1.0 Network Infrastructure ...'
   const ids = domain.objectives.map(o => o.id);
   eq(new Set(ids).size, ids.length, `${domain.id} objective ids are unique`);
   for (const objective of domain.objectives) {
