@@ -95,7 +95,19 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   if (v2Domains.filter(t => /^[1-5]\.0 /.test(t.trim())).length !== 5) {
     throw new Error('v2.0 domain select should offer exactly five domains plus "all": ' + v2Domains.join(' | '));
   }
-  await page.selectOption('#tqDomainSelect', { label: v2Domains.find(t => t.includes(aiDomain)) });
+  const aiLabel = v2Domains.find(t => t.includes(aiDomain));
+  // Switching back to v1.1 must drop the 2027 material again (setup screen is replaced by the review)
+  await page.click('[data-tq-version="v1.1"]');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#quizView .tq-metric-val');
+    return el && el.textContent.trim() === '132';
+  }, null, { timeout: 5000 });
+  await page.click('[data-tq-version="v2.0"]');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#quizView .tq-metric-val');
+    return el && el.textContent.trim() === '185';
+  }, null, { timeout: 5000 });
+  await page.selectOption('#tqDomainSelect', { label: aiLabel });
   await page.selectOption('#tqCountSelect', '10');
   await page.click('#tqStartBtn');
   await page.waitForSelector('#quizView .tq-question-card');
@@ -105,11 +117,6 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   await page.waitForSelector('#quizView .tq-feedback');
   await page.click('#tqEndBtn');
   await page.waitForSelector('#quizView .tq-review-section');
-  await page.click('[data-tq-version="v1.1"]');
-  await page.waitForFunction(() => {
-    const el = document.querySelector('#quizView .tq-metric-val');
-    return el && el.textContent.trim() === '132';
-  }, null, { timeout: 5000 });
 
   await browser.close();
   server.close();
