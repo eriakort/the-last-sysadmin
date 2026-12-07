@@ -92,8 +92,8 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   if (!v2Domains.some(t => t.includes(aiDomain))) {
     throw new Error('v2.0 domain list missing the AI/operations domain: ' + v2Domains.join(' | '));
   }
-  if (v2Domains.filter(t => /^[1-5]\.0 /.test(t.trim())).length !== 6) {
-    throw new Error('v2.0 domain select should offer five domains plus "all": ' + v2Domains.join(' | '));
+  if (v2Domains.filter(t => /^[1-5]\.0 /.test(t.trim())).length !== 5) {
+    throw new Error('v2.0 domain select should offer exactly five domains plus "all": ' + v2Domains.join(' | '));
   }
   await page.selectOption('#tqDomainSelect', { label: v2Domains.find(t => t.includes(aiDomain)) });
   await page.selectOption('#tqCountSelect', '10');
