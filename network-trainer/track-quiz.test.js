@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Unit tests for all 5 track knowledge banks (>= 152 in expanded tracks) and
+// Unit tests for all 5 track knowledge banks (>= 162 in expanded tracks) and
 // the Test Your Knowledge engine (filtering, option shuffling, scoring, persistence).
 'use strict';
 const assert = require('node:assert/strict');
@@ -13,7 +13,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 152 : 70;
+  const minimum = ['network','ccna','ccnp-ent','ccnp-sec'].includes(trackId) ? 162 : 70;
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -44,9 +44,9 @@ for (const trackId of ['network','ccna','ccnp-ent','ccnp-sec']) {
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
   const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  assert.equal(added.length, 80, `${trackId} must include 80 expansion questions`);
+  assert.equal(added.length, 90, `${trackId} must include 90 expansion questions`);
   assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
-  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= 143 && Number(q.id.split('-').pop()) <= 152);
+  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= 153 && Number(q.id.split('-').pop()) <= 162);
   assert.equal(latestBatch.length, 10, `${trackId} must include ten questions in the latest batch`);
   const answerCounts = [0, 0, 0, 0];
   latestBatch.forEach(q => answerCounts[q.answer]++);
