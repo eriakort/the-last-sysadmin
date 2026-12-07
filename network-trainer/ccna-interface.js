@@ -259,12 +259,17 @@
       '1.0 Network Infrastructure and Connectivity';
   }
 
+  // Delta questions written for v2.0-only objectives. They are excluded from the
+  // v1.1 view so a candidate sitting the retiring exam never practises 2027 material.
+  const CCNA_V2_DELTA_PREFIX = 'q-ccna2-';
+
   function tagCCNAv2Questions(bank) {
     const legacy = new Set(CCNA_V2_LEGACY_IDS);
     for (const q of Array.isArray(bank) ? bank : []) {
       if (!q || typeof q !== 'object') continue;
       q.v2 = ccnaV2QuizDomain(q);
       q.v2Legacy = legacy.has(q.id);
+      q.v2Only = String(q.id || '').indexOf(CCNA_V2_DELTA_PREFIX) === 0 || !!q.v2Only;
     }
     return bank;
   }
@@ -978,14 +983,14 @@
   global.NETWORK_TIER_NOTES = NETWORK_TIER_NOTES;
   global.CCNA_BLUEPRINT = {
     CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, domainKeyFor, drillDomainFor, computeReadiness,
-    CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS,
+    CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS, CCNA_V2_DELTA_PREFIX,
     ccnaV2QuizDomain, tagCCNAv2Questions, ccnaV2QuizCoverage
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       createCCNAInterface, CCNA_VERSIONS, CCNA_DRILLS, V2_DOMAIN_MAP, NETWORK_TIER_NOTES,
       domainKeyFor, drillDomainFor, computeReadiness,
-      CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS,
+      CCNA_V2_QUIZ_DOMAIN_MAP, CCNA_V2_QUIZ_OVERRIDES, CCNA_V2_LEGACY_IDS, CCNA_V2_DELTA_PREFIX,
       ccnaV2QuizDomain, tagCCNAv2Questions, ccnaV2QuizCoverage
     };
   }
