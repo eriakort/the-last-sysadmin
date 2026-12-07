@@ -58,6 +58,10 @@
     return question.domain;
   }
 
+  function isV2OnlyQuestion(question, trackId, version) {
+    return trackId === CCNA_TRACK_ID && version === 'v1.1' && !!question.v2Only;
+  }
+
   function isLegacyQuestion(question, trackId, version) {
     return trackId === CCNA_TRACK_ID && version === 'v2.0' && !!question.v2Legacy;
   }
@@ -71,6 +75,7 @@
   function listDomains(trackId, version) {
     const counts = new Map();
     for (const q of getTrackBank(trackId)) {
+      if (isV2OnlyQuestion(q, trackId, version)) continue;
       const domain = version ? quizDomainOf(q, trackId, version) : q.domain;
       const entry = counts.get(domain) || { domain, count: 0, legacy: 0 };
       entry.count++;
@@ -112,6 +117,7 @@
     const domainStats = new Map();
 
     for (const q of bank) {
+      if (isV2OnlyQuestion(q, trackId, version)) continue;
       if (!domainStats.has(quizDomainOf(q, trackId, version))) domainStats.set(quizDomainOf(q, trackId, version), { domain: quizDomainOf(q, trackId, version), total: 0, attempted: 0, correct: 0, missed: 0 });
       const ds = domainStats.get(quizDomainOf(q, trackId, version));
       ds.total++;
@@ -141,7 +147,7 @@
     return {
       trackId,
       version: version || null,
-      total: bank.length,
+      total: bank.filter(q => !isV2OnlyQuestion(q, trackId, version)).length,
       attempted,
       mastered,
       missed,
@@ -204,6 +210,7 @@
     const store = PROG ? ensureQuizStore(PROG, trackId) : null;
 
     return bank.filter(q => {
+      if (isV2OnlyQuestion(q, trackId, opts.version)) return false;
       if (domain !== 'all' && quizDomainOf(q, trackId, opts.version) !== domain) return false;
       if (difficulty !== 'all' && q.difficulty !== difficulty) return false;
       if (focus === 'missed' && store) {
@@ -964,6 +971,7 @@
     versionFromProgress,
     quizDomainOf,
     isLegacyQuestion,
+    isV2OnlyQuestion,
     blueprintDomainMeta,
     listDomains,
     ensureQuizStore,
