@@ -75,18 +75,24 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   const titleText = await page.locator('#quizView .tq-title').innerText();
   if (!/\/ 10/.test(titleText)) throw new Error('Expected scored result out of 10, got: ' + titleText);
 
-  // CCNA exam-version toggle: v1.1 view must stay 132 questions, v2.0 must add the delta bank
+  // CCNA exam-version toggle: the v1.1 view excludes the v2.0 delta bank, v2.0 adds it.
+  // Totals come from the loaded banks so new question batches don't break the check.
   await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccna`, { waitUntil: 'load' });
   await page.locator('#navQuiz').click();
   await page.waitForSelector('#quizView .tq-shell');
   const metricText = async () => Number((await page.locator('#quizView .tq-metric-val').first().innerText()).trim());
+  const { v11Total, v2Total } = await page.evaluate(() => {
+    const ccna = window.TRACK_QUIZ_BANKS.ccna;
+    return { v11Total: ccna.filter(q => !q.v2Only).length, v2Total: ccna.length };
+  });
+  if (!(v2Total > v11Total && v11Total > 0)) throw new Error(`ccna banks look wrong: v1.1 ${v11Total}, v2.0 ${v2Total}`);
   const v11Count = await metricText();
-  if (v11Count !== 132) throw new Error(`ccna v1.1 view should hold 132 questions, saw ${v11Count}`);
+  if (v11Count !== v11Total) throw new Error(`ccna v1.1 view should hold ${v11Total} questions, saw ${v11Count}`);
   await page.click('[data-tq-version="v2.0"]');
-  await page.waitForFunction(() => {
+  await page.waitForFunction(n => {
     const el = document.querySelector('#quizView .tq-metric-val');
-    return el && el.textContent.trim() === '185';
-  }, null, { timeout: 5000 });
+    return el && el.textContent.trim() === String(n);
+  }, v2Total, { timeout: 5000 });
   const v2Domains = await page.locator('#tqDomainSelect option').allInnerTexts();
   const aiDomain = '5.0 AI and Network Operations and Management';
   if (!v2Domains.some(t => t.includes(aiDomain))) {
@@ -98,15 +104,15 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   const aiLabel = v2Domains.find(t => t.includes(aiDomain));
   // Switching back to v1.1 must drop the 2027 material again (setup screen is replaced by the review)
   await page.click('[data-tq-version="v1.1"]');
-  await page.waitForFunction(() => {
+  await page.waitForFunction(n => {
     const el = document.querySelector('#quizView .tq-metric-val');
-    return el && el.textContent.trim() === '132';
-  }, null, { timeout: 5000 });
+    return el && el.textContent.trim() === String(n);
+  }, v11Total, { timeout: 5000 });
   await page.click('[data-tq-version="v2.0"]');
-  await page.waitForFunction(() => {
+  await page.waitForFunction(n => {
     const el = document.querySelector('#quizView .tq-metric-val');
-    return el && el.textContent.trim() === '185';
-  }, null, { timeout: 5000 });
+    return el && el.textContent.trim() === String(n);
+  }, v2Total, { timeout: 5000 });
   await page.selectOption('#tqDomainSelect', { label: aiLabel });
   await page.selectOption('#tqCountSelect', '10');
   await page.click('#tqStartBtn');

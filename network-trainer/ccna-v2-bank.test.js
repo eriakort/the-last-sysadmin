@@ -1,7 +1,7 @@
 // CCNA 200-301 v2.0 blueprint + delta bank regression tests.
 //
 // Covers: the five-domain v2.0 blueprint (weights and objective ids), the
-// v1.1 -> v2.0 re-tagging of the original 132 questions, the v2.0-only delta
+// v1.1 -> v2.0 re-tagging of the v1.1 questions, the v2.0-only delta
 // questions, and the version-aware quiz engine (domain lists, filtering,
 // session building and the v1.1 view staying free of 2027 material).
 const { CCNA_VERSIONS, ccnaV2QuizCoverage, CCNA_V2_LEGACY_IDS, ccnaV2QuizDomain } = require('./ccna-interface');
@@ -19,6 +19,11 @@ const V11 = CCNA_VERSIONS['v1.1'];
 const bank = global.TRACK_QUIZ_BANKS.ccna;
 const v2Domains = V2.domains.map(d => d.id);
 const delta = bank.filter(q => /^q-ccna2-/.test(q.id));
+// Question counts are derived from the banks, not pinned, so new v1.1 batches
+// on main don't break these checks; the invariants below are what matter.
+const v11Bank = bank.filter(q => !/^q-ccna2-/.test(q.id));
+const V11_TOTAL = v11Bank.length;
+const V2_TOTAL = bank.length;
 
 // ---- v2.0 blueprint --------------------------------------------------------
 
@@ -96,7 +101,8 @@ assert(aclQuestions.length >= 2, 'objective 4.6 (ACLs) is covered by carried-ove
 // ---- re-tagging of the original v1.1 bank ---------------------------------
 
 const carried = bank.filter(q => !q.v2Only);
-eq(carried.length, 132, 'the original 132 CCNA questions are re-tagged, not replaced');
+assert(delta.every(q => q.v2Only), 'every v2.0 delta question is flagged v2Only');
+eq(carried.length, V11_TOTAL, 'every v1.1 CCNA question is re-tagged, not replaced');
 for (const q of carried) {
   assert(v2Domains.indexOf(q.v2) !== -1, `${q.id} maps to a v2.0 domain`);
   assert(typeof q.domain === 'string' && /^[1-6]\.0 /.test(q.domain), `${q.id} keeps its v1.1 domain label`);
@@ -125,13 +131,16 @@ const v2List = engine.listDomains('ccna', 'v2.0');
 eq(v2List.length, 5, 'v2.0 domain list has five entries');
 assert(v2List.map(d => d.domain).join('|') === v2Domains.join('|'), 'v2.0 domains come back in blueprint order');
 assert(v2List.every(d => typeof d.weight === 'number'), 'v2.0 domains expose their exam weight');
-eq(v2List.map(d => d.count).join('/'), '44/42/36/40/23', 'v2.0 pool split across the five domains');
+const countBy = (questions, keyOf, keys) => keys.map(k => questions.filter(q => keyOf(q) === k).length).join('/');
+eq(v2List.map(d => d.count).join('/'), countBy(bank, q => q.v2 || ccnaV2QuizDomain(q), v2Domains), 'v2.0 pool split across the five domains');
+eq(v2List.reduce((s, d) => s + d.count, 0), V2_TOTAL, 'v2.0 domain counts add up to the full bank');
 
 const v11List = engine.listDomains('ccna', 'v1.1');
 eq(v11List.length, 6, 'v1.1 domain list still has six entries');
-eq(v11List.map(d => d.count).join('/'), '22/28/30/22/19/11', 'v1.1 pool excludes v2.0-only questions');
-eq(engine.summarizeTrackQuizProgress({}, 'ccna', 'v1.1').total, 132, 'v1.1 progress total stays 132');
-eq(engine.summarizeTrackQuizProgress({}, 'ccna', 'v2.0').total, 185, 'v2.0 progress total includes the delta bank');
+eq(v11List.map(d => d.count).join('/'), countBy(v11Bank, q => q.domain, V11.domains.map(d => d.id)), 'v1.1 pool excludes v2.0-only questions');
+eq(v11List.reduce((s, d) => s + d.count, 0), V11_TOTAL, 'v1.1 domain counts add up to the v1.1 bank');
+eq(engine.summarizeTrackQuizProgress({}, 'ccna', 'v1.1').total, V11_TOTAL, 'v1.1 progress total excludes the delta bank');
+eq(engine.summarizeTrackQuizProgress({}, 'ccna', 'v2.0').total, V2_TOTAL, 'v2.0 progress total includes the delta bank');
 eq(engine.summarizeTrackQuizProgress({}, 'ccna', 'v2.0').version, 'v2.0', 'progress summary records the version');
 
 const versions = engine.trackVersions('ccna');
@@ -143,16 +152,18 @@ eq(engine.versionFromProgress('ccna', { ccnaVersion: 'v2.0' }), 'v2.0', 'the sav
 
 const aiDomain = '5.0 AI and Network Operations and Management';
 const aiPool = engine.filterBankQuestions('ccna', { domain: aiDomain, version: 'v2.0' });
-eq(aiPool.length, 23, 'v2.0 AI/operations domain filter returns its pool');
+const aiExpected = bank.filter(q => (q.v2 || ccnaV2QuizDomain(q)) === aiDomain).length;
+assert(aiExpected > 0, 'the v2.0 AI/operations domain has questions');
+eq(aiPool.length, aiExpected, 'v2.0 AI/operations domain filter returns its pool');
 assert(aiPool.every(q => engine.quizDomainOf(q, 'ccna', 'v2.0') === aiDomain), 'filtered questions all belong to the AI/operations domain');
 assert(aiPool.some(q => q.v2Legacy), 'legacy syslog/SNMP questions are surfaced in the v2.0 pool');
 
 const v11IpServices = engine.filterBankQuestions('ccna', { domain: '4.0 IP Services', version: 'v1.1' });
-eq(v11IpServices.length, 22, 'v1.1 IP Services filter keeps its original 22 questions');
+eq(v11IpServices.length, v11Bank.filter(q => q.domain === '4.0 IP Services').length, 'v1.1 IP Services filter returns every v1.1 IP Services question');
 assert(v11IpServices.every(q => !q.v2Only), 'v1.1 IP Services filter hides v2.0-only questions');
 
 const session = engine.buildSessionQuestions('ccna', { version: 'v2.0', domain: aiDomain, count: 'all', seed: 7 });
-eq(session.length, 23, 'a v2.0 domain session uses the whole domain pool');
+eq(session.length, aiExpected, 'a v2.0 domain session uses the whole domain pool');
 assert(session.every(q => q.domain === aiDomain), 'session questions carry the v2.0 domain label');
 assert(session.every(q => typeof q.domainV11 === 'string'), 'session questions keep the v1.1 origin domain for context');
 
