@@ -587,6 +587,150 @@ ANALYZE customers;
       ],
       solution: "ALTER DATABASE SalesDB SET RECOVERY FULL;\nBACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak';\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log.trn';",
       debrief: 'Recovery model, backup type and restore options go together: SIMPLE allows full and differential backups only; FULL needs regular log backups both for point-in-time restore and to stop the log from growing. The full backup taken last night under SIMPLE could not start the chain.'
+    },
+    {
+      id: 'ms-db-owner-audit', engine: 'mssql', level: 3,
+      title: 'Too many owners',
+      story: 'An access review of HRDB found two accounts in db_owner: the HR application’s service login and a contractor whose contract ended on 30 November. Only the DBA team, through sysadmin, should have owner rights.',
+      objective: 'Leave db_owner in HRDB with no members. hr_app must keep reading and writing data (and nothing more). Remove the contractor CORP\\j.okafor from HRDB and from the instance. Do not change the access of CORP\\hr-analysts.',
+      ticket: { id: 'MSQ-2024', from: 'Access review', priority: 'P2', symptom: 'Finding AR-17: HRDB db_owner contains hr_app and CORP\\j.okafor. Least privilege required; the contractor has left.' },
+      diagnose: {
+        q: 'Why is db_owner far too much for an application that only reads and writes rows?',
+        options: ['db_owner can change the schema, manage permissions and drop the database, not just read and write data', 'db_owner makes queries slower', 'db_owner only matters for backups'],
+        answer: 0,
+        because: 'Members of db_owner can perform all configuration and maintenance activities in the database, including granting access to others and dropping it. A compromised application account would hand all of that to an attacker; db_datareader and db_datawriter cover row access.'
+      },
+      hints: [
+        'List the owners with `USE HRDB; EXEC sp_helprolemember \'db_owner\';`',
+        'Add the narrow roles before removing the broad one, so the application never loses access. Windows names need brackets: [CORP\\j.okafor].',
+        'Run `ALTER ROLE db_datareader ADD MEMBER hr_app; ALTER ROLE db_datawriter ADD MEMBER hr_app; ALTER ROLE db_owner DROP MEMBER hr_app; DROP USER [CORP\\j.okafor];` then `USE master; DROP LOGIN [CORP\\j.okafor];`'
+      ],
+      setup(sv) {
+        sv.addDatabase('HRDB', { recovery: 'FULL', hasFull: true, logChain: true });
+        sv.addLogin('hr_app', { type: 'S', password: '*' });
+        sv.addLogin('CORP\\j.okafor', { type: 'U' });
+        sv.addLogin('CORP\\hr-analysts', { type: 'U' });
+        sv.addUser('HRDB', 'hr_app', { sid: sv.login('hr_app').sid, roles: ['db_owner'] });
+        sv.addUser('HRDB', 'CORP\\j.okafor', { sid: sv.login('CORP\\j.okafor').sid, type: 'U', roles: ['db_owner', 'db_datareader'] });
+        sv.addUser('HRDB', 'CORP\\hr-analysts', { sid: sv.login('CORP\\hr-analysts').sid, type: 'U', roles: ['db_datareader'] });
+      },
+      success: [
+        { type: 'db_role_members', label: 'db_owner in HRDB has no members', db: 'HRDB', role: 'db_owner', equals: [] },
+        { type: 'db_role', label: 'hr_app can read (db_datareader)', db: 'HRDB', role: 'db_datareader', user: 'hr_app', expect: true },
+        { type: 'db_role', label: 'hr_app can write (db_datawriter)', db: 'HRDB', role: 'db_datawriter', user: 'hr_app', expect: true },
+        { type: 'user_absent', label: 'The contractor has no user in HRDB', db: 'HRDB', user: 'CORP\\j.okafor' },
+        { type: 'no_login', label: 'The contractor has no login on the instance', name: 'CORP\\j.okafor' },
+        { type: 'db_role_members', label: 'CORP\\hr-analysts still reads, as before', db: 'HRDB', role: 'db_datareader', equals: ['CORP\\hr-analysts', 'hr_app'] }
+      ],
+      solution: "USE HRDB;\nALTER ROLE db_datareader ADD MEMBER hr_app;\nALTER ROLE db_datawriter ADD MEMBER hr_app;\nALTER ROLE db_owner DROP MEMBER hr_app;\nDROP USER [CORP\\j.okafor];\nUSE master;\nDROP LOGIN [CORP\\j.okafor];",
+      debrief: 'Dropping only the login would have left an orphaned user in HRDB that a later login with the same SID (for a Windows account, the same domain account) could use again, so remove both. sysadmin members still have full control of HRDB, so the DBA team needs no db_owner membership. Repeat the review regularly; role membership drifts.'
+    },
+    {
+      id: 'ms-contained-user', engine: 'mssql', level: 3,
+      title: 'A database that brings its own users',
+      story: 'The vendor of the invoicing system moves InvoiceDB between servers several times a year, and every move leaves the application user orphaned. They ask for a database user that authenticates at the database itself.',
+      objective: 'Allow contained databases on the instance, make InvoiceDB partially contained, and create a contained user invoice_svc (a user with a password, no server login) that can read and write data.',
+      ticket: { id: 'MSQ-2031', from: 'Invoicing vendor', priority: 'P3', symptom: 'After each move we get "Login failed for user invoice_svc". Can the account live inside InvoiceDB so it moves with the database?' },
+      diagnose: {
+        q: 'You run `USE InvoiceDB; CREATE USER invoice_svc WITH PASSWORD = \'...\';` straight away. What happens?',
+        options: ['It fails with error 33233: users with passwords can only be created in a contained database', 'It creates a server login and a user', 'It succeeds, and the user is mapped to sa'],
+        answer: 0,
+        because: 'A user WITH PASSWORD is a contained database user, so the database must be contained (CONTAINMENT = PARTIAL), and that in turn requires the instance option contained database authentication to be 1 and in use.'
+      },
+      hints: [
+        'Three layers: the instance option, the database’s containment, then the user. Check them with `SELECT name, value_in_use FROM sys.configurations;` and `SELECT name, containment_desc FROM sys.databases;`',
+        'sp_configure sets the option, RECONFIGURE puts it in use, and ALTER DATABASE ... SET CONTAINMENT = PARTIAL changes the database.',
+        "Run `EXEC sp_configure 'contained database authentication', 1; RECONFIGURE;` then `ALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL; USE InvoiceDB; CREATE USER invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026';` and add it to db_datareader and db_datawriter."
+      ],
+      setup(sv) { sv.addDatabase('InvoiceDB', { recovery: 'FULL', hasFull: true, logChain: true }); },
+      success: [
+        { type: 'config_in_use', label: 'contained database authentication is 1 and in use', name: 'contained database authentication', equals: 1 },
+        { type: 'containment', label: 'InvoiceDB is partially contained', db: 'InvoiceDB', equals: 'PARTIAL' },
+        { type: 'contained_user', label: 'invoice_svc is a contained user (authenticates at the database)', db: 'InvoiceDB', user: 'invoice_svc' },
+        { type: 'no_login', label: 'No server login was created for invoice_svc', name: 'invoice_svc' },
+        { type: 'db_role', label: 'invoice_svc can read (db_datareader)', db: 'InvoiceDB', role: 'db_datareader', user: 'invoice_svc', expect: true },
+        { type: 'db_role', label: 'invoice_svc can write (db_datawriter)', db: 'InvoiceDB', role: 'db_datawriter', user: 'invoice_svc', expect: true },
+        { type: 'db_role', label: 'invoice_svc is not db_owner', db: 'InvoiceDB', role: 'db_owner', user: 'invoice_svc', expect: false }
+      ],
+      solution: "EXEC sp_configure 'contained database authentication', 1;\nRECONFIGURE;\nALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL;\nUSE InvoiceDB;\nCREATE USER invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026';\nALTER ROLE db_datareader ADD MEMBER invoice_svc;\nALTER ROLE db_datawriter ADD MEMBER invoice_svc;",
+      debrief: 'A contained user connects with InvoiceDB as its initial database and travels with the database, so moves no longer orphan it. The trade-off is security: anyone with ALTER ANY USER in a contained database can create users who can connect to the instance, so hardening guides often recommend leaving contained database authentication off unless a database needs it, and auditing contained users regularly.'
+    },
+    {
+      id: 'ms-tail-log', engine: 'mssql', level: 4,
+      title: 'The last backup before the move',
+      story: 'Tonight SalesDB moves to the new server SQLPROD02. The application has been stopped, but orders were written after the last scheduled log backup. Those orders must arrive on the new server, and nobody may change SalesDB on the old one afterwards.',
+      objective: "Take a final log backup of SalesDB to 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' that captures every change, and leave SalesDB in a state where it accepts no further changes.",
+      ticket: { id: 'MSQ-2038', from: 'Migration lead', priority: 'P1', symptom: 'Cutover window is open. Please take the final backup of SalesDB on SQLPROD01 and freeze it so no late writes land on the old server.' },
+      diagnose: {
+        q: 'Why is the last log backup taken WITH NORECOVERY?',
+        options: ['It leaves the database RESTORING, so nothing can change after the backup', 'It makes the backup file smaller', 'It skips the log records that are already in earlier backups'],
+        answer: 0,
+        because: 'BACKUP LOG ... WITH NORECOVERY backs up the tail of the log and takes the database into the restoring state. No transaction can land after the backup, so the log chain on the new server is complete.'
+      },
+      hints: [
+        'The newest scheduled backup is older than the latest changes: compare `SELECT type, backup_finish_date FROM msdb.dbo.backupset WHERE database_name = \'SalesDB\';` with the ticket.',
+        'A tail-log backup is a BACKUP LOG with one extra option. Run it from master: it needs exclusive access to SalesDB.',
+        "Run `USE master; BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY;` and check `SELECT name, state_desc FROM sys.databases;`"
+      ],
+      setup(sv) {
+        sv.clock = Date.parse('2026-12-08T18:00:00Z');
+        sv.addDatabase('SalesDB', { recovery: 'FULL', rows: { Orders: 18240 } });
+        sv.run("BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak';");
+        sv.changeRows('SalesDB', r => { r.Orders += 130; });
+        sv.clock = Date.parse('2026-12-08T19:00:00Z');
+        sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_1900.trn';");
+        sv.changeRows('SalesDB', r => { r.Orders += 37; });
+        sv.clock = Date.parse('2026-12-08T19:20:00Z');
+      },
+      success: [
+        { type: 'tail_log_taken', label: 'The newest SalesDB backup is a log backup that includes every change', db: 'SalesDB' },
+        { type: 'db_state', label: 'SalesDB is RESTORING and accepts no more changes', db: 'SalesDB', equals: 'RESTORING' }
+      ],
+      solution: "USE master;\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY;",
+      debrief: 'On SQLPROD02 the restore is: the full backup WITH NORECOVERY, each log backup in order WITH NORECOVERY, and finally the tail-log backup WITH RECOVERY. If you had to bring the old server back instead, RESTORE DATABASE SalesDB WITH RECOVERY would make it usable again.'
+    },
+    {
+      id: 'ms-restore-sequence', engine: 'mssql', level: 4,
+      title: 'Bring SalesDB back',
+      story: 'At 09:20 a deployment script ran DROP DATABASE SalesDB on SQLPROD01. The backup files are still in D:\\MSSQL\\Backup and the backup history in msdb is intact. The business accepts losing the orders after the 09:00 log backup.',
+      objective: 'Restore SalesDB to the state of the 09:00 log backup (the newest backup) and bring it online.',
+      ticket: { id: 'MSQ-2041', from: 'Service desk', priority: 'P1', symptom: 'Order entry is down: Cannot open database "SalesDB" requested by the login. Change CHG-5521 dropped the database by mistake.' },
+      diagnose: {
+        q: 'You restore the full backup and then try the 09:00 log backup straight away. What does SQL Server do?',
+        options: ['It fails with error 4305: the log begins too recently, and an earlier log backup must be restored first', 'It applies the 09:00 log and skips the missing ones', 'It restores the 07:00 and 08:00 logs automatically'],
+        answer: 0,
+        because: 'Log backups form a chain of LSN ranges. Each must start where the database currently is, so they are restored one by one, oldest first, every one WITH NORECOVERY except the last.'
+      },
+      hints: [
+        'Find the backups: `SELECT media_set_id, type, backup_finish_date, first_lsn, last_lsn FROM msdb.dbo.backupset WHERE database_name = \'SalesDB\' ORDER BY backup_finish_date;` then match media_set_id in msdb.dbo.backupmediafamily for the file names.',
+        'Restore the newest full backup WITH NORECOVERY, then each log backup after it in order. Only the last one uses WITH RECOVERY.',
+        "Run `RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full_0600.bak' WITH NORECOVERY;` then RESTORE LOG for SalesDB_log_0700.trn and SalesDB_log_0800.trn WITH NORECOVERY, and SalesDB_log_0900.trn WITH RECOVERY."
+      ],
+      setup(sv) {
+        sv.clock = Date.parse('2026-12-08T06:00:00Z');
+        sv.addDatabase('SalesDB', { recovery: 'FULL', rows: { Orders: 18240 } });
+        sv.run("BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full_0600.bak';");
+        sv.changeRows('SalesDB', r => { r.Orders += 130; });
+        sv.clock = Date.parse('2026-12-08T07:00:00Z');
+        sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0700.trn';");
+        sv.changeRows('SalesDB', r => { r.Orders += 95; });
+        sv.clock = Date.parse('2026-12-08T08:00:00Z');
+        sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0800.trn';");
+        sv.changeRows('SalesDB', r => { r.Orders += 110; });
+        sv.clock = Date.parse('2026-12-08T09:00:00Z');
+        sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0900.trn';");
+        sv.changeRows('SalesDB', r => { r.Orders += 40; });
+        // 09:20: the deployment script drops the database.
+        sv.databases.delete('salesdb');
+        sv.clock = Date.parse('2026-12-08T09:35:00Z');
+      },
+      success: [
+        { type: 'db_state', label: 'SalesDB exists and is ONLINE', db: 'SalesDB', equals: 'ONLINE' },
+        { type: 'row_count', label: 'SalesDB has every order up to the 09:00 log backup', db: 'SalesDB', table: 'Orders', equals: 18575 },
+        { type: 'recovery_model', label: 'SalesDB is still in the FULL recovery model', db: 'SalesDB', equals: 'FULL' }
+      ],
+      solution: "RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full_0600.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0700.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0800.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0900.trn' WITH RECOVERY;",
+      debrief: 'The 40 orders written between 09:00 and 09:20 are gone: with the database dropped there was no log left for a tail-log backup, so the log backup interval set the data loss. Check the result with `USE SalesDB; SELECT COUNT(*) FROM Orders;`. On a real server, also check the application logins still map to their users after a restore.'
     }
   ];
 

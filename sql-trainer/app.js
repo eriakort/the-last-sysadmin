@@ -150,15 +150,40 @@ function renderEngines() {
 function renderMissionList() {
   const list = engineMissions();
   const eng = ENGINES.find(e => e.id === state.engine);
+  const done = list.filter(m => state.solved[m.id]).length;
   $('engineNote').textContent = eng ? eng.note : '';
-  $('solved').textContent = `${list.filter(m => state.solved[m.id]).length}/${list.length}`;
+  $('solved').textContent = `${done}/${list.length}`;
+  $('tabMissions').innerHTML = `Missions<span class="count">${done}/${list.length}</span>`;
+  renderProgress();
   if (!list.length) { $('missions').innerHTML = '<p class="engine-note">No missions yet for this engine.</p>'; return; }
-  $('missions').innerHTML = LEVELS.filter(l => list.some(m => m.level === l.id)).map(l =>
-    `<div class="level" title="${esc(l.summary)}">Level ${l.id} · ${esc(l.name)}</div>` +
-    list.filter(m => m.level === l.id).map(m =>
-      `<button class="mission${current && current.id === m.id ? ' on' : ''}${state.solved[m.id] ? ' done' : ''}" data-mission="${esc(m.id)}" ${current && current.id === m.id ? 'aria-current="true"' : ''}>
-        <span class="tick" aria-hidden="true">${state.solved[m.id] ? '✓' : '○'}</span><span>${esc(m.title)}<span class="sr-only">${state.solved[m.id] ? ' (solved)' : ''}</span></span></button>`).join('')
-  ).join('');
+  $('missions').innerHTML = LEVELS.filter(l => list.some(m => m.level === l.id)).map(l => {
+    const ms = list.filter(m => m.level === l.id);
+    const d = ms.filter(m => state.solved[m.id]).length;
+    return `<div class="lvl" title="${esc(l.summary)}"><div class="lvl-head"><span class="eyebrow">Level ${l.id} · ${esc(l.name)}</span><span class="count">${d}/${ms.length}</span></div>` +
+      `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * d / ms.length)}%"></i></div></div>` +
+      ms.map(m =>
+        `<button class="mission${current && current.id === m.id ? ' on' : ''}${state.solved[m.id] ? ' done' : ''}" data-mission="${esc(m.id)}" ${current && current.id === m.id ? 'aria-current="true"' : ''}>
+        <span class="tick" aria-hidden="true">${state.solved[m.id] ? '✓' : '○'}</span><span>${esc(m.title)}<span class="m-id">${esc(m.ticket.id)} · ${esc(m.ticket.priority)}</span><span class="sr-only">${state.solved[m.id] ? ' (solved)' : ''}</span></span></button>`).join('');
+  }).join('');
+}
+
+function renderProgress() {
+  const row = (label, ms) => {
+    const d = ms.filter(m => state.solved[m.id]).length;
+    return `<div class="prog-row"><span>${esc(label)}</span><span class="count">${d}/${ms.length}</span><div class="bar" aria-hidden="true"><i style="width:${ms.length ? Math.round(100 * d / ms.length) : 0}%"></i></div></div>`;
+  };
+  const list = engineMissions();
+  const eng = ENGINES.find(e => e.id === state.engine);
+  const done = list.filter(m => state.solved[m.id]).length;
+  const others = ENGINES.filter(e => e.id !== state.engine);
+  $('progress').innerHTML = `
+    <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
+    <p class="big">${done}<small> / ${list.length} missions solved</small></p>
+    <div class="box"><span class="label">By level</span>
+      ${LEVELS.filter(l => list.some(m => m.level === l.id)).map(l => row(`Level ${l.id} · ${l.name}`, list.filter(m => m.level === l.id))).join('')}</div>
+    <div class="box"><span class="label">Other engines</span>
+      ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
+    <p class="muted">Progress is saved in this browser only. Clearing site data resets it.</p>`;
 }
 
 $('missions').addEventListener('click', ev => {
@@ -166,30 +191,55 @@ $('missions').addEventListener('click', ev => {
   if (btn) openMission(btn.dataset.mission);
 });
 
+// Segmented views (Mission / Missions / Progress), as in the Linux workspace.
+const VIEWS = ['mission', 'missions', 'progress'];
+function showView(name, focus) {
+  for (const v of VIEWS) {
+    const tab = $('tab' + v[0].toUpperCase() + v.slice(1));
+    const panel = $('view' + v[0].toUpperCase() + v.slice(1));
+    const on = v === name;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    panel.hidden = !on;
+    if (on && focus) tab.focus();
+  }
+}
+document.querySelector('.seg').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-view]');
+  if (b) showView(b.dataset.view);
+});
+document.querySelector('.seg').addEventListener('keydown', ev => {
+  if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+  const cur = VIEWS.findIndex(v => $('tab' + v[0].toUpperCase() + v.slice(1)).getAttribute('aria-selected') === 'true');
+  const next = VIEWS[(cur + (ev.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
+  ev.preventDefault(); showView(next, true);
+});
+
+const PRIORITY = p => /^P[1-4]$/.test(p) ? p.toLowerCase() : '';
+
 function renderBrief(m) {
   const level = LEVELS.find(l => l.id === m.level);
   $('brief').innerHTML = `
-    <div class="ticket"><div class="meta"><b>${esc(m.ticket.id)}</b><span>${esc(m.ticket.priority)}</span><span>${esc(m.ticket.from)}</span></div><q>${esc(m.ticket.symptom)}</q></div>
-    <div class="sub">Level ${level.id} · ${esc(level.name)}</div>
+    <span class="eyebrow">Level ${level.id} · ${esc(level.name)}</span>
+    <div class="tk-line"><span>${esc(m.ticket.id)}</span><span class="pri ${PRIORITY(m.ticket.priority)}">${esc(m.ticket.priority)}</span><span>${esc(m.ticket.from)}</span></div>
     <h1>${esc(m.title)}</h1>
-    <p>${rich(m.story)}</p>
-    <div class="objective"><b>Objective.</b> ${rich(m.objective)}</div>
-    <div class="card" id="diagnose"><h2>Diagnose first</h2><p>${rich(m.diagnose.q)}</p>
+    <p class="story">${rich(m.story)}</p>
+    <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
+    <div class="box objective"><span class="label">Objective</span>${rich(m.objective)}</div>
+    <div class="box" id="diagnose"><h2 class="box-title">Diagnose first · prove your understanding</h2><p>${rich(m.diagnose.q)}</p>
       ${m.diagnose.options.map((o, i) => `<button class="opt" data-opt="${i}">${rich(o)}</button>`).join('')}
       <div class="why" id="diagWhy" hidden></div></div>
-    <div class="card"><h2>Hints</h2><div id="hints"></div>
-      <div class="actions"><button class="btn" id="hintBtn">Show a hint (0/${m.hints.length})</button></div></div>
-    <div class="actions">
-      <button class="btn primary" id="checkBtn">Check my work</button>
-      <button class="btn" id="resetBtn" title="Reload this mission's starting data">Reset mission</button>
-    </div>
+    <div class="box"><div class="label-row"><span class="label">Hints</span><span class="count" id="hintCount">0 of ${m.hints.length} shown</span></div>
+      <div id="hints"></div>
+      <div class="actions"><button class="btn" id="hintBtn">Show a hint</button></div></div>
     <ul class="checks" id="checks" aria-live="polite"></ul>
     <div id="debrief"></div>`;
   let shown = 0;
   $('hintBtn').onclick = () => {
     if (shown >= m.hints.length) return;
     $('hints').insertAdjacentHTML('beforeend', `<div class="hint">${rich(m.hints[shown++])}</div>`);
-    $('hintBtn').textContent = shown >= m.hints.length ? 'All hints shown' : `Show a hint (${shown}/${m.hints.length})`;
+    $('hintCount').textContent = `${shown} of ${m.hints.length} shown`;
+    $('hintBtn').textContent = shown >= m.hints.length ? 'All hints shown' : 'Show the next hint';
     $('hintBtn').disabled = shown >= m.hints.length;
   };
   $('diagnose').addEventListener('click', ev => {
@@ -203,9 +253,25 @@ function renderBrief(m) {
     $('diagWhy').hidden = false;
     $('diagWhy').innerHTML = (pick === m.diagnose.answer ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(m.diagnose.because);
   });
-  $('checkBtn').onclick = () => serial(() => checkMission(m));
-  $('resetBtn').onclick = () => serial(() => seedMission(m, true));
+  $('actionbar').hidden = false;
+  updateNext();
   if (state.solved[m.id]) showDebrief(m);
+}
+
+// The action bar lives outside the briefing so it stays pinned while the briefing scrolls.
+$('checkBtn').onclick = () => { if (current) serial(() => checkMission(current)); };
+$('resetBtn').onclick = () => { if (current) serial(() => seedMission(current, true)); };
+$('nextBtn').onclick = () => { const n = nextMission(); if (n) openMission(n.id); };
+
+function nextMission() {
+  const list = engineMissions();
+  const at = list.findIndex(m => current && m.id === current.id);
+  return list.slice(at + 1).find(m => !state.solved[m.id]) || list.find(m => !state.solved[m.id] && (!current || m.id !== current.id)) || null;
+}
+function updateNext() {
+  const n = current && state.solved[current.id] ? nextMission() : null;
+  $('nextBtn').hidden = !n;
+  if (n) $('nextBtn').title = 'Next: ' + n.title;
 }
 
 function showDebrief(m) {
@@ -219,11 +285,14 @@ async function checkMission(m) {
     const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult });
     $('checks').innerHTML = res.results.map(r =>
       `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.ok || !r.reason ? '' : `<small>${esc(r.reason)}</small>`}</li>`).join('');
+    showView('mission');
     if (res.ok) {
       state.solved[m.id] = true; save();
       showDebrief(m);
       renderMissionList();
+      updateNext();
     }
+    $('checks').scrollIntoView({ block: 'nearest' });
   } finally {
     $('checkBtn').disabled = false;
   }
@@ -260,6 +329,8 @@ function openMission(id) {
   state.current = id; save();
   renderMissionList();
   renderBrief(m);
+  showView('mission');
+  $('viewMission').scrollTop = 0;
   serial(() => seedMission(m, false));
 }
 
@@ -268,6 +339,8 @@ function showPlanned() {
   const eng = ENGINES.find(e => e.id === state.engine);
   $('brief').innerHTML = `<div class="planned"><h1>${esc(eng.label)}</h1><p>${esc(eng.note)}</p><p>No missions are available for this engine yet.</p></div>`;
   $('out').innerHTML = '';
+  $('actionbar').hidden = true;
+  showView('mission');
   setConsoleEnabled(false);
 }
 

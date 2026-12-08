@@ -98,7 +98,7 @@ const fresh = () => { const s = new MssqlServer(); s.addDatabase('SalesDB', { re
 
 // ---- missions ----
 const ms = missions.mssql;
-assert.ok(ms.length >= 4, 'at least four SQL Server missions');
+assert.ok(ms.length >= 8, 'at least eight SQL Server missions');
 assert.equal(new Set(ms.map(m => m.id)).size, ms.length);
 for (const m of ms) {
   assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level`);
@@ -153,5 +153,89 @@ for (const m of ms) {
   assert.equal(runMssqlChecks(sv, m.success).ok, false, 'locking yourself out fails');
 }
 ok('partial or unsafe fixes are rejected; equivalent valid fixes pass');
+
+// ---- log sequence numbers, tail-log backups and restore sequences ----
+{
+  const m = ms.find(x => x.id === 'ms-restore-sequence');
+  const P = f => `'D:\\MSSQL\\Backup\\${f}'`;
+  let sv = new MssqlServer(); m.setup(sv);
+  let out = sv.run(`RESTORE DATABASE SalesDB FROM DISK = ${P('SalesDB_full_0600.bak')} WITH NORECOVERY; RESTORE LOG SalesDB FROM DISK = ${P('SalesDB_log_0900.trn')} WITH NORECOVERY`);
+  assert.deepEqual(nums(out), [4305, 3013], 'skipping log backups is error 4305');
+  assert.match(errors(out)[0].text, /^The log in this backup set begins at LSN \d+, which is too recent to apply to the database\. An earlier log backup that includes LSN \d+ can be restored\.$/);
+  out = sv.run(`RESTORE LOG SalesDB FROM DISK = ${P('SalesDB_log_0700.trn')} WITH NORECOVERY; RESTORE LOG SalesDB FROM DISK = ${P('SalesDB_log_0700.trn')} WITH NORECOVERY`);
+  assert.deepEqual(nums(out), [4326, 3013], 'applying the same log twice is error 4326');
+  assert.match(errors(out)[0].text, /terminates at LSN \d+, which is too early to apply to the database\. A more recent log backup that includes LSN \d+ can be restored\.$/);
+  out = sv.run(`USE SalesDB`);
+  assert.deepEqual(nums(out), [927], 'a RESTORING database cannot be opened');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'a database left RESTORING fails');
+
+  sv = new MssqlServer(); m.setup(sv);
+  out = sv.run(`RESTORE DATABASE SalesDB FROM DISK = ${P('SalesDB_full_0600.bak')}; RESTORE LOG SalesDB FROM DISK = ${P('SalesDB_log_0700.trn')}`);
+  assert.deepEqual(nums(out), [3117, 3013], 'a full restore WITH RECOVERY (the default) ends the sequence');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'only the full backup restored: orders are missing');
+  sv.run('USE SalesDB');
+  assert.deepEqual(sv.run('SELECT COUNT(*) FROM Orders')[0].rows, [[18240]], 'COUNT(*) reads the restored row count');
+  assert.equal(nums(sv.run('SELECT COUNT(*) FROM Missing'))[0], 208, 'an unknown table is error 208, as on SQL Server');
+
+  sv = new MssqlServer(); m.setup(sv);
+  const sets = sv.run("SELECT media_set_id, type, first_lsn, last_lsn FROM msdb.dbo.backupset WHERE database_name = 'SalesDB' ORDER BY backup_finish_date")[0].rows;
+  assert.deepEqual(sets.map(r => r[1]), ['D', 'L', 'L', 'L']);
+  for (let i = 2; i < sets.length; i++) assert.equal(sets[i][2], sets[i - 1][3], 'each log backup starts where the previous one ended');
+  const files = sv.run('SELECT media_set_id, physical_device_name FROM msdb.dbo.backupmediafamily')[0].rows;
+  assert.ok(files.some(f => f[0] === sets[0][0] && /SalesDB_full_0600\.bak$/.test(f[1])), 'backupmediafamily maps media_set_id to the file');
+}
+{
+  const m = ms.find(x => x.id === 'ms-tail-log');
+  let sv = new MssqlServer(); m.setup(sv);
+  let out = sv.run("USE SalesDB; BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY");
+  assert.deepEqual(nums(out), [3101, 3013], 'a tail-log backup needs exclusive access');
+  assert.equal(errors(out)[0].state, 2);
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn'");
+  const r = runMssqlChecks(sv, m.success);
+  assert.ok(r.results[0].ok && !r.results[1].ok, 'a plain log backup captures the changes but leaves SalesDB writable');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_final.bak'");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'a full backup is not a tail-log backup');
+  assert.equal(nums(sv.run("BACKUP LOG SalesDB TO DISK = 'x.trn' WITH NO_TRUNCATE"))[0], 0, 'NO_TRUNCATE is refused, not silently ignored');
+  // The tail-log backup completes the chain: a full restore sequence on top of it works.
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY");
+  out = sv.run("RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak' WITH NORECOVERY; RESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_1900.trn' WITH NORECOVERY; RESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH RECOVERY; USE SalesDB");
+  assert.deepEqual(errors(out), [], formatText(errors(out)));
+  assert.deepEqual(sv.run('SELECT COUNT(*) FROM Orders')[0].rows, [[18407]], 'every order survives the move');
+}
+{
+  const m = ms.find(x => x.id === 'ms-contained-user');
+  let sv = new MssqlServer(); m.setup(sv);
+  assert.deepEqual(nums(sv.run("USE InvoiceDB; CREATE USER invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026'")), [33233]);
+  assert.deepEqual(nums(sv.run('ALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL')), [12824], 'containment needs the instance option');
+  let out = sv.run("EXEC sp_configure 'contained database authentication', 1");
+  assert.equal(out[0].text, "Configuration option 'contained database authentication' changed from 0 to 1. Run the RECONFIGURE statement to install.");
+  assert.deepEqual(nums(sv.run('ALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL')), [12824], 'not in use until RECONFIGURE');
+  assert.deepEqual(sv.run("SELECT value, value_in_use FROM sys.configurations WHERE name = 'contained database authentication'")[0].rows, [[1, 0]]);
+  out = sv.run("RECONFIGURE; ALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL; USE InvoiceDB; CREATE USER invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026'; SELECT name, authentication_type_desc FROM sys.database_principals WHERE name = 'invoice_svc'");
+  assert.deepEqual(out[out.length - 1].rows, [['invoice_svc', 'DATABASE']]);
+  assert.ok(runMssqlChecks(sv, [{ type: 'no_orphans', db: 'InvoiceDB' }]).ok, 'contained users are not orphans');
+  assert.deepEqual(sv.run("EXEC sp_change_users_login 'Report'")[0].rows, [], 'nor reported as orphans');
+  assert.equal(nums(sv.run("EXEC sp_configure 'max server memory (MB)', 4096"))[0], 0, 'unmodelled options are refused clearly');
+  // The traditional login-plus-user answer is not what the ticket asked for.
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("CREATE LOGIN invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026'; USE InvoiceDB; CREATE USER invoice_svc FOR LOGIN invoice_svc; ALTER ROLE db_datareader ADD MEMBER invoice_svc; ALTER ROLE db_datawriter ADD MEMBER invoice_svc");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'a login-mapped user is not a contained user');
+}
+{
+  const m = ms.find(x => x.id === 'ms-db-owner-audit');
+  let sv = new MssqlServer(); m.setup(sv);
+  sv.run('USE HRDB; ALTER ROLE db_owner DROP MEMBER hr_app; ALTER ROLE db_owner DROP MEMBER [CORP\\j.okafor]; USE master; DROP LOGIN [CORP\\j.okafor]');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'hr_app lost its data access and the contractor user remains');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run('USE HRDB; ALTER ROLE db_datareader ADD MEMBER hr_app; ALTER ROLE db_datawriter ADD MEMBER hr_app; ALTER ROLE db_owner DROP MEMBER hr_app; USE master; DROP LOGIN [CORP\\j.okafor]');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'dropping only the login leaves an orphaned user in HRDB');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run('USE HRDB; ALTER ROLE db_datareader ADD MEMBER hr_app; ALTER ROLE db_datawriter ADD MEMBER hr_app; ALTER ROLE db_owner DROP MEMBER hr_app; DROP USER [CORP\\j.okafor]; DROP USER [CORP\\hr-analysts]; USE master; DROP LOGIN [CORP\\j.okafor]');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'removing the analysts is collateral damage');
+}
+ok('restore sequences (4305, 4326, 3117), tail-log backups (3101), contained users (33233, 12824) and wrong fixes to the new missions');
 
 console.log('SQL Server simulator tests passed.');

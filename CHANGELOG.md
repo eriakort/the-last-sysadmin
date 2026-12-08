@@ -3,6 +3,26 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Workspace tabs, Linux-style SQL mission panel, four SQL Server missions
+- **Workspace tabs** have a new shared design on every page. Each workspace has its own colour (Linux amber, Network cyan, SQL violet) and the same shape and position. On phones the three tabs share one row and the labels shorten to Linux, Network and SQL. One style block is kept identical across the three pages (`test-app-tabs.js` checks it).
+- **SQL Sysadmin layout** now follows the Linux workspace:
+  - A mission panel with Mission, Missions and Progress views sits beside a wide console.
+  - Check, Reset and Next mission buttons are pinned at the bottom of the panel.
+  - Missions are listed with per-level progress bars and ticket IDs.
+  - SQL Sysadmin uses violet as its accent colour.
+- **Four new SQL Server missions** (8 in total):
+  - Remove db_owner members after an access review.
+  - Create a contained database user.
+  - Take a tail-log backup WITH NORECOVERY for a server move.
+  - Restore a dropped database from a full backup and three log backups in order.
+- **SQL Server simulator additions:**
+  - LSN ranges on backups, with errors 4305 and 4326 when logs are restored out of order.
+  - Tail-log backups WITH NORECOVERY, including error 3101 when your session is using the database.
+  - `sp_configure 'contained database authentication'` and `RECONFIGURE`.
+  - `ALTER DATABASE ... SET CONTAINMENT`, plus `CREATE USER ... WITH PASSWORD` (error 33233 outside a contained database; error 12824 when the instance option is not in use).
+  - The `sys.configurations` and `msdb.dbo.backupmediafamily` views, LSN columns in `msdb.dbo.backupset`, and `SELECT COUNT(*)` on mission tables.
+- Tests: negative cases for every new mission, and a browser flow for the restore sequence.
+
 ## Unreleased — More PostgreSQL missions and a pinned SQL console
 - Seven new PostgreSQL missions (14 in total): backfill then enforce `NOT NULL` with a `DEFAULT`; archive orphaned rows and add a foreign key; roll back a colleague's open transaction; a read-only reporting login with `ALTER DEFAULT PRIVILEGES`; row-level security per branch role; a composite index that removes a Sort; and an expression index on `lower(email)`.
 - New outcome checks: `scalar_as_role` (runs a query as another role, then always resets the role) and `plan_lacks` (the plan must not contain a node type such as Sort). Seeds may now be a list of SQL strings run separately.

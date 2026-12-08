@@ -14,7 +14,7 @@
 :root{
   --bg:#0f141c; --panel:#151c27; --raise:#1b2432; --line:#273244; --ink:#e3e8f0; --muted:#8e9ab0;
   --term:#0a0e14; --term-ink:#d5dce7;
-  --amber:#f2b04b; --on-amber:#1d1508; --blue:#7fb2f5; --green:#78d39f; --red:#ff8471; --violet:#c79bf2;
+  --amber:#f2b04b; --on-amber:#1d1508; --accent:#a78bfa; --on-accent:#140d26; --accent-rgb:167,139,250; --blue:#7fb2f5; --green:#78d39f; --red:#ff8471; --violet:#c79bf2;
   --f-display:"Chakra Petch","Segoe UI",system-ui,sans-serif;
   --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -33,58 +33,106 @@ a{color:var(--blue)}
 .brand{display:flex;align-items:center;gap:12px}
 .name{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.07em;text-transform:uppercase;line-height:1.1}
 .sub{color:var(--muted);font-size:12.5px}
-.apptabs{display:flex;gap:4px;flex-wrap:wrap}
-.apptab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;color:var(--muted);font-size:13.5px;font-weight:600;text-decoration:none;border:1px solid transparent}
-.apptab:hover{color:var(--ink)}
-.apptab.on{color:var(--ink);border-color:var(--line);border-bottom:2px solid var(--amber)}
-.apptab svg{width:17px;height:17px}
-.apptab:focus-visible,.btn:focus-visible,select:focus-visible,textarea:focus-visible,.mission:focus-visible,.opt:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+/* app-tabs:start — shared workspace tabs. Keep this block identical in src/game.html,
+   network-trainer/workstation.css and sql-trainer/index.html (test-app-tabs.js checks). */
+nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+nav.apptabs .apptab{--tab:#f2b04b;--tab-rgb:242,176,75;position:relative;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:4px 13px 4px 4px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.2;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s}
+nav.apptabs .apptab[data-track="network"]{--tab:#22d3ee;--tab-rgb:34,211,238}
+nav.apptabs .apptab[data-track="sql"]{--tab:#a78bfa;--tab-rgb:167,139,250}
+nav.apptabs .apptab-ico{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;color:var(--tab);background:rgba(var(--tab-rgb),.14);transition:background-color .18s,color .18s}
+nav.apptabs .apptab-ico svg{width:16px;height:16px;display:block}
+nav.apptabs .apptab-txt{overflow:hidden;text-overflow:ellipsis}
+nav.apptabs .apptab:hover{color:var(--ink);background:rgba(var(--tab-rgb),.09)}
+nav.apptabs .apptab:hover .apptab-ico{background:rgba(var(--tab-rgb),.24)}
+nav.apptabs .apptab.on{color:var(--ink);border-color:rgba(var(--tab-rgb),.5);background:linear-gradient(180deg,rgba(var(--tab-rgb),.22),rgba(var(--tab-rgb),.07));box-shadow:inset 0 -2px 0 var(--tab),0 8px 20px -12px rgba(var(--tab-rgb),.9)}
+nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
+nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
+@media(max-width:640px){
+  nav.apptabs{display:flex;width:100%}
+  nav.apptabs .apptab{flex:1 1 0;justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
+  nav.apptabs .apptab-long{display:none}
+}
+@media(max-width:360px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
+/* app-tabs:end */
+.btn:focus-visible,select:focus-visible,textarea:focus-visible,.mission:focus-visible,.opt:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .hud{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .hud b{color:var(--ink)}
 select,.btn{font:inherit;font-size:13.5px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
 .btn{cursor:pointer;font-weight:600}
 .btn:hover{border-color:var(--muted)}
-.btn.primary{background:var(--amber);color:var(--on-amber);border-color:var(--amber)}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
-main{display:grid;grid-template-columns:280px minmax(0,1fr) minmax(0,1.15fr);gap:0;min-height:0;overflow:hidden}
-.rail{position:relative;border-right:1px solid var(--line);padding:14px;overflow:auto;background:var(--panel)}
-.rail h2,.brief h2,.console h2{font-family:var(--f-display);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
-.engine-note{font-size:12.5px;color:var(--muted);margin:6px 0 14px}
-.level{margin:14px 0 6px;font-size:12px;color:var(--violet);font-weight:600;letter-spacing:.04em}
-.mission{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:7px;color:var(--ink);padding:7px 8px;font:inherit;font-size:14px;cursor:pointer}
-.mission:hover{background:var(--raise)}
-.mission.on{border-color:var(--line);background:var(--raise)}
-.mission .tick{width:18px;flex:none;color:var(--muted)}
-.mission.done .tick{color:var(--green)}
-.brief{position:relative;padding:16px 18px;overflow:auto;border-right:1px solid var(--line)}
-.ticket{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;background:var(--raise);margin-bottom:12px}
-.ticket .meta{font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
-.ticket .meta b{color:var(--amber)}
-.ticket q{display:block;margin-top:6px;font-style:italic}
-.brief h1{font-family:var(--f-display);font-size:22px;margin:4px 0 8px}
-.objective{border:1px dashed var(--line);border-radius:8px;padding:10px 12px;margin:12px 0}
-.objective b{color:var(--amber)}
-.card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0;background:var(--panel)}
-.opt{display:block;width:100%;text-align:left;margin:6px 0;padding:7px 10px;border-radius:7px;border:1px solid var(--line);background:var(--raise);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
-.opt.right{border-color:var(--green)}
+main{display:grid;grid-template-columns:minmax(340px,420px) minmax(0,1fr);min-height:0;overflow:hidden}
+/* Mission panel: segmented views like the Linux workspace, a scrolling body and a pinned action bar. */
+.panel{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--line);background:var(--bg)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:14px 16px 0;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.seg button{font:inherit;font-family:var(--f-display);font-size:12.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);background:transparent;border:0;border-radius:7px;padding:8px 6px;cursor:pointer}
+.seg button:hover{color:var(--ink);background:var(--raise)}
+.seg button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
+.seg .count{font-family:var(--f-mono);letter-spacing:0;font-size:11px;opacity:.8;margin-left:4px}
+.view{position:relative;overflow:auto;min-height:0;padding:16px 16px 20px;overscroll-behavior:contain}
+.actionbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel)}
+.actionbar .spacer{flex:1}
+.eyebrow{font-family:var(--f-display);font-size:12.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+.tk-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.pri{font-family:var(--f-mono);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pri.p1{color:#2a0a06;background:var(--red);border-color:var(--red)}
+.pri.p2{color:var(--amber);border-color:var(--amber)}
+.pri.p3{color:var(--blue);border-color:rgba(127,178,245,.5)}
+.brief:focus{outline:none}
+.brief h1{font-family:var(--f-body);font-weight:600;font-size:26px;line-height:1.25;margin:8px 0 12px}
+.story{margin:0 0 14px;line-height:1.6}
+.ticket{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;background:var(--panel);margin:0 0 14px}
+.ticket q{display:block;margin-top:4px;font-style:italic}
+.box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:var(--panel)}
+.label{display:block;font-family:var(--f-display);font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.label-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.label-row .count{font-size:12px;color:var(--muted)}
+.box-title{font-family:var(--f-body);font-size:16.5px;font-weight:600;color:var(--accent);margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.opt{display:block;width:100%;text-align:left;margin:6px 0;padding:8px 11px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;transition:border-color .12s}
+.opt:hover{border-color:rgba(var(--accent-rgb),.6)}
+.opt.right{border-color:var(--green);background:rgba(120,211,159,.08)}
 .opt.wrong{border-color:var(--red)}
-.why{font-size:13.5px;color:var(--muted);margin-top:6px}
-.hint{font-size:14px;margin:6px 0;padding:6px 10px;border-left:2px solid var(--blue);background:var(--raise);border-radius:0 6px 6px 0}
-code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding:1px 5px;border-radius:4px}
+.why{font-size:13.5px;color:var(--muted);margin-top:8px}
+.hint{font-size:14px;margin:6px 0;padding:7px 10px;border-left:2px solid var(--blue);background:var(--raise);border-radius:0 6px 6px 0}
+code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border:1px solid var(--line);padding:0 5px;border-radius:4px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.checks{list-style:none;padding:0;margin:10px 0 0}
+.checks{list-style:none;padding:0;margin:0 0 10px}
 .checks li{padding:4px 0;font-size:14px}
 .checks .pass{color:var(--green)}
 .checks .fail{color:var(--red)}
 .checks small{display:block;color:var(--muted);margin-left:22px}
-.solved{border:1px solid var(--green);border-radius:8px;padding:10px 12px;margin-top:12px}
+.solved{border:1px solid var(--green);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:rgba(120,211,159,.06)}
+/* Mission list and progress views. */
+.engine-note{font-size:13px;color:var(--muted);margin:0 0 6px}
+.lvl{margin:16px 0 6px}
+.lvl-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lvl-head .eyebrow{font-size:11.5px}
+.lvl-head .count{font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.bar{height:4px;border-radius:4px;background:var(--raise);overflow:hidden;margin:6px 0 4px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.mission{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:8px;color:var(--ink);padding:8px 10px;font:inherit;font-size:14px;cursor:pointer}
+.mission:hover{background:var(--raise)}
+.mission.on{border-color:rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.08)}
+.mission .tick{width:18px;flex:none;color:var(--muted);text-align:center}
+.mission.done .tick{color:var(--green)}
+.mission .m-id{display:block;font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.big{font-family:var(--f-display);font-size:34px;font-weight:700;line-height:1;margin:10px 0 16px}
+.big small{font-size:16px;color:var(--muted);font-weight:500}
+.prog-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;margin:10px 0}
+.prog-row .bar{grid-column:1/-1;margin:2px 0 0}
+.prog-row .count{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.muted{color:var(--muted);font-size:13px}
 .console{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;height:100%;overflow:hidden;background:var(--term)}
+.console h2{display:flex;align-items:center;gap:8px;margin:0;font-family:var(--f-mono);font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.console h2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(120,211,159,.6)}
 .console header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .status{font-size:12.5px;color:var(--muted)}
 .status.ready{color:var(--green)}
 .status.error{color:var(--red)}
 #out{overflow:auto;min-height:0;overscroll-behavior:contain;padding:12px 14px;font-family:var(--f-mono);font-size:13px;color:var(--term-ink);white-space:pre-wrap;word-break:break-word}
-#out .cmd{color:var(--amber)}
+#out .cmd{color:var(--accent)}
 #out .err{color:var(--red)}
 #out .note{color:var(--muted)}
 #out table{border-collapse:collapse;margin:4px 0 2px;white-space:pre}
@@ -92,14 +140,14 @@ code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding
 #out th{color:var(--blue);font-weight:600}
 #out td.null{color:var(--muted);font-style:italic}
 .input{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);align-items:flex-end}
-.input label{font-family:var(--f-mono);color:var(--amber);font-size:13px;padding-bottom:7px;white-space:nowrap}
+.input label{font-family:var(--f-mono);color:var(--accent);font-size:13px;padding-bottom:7px;white-space:nowrap}
 #sql{flex:1;min-height:42px;max-height:30vh;resize:vertical;background:#0d121a;color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-family:var(--f-mono);font-size:13.5px}
 .planned{padding:18px;color:var(--muted)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* Narrower screens stack the panes and let the page scroll, but the console keeps a
    fixed height so its input row is still always visible inside it. */
-@media(max-width:1100px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:240px minmax(0,1fr);overflow:visible}.rail,.brief{max-height:70vh}.console{grid-column:1/-1;height:75vh;height:75dvh}}
-@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.rail{border-right:0;border-bottom:1px solid var(--line);max-height:40vh}.brief{border-right:0;max-height:none}.console{height:80vh;height:80dvh}}
+@media(max-width:900px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:minmax(0,1fr);overflow:visible}.panel{border-right:0;border-bottom:1px solid var(--line);grid-template-rows:auto auto auto}.view{overflow:visible}.actionbar{position:sticky;bottom:0;z-index:2}.console{height:78vh;height:78dvh}}
+@media(max-width:480px){.seg{margin:12px 12px 0}.seg button{font-size:11.5px;letter-spacing:.08em}.view{padding:14px 12px 18px}.actionbar{padding:10px 12px}.brief h1{font-size:23px}}
 </style>
 </head>
 <body>
@@ -108,9 +156,9 @@ code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding
     <div class="apphdr">
       <div class="brand"><div><div class="name">The Last Sysadmin</div><div class="sub">Learn Database Administration</div></div></div>
       <nav class="apptabs" aria-label="Application navigation">
-        <a class="apptab" href="../" title="Learn and practise Linux system administration"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg>Linux Sysadmin</a>
-        <a class="apptab" href="../network-trainer/" title="Open the network engineering and device simulation workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg>Network Sysadmin</a>
-        <a class="apptab on" href="./" aria-current="page" title="Current SQL Sysadmin workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg>SQL Sysadmin</a>
+        <a class="apptab" data-track="linux" href="../" title="Learn and practise Linux system administration" aria-label="Linux Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg></span><span class="apptab-txt">Linux<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab" data-track="network" href="../network-trainer/" title="Open the network engineering and device simulation workspace" aria-label="Network Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg></span><span class="apptab-txt">Network<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab on" data-track="sql" href="./" aria-current="page" title="Current SQL Sysadmin workspace" aria-label="SQL Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></span><span class="apptab-txt">SQL<span class="apptab-long"> Sysadmin</span></span></a>
       </nav>
     </div>
     <div class="hud">
@@ -121,15 +169,32 @@ code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding
     </div>
   </header>
   <main>
-    <aside class="rail" aria-label="Missions">
-      <h2>Missions</h2>
-      <p class="engine-note" id="engineNote"></p>
-      <div id="missions"></div>
-    </aside>
-    <section class="brief" id="brief" aria-label="Mission briefing" tabindex="-1"></section>
+    <section class="panel" aria-label="Mission panel">
+      <div class="seg" role="tablist" aria-label="Mission panel views">
+        <button type="button" role="tab" id="tabMission" data-view="mission" aria-controls="viewMission" aria-selected="true">Mission</button>
+        <button type="button" role="tab" id="tabMissions" data-view="missions" aria-controls="viewMissions" aria-selected="false" tabindex="-1">Missions</button>
+        <button type="button" role="tab" id="tabProgress" data-view="progress" aria-controls="viewProgress" aria-selected="false" tabindex="-1">Progress</button>
+      </div>
+      <div class="view" id="viewMission" role="tabpanel" aria-labelledby="tabMission">
+        <div class="brief" id="brief" aria-label="Mission briefing" tabindex="-1"></div>
+      </div>
+      <div class="view" id="viewMissions" role="tabpanel" aria-labelledby="tabMissions" hidden>
+        <p class="engine-note" id="engineNote"></p>
+        <div id="missions"></div>
+      </div>
+      <div class="view" id="viewProgress" role="tabpanel" aria-labelledby="tabProgress" hidden>
+        <div id="progress"></div>
+      </div>
+      <div class="actionbar" id="actionbar">
+        <button class="btn primary" id="checkBtn" type="button">Check my work</button>
+        <button class="btn" id="resetBtn" type="button" title="Reload this mission's starting data">Reset mission</button>
+        <span class="spacer"></span>
+        <button class="btn" id="nextBtn" type="button" hidden>Next mission →</button>
+      </div>
+    </section>
     <section class="console" aria-label="SQL console">
       <header>
-        <h2 style="margin:0" id="consoleTitle">psql console</h2>
+        <h2 id="consoleTitle">psql console</h2>
         <span class="status" id="status" role="status" aria-live="polite">Starting PostgreSQL…</span>
       </header>
       <div id="out" aria-live="polite" aria-label="Console output"></div>
