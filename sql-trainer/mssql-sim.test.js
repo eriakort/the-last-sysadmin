@@ -98,7 +98,7 @@ const fresh = () => { const s = new MssqlServer(); s.addDatabase('SalesDB', { re
 
 // ---- missions ----
 const ms = missions.mssql;
-assert.ok(ms.length >= 8, 'at least eight SQL Server missions');
+assert.ok(ms.length >= 11, 'at least eleven SQL Server missions');
 assert.equal(new Set(ms.map(m => m.id)).size, ms.length);
 for (const m of ms) {
   assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level`);
@@ -237,5 +237,41 @@ ok('partial or unsafe fixes are rejected; equivalent valid fixes pass');
   assert.equal(runMssqlChecks(sv, m.success).ok, false, 'removing the analysts is collateral damage');
 }
 ok('restore sequences (4305, 4326, 3117), tail-log backups (3101), contained users (33233, 12824) and wrong fixes to the new missions');
+
+// ---- Halcyon billing server chapter ----
+{
+  const m = ms.find(x => x.id === 'ms-h-log-full');
+  let sv = new MssqlServer(); m.setup(sv);
+  let out = sv.run("SELECT name, log_reuse_wait_desc FROM sys.databases WHERE name = 'BillingDB'");
+  assert.deepEqual(out[0].rows, [['BillingDB', 'LOG_BACKUP']]);
+  out = sv.run('DBCC SQLPERF(LOGSPACE)');
+  assert.deepEqual(out[0].columns, ['Database Name', 'Log Size (MB)', 'Log Space Used (%)', 'Status']);
+  assert.ok(out[0].rows.some(r => r[0] === 'BillingDB' && Number(r[2]) > 99), 'the billing log shows as full');
+  assert.ok(!out[0].rows.some(r => r[0] === 'ReportingDB'), 'a RESTORING database is not listed');
+  out = sv.run("BACKUP LOG BillingDB TO DISK = '\\\\nas01\\sql\\BillingDB_log.trn'");
+  assert.deepEqual(nums(out), [3201, 3013], 'the retired NAS cannot be reached');
+  assert.match(errors(out)[0].text, /Operating system error 53\(The network path was not found\.\)\.$/);
+  assert.equal(nums(sv.run('DBCC CHECKDB'))[0], 0, 'other DBCC commands are refused clearly');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run('ALTER DATABASE BillingDB SET RECOVERY SIMPLE');
+  const r = runMssqlChecks(sv, m.success);
+  assert.ok(r.results[0].ok && !r.ok, 'switching to SIMPLE frees the log but breaks the chain, so the mission fails');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-restoring');
+  const sv = new MssqlServer(); m.setup(sv);
+  assert.deepEqual(nums(sv.run('USE ReportingDB')), [927], 'the ticket error is the real one');
+  assert.equal(sv.db('BillingDB').logReuseWait, 'NOTHING', 'the chapter continues: the log was backed up in the previous ticket');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-web-sysadmin');
+  let sv = new MssqlServer(); m.setup(sv);
+  sv.run('ALTER SERVER ROLE sysadmin DROP MEMBER halcyon_web');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'removing sysadmin alone leaves the portal without database access');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run('USE BillingDB; CREATE USER halcyon_web FOR LOGIN halcyon_web; ALTER ROLE db_owner ADD MEMBER halcyon_web; ALTER SERVER ROLE sysadmin DROP MEMBER halcyon_web');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'db_owner is still far more than the portal needs');
+}
+ok('billing server chapter: 9002 diagnosis (log_reuse_wait_desc, DBCC SQLPERF), unreachable share (3201, OS error 53), RESTORING recovery and sysadmin clean-up');
 
 console.log('SQL Server simulator tests passed.');
