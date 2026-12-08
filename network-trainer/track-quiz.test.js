@@ -18,7 +18,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 // Minimum totals per track. CCNA includes the v1.1 bank, the v2.0 delta set and the
 // IPv6 IP Services counterparts, so a missing bank file fails here instead of
 // silently shrinking the quiz.
-const MINIMUMS = { network: 172, ccna: 235, 'ccna-sec': 102, 'ccnp-ent': 172, 'ccnp-sec': 172 };
+const MINIMUMS = { network: 172, ccna: 235, 'ccna-sec': 170, 'ccnp-ent': 172, 'ccnp-sec': 172 };
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
