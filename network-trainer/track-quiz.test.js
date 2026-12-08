@@ -18,7 +18,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 // Minimum totals per track. CCNA includes the v1.1 bank, the v2.0 delta set and the
 // IPv6 IP Services counterparts, so a missing bank file fails here instead of
 // silently shrinking the quiz.
-const MINIMUMS = { network: 172, ccna: 235, 'ccna-sec': 82, 'ccnp-ent': 172, 'ccnp-sec': 172 };
+const MINIMUMS = { network: 172, ccna: 235, 'ccna-sec': 102, 'ccnp-ent': 172, 'ccnp-sec': 172 };
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
@@ -81,6 +81,11 @@ for (const trackId of TRACKS) {
   }
   console.log(`  ✓ index.html loads all ${bankFiles.length} quiz bank files`);
 }
+
+// CCNA Security's second expansion batch is a 20-question set with current CCNA security-fundamentals coverage.
+const csecBatch2 = Engine.getTrackBank('ccna-sec').filter(q => /^q-csec-(8[3-9]|9[0-9]|10[0-2])$/.test(q.id));
+assert.equal(csecBatch2.length, 20, 'CCNA Security batch 2 must contain questions 83-102');
+assert.ok(csecBatch2.every(q => q.domain === '5.0 Security Fundamentals'), 'CCNA Security batch 2 must map to security fundamentals');
 
 // CCNP new banks should also distribute native answer indices evenly
 for (const ccnpTrack of ['ccnp-ent', 'ccnp-sec']) {
