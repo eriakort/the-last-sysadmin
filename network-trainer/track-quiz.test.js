@@ -13,7 +13,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = trackId === 'ccna-sec' ? 82 : 172;
+  const minimum = trackId === 'ccna-sec' ? 102 : 172;
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -44,11 +44,11 @@ for (const trackId of TRACKS) {
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
   const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  const expectedAdded = trackId === 'ccna-sec' ? 10 : 100;
+  const expectedAdded = trackId === 'ccna-sec' ? 30 : 100;
   assert.equal(added.length, expectedAdded, `${trackId} must include ${expectedAdded} expansion questions`);
   assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
-  const batchStart = trackId === 'ccna-sec' ? 73 : 163;
-  const batchEnd = trackId === 'ccna-sec' ? 82 : 172;
+  const batchStart = trackId === 'ccna-sec' ? 93 : 163;
+  const batchEnd = trackId === 'ccna-sec' ? 102 : 172;
   const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= batchStart && Number(q.id.split('-').pop()) <= batchEnd);
   assert.equal(latestBatch.length, 10, `${trackId} must include ten questions in the latest batch`);
   const answerCounts = [0, 0, 0, 0];
@@ -57,6 +57,12 @@ for (const trackId of TRACKS) {
   const normalizedPrompts = bank.map(q => q.q.trim().toLowerCase().replace(/\s+/g, ' '));
   assert.equal(new Set(normalizedPrompts).size, normalizedPrompts.length, `${trackId} contains duplicate normalized prompts`);
 }
+
+
+// CCNA Security's second expansion batch is a 20-question set with current CCNA security-fundamentals coverage.
+const csecBatch2 = Engine.getTrackBank('ccna-sec').filter(q => /^q-csec-(8[3-9]|9[0-9]|10[0-2])$/.test(q.id));
+assert.equal(csecBatch2.length, 20, 'CCNA Security batch 2 must contain questions 83-102');
+assert.ok(csecBatch2.every(q => q.domain === '5.0 Security Fundamentals'), 'CCNA Security batch 2 must map to security fundamentals');
 
 // CCNP new banks should also distribute native answer indices evenly
 for (const ccnpTrack of ['ccnp-ent', 'ccnp-sec']) {
