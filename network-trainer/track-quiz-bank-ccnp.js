@@ -46,13 +46,13 @@
       "difficulty": "exam",
       "q": "Which Cisco Catalyst SD-WAN controller distributes OMP routing, security keys, and centralized policies to WAN Edge routers without passing user data-plane packets?",
       "options": [
-        "vBond orchestrator",
+        "SD-WAN Validator (formerly vBond)",
         "Catalyst Center Assurance collector",
-        "vSmart controller",
-        "vManage NMS appliance"
+        "SD-WAN Controller (formerly vSmart)",
+        "SD-WAN Manager (formerly vManage)"
       ],
       "answer": 2,
-      "because": "vSmart acts as the centralized SD-WAN control plane propagating OMP routes, TLOCs, and IPsec key material over DTLS/TLS."
+      "because": "The SD-WAN Controller acts as the centralized SD-WAN control plane propagating OMP routes, TLOCs, and IPsec key material over DTLS/TLS."
     },
     {
       "id": "q-ent-04",
@@ -89,19 +89,19 @@
     },
     {
       "id": "q-ent-06",
-      "domain": "1.0 Architecture",
-      "topic": "Wireless Architecture",
-      "command": "show ap config general",
-      "difficulty": "core",
-      "q": "In a branch site connected to a central HQ WLC over a WAN link, which Catalyst 9800 AP mode allows client traffic to be switched locally at the branch VLAN if the CAPWAP WAN link fails?",
+      "domain": "5.0 Security",
+      "topic": "REST API Security",
+      "command": "curl -H \"Authorization: Bearer ...\"",
+      "difficulty": "exam",
+      "q": "An automation script calls a controller REST API. Which practice best protects the API credentials and data in transit?",
       "options": [
-        "Monitor Mode",
-        "Sniffer Mode",
-        "Local Mode",
-        "FlexConnect Mode"
+        "Use plain HTTP inside the data centre because it is trusted",
+        "Use HTTPS with certificate validation and short-lived token-based authentication sent in a header",
+        "Put the username and password in the URL query string",
+        "Disable certificate validation to avoid errors"
       ],
-      "answer": 3,
-      "because": "FlexConnect (formerly H-REAP) switches local SSID traffic directly at the branch switch and sustains connected clients during CAPWAP WAN outages."
+      "answer": 1,
+      "because": "TLS protects credentials and payloads, and certificate validation prevents man-in-the-middle attacks. Short-lived tokens in headers limit exposure, whereas credentials in URLs leak into logs and browser history."
     },
     {
       "id": "q-ent-07",
@@ -1057,7 +1057,7 @@
     },
     {
       "id": "q-ent-66",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "NETCONF & RESTCONF",
       "command": "restconf",
       "difficulty": "exam",
@@ -1073,7 +1073,7 @@
     },
     {
       "id": "q-ent-67",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "REST API Status Codes",
       "command": "curl -X POST",
       "difficulty": "core",
@@ -1089,7 +1089,7 @@
     },
     {
       "id": "q-ent-68",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "EEM Applets (On-Box Automation)",
       "command": "event manager applet",
       "difficulty": "exam",
@@ -1106,7 +1106,7 @@
     },
     {
       "id": "q-ent-69",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "YANG Data Models",
       "command": "show yang-interfaces",
       "difficulty": "exam",
@@ -1122,7 +1122,7 @@
     },
     {
       "id": "q-ent-70",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "Python / JSON Automation",
       "command": "python3",
       "difficulty": "core",
@@ -1138,7 +1138,7 @@
     },
     {
       "id": "q-ent-71",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "Agentless vs Agent-Based",
       "command": "ansible-playbook",
       "difficulty": "core",
@@ -1154,7 +1154,7 @@
     },
     {
       "id": "q-ent-72",
-      "domain": "6.0 Automation & AI",
+      "domain": "6.0 Automation and Artificial Intelligence",
       "topic": "AI & ML in Network Operations",
       "command": "show platform software telemetry",
       "difficulty": "exam",
@@ -1527,7 +1527,7 @@
     {
       "id": "q-sec2-23",
       "domain": "2.0 Network Security",
-      "topic": "Cisco FMC / Firepower NAT",
+      "topic": "Cisco FMC / Secure Firewall NAT",
       "command": "show nat detail",
       "difficulty": "exam",
       "q": "On Cisco ASA / Secure Firewall Threat Defense, in what order are NAT sections evaluated against traffic?",
@@ -2011,7 +2011,7 @@
       "topic": "Endpoint Posture Assessment",
       "command": "show authentication sessions interface",
       "difficulty": "exam",
-      "q": "Before granting a corporate laptop full access via ISE 802.1X or AnyConnect VPN to Finance servers, what does Posture Assessment validate?",
+      "q": "Before granting a corporate laptop full access via ISE 802.1X or Secure Client VPN to Finance servers, what does Posture Assessment validate?",
       "options": [
         "Only that the user entered a 6-character local password",
         "Endpoint compliance criteria—active EDR/AV, up-to-date OS patches, full-disk encryption, and valid corporate certificate—before switching from quarantine to authorized access",

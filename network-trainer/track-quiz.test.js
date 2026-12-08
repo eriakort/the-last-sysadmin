@@ -12,13 +12,14 @@ require('./track-quiz-bank-ccnp');
 require('./track-quiz-bank-expansion');
 require('./track-quiz-bank-ccna-v2');
 require('./track-quiz-bank-ip-services-v6');
+require('./track-quiz-bank-ccna-cyber');
 const Engine = require('./track-quiz');
 
 const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 // Minimum totals per track. CCNA includes the v1.1 bank, the v2.0 delta set and the
 // IPv6 IP Services counterparts, so a missing bank file fails here instead of
 // silently shrinking the quiz.
-const MINIMUMS = { network: 192, ccna: 255, 'ccna-sec': 170, 'ccnp-ent': 192, 'ccnp-sec': 192 };
+const MINIMUMS = { network: 192, ccna: 255, 'ccna-sec': 135, 'ccnp-ent': 192, 'ccnp-sec': 236 };
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
@@ -82,10 +83,11 @@ for (const trackId of TRACKS) {
   console.log(`  ✓ index.html loads all ${bankFiles.length} quiz bank files`);
 }
 
-// CCNA Security's second expansion batch is a 20-question set with current CCNA security-fundamentals coverage.
-const csecBatch2 = Engine.getTrackBank('ccna-sec').filter(q => /^q-csec-(8[3-9]|9[0-9]|10[0-2])$/.test(q.id));
-assert.equal(csecBatch2.length, 20, 'CCNA Security batch 2 must contain questions 83-102');
-assert.ok(csecBatch2.every(q => q.domain === '5.0 Security Fundamentals'), 'CCNA Security batch 2 must map to security fundamentals');
+// CCNA Cybersecurity follows the 200-201 CCNACBR v1.2 blueprint: exactly its five domains, and no retired IINS domains.
+const CBR_DOMAINS = ['1.0 Security Concepts', '2.0 Security Monitoring', '3.0 Host-Based Analysis', '4.0 Network Intrusion Analysis', '5.0 Security Policies and Procedures'];
+const cbrBank = Engine.getTrackBank('ccna-sec');
+assert.ok(cbrBank.every(q => CBR_DOMAINS.includes(q.domain)), 'Every ccna-sec question must map to a 200-201 v1.2 domain');
+for (const d of CBR_DOMAINS) assert.ok(cbrBank.filter(q => q.domain === d).length >= 20, `200-201 domain ${d} needs at least 20 questions`);
 
 // CCNP new banks should also distribute native answer indices evenly
 for (const ccnpTrack of ['ccnp-ent', 'ccnp-sec']) {

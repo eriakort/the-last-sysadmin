@@ -4,7 +4,7 @@
   const TRACK_META = {
     'network': { id: 'network', label: 'Network Sysadmin', subtitle: 'Tier 1–5 operations, Linux & IOS troubleshooting' },
     'ccna': { id: 'ccna', label: 'CCNA 200-301', subtitle: 'v1.1 (through Feb 2, 2027) and v2.0 (from Feb 3, 2027) blueprints' },
-    'ccna-sec': { id: 'ccna-sec', label: 'CCNA Security', subtitle: '210-260 IINS core security & firewalls' },
+    'ccna-sec': { id: 'ccna-sec', label: 'CCNA Cybersecurity', subtitle: '200-201 CCNACBR v1.2 security operations' },
     'ccnp-ent': { id: 'ccnp-ent', label: 'CCNP Enterprise (R&S)', subtitle: '350-401 ENCOR v1.2 & 300-410 ENARSI v1.1' },
     'ccnp-sec': { id: 'ccnp-sec', label: 'CCNP Security', subtitle: '350-701 SCOR v2.0 & 300-710 SNCF' }
   };

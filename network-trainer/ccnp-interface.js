@@ -1072,81 +1072,65 @@
     },
 
     'ccna-sec': {
-      kickerPrefix: 'Cisco Certified Network Associate · Security',
-      heading: 'CCNA Security Learning Centre',
-      subtitle: 'Master security concepts, 802.1X/AAA secure access, IPsec/PKI VPNs, Layer 2 & routing defense, ASA/ZBFW firewalls, Snort 3 IPS, and DNS/SWG content & endpoint security.',
-      badge: 'IINS',
-      defaultVersion: 'iins-210-260',
+      kickerPrefix: 'Cisco Certified Network Associate · Cybersecurity',
+      heading: 'CCNA Cybersecurity Learning Centre',
+      subtitle: 'Prepare for 200-201 CCNACBR v1.2: security concepts, security monitoring, host-based analysis, network intrusion analysis, and incident response policies and procedures. Hands-on defence labs remain available as supplementary practice.',
+      badge: '200-201',
+      defaultVersion: 'ccnacbr-200-201',
       versions: {
-        'iins-210-260': {
-          id: 'iins-210-260',
-          label: '210-260 IINS Blueprint',
-          shortSub: '7 Official Domains · 24 Labs',
-          window: 'Implementing Cisco Network Security · Real-World Labs',
+        'ccnacbr-200-201': {
+          id: 'ccnacbr-200-201',
+          label: '200-201 CCNACBR v1.2 Blueprint',
+          shortSub: '5 Official Domains · Drills + Quiz',
+          window: 'Understanding Cisco Cybersecurity Operations Fundamentals · Exam view (labs not scored)',
           domains: [
             {
               id: '1.0 Security Concepts',
-              weight: 12,
-              focus: 'CIA triad, attack surface minimization, least-privilege ACL ordering, NTP time-sync & SIEM syslog forensics',
-              summary: 'Builds the core security mindset: protecting Confidentiality, Integrity, and Availability by shrinking attack surfaces (removing Telnet/HTTP), preventing shadowed emergency ACL mistakes, and preserving forensic chain-of-custody across devices via synchronized NTP and centralized Syslog.',
-              studyUrl: 'https://www.cisco.com/c/en/us/about/security-center/guide-ddos-defense.html',
-              studyLabel: 'Cisco Security · Core Security & Hardening Concepts'
+              weight: 20,
+              focus: 'CIA triad, security deployments, threat intelligence and hunting terms, risk vs threat vs vulnerability, access control models, CVSS metrics, 5-tuple and detection methods',
+              summary: 'Covers the vocabulary of security operations: the CIA triad, how network, endpoint, application, SIEM/SOAR, container and cloud deployments compare, risk and exploit terminology, access control models (DAC, MAC, RBAC, ABAC, rule- and time-based), CVSS v3 metric terms, and rule-based versus behavioural detection.',
+              studyUrl: 'https://www.cisco.com/site/us/en/learn/training-certifications/exams/ccnacbr.html',
+              studyLabel: 'Cisco · 200-201 CCNACBR exam page'
             },
             {
-              id: '2.0 Secure Access',
-              weight: 14,
-              focus: '802.1X/ISE quarantine VLANs, TACACS+/RADIUS AAA & SSH management-plane control, BYOD guest segmentation',
-              summary: 'Controls who and what can access both infrastructure consoles and enterprise LANs. Contrasts TACACS+ (per-command CLI authorization) with RADIUS (802.1X/EAPoL NAC), Cisco ISE quarantine VLANs and dACLs, dedicated SSH management planes, and strict BYOD guest isolation.',
-              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/xe-16/sec-usr-aaa-xe-16-book.html',
-              studyLabel: 'Cisco Docs · AAA, TACACS+, RADIUS & 802.1X'
+              id: '2.0 Security Monitoring',
+              weight: 25,
+              focus: 'Data from tcpdump, NetFlow, NGFW, proxies and email filtering; visibility effects of NAT, Tor, encryption and P2P; network, web, endpoint and social-engineering attacks; certificates',
+              summary: 'Explains which telemetry each technology provides and how NAT/PAT, tunnelling, Tor, encryption, P2P and load balancing reduce visibility. Recognises network, web application (SQL injection, command injection, XSS), endpoint and social-engineering attacks, including AI-generated lures, and the role of PKI and certificate components.',
+              studyUrl: 'https://www.cisco.com/site/us/en/learn/training-certifications/certifications/cybersecurity/associate/index.html',
+              studyLabel: 'Cisco · CCNA Cybersecurity certification'
             },
             {
-              id: '3.0 VPN',
-              weight: 17,
-              focus: 'Site-to-site IPsec/GRE overlays, recursive underlay routing, mutual PKI CA trustpoints & remote-access split-DNS',
-              summary: 'Secures site-to-site and remote-access traffic over untrusted WANs. Covers IKE Phase 1/Phase 2 negotiation, matching crypto selectors and tunnel routes, avoiding recursive underlay routing loops, managing X.509 PKI Root CA rollovers, and configuring remote-access split-DNS tunnels.',
-              studyUrl: 'https://www.cisco.com/c/en/us/support/docs/security-vpn/ipsec-negotiation-ike-protocols/14106-how-does-ipsec-work.html',
-              studyLabel: 'Cisco Docs · IPsec & IKEv2 VPN Fundamentals'
+              id: '3.0 Host-Based Analysis',
+              weight: 20,
+              focus: 'HIDS, antimalware and host firewalls; Windows and Linux components and logs; IOCs vs IOAs; evidence types; sandbox reports; hashes and URLs',
+              summary: 'Builds endpoint investigation skills: how host protection technologies detect threats, where Windows and Linux record evidence, how to read OS, SIEM, SOAR, application and command-line logs, how to interpret malware sandbox reports, and how attribution, chain of custody and evidence types support an investigation.',
+              studyUrl: 'https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/advanced-security-audit-policy-settings',
+              studyLabel: 'Microsoft Learn · Windows security auditing'
             },
             {
-              id: '4.0 Secure Routing and Switching',
-              weight: 18,
-              focus: 'Sticky Port-Security, STP Root Guard defense, VLAN hopping/native VLAN hardening, OSPF passive-interface & eBGP bogon filtering',
-              summary: 'Protects the Layer 2 switching fabric and dynamic routing control plane from insider and neighbor attacks. Covers sticky Port-Security against rogue jacks, STP root-hijack protection, stopping VLAN hopping by fixing native VLAN 999 and access modes, OSPF passive-interface, and eBGP bogon prefix-lists.',
-              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-9/configuration_guide/sec/b_179_sec_9300_cg.html',
-              studyLabel: 'Cisco Docs · Catalyst L2 & Routing Security'
+              id: '4.0 Network Intrusion Analysis',
+              weight: 20,
+              focus: 'Mapping events to sources, true/false positives and negatives, inline vs tap, NetFlow vs packet capture, Wireshark file extraction, protocol headers, artefacts and regular expressions',
+              summary: 'Teaches how to interpret intrusion events: which device produced an alert, how to classify true and false positives and negatives, the trade-offs of inline inspection versus taps and NetFlow, extracting files and intrusion elements from PCAPs, reading protocol header fields, and filtering data with basic regular expressions.',
+              studyUrl: 'https://www.wireshark.org/docs/wsug_html_chunked/',
+              studyLabel: 'Wireshark User’s Guide'
             },
             {
-              id: '5.0 Cisco Firewall Technologies',
-              weight: 18,
-              focus: 'ASA security-levels & object-groups, DMZ static PAT, outbound NAT overload, VIP pre-DNAT filtering & ZBFW flow isolation',
-              summary: 'Masters stateful perimeter enforcement on Cisco ASA and Zone-Based Firewalls (18% exam weight). Covers `inside`/`dmz`/`outside` security-level directionality, reusable object-groups, DMZ static PAT, outbound SNAT masquerading, NAT/ACL ordering around public VIPs, and ZBFW flow auditing.',
-              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/asa/asa916/configuration/firewall/asa-916-firewall-config.html',
-              studyLabel: 'Cisco Docs · Cisco ASA Firewall & NAT Guide'
-            },
-            {
-              id: '6.0 Intrusion Prevention (IPS)',
-              weight: 9,
-              focus: 'Inline IPS vs passive IDS activation, Snort 3 signature tuning, false-positive SID remediation & lateral SMB/445 blocking',
-              summary: 'Explains signature-based threat detection and active prevention. Learn the operational difference between passive alerting (IDS) and inline blocking (IPS), stopping lateral SMB/445 and Telnet/23 exploits, and surgically tuning false-positive Snort SIDs without dropping global protection.',
-              studyUrl: 'https://www.cisco.com/c/en/us/td/docs/security/firepower/70/configuration/guide/fpmc-config-guide-v70/intrusion_policies_snort_3.html',
-              studyLabel: 'Cisco Docs · Snort 3 Intrusion Prevention'
-            },
-            {
-              id: '7.0 Content and Endpoint Security',
-              weight: 12,
-              focus: 'DNS resolver hijacking containment, Secure Web Gateway (SWG) HTTPS steering, cleartext HTTP/RDP egress blocking & audit',
-              summary: 'Stops client-side malware, DNS C2 callbacks, and shadow data exfiltration. Covers locking down DNS egress to approved secure resolvers, steering endpoint web sessions through a Secure Web Gateway (SWG) on HTTPS/443, blocking direct HTTP/80 and RDP/3389, and verifying SIEM audit trails.',
-              studyUrl: 'https://docs.umbrella.com/umbrella-user-guide/docs/getting-started-with-umbrella',
-              studyLabel: 'Cisco Umbrella · DNS & Web Content Security'
+              id: '5.0 Security Policies and Procedures',
+              weight: 15,
+              focus: 'Asset, configuration, patch and vulnerability management; NIST SP 800-61 incident handling; NIST SP 800-86 evidence; network and server profiling; protected data; Kill Chain and Diamond Model; SOC metrics',
+              summary: 'Frames the SOC process: management disciplines, the incident response life cycle and stakeholders from NIST SP 800-61 (the blueprint references the Rev. 2 phases; Rev. 3 of April 2025 realigns them to CSF 2.0), evidence collection order and integrity from SP 800-86, profiling, protected data types, intrusion classification models, and SOC metrics.',
+              studyUrl: 'https://csrc.nist.gov/pubs/sp/800/61/r3/final',
+              studyLabel: 'NIST · SP 800-61 incident response'
             }
           ]
         },
         'iins-practical': {
           id: 'iins-practical',
-          label: 'SecOps Practical Track',
+          label: 'Hands-on Defence Labs',
           shortSub: '4 Operational Roles · 24 Labs',
-          window: 'Incident Response & Defense-in-Depth Operational View',
+          window: 'Supplementary device-defence practice · not part of the 200-201 blueprint',
           domains: [
             {
               id: '1.0 Perimeter & Firewall Defense',
@@ -1185,8 +1169,64 @@
       },
       drills: [
         {
-          id: 'ccna-sec-drill-shadowed-acl',
+          id: 'ccna-sec-drill-cbr-detection',
           primary: '1.0 Security Concepts',
+          secondary: null,
+          kind: '1.0 Security Concepts · Detection',
+          q: 'A detection fires when a host’s outbound DNS volume deviates sharply from its own recent baseline, even though no known-bad domain is involved. What kind of detection is this?',
+          options: [
+            'Behavioural (statistical) detection that compares activity with a learned baseline',
+            'Rule-based signature detection that matches a known-bad pattern',
+            'Static allowlisting of approved applications'
+          ],
+          answer: 0,
+          because: 'Rule-based detection matches known patterns; behavioural and statistical detection flags deviations from normal, which can catch unknown threats but needs tuning.'
+        },
+        {
+          id: 'ccna-sec-drill-cbr-windows-logon',
+          primary: '3.0 Host-Based Analysis',
+          secondary: null,
+          kind: '3.0 Host-Based Analysis · Windows',
+          q: 'A Windows Security log shows dozens of event 4625 entries for one account, then event 4624 from the same source address. What is the most likely story?',
+          options: [
+            'Repeated failed logons followed by a successful logon: a likely password-guessing success',
+            'A scheduled task ran and then the audit log was cleared',
+            'A service was installed and then started'
+          ],
+          answer: 0,
+          because: 'Event 4625 is a failed logon and 4624 a successful one. Many failures then a success from one source suggests guessed credentials.'
+        },
+        {
+          id: 'ccna-sec-drill-cbr-syn-scan',
+          primary: '4.0 Network Intrusion Analysis',
+          secondary: null,
+          kind: '4.0 Network Intrusion Analysis · PCAP',
+          q: 'In a capture, one source sends SYNs to hundreds of ports on a server; the server answers SYN/ACK on 22 and 443 and RST/ACK elsewhere. What does the analyst conclude?',
+          options: [
+            'A SYN port scan found TCP 22 and 443 open',
+            'The server is under a completed brute-force attack on every port',
+            'The capture shows normal HTTPS browsing'
+          ],
+          answer: 0,
+          because: 'SYN/ACK means a listening port; RST/ACK means closed. Rapid SYNs to many ports from one host is reconnaissance by port scanning.'
+        },
+        {
+          id: 'ccna-sec-drill-cbr-volatility',
+          primary: '5.0 Security Policies and Procedures',
+          secondary: null,
+          kind: '5.0 Policies & Procedures · Evidence',
+          q: 'A responder reaches a running, compromised server. Following NIST SP 800-86, what should be collected first?',
+          options: [
+            'Volatile data such as memory, running processes and network connections',
+            'A full disk image after shutting the server down',
+            'Printed copies of the configuration files'
+          ],
+          answer: 0,
+          because: 'Evidence is collected in order of volatility. Memory and live state are lost at power-off, whereas disk contents persist.'
+        },
+        {
+          id: 'ccna-sec-drill-shadowed-acl',
+          primary: null,
           secondary: '1.0 Perimeter & Firewall Defense',
           kind: '1.0 Security Concepts',
           q: 'During an incident, you append `deny ip host 198.51.100.77 any` at sequence 30 below `10 permit tcp any any eq 22`. Why does SSH brute-forcing continue?',
@@ -1200,7 +1240,7 @@
         },
         {
           id: 'ccna-sec-drill-ntp-syslog',
-          primary: '1.0 Security Concepts',
+          primary: '3.0 Host-Based Analysis',
           secondary: '4.0 IPS, Content & Incident Visibility',
           kind: '1.0 Security Concepts',
           q: 'Why must firewall/router clocks synchronize via authenticated NTP before shipping Syslog records to a SIEM during breach triage?',
@@ -1214,7 +1254,7 @@
         },
         {
           id: 'ccna-sec-drill-8021x-radius',
-          primary: '2.0 Secure Access',
+          primary: null,
           secondary: '2.0 Switching & Access Hardening',
           kind: '2.0 Secure Access',
           q: 'How do TACACS+ and RADIUS split responsibilities in classic Cisco Secure Access designs?',
@@ -1228,7 +1268,7 @@
         },
         {
           id: 'ccna-sec-drill-byod-quarantine',
-          primary: '2.0 Secure Access',
+          primary: null,
           secondary: '2.0 Switching & Access Hardening',
           kind: '2.0 Secure Access',
           q: 'An endpoint fails ISE posture verification and is dynamically placed into Quarantine VLAN 99. Which enforcement keeps remediation viable without exposing corporate assets?',
@@ -1242,7 +1282,7 @@
         },
         {
           id: 'ccna-sec-drill-ipsec-ikev2',
-          primary: '3.0 VPN',
+          primary: null,
           secondary: '3.0 VPN & Routing Protection',
           kind: '3.0 VPN · Site-to-Site',
           q: 'Site-to-site IPsec Phase 1 establishes between HQ and Branch, yet private subnets cannot reach each other across `tun0`. Which two conditions are most critical to inspect?',
@@ -1256,7 +1296,7 @@
         },
         {
           id: 'ccna-sec-drill-pki-ca-trust',
-          primary: '3.0 VPN',
+          primary: '2.0 Security Monitoring',
           secondary: '3.0 VPN & Routing Protection',
           kind: '3.0 VPN · PKI',
           q: 'After migrating Branch VPN gateways to a new Root CA (`SecOps-RootCA-v2`), tunnels fail until HQ completes a matching change. What must happen on HQ?',
@@ -1270,7 +1310,7 @@
         },
         {
           id: 'ccna-sec-drill-port-security',
-          primary: '4.0 Secure Routing and Switching',
+          primary: null,
           secondary: '2.0 Switching & Access Hardening',
           kind: '4.0 Secure R&S · L2',
           q: 'Why pair `switchport port-security maximum 1` + `mac-address sticky` with `violation shutdown` on wall jacks in public lobbies?',
@@ -1284,7 +1324,7 @@
         },
         {
           id: 'ccna-sec-drill-vlan-hopping',
-          primary: '4.0 Secure Routing and Switching',
+          primary: null,
           secondary: '2.0 Switching & Access Hardening',
           kind: '4.0 Secure R&S · Trunking',
           q: 'Which switch hardening pair mitigates double-tagging and DTP switch-spoofing VLAN hopping attacks?',
@@ -1298,7 +1338,7 @@
         },
         {
           id: 'ccna-sec-drill-ospf-passive',
-          primary: '4.0 Secure Routing and Switching',
+          primary: null,
           secondary: '3.0 VPN & Routing Protection',
           kind: '4.0 Secure R&S · Routing',
           q: 'A pentester injects false default routes by connecting a rogue OSPF router to an office workstation jack. What OSPF hardening feature blocks this?',
@@ -1312,7 +1352,7 @@
         },
         {
           id: 'ccna-sec-drill-asa-zones',
-          primary: '5.0 Cisco Firewall Technologies',
+          primary: null,
           secondary: '1.0 Perimeter & Firewall Defense',
           kind: '5.0 Firewall · ASA',
           q: 'An ASA firewall has `inside` (`security-level 100`), `dmz` (`security-level 50`), and `outside` (`security-level 0`). Without explicit ACLs, which flows are blocked by default?',
@@ -1326,7 +1366,7 @@
         },
         {
           id: 'ccna-sec-drill-pre-dnat-acl',
-          primary: '5.0 Cisco Firewall Technologies',
+          primary: null,
           secondary: '1.0 Perimeter & Firewall Defense',
           kind: '5.0 Firewall · NAT & ACL',
           q: 'On modern IOS XE / ASA firewalls, why should inbound edge ACLs target the translated server port or public VIP carefully when combined with Static PAT?',
@@ -1340,7 +1380,7 @@
         },
         {
           id: 'ccna-sec-drill-ips-vs-ids',
-          primary: '6.0 Intrusion Prevention (IPS)',
+          primary: '4.0 Network Intrusion Analysis',
           secondary: '4.0 IPS, Content & Incident Visibility',
           kind: '6.0 IPS · Snort 3',
           q: 'Following a critical Snort 3 signature false positive (`SID 1000443`) dropping valid TLS traffic, why tune/suppress that single SID rather than disabling inline IPS mode globally?',
@@ -1354,7 +1394,7 @@
         },
         {
           id: 'ccna-sec-drill-dns-security',
-          primary: '7.0 Content and Endpoint Security',
+          primary: '2.0 Security Monitoring',
           secondary: '4.0 IPS, Content & Incident Visibility',
           kind: '7.0 Content & Endpoint',
           q: 'Workstations are using a rogue external DNS server (`10.77.99.53`) bypassing corporate filtering. Which network control stops DNS-layer C2 callbacks reliably?',
@@ -1368,7 +1408,7 @@
         },
         {
           id: 'ccna-sec-drill-swg-egress',
-          primary: '7.0 Content and Endpoint Security',
+          primary: null,
           secondary: '4.0 IPS, Content & Incident Visibility',
           kind: '7.0 Content & Endpoint',
           q: 'Why block outbound plaintext HTTP (`80`) and direct external RDP (`3389`) when steering endpoint web traffic through a Secure Web Gateway (SWG) on HTTPS (`443`)?',
@@ -1401,8 +1441,10 @@
       return null;
     }
     if (trackId === 'ccna-sec') {
+      // The 24 device-defence labs are scored only in the Hands-on Defence Labs view;
+      // the 200-201 CCNACBR blueprint is a SOC-analysis exam, so they stay unscored there.
       if (versionId === 'iins-practical') return mission.opsDomain || '1.0 Perimeter & Firewall Defense';
-      return mission.domain || '1.0 Security Concepts';
+      return null;
     }
     if (versionId === 'scor-v1.1') return mission.v1Domain || mission.domain || '1.0 Security Concepts';
     return mission.domain || '1.0 Security Concepts';
@@ -1418,7 +1460,7 @@
       return null;
     }
     if (trackId === 'ccna-sec') {
-      return versionId === 'iins-practical' ? drill.secondary : drill.primary;
+      return (versionId === 'iins-practical' ? drill.secondary : drill.primary) || null;
     }
     return versionId === 'scor-v1.1' ? drill.secondary : drill.primary;
   }
@@ -1509,7 +1551,7 @@
     function missionCardHtml(item) {
       const mission = item.mission, index = item.index, done = !!PROG.done[mission.id];
       const domainLabel = domainKeyFor(trackId, mission, selectedVersion);
-      const supplementary = trackId === 'ccnp-ent' && !domainLabel;
+      const supplementary = (trackId === 'ccnp-ent' || trackId === 'ccna-sec') && !domainLabel;
       const displayDomain = domainLabel || 'Supplementary practice';
       const enarsiAligned = trackId === 'ccnp-ent' && !!(mission.examAlignment && mission.examAlignment.enarsi && mission.examAlignment.enarsi.domain);
       const badgeExtra = mission.concentration ? ` · ${mission.concentration}` : (enarsiAligned ? ` · ENARSI aligned` : (supplementary ? ' · Not scored' : ''));
@@ -1533,7 +1575,7 @@
       const recorded = drills[drill.id];
       const answered = !!recorded;
       const domLabel = drillDomainFor(trackId, drill, selectedVersion);
-      const displayDomain = domLabel || (trackId === 'ccnp-ent' ? 'Supplementary practice · not scored' : '');
+      const displayDomain = domLabel || ((trackId === 'ccnp-ent' || trackId === 'ccna-sec') ? 'Supplementary practice · not scored' : '');
       return `<article class="ccna-drill-card" data-drill-id="${esc(drill.id)}">
         <div class="ccna-mission-meta"><span>${esc(drill.kind)} · ${esc(displayDomain)}</span><span class="ccna-state ${answered ? (recorded.correct ? 'is-done' : 'is-retry') : ''}">${answered ? (recorded.correct ? 'Correct ✓' : 'Needs review') : 'Unanswered'}</span></div>
         <h3>${esc(drill.q)}</h3>
@@ -1723,7 +1765,7 @@
       const validDomainIds = new Set(summary.groups.map(g => g.id));
       if (selectedDomainFilter !== 'all' && !validDomainIds.has(selectedDomainFilter)) selectedDomainFilter = 'all';
 
-      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion), supplementary: trackId === 'ccnp-ent' && (!mission.examAlignment || mission.examAlignment.supplementary || !domainKeyFor(trackId, mission, selectedVersion)) }));
+      const items = chapters.map((mission, index) => ({ mission, index, done: !!PROG.done[mission.id], domain: domainKeyFor(trackId, mission, selectedVersion), supplementary: (trackId === 'ccna-sec' && !domainKeyFor(trackId, mission, selectedVersion)) || trackId === 'ccnp-ent' && (!mission.examAlignment || mission.examAlignment.supplementary || !domainKeyFor(trackId, mission, selectedVersion)) }));
       const query = labSearchQuery.trim().toLowerCase();
       const filtered = items.filter(x => {
         if (selectedDomainFilter !== 'all' && x.domain !== selectedDomainFilter) return false;
