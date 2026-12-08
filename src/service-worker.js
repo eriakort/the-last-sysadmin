@@ -3,7 +3,10 @@ const CACHE_PREFIX = 'last-sysadmin-v';
 const CACHE = CACHE_PREFIX + '__VERSION__';
 // Keep both the directory navigation and concrete document in the atomic
 // precache: GitHub Pages may serve either URL form for the Network workspace.
-const ASSETS = ['.', 'index.html', 'network-trainer/', 'network-trainer/index.html', 'manifest.webmanifest', 'questions.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'src/feedback.js?v=__VERSION__', 'daily-practice.js'];
+// The SQL Sysadmin page and its small scripts are precached; the ~16 MB PostgreSQL
+// runtime is cached on first use by the cache-first handler below instead, so it
+// never slows down or risks the atomic install.
+const ASSETS = ['.', 'index.html', 'network-trainer/', 'network-trainer/index.html', 'sql-trainer/', 'sql-trainer/index.html', 'sql-trainer/app.js', 'sql-trainer/pg-worker.js', 'sql-trainer/sql-missions.js', 'sql-trainer/sql-checks.js', 'sql-trainer/sql-psql.js', 'manifest.webmanifest', 'questions.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'src/feedback.js?v=__VERSION__', 'daily-practice.js'];
 
 self.addEventListener('install', (event) => {
   // addAll is intentionally atomic: a partial precache must not replace a

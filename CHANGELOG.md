@@ -3,6 +3,13 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — SQL Sysadmin prototype
+- New **SQL Sysadmin** tab alongside Linux and Network Sysadmin, with an engine selector: **PostgreSQL** (live) and **SQL Server (simulated)** (planned).
+- PostgreSQL runs for real in the browser via PGlite 0.6.2 in a Web Worker; the runtime is vendored on install and cached by the service worker on first use.
+- Seven ticket-based missions from Level 0 (orientation) to Level 5 (indexes), checked by outcome: result sets, constraints, column privileges, indexes and query plans.
+- A supported subset of psql meta-commands (`\dt`, `\d`, `\di`, `\dn`, `\du`, `\dp`, `\l`, `\conninfo`, `\?`); others are refused clearly.
+- Tests: `sql-trainer/sql-missions.test.js` (real PostgreSQL) and `test-sql-trainer-ui.js` (browser, Chromium/Firefox/WebKit in CI).
+
 ## v25 — Custom missions are now playable (authored-mission delivery)
 - Closes the gap where teacher-authored missions and scenarios could be created but never played. Students now play them from **Classroom → My dashboard → ▶ Play custom missions**.
 - **Isolated practice sandbox:** authored missions run in a throwaway state (like Race) — a student's campaign progress is never touched. Completing one records an `attempts` row by the mission's id, so the assignment grade updates automatically. A single mission auto-finishes on solve; multi-mission runs play in sequence with an **Exit practice** button.

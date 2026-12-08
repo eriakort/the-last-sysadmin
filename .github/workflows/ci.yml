@@ -70,6 +70,15 @@ jobs:
       - name: Linux classroom UI tests
         run: npm run test:ui
 
+      - name: SQL Sysadmin UI tests (Chromium)
+        run: npm run test:sql:ui
+
+      - name: SQL Sysadmin UI tests (Firefox)
+        run: PLAYWRIGHT_BROWSER=firefox npm run test:sql:ui
+
+      - name: SQL Sysadmin UI tests (WebKit)
+        run: PLAYWRIGHT_BROWSER=webkit npm run test:sql:ui
+
       - name: Learner reflection and evidence browser tests
         run: node test-learner-reflections-ui.js
 

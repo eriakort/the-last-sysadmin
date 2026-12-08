@@ -52,6 +52,20 @@ jobs:
               core.warning(`Could not list Pages builds: ${e.message}`);
             }
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      # The SQL Sysadmin PostgreSQL runtime (PGlite) is not committed: install
+      # production dependencies so postinstall copies it into sql-trainer/vendor,
+      # then drop node_modules so it is not published.
+      - name: Vendor the SQL Sysadmin runtime
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          test -f sql-trainer/vendor/pglite/pglite.wasm
+          rm -rf node_modules
+
       - name: Upload site
         uses: actions/upload-pages-artifact@v5
         with:

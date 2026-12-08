@@ -13,3 +13,6 @@ node_modules/
 # Supabase local project metadata and CLI state
 supabase/.temp/
 supabase/.branches/
+
+# Generated SQL Sysadmin runtime (tools/vendor-pglite.js)
+sql-trainer/vendor/
