@@ -409,7 +409,7 @@
       difficulty: 'exam',
       q: 'An SVI for VLAN 50 is configured with an IP address but stays `down/down`. VLAN 50 exists in the database. What else is required?',
       options: [
-        'At least one access port in VLAN 50 must be up/up, and the SVI must not be administratively shut down',
+        'At least one Layer 2 port carrying VLAN 50 (access or trunk) must be up and forwarding, and the SVI must not be administratively shut down',
         'The SVI must be converted to a routed port with `no switchport`',
         'A `switchport trunk allowed vlan 50` statement must be added to the SVI',
         'The SVI requires an 802.1Q encapsulation command'
