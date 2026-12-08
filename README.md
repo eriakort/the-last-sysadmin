@@ -5,7 +5,7 @@ The Last Sysadmin is a browser-based learning platform for practising Linux syst
 It combines three connected learning environments:
 
 - **Linux Sysadmin** — a simulated Linux terminal, filesystem and command-learning experience with guided missions, progress tracking, accounts, and classroom features.
-- **SQL Sysadmin** *(prototype)* — database administration missions on a real PostgreSQL engine running in the browser, with a simulated SQL Server track planned.
+- **SQL Sysadmin** *(prototype)* — database administration missions on a real PostgreSQL engine running in the browser, and on a simulated SQL Server instance.
 - **Network Sysadmin** — a network operations workstation and network simulator with incident management, a topology builder, device consoles, configuration and evidence workflows, knowledge references, and a separate networking learning path.
 
 The project is designed for education and safe practice. The simulated environments do not connect to physical network equipment, launch virtual machines or containers, or provide real operating-system or vendor-device emulation.
@@ -86,7 +86,7 @@ Topology drafts, journal evidence and configuration checkpoints described as bro
 The SQL Sysadmin workspace (`/sql-trainer/`) teaches database administration through ticket-based missions, starting from zero knowledge. You choose an engine:
 
 - **PostgreSQL** runs for real in the browser through [PGlite](https://github.com/electric-sql/pglite), PostgreSQL compiled to WebAssembly, inside a Web Worker. It is an in-memory, single-connection server: SQL, roles, privileges, constraints, indexes and `EXPLAIN` behave as in PostgreSQL. Server-level features (configuration files, `pg_ctl`, replication) are not available, and only a documented subset of psql meta-commands (`\?`) is supported. Anything else is refused clearly.
-- **SQL Server (simulated)** is planned for the next prototype and is signposted in the engine selector.
+- **SQL Server (simulated)** models one instance, SQLPROD01, in `sql-trainer/mssql-sim.js`: databases and recovery models, logins, database users, fixed server and database roles, and backup/restore history with log-chain rules. It accepts a documented T-SQL subset (type `HELP`), including simple single-view queries on catalog views such as `sys.databases` and `msdb.dbo.backupset`. Modelled failures return SQL Server's error numbers and texts (for example 4208, 4214 and 15118); State values and timings are simplified. Statements outside the subset, such as DML or joins, are refused clearly. It is not a real SQL Server.
 
 Each mission has a ticket, a story, a diagnose question, three hints, a starting dataset and outcome-based checks (`sql-trainer/sql-checks.js`), so any valid solution passes. `sql-trainer/sql-missions.test.js` proves every mission fails on its seed and passes with its reference solution against real PostgreSQL.
 
@@ -112,6 +112,7 @@ See the [modularization roadmap](docs/architecture/modularization-roadmap.md) fo
 | `network-trainer/build-ui.js` | Generates the standalone `network-trainer/index.html` from tested sources. |
 | `sql-trainer/index.html`, `app.js` | SQL Sysadmin page and browser runtime (static source, not generated). |
 | `sql-trainer/sql-missions.js`, `sql-checks.js`, `sql-psql.js` | SQL missions, outcome checks and the supported psql meta-commands. |
+| `sql-trainer/mssql-sim.js` | Simulated SQL Server instance, T-SQL subset and SQL Server mission checks. |
 | `tools/vendor-pglite.js` | Copies the PGlite runtime into `sql-trainer/vendor/` on install. |
 | `supabase/` | SQL migrations and local PostgreSQL/RLS tests. |
 | `.github/workflows/` | CI verification and GitHub Pages deployment workflows. |

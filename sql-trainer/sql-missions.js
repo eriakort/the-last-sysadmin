@@ -11,7 +11,8 @@
     { id: 0, name: 'Orientation', summary: 'What a database is, the psql console, and finding your way around.' },
     { id: 1, name: 'Querying', summary: 'SELECT, filtering, sorting, NULLs, joins and aggregates.' },
     { id: 2, name: 'Building', summary: 'Data types, keys and constraints, and safe data changes.' },
-    { id: 3, name: 'Admin basics', summary: 'Roles, privileges and least privilege.' },
+    { id: 3, name: 'Admin basics', summary: 'Logins, users, roles, privileges and least privilege.' },
+    { id: 4, name: 'Backup and recovery', summary: 'Recovery models, backup types and the log chain.' },
     { id: 5, name: 'Performance', summary: 'Query plans, indexes and statistics.' }
   ];
 
@@ -240,12 +241,137 @@ ANALYZE orders;
     }
   ];
 
-  const ENGINES = [
-    { id: 'postgres', label: 'PostgreSQL', status: 'live', note: 'Real PostgreSQL running in your browser (PGlite).' },
-    { id: 'mssql', label: 'SQL Server (simulated)', status: 'planned', note: 'Simulated SQL Server and Azure SQL administration. Planned for the next prototype.' }
+
+  // SQL Server missions run against the simulated instance in mssql-sim.js.
+  // `setup(server)` builds the starting state; `solution` is a T-SQL script.
+  const mssql = [
+    {
+      id: 'ms-disable-sa', engine: 'mssql', level: 3,
+      title: 'The audit finding',
+      story: 'An external audit of SQLPROD01 flagged that the built-in sa login is enabled. Every administrator already signs in with their own Windows login.',
+      objective: 'Disable the sa login without locking yourself out: your own login (CORP\\dba) must stay enabled and in sysadmin.',
+      ticket: { id: 'MSQ-2001', from: 'Internal audit', priority: 'P2', symptom: 'Finding SQL-04: the sa account on SQLPROD01 is enabled. Please remediate and confirm.' },
+      diagnose: {
+        q: 'Why do hardening guides recommend disabling sa even when it has a strong password?',
+        options: ['Its name is known to every attacker, so it is the first target for password guessing', 'sa cannot be audited at all', 'sa slows down backups'],
+        answer: 0,
+        because: 'Attackers only need to guess the password for a login whose name they already know. Disabling it (or renaming it) removes that easy target; named logins also make actions traceable to a person.'
+      },
+      hints: [
+        'Check the current state: `SELECT name, is_disabled FROM sys.server_principals WHERE name = \'sa\';`',
+        'Logins are enabled and disabled with ALTER LOGIN.',
+        'Run `ALTER LOGIN sa DISABLE;` and check that `SELECT IS_SRVROLEMEMBER(\'sysadmin\');` still returns 1 for you.'
+      ],
+      setup(sv) { sv.addDatabase('SalesDB', { recovery: 'FULL', hasFull: true, logChain: true }); },
+      success: [
+        { type: 'login_disabled', label: 'sa is disabled', name: 'sa', expect: true },
+        { type: 'login_disabled', label: 'Your login CORP\\dba is still enabled', name: 'CORP\\dba', expect: false },
+        { type: 'server_role', label: 'CORP\\dba is still a sysadmin', role: 'sysadmin', login: 'CORP\\dba', expect: true }
+      ],
+      solution: 'ALTER LOGIN sa DISABLE;',
+      debrief: 'Disabling sa removes a well-known target while keeping it available for emergencies (an administrator can re-enable it). Where SQL Server authentication is not needed at all, Windows authentication mode removes SQL logins as an attack surface entirely.'
+    },
+    {
+      id: 'ms-reporting-login', engine: 'mssql', level: 3,
+      title: 'Read-only access for reporting',
+      story: 'The new reporting service needs to read sales data from SalesDB. It runs outside the domain, so it needs a SQL Server authentication login.',
+      objective: 'Create a SQL login named reporting_svc (with the password policy enforced), give it a user in SalesDB, and let it read data only: no write access, no db_owner and no server roles.',
+      ticket: { id: 'MSQ-2007', from: 'BI team', priority: 'P3', symptom: 'Please create the reporting_svc account for the dashboard server. It only needs to read SalesDB.' },
+      diagnose: {
+        q: 'A login exists but has no user in SalesDB. What happens when it tries to read SalesDB?',
+        options: ['It cannot open the database, because server logins need a mapped database user', 'It can read every table by default', 'It becomes db_owner automatically'],
+        answer: 0,
+        because: 'A login authenticates to the instance; access inside a database comes from a database user mapped to that login (unless the guest user is enabled, which it is not by default).'
+      },
+      hints: [
+        'Three steps: a server login, a database user mapped to it, and a role membership.',
+        'Create the login in master with a strong password, then `USE SalesDB;` and `CREATE USER ... FOR LOGIN ...;`',
+        'Run `CREATE LOGIN reporting_svc WITH PASSWORD = \'R3port!ng-2026\';` then `USE SalesDB; CREATE USER reporting_svc FOR LOGIN reporting_svc; ALTER ROLE db_datareader ADD MEMBER reporting_svc;`'
+      ],
+      setup(sv) {
+        sv.addDatabase('SalesDB', { recovery: 'FULL', hasFull: true, logChain: true });
+        sv.addLogin('app_user', { type: 'S', password: '*' });
+        sv.addUser('SalesDB', 'app_user', { sid: sv.login('app_user').sid, roles: ['db_datareader', 'db_datawriter'] });
+      },
+      success: [
+        { type: 'login_exists', label: 'SQL login reporting_svc exists with the password policy on', name: 'reporting_svc', loginType: 'S', policy: true },
+        { type: 'user_mapped', label: 'A SalesDB user is mapped to reporting_svc', db: 'SalesDB', user: 'reporting_svc', login: 'reporting_svc' },
+        { type: 'db_role', label: 'It can read data (db_datareader)', db: 'SalesDB', role: 'db_datareader', user: 'reporting_svc', expect: true },
+        { type: 'db_role', label: 'It cannot write data (not db_datawriter)', db: 'SalesDB', role: 'db_datawriter', user: 'reporting_svc', expect: false },
+        { type: 'db_role', label: 'It is not db_owner', db: 'SalesDB', role: 'db_owner', user: 'reporting_svc', expect: false },
+        { type: 'server_role', label: 'It holds no sysadmin rights', role: 'sysadmin', login: 'reporting_svc', expect: false }
+      ],
+      solution: "CREATE LOGIN reporting_svc WITH PASSWORD = 'R3port!ng-2026';\nUSE SalesDB;\nCREATE USER reporting_svc FOR LOGIN reporting_svc;\nALTER ROLE db_datareader ADD MEMBER reporting_svc;",
+      debrief: 'SQL Server security has two layers: logins at the instance and users inside each database. Fixed roles such as db_datareader are convenient; for finer control you can GRANT SELECT on specific schemas or objects instead.'
+    },
+    {
+      id: 'ms-orphaned-user', engine: 'mssql', level: 3,
+      title: 'Restored, but the app cannot log in',
+      story: 'SalesDB was restored on SQLPROD01 from a backup taken on the old server. The application login app_user exists here too, but the application now fails to open the database.',
+      objective: 'Find out why app_user cannot use SalesDB and fix it without losing the user’s existing role memberships.',
+      ticket: { id: 'MSQ-2012', from: 'Application support', priority: 'P1', symptom: 'Since the migration the order app shows: Cannot open database "SalesDB" requested by the login. The login failed. Login app_user.' },
+      diagnose: {
+        q: 'The login app_user exists on the server and a user app_user exists in SalesDB. Why can the login still not use the database?',
+        options: ['The user’s SID came from the old server and does not match the new login’s SID', 'The user name is case-sensitive', 'Logins can only use the master database'],
+        answer: 0,
+        because: 'Database users are linked to logins by SID, not by name. A login re-created on a new server gets a new SID, so the restored user is orphaned.'
+      },
+      hints: [
+        'Compare `SELECT name, sid FROM sys.server_principals WHERE name = \'app_user\';` with the same query on sys.database_principals in SalesDB.',
+        'You can remap an existing user to a login without dropping it, which keeps its role memberships.',
+        'Run `USE SalesDB; ALTER USER app_user WITH LOGIN = app_user;`'
+      ],
+      setup(sv) {
+        sv.addDatabase('SalesDB', { recovery: 'FULL', hasFull: true, logChain: true });
+        sv.addLogin('app_user', { type: 'S', password: '*' });
+        // The user carries the SID of the login on the old server.
+        sv.addUser('SalesDB', 'app_user', { sid: '0x6A1F3C9E2B7D40A58C1E9F02D4B67A31', roles: ['db_datareader', 'db_datawriter'] });
+      },
+      success: [
+        { type: 'user_mapped', label: 'app_user in SalesDB is mapped to the app_user login', db: 'SalesDB', user: 'app_user', login: 'app_user' },
+        { type: 'db_role', label: 'app_user can still read (db_datareader)', db: 'SalesDB', role: 'db_datareader', user: 'app_user', expect: true },
+        { type: 'db_role', label: 'app_user can still write (db_datawriter)', db: 'SalesDB', role: 'db_datawriter', user: 'app_user', expect: true },
+        { type: 'no_orphans', label: 'No orphaned users remain in SalesDB', db: 'SalesDB' }
+      ],
+      solution: 'USE SalesDB;\nALTER USER app_user WITH LOGIN = app_user;',
+      debrief: 'ALTER USER ... WITH LOGIN remaps the user to the login’s SID and keeps its permissions. sp_change_users_login does the same job but is deprecated. Creating the login with the original SID (CREATE LOGIN ... WITH SID = ...) prevents the problem when moving databases between servers.'
+    },
+    {
+      id: 'ms-log-chain', engine: 'mssql', level: 4,
+      title: 'The log backup job keeps failing',
+      story: 'The nightly maintenance plan takes transaction log backups of SalesDB every 15 minutes, but every run fails. The business expects to lose at most 15 minutes of orders in a disaster.',
+      objective: 'Make log backups of SalesDB work: put the database in the right recovery model, start a log chain, and take a successful log backup.',
+      ticket: { id: 'MSQ-2019', from: 'SQL Agent alert', priority: 'P2', symptom: 'Job "SalesDB - Log backup" failed: The statement BACKUP LOG is not allowed while the recovery model is SIMPLE. (Error 4208)' },
+      diagnose: {
+        q: 'The database is switched from SIMPLE to FULL and BACKUP LOG is run straight away. What happens?',
+        options: ['It fails with error 4214: a full backup is needed first to start the log chain', 'It succeeds immediately', 'SQL Server switches the database back to SIMPLE'],
+        answer: 0,
+        because: 'Under SIMPLE the log is truncated automatically, so there is no chain of log records to back up. After switching to FULL, a full (or differential) backup must be taken before log backups can start.'
+      },
+      hints: [
+        'Check the recovery model with `SELECT name, recovery_model_desc FROM sys.databases;`',
+        'Change it with ALTER DATABASE ... SET RECOVERY FULL, then take a full backup before any log backup.',
+        "Run `ALTER DATABASE SalesDB SET RECOVERY FULL;` then `BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak';` then `BACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log.trn';`"
+      ],
+      setup(sv) {
+        sv.addDatabase('SalesDB', { recovery: 'SIMPLE', hasFull: true, logChain: false });
+        sv.backupset.push({ database_name: 'SalesDB', type: 'D', backup_start_date: new Date('2026-12-07T23:00:00Z'), backup_finish_date: new Date('2026-12-07T23:04:12Z'), recovery_model: 'SIMPLE', is_copy_only: 0, physical_device_name: 'D:\\MSSQL\\Backup\\SalesDB_nightly.bak', rows: {} });
+      },
+      success: [
+        { type: 'recovery_model', label: 'SalesDB uses the FULL recovery model', db: 'SalesDB', equals: 'FULL' },
+        { type: 'log_backup_chain', label: 'A log backup succeeded after a full backup taken in FULL recovery', db: 'SalesDB' }
+      ],
+      solution: "ALTER DATABASE SalesDB SET RECOVERY FULL;\nBACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak';\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log.trn';",
+      debrief: 'Recovery model, backup type and restore options go together: SIMPLE allows full and differential backups only; FULL needs regular log backups both for point-in-time restore and to stop the log from growing. The full backup taken last night under SIMPLE could not start the chain.'
+    }
   ];
 
-  const api = { LEVELS, ENGINES, missions: { postgres, mssql: [] } };
+  const ENGINES = [
+    { id: 'postgres', label: 'PostgreSQL', status: 'live', note: 'Real PostgreSQL running in your browser (PGlite).' },
+    { id: 'mssql', label: 'SQL Server (simulated)', status: 'live', note: 'A simulated SQL Server instance (SQLPROD01): logins, users, roles, recovery models and backups, with a limited T-SQL subset. Not a real SQL Server.' }
+  ];
+
+  const api = { LEVELS, ENGINES, missions: { postgres, mssql } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SQL_MISSIONS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,11 +1,13 @@
 // SQL Sysadmin workspace (prototype).
-// PostgreSQL runs in the browser through PGlite; missions, checks and the psql
-// meta-command subset come from sql-missions.js, sql-checks.js and sql-psql.js.
+// PostgreSQL runs in the browser through PGlite; SQL Server is a simulated
+// instance (mssql-sim.js). Missions, checks and the psql meta-command subset
+// come from sql-missions.js, sql-checks.js and sql-psql.js.
 import { PGliteWorker } from './vendor/pglite/worker/index.js';
 
 const { LEVELS, ENGINES, missions } = window.SQL_MISSIONS;
 const { runChecks, resetDatabase } = window.SQLChecks;
 const { translate } = window.SQLPsql;
+const { MssqlServer, runMssqlChecks } = window.MssqlSim;
 
 const STORE_KEY = 'lastSysadmin.sql.v1';
 const $ = id => document.getElementById(id);
@@ -19,6 +21,8 @@ let ready = false;
 let lastResult = null;
 let current = null;
 let queue = Promise.resolve();
+let sim = null; // the simulated SQL Server instance for the current mission
+const isMs = () => state.engine === 'mssql';
 const history = [];
 let histPos = 0;
 
@@ -54,17 +58,36 @@ const fmtCell = v => {
   if (typeof v === 'object') return '<td>' + esc(JSON.stringify(v)) + '</td>';
   return '<td>' + esc(v) + '</td>';
 };
+function printTable(columns, rows, title) {
+  const head = columns.map(c => `<th>${esc(c)}</th>`).join('');
+  const body = rows.slice(0, MAX_ROWS).map(r => '<tr>' + r.map(fmtCell).join('') + '</tr>').join('');
+  const more = rows.length > MAX_ROWS ? ` — showing the first ${MAX_ROWS}` : '';
+  print(`${title ? `<div class="note">${esc(title)}</div>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table><div class="note">(${rows.length} row${rows.length === 1 ? '' : 's'}${isMs() ? ' affected' : ''}${more})</div>`);
+}
 function printResult(res, title) {
   if (!res.fields || !res.fields.length) {
     const n = typeof res.affectedRows === 'number' && res.affectedRows > 0 ? ` (${res.affectedRows} row${res.affectedRows === 1 ? '' : 's'} affected)` : '';
     print(`<div class="note">OK${n}</div>`);
     return;
   }
-  const rows = res.rows || [];
-  const head = res.fields.map(f => `<th>${esc(f.name)}</th>`).join('');
-  const body = rows.slice(0, MAX_ROWS).map(r => '<tr>' + res.fields.map(f => fmtCell(r[f.name])).join('') + '</tr>').join('');
-  const more = rows.length > MAX_ROWS ? ` — showing the first ${MAX_ROWS}` : '';
-  print(`${title ? `<div class="note">${esc(title)}</div>` : ''}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table><div class="note">(${rows.length} row${rows.length === 1 ? '' : 's'}${more})</div>`);
+  printTable(res.fields.map(f => f.name), (res.rows || []).map(r => res.fields.map(f => r[f.name])), title);
+}
+
+// SQL Server simulator output, in a simplified sqlcmd style.
+function printMs(items) {
+  for (const it of items) {
+    if (it.kind === 'table') printTable(it.columns, it.rows);
+    else if (it.kind === 'message') print(`<div class="note">${esc(it.text)}</div>`);
+    else print(`<div class="err">${it.num ? esc(`Msg ${it.num}, Level ${it.level}, State ${it.state}, Line ${it.line}`) + '\n' : ''}${esc(it.text)}</div>`);
+  }
+}
+
+function setPrompt() {
+  $('prompt').textContent = isMs() ? `${sim ? sim.serverName : 'SQLPROD01'} (${sim ? sim.currentDb : 'master'})>` : 'postgres=#';
+  $('consoleTitle').textContent = isMs() ? 'sqlcmd console · simulated' : 'psql console';
+  $('sql').placeholder = isMs()
+    ? 'Type T-SQL (statements end with ; or a GO line) or HELP — Enter runs, Shift+Enter adds a line'
+    : 'Type SQL ending with ; or a meta-command such as \\dt — Enter runs, Shift+Enter adds a line';
 }
 
 // ---------- console ----------
@@ -72,6 +95,11 @@ async function execute(input) {
   const text = input.trim();
   if (!text) return;
   print(`<div class="cmd">${esc($('prompt').textContent)} ${esc(text)}</div>`);
+  if (isMs()) {
+    printMs(sim.run(text));
+    setPrompt();
+    return;
+  }
   if (text.startsWith('\\')) {
     const t = translate(text);
     if (t.error) return print(`<div class="err">${esc(t.error)}</div>`);
@@ -98,7 +126,7 @@ async function execute(input) {
 
 $('runForm').addEventListener('submit', ev => {
   ev.preventDefault();
-  if (!ready) return;
+  if (!engineReady()) return;
   const text = $('sql').value;
   if (!text.trim()) return;
   history.push(text); histPos = history.length;
@@ -185,10 +213,10 @@ function showDebrief(m) {
 }
 
 async function checkMission(m) {
-  if (!ready) return;
+  if (!engineReady()) return;
   $('checkBtn').disabled = true;
   try {
-    const res = await runChecks(db, m.success, { lastResult });
+    const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult });
     $('checks').innerHTML = res.results.map(r =>
       `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.ok || !r.reason ? '' : `<small>${esc(r.reason)}</small>`}</li>`).join('');
     if (res.ok) {
@@ -202,7 +230,19 @@ async function checkMission(m) {
 }
 
 async function seedMission(m, announce) {
+  if (m.engine === 'mssql') {
+    sim = new MssqlServer();
+    m.setup(sim);
+    if ($('checks')) $('checks').innerHTML = '';
+    $('out').innerHTML = '';
+    print(`<div class="note">${announce ? 'Mission reset. ' : ''}Connected to ${esc(sim.serverName)} (simulated SQL Server) as ${esc(sim.currentLogin)}. Type HELP for the supported T-SQL.</div>`);
+    setPrompt();
+    setStatus(MS_READY, 'ready');
+    setConsoleEnabled(true);
+    return;
+  }
   if (!ready) return;
+  setPrompt();
   setStatus('Loading mission data…');
   await resetDatabase(db);
   await db.exec(m.seed);
@@ -226,22 +266,26 @@ function openMission(id) {
 function showPlanned() {
   current = null;
   const eng = ENGINES.find(e => e.id === state.engine);
-  $('brief').innerHTML = `<div class="planned"><h1>${esc(eng.label)}</h1><p>${esc(eng.note)}</p>
-    <p>The SQL Server track will simulate administration tasks — logins and database users, backups and restores with recovery models, SQL Agent jobs, dynamic management views, and Azure SQL scenarios — with a limited, clearly signposted T-SQL subset. Switch back to PostgreSQL to practise on a real engine now.</p></div>`;
+  $('brief').innerHTML = `<div class="planned"><h1>${esc(eng.label)}</h1><p>${esc(eng.note)}</p><p>No missions are available for this engine yet.</p></div>`;
   $('out').innerHTML = '';
   setConsoleEnabled(false);
 }
 
 $('engine').addEventListener('change', () => {
   state.engine = $('engine').value; save();
+  current = null;
   renderMissionList();
+  setPrompt();
   if (!engineMissions().length) return showPlanned();
-  setConsoleEnabled(ready);
+  setConsoleEnabled(engineReady());
+  if (!engineReady()) setStatus('Starting PostgreSQL… the first visit downloads about 5 MB.');
   openMission(engineMissions()[0].id);
 });
 
 // ---------- boot ----------
 let readyText = 'PostgreSQL ready';
+const MS_READY = 'SQL Server simulator ready · SQLPROD01 (not a real SQL Server)';
+const engineReady = () => isMs() ? true : ready;
 
 async function startDatabase() {
   setStatus('Starting PostgreSQL… the first visit downloads about 5 MB.');
@@ -255,22 +299,31 @@ async function startDatabase() {
   const v = (await db.query("SELECT current_setting('server_version') AS v")).rows[0].v;
   readyText = `PostgreSQL ${v} ready · in-browser, single connection`;
   ready = true;
-  setStatus(readyText, 'ready');
+  if (!isMs()) setStatus(readyText, 'ready');
+}
+
+function openStartMission() {
+  if (!engineMissions().length) return showPlanned();
+  setConsoleEnabled(engineReady());
+  const start = engineMissions().find(m => m.id === state.current) || engineMissions().find(m => !state.solved[m.id]) || engineMissions()[0];
+  openMission(start.id);
 }
 
 (async function boot() {
   renderEngines();
   renderMissionList();
-  if (!engineMissions().length) { showPlanned(); }
+  setPrompt();
+  // The SQL Server simulator needs no download, so it can start immediately.
+  if (isMs()) openStartMission();
   try {
     await startDatabase();
   } catch (e) {
-    setStatus('PostgreSQL could not start in this browser: ' + (e.message || e), 'error');
+    if (!isMs()) setStatus('PostgreSQL could not start in this browser: ' + (e.message || e), 'error');
     return;
   }
-  window.__sqlSysadmin = { db, get lastResult() { return lastResult; } };
-  if (!engineMissions().length) return;
-  setConsoleEnabled(true);
-  const start = engineMissions().find(m => m.id === state.current) || engineMissions().find(m => !state.solved[m.id]) || engineMissions()[0];
-  openMission(start.id);
+  window.__sqlSysadmin = { db, get lastResult() { return lastResult; }, get sim() { return sim; } };
+  if (!isMs()) {
+    if (current && current.engine === 'postgres') serial(() => seedMission(current, false));
+    else openStartMission();
+  }
 })();

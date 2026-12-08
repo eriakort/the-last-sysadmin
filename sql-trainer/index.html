@@ -125,7 +125,7 @@ code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding
     <section class="brief" id="brief" aria-label="Mission briefing" tabindex="-1"></section>
     <section class="console" aria-label="SQL console">
       <header>
-        <h2 style="margin:0">psql console</h2>
+        <h2 style="margin:0" id="consoleTitle">psql console</h2>
         <span class="status" id="status" role="status" aria-live="polite">Starting PostgreSQL…</span>
       </header>
       <div id="out" aria-live="polite" aria-label="Console output"></div>
@@ -140,6 +140,7 @@ code,kbd{font-family:var(--f-mono);font-size:.9em;background:var(--term);padding
 <script src="sql-missions.js"></script>
 <script src="sql-checks.js"></script>
 <script src="sql-psql.js"></script>
+<script src="mssql-sim.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
