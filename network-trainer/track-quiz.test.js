@@ -56,11 +56,17 @@ for (const trackId of TRACKS) {
     assert.ok(Array.isArray(q.options) && q.options.length === 4, `${q.id} must have 4 options`);
     assert.ok(q.because && q.because.length > 15, `Missing rationale on ${q.id}`);
   }
-  const answerCounts = [0, 0, 0, 0];
-  bank.forEach(q => answerCounts[q.answer]++);
-  assert.ok(answerCounts.every(count => count >= 5), `${trackId} answers should be spread across A/B/C/D, got ${JSON.stringify(answerCounts)}`);
   const normalizedPrompts = bank.map(q => q.q.trim().toLowerCase().replace(/\s+/g, ' '));
   assert.equal(new Set(normalizedPrompts).size, normalizedPrompts.length, `${trackId} contains duplicate normalized prompts`);
+}
+
+// Option shuffling must spread the correct answer across all four positions. Source
+// banks may author the answer first, which is harmless only while shuffling works.
+for (const trackId of TRACKS) {
+  const session = Engine.buildSessionQuestions(trackId, { count: 40, seed: 7 });
+  const positions = [0, 0, 0, 0];
+  session.forEach(q => positions[q.displayAnswer]++);
+  assert.ok(positions.every(p => p > 0), `${trackId} shuffled answers must use all four positions, got ${JSON.stringify(positions)}`);
 }
 
 // Guard against silent question loss: every bank file on disk must be loaded by
