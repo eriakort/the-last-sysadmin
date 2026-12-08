@@ -965,15 +965,15 @@
       "topic": "IPv6 Traffic Filters",
       "command": "ipv6 traffic-filter",
       "difficulty": "exam",
-      "q": "An engineer writes `ipv6 access-list EDGE-V6` blocking TCP/23 toward `2001:db8:2::/64` and permits `2001:db8:1::/64`, then applies `ipv6 traffic-filter EDGE-V6 in` on `eth0`. Neighbor Discovery (NS/NA) fails immediately on the local link! Why?",
+      "q": "An engineer writes `ipv6 access-list EDGE-V6` that denies TCP/23 toward `2001:db8:2::/64`, permits `2001:db8:1::/64`, and ends with an explicit `deny ipv6 any any log`. After `ipv6 traffic-filter EDGE-V6 in` is applied on `eth0`, Neighbor Discovery (NS/NA) fails on the local link. Why?",
       "options": [
         "IPv6 uses ARP on port 546 instead of ICMPv6",
-        "IPv6 ACLs lack an implicit permit for ICMPv6 Neighbor Discovery (`nd-ns`/`nd-na`) unless explicitly permitted (or relying on implicit ND rules only on specific IOS versions—best practice permits `icmp any any nd-ns`/`nd-na`)",
+        "The explicit `deny ipv6 any any` matches NS/NA before the implicit `permit icmp any any nd-ns`/`nd-na` entries at the end of the ACL are reached, so ND must be permitted explicitly above the deny",
         "`ipv6 traffic-filter` only applies to loopback interfaces",
         "SLAAC requires disabling IPv6 ACLs permanently"
       ],
       "answer": 1,
-      "because": "Always explicitly permit essential ICMPv6 Neighbor Discovery / SLAAC messages (or verify IOS implicit ND rules) so an IPv6 ACL does not break L3-to-L2 address resolution."
+      "because": "Every IOS IPv6 ACL ends with implicit `permit icmp any any nd-na`, `permit icmp any any nd-ns` and `deny ipv6 any any`, so an ordinary ACL does not break Neighbor Discovery. An explicit `deny ipv6 any any` (often added for logging) is evaluated first and overrides those implicit permits; add `permit icmp any any nd-ns` and `permit icmp any any nd-na` above it."
     },
     {
       "id": "q-ent-61",
