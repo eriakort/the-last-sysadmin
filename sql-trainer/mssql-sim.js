@@ -1,0 +1,634 @@
+// SQL Sysadmin — simulated SQL Server instance (prototype).
+//
+// No SQL Server runs in a browser, so this models the administrative state of
+// one instance: databases and recovery models, logins, database users, fixed
+// roles, and backup history with log-chain rules. It accepts a documented
+// T-SQL subset and refuses everything else clearly, rather than guessing.
+// Error numbers and message texts follow SQL Server; State values are shown as
+// 1 or 2 as commonly reported, and output is a simplified sqlcmd style.
+(function (global) {
+  'use strict';
+
+  const SYSTEM_DBS = ['master', 'tempdb', 'model', 'msdb'];
+  const SERVER_ROLES = ['sysadmin', 'securityadmin', 'serveradmin', 'setupadmin', 'processadmin', 'diskadmin', 'dbcreator', 'bulkadmin'];
+  // Fixed database roles with their principal_id values in sys.database_principals.
+  const DB_ROLES = { public: 0, db_owner: 16384, db_accessadmin: 16385, db_securityadmin: 16386, db_ddladmin: 16387, db_backupoperator: 16389, db_datareader: 16390, db_datawriter: 16391, db_denydatareader: 16392, db_denydatawriter: 16393 };
+  const RECOVERY = ['FULL', 'SIMPLE', 'BULK_LOGGED'];
+
+  const SUPPORTED_HELP = [
+    'Supported T-SQL in this simulator (end statements with ; or a GO line):',
+    '  USE <database>',
+    '  SELECT ... FROM <catalog view> [WHERE ... AND ...] [ORDER BY ...]   (one view, no joins)',
+    '    views: sys.databases, sys.server_principals, sys.sql_logins, sys.database_principals,',
+    '           sys.database_role_members, msdb.dbo.backupset',
+    '  SELECT DB_NAME(), SUSER_SNAME(), @@SERVERNAME, @@VERSION, IS_ROLEMEMBER(...), IS_SRVROLEMEMBER(...)',
+    '  CREATE LOGIN <name> WITH PASSWORD = \'...\' [, CHECK_POLICY = ON|OFF] [, DEFAULT_DATABASE = <db>]',
+    '  ALTER LOGIN <name> ENABLE | DISABLE        DROP LOGIN <name>',
+    '  CREATE USER <name> { FOR | FROM } LOGIN <login> | WITHOUT LOGIN',
+    '  ALTER USER <name> WITH LOGIN = <login>      DROP USER <name>',
+    '  ALTER ROLE <db role> { ADD | DROP } MEMBER <user>',
+    '  ALTER SERVER ROLE <server role> { ADD | DROP } MEMBER <login>',
+    '  ALTER DATABASE <db> SET RECOVERY { FULL | SIMPLE | BULK_LOGGED }',
+    '  BACKUP DATABASE <db> TO DISK = \'path\' [WITH DIFFERENTIAL, INIT, COMPRESSION, ...]',
+    '  BACKUP LOG <db> TO DISK = \'path\'',
+    '  RESTORE DATABASE <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY } [, REPLACE]',
+    '  RESTORE LOG <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY }',
+    '  EXEC sp_helprolemember \'<role>\'          EXEC sp_change_users_login \'Report\'',
+    'Type HELP to see this list again.'
+  ].join('\n');
+
+  // ---------- small helpers ----------
+  const ident = s => {
+    s = String(s || '').trim();
+    if (/^\[.*\]$/.test(s)) return s.slice(1, -1).replace(/\]\]/g, ']');
+    if (/^".*"$/.test(s)) return s.slice(1, -1);
+    return s;
+  };
+  const IDENT = '(\\[[^\\]]+\\]|"[^"]+"|[A-Za-z_#@][\\w@$#\\\\.-]*)';
+  const STR = "N?'((?:[^']|'')*)'";
+  const unq = s => s.replace(/''/g, "'");
+  const lc = s => String(s).toLowerCase();
+  const pad2 = n => String(n).padStart(2, '0');
+
+  function hexSid(seed) {
+    // Deterministic 16-byte SID for SQL logins, shown as 0x… like SQL Server.
+    let h1 = 0x811c9dc5, h2 = 0x01000193, out = '';
+    for (const ch of seed) { h1 = Math.imul(h1 ^ ch.charCodeAt(0), 16777619) >>> 0; h2 = Math.imul(h2 + ch.charCodeAt(0), 2246822519) >>> 0; }
+    for (let i = 0; i < 4; i++) { h1 = Math.imul(h1 ^ (h2 >>> 7), 2654435761) >>> 0; h2 = Math.imul(h2 ^ (h1 >>> 11), 1597334677) >>> 0; out += h1.toString(16).padStart(8, '0').toUpperCase(); }
+    return '0x' + out;
+  }
+
+  class SqlError extends Error {
+    constructor(num, level, state, text) { super(text); this.num = num; this.level = level; this.state = state; }
+  }
+  const err = (num, text, state = 1, level = 16) => new SqlError(num, level, state, text);
+
+  // ---------- the instance ----------
+  class MssqlServer {
+    constructor(opts = {}) {
+      this.serverName = opts.serverName || 'SQLPROD01';
+      this.currentLogin = opts.currentLogin || 'CORP\\dba';
+      this.clock = Date.parse(opts.clock || '2026-12-08T09:00:00Z');
+      this.nextServerPrincipal = 256;
+      this.databases = new Map();
+      this.logins = new Map();
+      this.disk = new Map();
+      this.backupset = [];
+      this.currentDb = 'master';
+      this.events = [];
+      for (const name of SYSTEM_DBS) this.addDatabase(name, { recovery: name === 'model' ? 'FULL' : 'SIMPLE', system: true });
+      this.addLogin('sa', { type: 'S', sid: '0x01', principalId: 1, password: '*', roles: ['sysadmin'] });
+      this.addLogin(this.currentLogin, { type: 'U', roles: ['sysadmin'] });
+    }
+
+    now() { return new Date(this.clock); }
+    tick(ms = 60000) { this.clock += ms; }
+
+    addDatabase(name, o = {}) {
+      const db = {
+        name, id: this.databases.size + 1, recovery: o.recovery || 'FULL', state: 'ONLINE', system: !!o.system,
+        // A log backup needs a full backup taken while in FULL/BULK_LOGGED (the log chain).
+        logChain: !!o.logChain, hasFull: !!o.hasFull,
+        users: new Map(), roleMembers: new Map(Object.keys(DB_ROLES).map(r => [r, new Set()])), nextUser: 5,
+        rows: o.rows || {}
+      };
+      db.users.set('dbo', { name: 'dbo', principalId: 1, sid: '0x01', type: 'S', login: 'sa' });
+      this.databases.set(lc(name), db);
+      return db;
+    }
+
+    addLogin(name, o = {}) {
+      const login = {
+        name, type: o.type || 'S', sid: o.sid || (o.type === 'U' ? hexSid('win:' + name) : hexSid('sql:' + name)),
+        principalId: o.principalId || this.nextServerPrincipal++, disabled: !!o.disabled,
+        defaultDb: o.defaultDb || 'master', password: o.password || null, checkPolicy: o.checkPolicy !== false,
+        roles: new Set(o.roles || []), created: this.now()
+      };
+      this.logins.set(lc(name), login);
+      return login;
+    }
+
+    addUser(dbName, name, o = {}) {
+      const db = this.db(dbName);
+      const user = { name, principalId: db.nextUser++, sid: o.sid || null, type: o.type || 'S', withoutLogin: !!o.withoutLogin };
+      db.users.set(lc(name), user);
+      for (const r of o.roles || []) db.roleMembers.get(r).add(lc(name));
+      return user;
+    }
+
+    db(name) { return this.databases.get(lc(name)); }
+    login(name) { return this.logins.get(lc(name)); }
+    loginBySid(sid) { return [...this.logins.values()].find(l => l.sid === sid); }
+
+    // ---------- statement splitting ----------
+    static split(text) {
+      // Batches are separated by GO lines; statements by ';' or by a new
+      // statement keyword at the start of a line (T-SQL does not require ';').
+      const START = /^\s*(USE|CREATE|ALTER|DROP|BACKUP|RESTORE|SELECT|EXEC|EXECUTE|GRANT|REVOKE|DENY|INSERT|UPDATE|DELETE|DBCC|TRUNCATE|SHUTDOWN|DECLARE|PRINT|HELP)\b/i;
+      const CONT = /(\b(WITH|AND|OR|IN|UNION|EXISTS|AS|FROM|WHERE)|[,=(])\s*$/i;
+      const src = String(text).replace(/\/\*[\s\S]*?\*\//g, ' ');
+      const out = [];
+      const batches = [[]];
+      for (const l of src.split(/\r?\n/)) {
+        if (/^\s*GO\s*(\d+)?\s*$/i.test(l)) batches.push([]);
+        else batches[batches.length - 1].push(l);
+      }
+      for (const lines of batches) {
+        let buf = '', inStr = false, startLine = null;
+        const flush = () => { if (buf.trim()) out.push({ sql: buf.trim(), line: startLine || 1 }); buf = ''; startLine = null; };
+        lines.forEach((raw, idx) => {
+          if (!inStr && buf.trim() && START.test(raw) && !CONT.test(buf.trim())) flush();
+          for (let i = 0; i < raw.length; i++) {
+            const ch = raw[i];
+            if (!inStr && ch === '-' && raw[i + 1] === '-') break; // line comment
+            if (ch === "'") inStr = !inStr;
+            if (ch === ';' && !inStr) { flush(); continue; }
+            if (startLine === null && ch.trim()) startLine = idx + 1;
+            buf += ch;
+          }
+          buf += '\n';
+        });
+        flush();
+      }
+      return out;
+    }
+
+    // Runs a script; returns output items: {kind:'table',columns,rows} | {kind:'message',text} | {kind:'error',num,level,state,line,text}
+    run(text) {
+      const out = [];
+      const trimmed = String(text).trim();
+      if (/^(help|\?)$/i.test(trimmed)) return [{ kind: 'message', text: SUPPORTED_HELP }];
+      for (const stmt of MssqlServer.split(text)) {
+        this.tick(15000);
+        try {
+          const res = this.exec(stmt.sql);
+          for (const r of [].concat(res || [])) out.push(r);
+        } catch (e) {
+          if (e instanceof SqlError) {
+            out.push({ kind: 'error', num: e.num, level: e.level, state: e.state, line: stmt.line, text: e.message });
+            if (e.follow) out.push({ kind: 'error', num: e.follow.num, level: 16, state: 1, line: stmt.line, text: e.follow.text });
+          } else throw e;
+        }
+      }
+      if (!out.length) out.push({ kind: 'message', text: 'Commands completed successfully.' });
+      return out;
+    }
+
+    exec(sql) {
+      const s = sql.replace(/\s+/g, ' ').trim();
+      let m;
+      if ((m = s.match(new RegExp('^USE ' + IDENT + '$', 'i')))) return this.use(ident(m[1]));
+      if (/^SELECT\b/i.test(s)) return this.select(s);
+      if (/^(EXEC|EXECUTE)\b/i.test(s)) return this.execProc(s);
+      if (/^CREATE LOGIN\b/i.test(s)) return this.createLogin(s);
+      if ((m = s.match(new RegExp('^ALTER LOGIN ' + IDENT + ' (ENABLE|DISABLE)$', 'i')))) return this.alterLoginState(ident(m[1]), /DISABLE/i.test(m[2]));
+      if ((m = s.match(new RegExp('^DROP LOGIN ' + IDENT + '$', 'i')))) return this.dropLogin(ident(m[1]));
+      if (/^CREATE USER\b/i.test(s)) return this.createUser(s);
+      if ((m = s.match(new RegExp('^ALTER USER ' + IDENT + ' WITH LOGIN ?= ?' + IDENT + '$', 'i')))) return this.alterUserLogin(ident(m[1]), ident(m[2]));
+      if ((m = s.match(new RegExp('^DROP USER ' + IDENT + '$', 'i')))) return this.dropUser(ident(m[1]));
+      if ((m = s.match(new RegExp('^ALTER SERVER ROLE ' + IDENT + ' (ADD|DROP) MEMBER ' + IDENT + '$', 'i')))) return this.serverRole(ident(m[1]), /ADD/i.test(m[2]), ident(m[3]));
+      if ((m = s.match(new RegExp('^ALTER ROLE ' + IDENT + ' (ADD|DROP) MEMBER ' + IDENT + '$', 'i')))) return this.dbRole(ident(m[1]), /ADD/i.test(m[2]), ident(m[3]));
+      if ((m = s.match(new RegExp('^ALTER DATABASE ' + IDENT + ' SET RECOVERY (\\w+)$', 'i')))) return this.setRecovery(ident(m[1]), m[2].toUpperCase());
+      if (/^BACKUP (DATABASE|LOG)\b/i.test(s)) return this.backup(s);
+      if (/^RESTORE (DATABASE|LOG)\b/i.test(s)) return this.restore(s);
+      const kw = (s.match(/^\w+(?: \w+)?/) || [''])[0].toUpperCase();
+      throw err(0, `The SQL Sysadmin simulator does not support this statement (${kw}). It models SQL Server administration with a limited T-SQL subset; type HELP for the list.`, 0, 0);
+    }
+
+    requireDb(name) {
+      const db = this.db(name);
+      if (!db) throw err(911, `Database '${name}' does not exist. Make sure that the name is entered correctly.`);
+      return db;
+    }
+
+    use(name) {
+      const db = this.requireDb(name);
+      if (db.state === 'RESTORING') throw err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`);
+      this.currentDb = db.name;
+      return { kind: 'message', text: `Changed database context to '${db.name}'.` };
+    }
+
+    // ---------- security ----------
+    createLogin(s) {
+      const m = s.match(new RegExp('^CREATE LOGIN ' + IDENT + ' (WITH (.+)|FROM WINDOWS.*)$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'LOGIN'. Expected: CREATE LOGIN name WITH PASSWORD = '...'.", 1, 15);
+      const name = ident(m[1]);
+      if (this.login(name)) throw err(15025, `The server principal '${name}' already exists.`, 2);
+      if (/^FROM WINDOWS/i.test(m[2])) {
+        if (!name.includes('\\')) throw err(15407, `'${name}' is not a valid Windows NT name. Give the complete name: <domain\\username>.`);
+        this.addLogin(name, { type: 'U' });
+        return null;
+      }
+      const opts = m[3];
+      const pw = opts.match(new RegExp('PASSWORD ?= ?' + STR, 'i'));
+      if (!pw) throw err(102, "Incorrect syntax near 'WITH'. A SQL Server login needs PASSWORD = '...'.", 1, 15);
+      const password = unq(pw[1]);
+      const checkPolicy = !/CHECK_POLICY ?= ?OFF/i.test(opts);
+      const ddb = opts.match(new RegExp('DEFAULT_DATABASE ?= ?' + IDENT, 'i'));
+      if (ddb && !this.db(ident(ddb[1]))) throw err(15010, `The database '${ident(ddb[1])}' does not exist. Supply a valid database name. To see available databases, use sys.databases.`);
+      if (checkPolicy && !complexEnough(password, name))
+        throw err(15118, 'Password validation failed. The password does not meet the operating system policy requirements because it is not complex enough.');
+      this.addLogin(name, { type: 'S', password, checkPolicy, defaultDb: ddb ? this.db(ident(ddb[1])).name : 'master' });
+      return null;
+    }
+
+    alterLoginState(name, disabled) {
+      const l = this.login(name);
+      if (!l) throw err(15151, `Cannot alter the login '${name}', because it does not exist or you do not have permission.`);
+      l.disabled = disabled;
+      return null;
+    }
+
+    dropLogin(name) {
+      const l = this.login(name);
+      if (!l) throw err(15151, `Cannot drop the login '${name}', because it does not exist or you do not have permission.`);
+      if (lc(name) === lc(this.currentLogin)) throw err(15434, `Could not drop login '${name}' as the user is currently logged in.`);
+      this.logins.delete(lc(name));
+      return null;
+    }
+
+    createUser(s) {
+      const db = this.db(this.currentDb);
+      let m;
+      if ((m = s.match(new RegExp('^CREATE USER ' + IDENT + ' WITHOUT LOGIN$', 'i')))) {
+        const name = ident(m[1]);
+        if (db.users.has(lc(name)) || DB_ROLES[lc(name)] !== undefined) throw err(15023, `User, group, or role '${name}' already exists in the current database.`);
+        this.addUser(db.name, name, { sid: hexSid('nologin:' + db.name + ':' + name), withoutLogin: true });
+        return null;
+      }
+      m = s.match(new RegExp('^CREATE USER ' + IDENT + '(?: (?:FOR|FROM) LOGIN ' + IDENT + ')?(?: WITH DEFAULT_SCHEMA ?= ?' + IDENT + ')?$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'USER'. Expected: CREATE USER name FOR LOGIN login.", 1, 15);
+      const name = ident(m[1]), loginName = ident(m[2] || m[1]);
+      const l = this.login(loginName);
+      if (!l) throw err(15007, `'${loginName}' is not a valid login or you do not have permission.`);
+      if (db.users.has(lc(name)) || DB_ROLES[lc(name)] !== undefined) throw err(15023, `User, group, or role '${name}' already exists in the current database.`);
+      if ([...db.users.values()].some(u => u.sid === l.sid)) throw err(15063, 'The login already has an account under a different user name.');
+      this.addUser(db.name, name, { sid: l.sid, type: l.type });
+      return null;
+    }
+
+    alterUserLogin(userName, loginName) {
+      const db = this.db(this.currentDb);
+      const u = db.users.get(lc(userName));
+      if (!u) throw err(15151, `Cannot alter the user '${userName}', because it does not exist or you do not have permission.`);
+      if (u.name === 'dbo') throw err(15150, `Cannot alter the user 'dbo'.`);
+      const l = this.login(loginName);
+      if (!l) throw err(15007, `'${loginName}' is not a valid login or you do not have permission.`);
+      if ([...db.users.values()].some(x => x !== u && x.sid === l.sid)) throw err(15063, 'The login already has an account under a different user name.');
+      u.sid = l.sid; u.withoutLogin = false;
+      return null;
+    }
+
+    dropUser(name) {
+      const db = this.db(this.currentDb);
+      if (!db.users.has(lc(name)) || lc(name) === 'dbo') throw err(15151, `Cannot drop the user '${name}', because it does not exist or you do not have permission.`);
+      db.users.delete(lc(name));
+      for (const set of db.roleMembers.values()) set.delete(lc(name));
+      return null;
+    }
+
+    dbRole(role, add, member) {
+      const db = this.db(this.currentDb);
+      if (DB_ROLES[lc(role)] === undefined || lc(role) === 'public') throw err(15151, `Cannot alter the role '${role}', because it does not exist or you do not have permission.`);
+      if (!db.users.has(lc(member))) throw err(15151, `Cannot ${add ? 'add' : 'drop'} the principal '${member}', because it does not exist or you do not have permission.`);
+      db.roleMembers.get(lc(role))[add ? 'add' : 'delete'](lc(member));
+      return null;
+    }
+
+    serverRole(role, add, member) {
+      if (!SERVER_ROLES.includes(lc(role))) throw err(15151, `Cannot alter the server role '${role}', because it does not exist or you do not have permission.`);
+      const l = this.login(member);
+      if (!l) throw err(15151, `Cannot ${add ? 'add' : 'drop'} the principal '${member}', because it does not exist or you do not have permission.`);
+      l.roles[add ? 'add' : 'delete'](lc(role));
+      return null;
+    }
+
+    // ---------- recovery and backups ----------
+    setRecovery(name, model) {
+      const db = this.requireDb(name);
+      if (!RECOVERY.includes(model)) throw err(102, `Incorrect syntax near '${model}'.`, 1, 15);
+      if (lc(name) === 'tempdb') throw err(5058, `Option 'RECOVERY' cannot be set in database 'tempdb'.`);
+      // Switching to SIMPLE breaks the log chain; a full (or differential) backup is
+      // needed after moving back to FULL/BULK_LOGGED before log backups work.
+      if (model === 'SIMPLE') db.logChain = false;
+      db.recovery = model;
+      return null;
+    }
+
+    static diskPath(s) {
+      const m = s.match(new RegExp('TO DISK ?= ?' + STR, 'i')) || s.match(new RegExp('FROM DISK ?= ?' + STR, 'i'));
+      return m ? unq(m[1]) : null;
+    }
+
+    backup(s) {
+      const m = s.match(new RegExp('^BACKUP (DATABASE|LOG) ' + IDENT + ' TO (DISK|URL|TAPE)', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'BACKUP'. Expected: BACKUP DATABASE name TO DISK = 'path'.", 1, 15);
+      const isLog = /LOG/i.test(m[1]);
+      if (!/DISK/i.test(m[3])) throw err(0, 'The SQL Sysadmin simulator only models backups TO DISK.', 0, 0);
+      const db = this.requireDb(ident(m[2]));
+      let path = MssqlServer.diskPath(s);
+      if (!path) throw err(102, "Incorrect syntax near 'DISK'. Expected: TO DISK = 'path'.", 1, 15);
+      // A bare file name goes to the instance's default backup folder.
+      if (!/^([A-Za-z]:\\|\\\\|\/)/.test(path)) path = 'D:\\MSSQL\\Backup\\' + path;
+      const label = isLog ? 'BACKUP LOG' : 'BACKUP DATABASE';
+      if (lc(db.name) === 'tempdb') { const e = err(3147, 'Backup and restore operations are not allowed on database tempdb.'); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
+      if (db.state !== 'ONLINE') { const e = err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
+      const diff = !isLog && /\bDIFFERENTIAL\b/i.test(s);
+      const copyOnly = /\bCOPY_ONLY\b/i.test(s);
+      if (isLog) {
+        if (db.recovery === 'SIMPLE') { const e = err(4208, 'The statement BACKUP LOG is not allowed while the recovery model is SIMPLE. Use BACKUP DATABASE or change the recovery model using ALTER DATABASE.'); e.follow = { num: 3013, text: 'BACKUP LOG is terminating abnormally.' }; throw e; }
+        if (!db.logChain) { const e = err(4214, 'BACKUP LOG cannot be performed because there is no current database backup.'); e.follow = { num: 3013, text: 'BACKUP LOG is terminating abnormally.' }; throw e; }
+      }
+      if (diff && !db.hasFull) { const e = err(3035, `Cannot perform a differential backup for database "${db.name}", because a current database backup does not exist. Perform a full database backup by reissuing BACKUP DATABASE, omitting the WITH DIFFERENTIAL option.`); e.follow = { num: 3013, text: 'BACKUP DATABASE is terminating abnormally.' }; throw e; }
+      const type = isLog ? 'L' : diff ? 'I' : 'D';
+      const start = this.now(); this.tick(30000); const finish = this.now();
+      const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, rows: JSON.parse(JSON.stringify(db.rows)) };
+      this.backupset.push(entry);
+      this.disk.set(lc(path), entry);
+      if (type === 'D' && !copyOnly) { db.hasFull = true; if (db.recovery !== 'SIMPLE') db.logChain = true; }
+      if (type === 'I' && db.recovery !== 'SIMPLE' && db.hasFull) db.logChain = true;
+      const pages = isLog ? 9 : 472;
+      return { kind: 'message', text: `Processed ${pages} pages for database '${db.name}' (simulated).\n${label} successfully processed ${pages} pages (simulated timing).` };
+    }
+
+    restore(s) {
+      const m = s.match(new RegExp('^RESTORE (DATABASE|LOG) ' + IDENT + '(?: FROM DISK ?= ?' + STR + ')?(?: WITH (.+))?$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'RESTORE'.", 1, 15);
+      const isLog = /LOG/i.test(m[1]);
+      const name = ident(m[2]);
+      const opts = (m[4] || '').toUpperCase();
+      const norecovery = /\bNORECOVERY\b/.test(opts);
+      const label = isLog ? 'RESTORE LOG' : 'RESTORE DATABASE';
+      const fail = (num, text) => { const e = err(num, text); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; };
+      if (!m[3]) {
+        // RESTORE DATABASE x WITH RECOVERY — bring a restoring database online.
+        const db = this.requireDb(name);
+        if (isLog || !/\bRECOVERY\b/.test(opts)) throw err(102, "Incorrect syntax near 'RESTORE'.", 1, 15);
+        if (db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
+        db.state = 'ONLINE';
+        return { kind: 'message', text: 'RESTORE DATABASE successfully recovered the database (simulated).' };
+      }
+      const file = this.disk.get(lc(unq(m[3])));
+      if (!file) fail(3201, `Cannot open backup device '${unq(m[3])}'. Operating system error 2(The system cannot find the file specified.).`);
+      let db = this.db(name);
+      if (lc(this.currentDb) === lc(name)) fail(3102, `RESTORE cannot process database '${name}' because it is in use by this session. It is recommended that the master database be used when performing this operation.`);
+      if (!isLog) {
+        if (file.type === 'L') fail(3154, `The backup set holds a backup of a database other than the existing '${name}' database.`);
+        if (db && db.state === 'ONLINE' && !/\bREPLACE\b/.test(opts) && db.recovery !== 'SIMPLE' && db.logChain)
+          fail(3159, `The tail of the log for the database "${db.name}" has not been backed up. Use BACKUP LOG WITH NORECOVERY to backup the log if it contains work you do not want to lose. Use the WITH REPLACE or WITH STOPAT clause of the RESTORE statement to just overwrite the contents of the log.`);
+        if (!db) db = this.addDatabase(name, { recovery: file.recovery_model });
+        db.rows = JSON.parse(JSON.stringify(file.rows));
+        db.recovery = file.recovery_model;
+        db.state = norecovery ? 'RESTORING' : 'ONLINE';
+        db.hasFull = true; db.logChain = db.recovery !== 'SIMPLE';
+      } else {
+        if (!db || db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
+        if (file.type !== 'L') fail(3241, 'The media family on device is incorrectly formed. SQL Server cannot process this media family.');
+        db.rows = JSON.parse(JSON.stringify(file.rows));
+        db.state = norecovery ? 'RESTORING' : 'ONLINE';
+      }
+      return { kind: 'message', text: `${label} successfully processed (simulated).${norecovery ? ` Database '${name}' is RESTORING.` : ''}` };
+    }
+
+    // ---------- procedures ----------
+    execProc(s) {
+      const m = s.match(/^(?:EXEC|EXECUTE) (?:(?:\w+|\[\w+\])\.(?:\w+|\[\w+\])\.)?(\w+)(?: (.*))?$/i);
+      const proc = m ? lc(m[1]) : '';
+      const args = m && m[2] ? [...m[2].matchAll(new RegExp(STR, 'g'))].map(x => unq(x[1])) : [];
+      if (proc === 'sp_helprolemember') {
+        const db = this.db(this.currentDb);
+        const roles = args.length ? [lc(args[0])] : Object.keys(DB_ROLES).filter(r => r !== 'public');
+        if (args.length && DB_ROLES[roles[0]] === undefined) throw err(15409, `'${args[0]}' is not a role.`);
+        const rows = [];
+        for (const r of roles) for (const mname of db.roleMembers.get(r) || []) { const u = db.users.get(mname); if (u) rows.push([r, u.name, u.sid]); }
+        return { kind: 'table', columns: ['DbRole', 'MemberName', 'MemberSID'], rows };
+      }
+      if (proc === 'sp_change_users_login') {
+        if (!args.length || lc(args[0]) !== 'report') throw err(0, "The simulator only supports sp_change_users_login 'Report'. To fix an orphaned user, use ALTER USER ... WITH LOGIN = ... (sp_change_users_login is deprecated).", 0, 0);
+        const db = this.db(this.currentDb);
+        const rows = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && u.type === 'S' && !this.loginBySid(u.sid)).map(u => [u.name, u.sid]);
+        return { kind: 'table', columns: ['UserName', 'UserSID'], rows };
+      }
+      throw err(0, `The SQL Sysadmin simulator does not model the procedure '${m ? m[1] : s}'. Supported: sp_helprolemember, sp_change_users_login 'Report'.`, 0, 0);
+    }
+
+    // ---------- catalog views ----------
+    view(name) {
+      const n = lc(ident(name)).replace(/\[|\]/g, '');
+      const parts = n.split('.');
+      let dbName = this.currentDb, viewName = n;
+      if (parts.length === 3) { dbName = parts[0]; viewName = parts[1] + '.' + parts[2]; }
+      if (parts.length === 3 && parts[1] === 'dbo' && parts[2] === 'backupset') { dbName = parts[0]; viewName = 'dbo.backupset'; }
+      const db = this.db(dbName);
+      if (!db) throw err(208, `Invalid object name '${name}'.`);
+      const fmtDate = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}.000`;
+      switch (viewName) {
+        case 'sys.databases':
+          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc'],
+            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER']) };
+        case 'sys.server_principals': {
+          const roles = ['public', ...SERVER_ROLES].map((r, i) => [r, i === 0 ? 2 : i + 2, i === 0 ? '0x02' : '0x0' + (i + 2).toString(16).toUpperCase(), 'SERVER_ROLE', 0, null]);
+          const logins = [...this.logins.values()].map(l => [l.name, l.principalId, l.sid, l.type === 'U' ? 'WINDOWS_LOGIN' : 'SQL_LOGIN', l.disabled ? 1 : 0, l.defaultDb]);
+          return { columns: ['name', 'principal_id', 'sid', 'type_desc', 'is_disabled', 'default_database_name'], rows: [...logins, ...roles] };
+        }
+        case 'sys.sql_logins':
+          return { columns: ['name', 'principal_id', 'sid', 'is_disabled', 'is_policy_checked'],
+            rows: [...this.logins.values()].filter(l => l.type === 'S').map(l => [l.name, l.principalId, l.sid, l.disabled ? 1 : 0, l.checkPolicy ? 1 : 0]) };
+        case 'sys.database_principals': {
+          const users = [...db.users.values()].map(u => [u.name, u.principalId, u.withoutLogin ? 'SQL_USER' : u.type === 'U' ? 'WINDOWS_USER' : 'SQL_USER', u.sid, u.withoutLogin ? 'NONE' : u.type === 'U' ? 'WINDOWS' : 'INSTANCE']);
+          // Role SIDs are not modelled by the simulator and are shown as NULL.
+          const roles = Object.entries(DB_ROLES).map(([r, id]) => [r, id, 'DATABASE_ROLE', null, 'NONE']);
+          return { columns: ['name', 'principal_id', 'type_desc', 'sid', 'authentication_type_desc'], rows: [...users, ...roles] };
+        }
+        case 'sys.database_role_members': {
+          const rows = [];
+          for (const [r, set] of db.roleMembers) for (const u of set) { const user = db.users.get(u); if (user) rows.push([DB_ROLES[r], user.principalId]); }
+          return { columns: ['role_principal_id', 'member_principal_id'], rows };
+        }
+        case 'dbo.backupset':
+          if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
+          return { columns: ['database_name', 'type', 'backup_start_date', 'backup_finish_date', 'recovery_model', 'is_copy_only'],
+            rows: this.backupset.map(b => [b.database_name, b.type, fmtDate(b.backup_start_date), fmtDate(b.backup_finish_date), b.recovery_model, b.is_copy_only]) };
+        default:
+          throw err(208, `Invalid object name '${name}'.`);
+      }
+    }
+
+    scalar(expr) {
+      const e = expr.trim();
+      let m;
+      if (/^DB_NAME\(\s*\)$/i.test(e)) return this.currentDb;
+      if (/^SUSER_S?NAME\(\s*\)$/i.test(e)) return this.currentLogin;
+      if (/^@@SERVERNAME$/i.test(e)) return this.serverName;
+      if (/^@@VERSION$/i.test(e)) return 'Microsoft SQL Server — SQL Sysadmin simulator (not a real SQL Server instance)';
+      if ((m = e.match(new RegExp('^IS_ROLEMEMBER\\(\\s*' + STR + '\\s*(?:,\\s*' + STR + '\\s*)?\\)$', 'i')))) {
+        const db = this.db(this.currentDb), role = lc(unq(m[1]));
+        if (DB_ROLES[role] === undefined) return null;
+        const who = m[2] !== undefined ? lc(unq(m[2])) : null;
+        if (!who) return 1;
+        if (!db.users.has(who)) return null;
+        return role === 'public' || db.roleMembers.get(role).has(who) ? 1 : 0;
+      }
+      if ((m = e.match(new RegExp('^IS_SRVROLEMEMBER\\(\\s*' + STR + '\\s*(?:,\\s*' + STR + '\\s*)?\\)$', 'i')))) {
+        const role = lc(unq(m[1])); if (!SERVER_ROLES.includes(role) && role !== 'public') return null;
+        const l = this.login(m[2] !== undefined ? unq(m[2]) : this.currentLogin);
+        if (!l) return null;
+        return role === 'public' || l.roles.has(role) ? 1 : 0;
+      }
+      if ((m = e.match(new RegExp('^' + STR + '$')))) return unq(m[1]);
+      if (/^-?\d+$/.test(e)) return Number(e);
+      throw err(0, `The simulator cannot evaluate '${e}'. Supported: DB_NAME(), SUSER_SNAME(), @@SERVERNAME, @@VERSION, IS_ROLEMEMBER(), IS_SRVROLEMEMBER(), literals.`, 0, 0);
+    }
+
+    select(s) {
+      if (/\bJOIN\b|\bUNION\b|\bGROUP BY\b|\(\s*SELECT\b/i.test(s))
+        throw err(0, 'The simulator queries one catalog view at a time (no joins, unions, grouping or subqueries). Compare results from two queries instead.', 0, 0);
+      const m = s.match(/^SELECT (?:TOP \(?(\d+)\)? )?(.+?)(?: FROM (\S+)(?: (?:AS )?(?!WHERE\b|ORDER\b)(\w+))?)?(?: WHERE (.+?))?(?: ORDER BY (.+?))?$/i);
+      if (!m) throw err(102, "Incorrect syntax near 'SELECT'.", 1, 15);
+      const [, top, colsRaw, from, alias, where, order] = m;
+      const colExprs = splitTop(colsRaw);
+      if (!from) {
+        const cols = colExprs.map(c => { const a = c.match(/^(.+?)\s+AS\s+(\[[^\]]+\]|\w+)$/i); return a ? { expr: a[1], name: ident(a[2]) } : { expr: c, name: '' }; });
+        return { kind: 'table', columns: cols.map(c => c.name || '(No column name)'), rows: [cols.map(c => this.scalar(c.expr))] };
+      }
+      const v = this.view(from);
+      const colIndex = name => {
+        const dot = name.indexOf('.');
+        const bare = lc(ident(alias && dot > 0 && lc(name.slice(0, dot)) === lc(alias) ? name.slice(dot + 1) : name));
+        const i = v.columns.indexOf(bare);
+        if (i < 0) throw err(207, `Invalid column name '${ident(name)}'.`);
+        return i;
+      };
+      let rows = v.rows.slice();
+      if (where) {
+        for (const cond of where.split(/\s+AND\s+/i)) {
+          let c;
+          if ((c = cond.match(/^(\S+)\s+IS\s+(NOT\s+)?NULL$/i))) { const i = colIndex(c[1]); rows = rows.filter(r => (r[i] === null) !== !!c[2]); continue; }
+          if ((c = cond.match(new RegExp('^(\\S+)\\s*(=|<>|!=)\\s*(?:' + STR + '|(-?\\d+)|(0x[0-9A-Fa-f]+))$', 'i')))) {
+            const i = colIndex(c[1]);
+            const val = c[3] !== undefined ? unq(c[3]) : c[4] !== undefined ? Number(c[4]) : c[5].toUpperCase();
+            const eq = r => r[i] !== null && lc(String(r[i])) === lc(String(val));
+            rows = rows.filter(r => (c[2] === '=' ? eq(r) : !eq(r) && r[i] !== null));
+            continue;
+          }
+          if ((c = cond.match(new RegExp('^(\\S+)\\s+(NOT\\s+)?LIKE\\s+' + STR + '$', 'i')))) {
+            const i = colIndex(c[1]);
+            const re = new RegExp('^' + unq(c[3]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
+            rows = rows.filter(r => r[i] !== null && re.test(String(r[i])) !== !!c[2]);
+            continue;
+          }
+          throw err(0, `The simulator supports WHERE conditions of the form column = 'value', column <> 'value', column LIKE 'pattern' and column IS [NOT] NULL, joined with AND. Cannot evaluate: ${cond}`, 0, 0);
+        }
+      }
+      if (order) {
+        const keys = order.split(',').map(k => { const p = k.trim().split(/\s+/); return { i: colIndex(p[0]), desc: /^DESC$/i.test(p[1] || '') }; });
+        rows.sort((a, b) => { for (const k of keys) { const x = a[k.i], y = b[k.i]; if (x === y) continue; const r = x === null ? -1 : y === null ? 1 : (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))); if (r) return k.desc ? -r : r; } return 0; });
+      }
+      if (top) rows = rows.slice(0, Number(top));
+      if (colExprs.length === 1 && colExprs[0] === '*') return { kind: 'table', columns: v.columns.slice(), rows };
+      const picks = colExprs.map(c => { const a = c.match(/^(.+?)\s+AS\s+(\[[^\]]+\]|\w+)$/i); const expr = a ? a[1] : c; return { i: colIndex(expr), name: a ? ident(a[2]) : v.columns[colIndex(expr)] }; });
+      return { kind: 'table', columns: picks.map(p => p.name), rows: rows.map(r => picks.map(p => r[p.i])) };
+    }
+
+    // ---------- state inspection for mission checks ----------
+    isUserMapped(dbName, userName, loginName) {
+      const db = this.db(dbName), u = db && db.users.get(lc(userName)), l = this.login(loginName);
+      return !!(u && l && u.sid === l.sid);
+    }
+    isDbRoleMember(dbName, role, userName) {
+      const db = this.db(dbName);
+      return !!(db && db.roleMembers.get(lc(role)) && db.roleMembers.get(lc(role)).has(lc(userName)));
+    }
+  }
+
+  // Windows password policy complexity (used when CHECK_POLICY is ON): at least
+  // eight characters, three of four character classes, and not containing the login name.
+  function complexEnough(pw, name) {
+    if (pw.length < 8) return false;
+    if (name && name.length > 2 && pw.toLowerCase().includes(name.toLowerCase())) return false;
+    const classes = [/[A-Z]/, /[a-z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(pw)).length;
+    return classes >= 3;
+  }
+
+  // Split a select list on top-level commas.
+  function splitTop(s) {
+    const out = []; let depth = 0, inStr = false, buf = '';
+    for (const ch of s) {
+      if (ch === "'") inStr = !inStr;
+      if (!inStr && ch === '(') depth++;
+      if (!inStr && ch === ')') depth--;
+      if (!inStr && depth === 0 && ch === ',') { out.push(buf.trim()); buf = ''; continue; }
+      buf += ch;
+    }
+    if (buf.trim()) out.push(buf.trim());
+    return out;
+  }
+
+  // sqlcmd-style text rendering of run() output (used by tests and as a fallback).
+  function formatText(items) {
+    return items.map(it => {
+      if (it.kind === 'error') return it.num ? `Msg ${it.num}, Level ${it.level}, State ${it.state}, Line ${it.line}\n${it.text}` : it.text;
+      if (it.kind === 'message') return it.text;
+      const rows = it.rows.map(r => r.map(v => v === null ? 'NULL' : String(v)));
+      return [it.columns.join('  '), ...rows.map(r => r.join('  ')), `\n(${it.rows.length} row${it.rows.length === 1 ? '' : 's'} affected)`].join('\n');
+    }).join('\n');
+  }
+
+  // ---------- outcome checks for SQL Server missions ----------
+  const CHECKS = {
+    login_exists(sv, c) {
+      const l = sv.login(c.name);
+      if (!l) return { ok: false, reason: `No login named ${c.name} exists yet.` };
+      if (c.loginType && l.type !== c.loginType) return { ok: false, reason: `${c.name} should be a ${c.loginType === 'S' ? 'SQL Server authentication' : 'Windows'} login.` };
+      if (c.policy && !l.checkPolicy) return { ok: false, reason: `${c.name} was created with CHECK_POLICY = OFF; keep the password policy enforced.` };
+      return { ok: true };
+    },
+    login_disabled(sv, c) {
+      const l = sv.login(c.name);
+      if (!l) return { ok: !c.expect, reason: `Login ${c.name} does not exist.` };
+      return l.disabled === c.expect ? { ok: true } : { ok: false, reason: `${c.name} is ${l.disabled ? 'disabled' : 'enabled'}.` };
+    },
+    server_role(sv, c) {
+      const l = sv.login(c.login);
+      const has = !!(l && l.roles.has(lc(c.role)));
+      return has === c.expect ? { ok: true } : { ok: false, reason: `${c.login} ${has ? 'is' : 'is not'} a member of ${c.role}.` };
+    },
+    user_mapped(sv, c) {
+      return sv.isUserMapped(c.db, c.user, c.login) ? { ok: true } : { ok: false, reason: `User ${c.user} in ${c.db} is not mapped to login ${c.login} (their SIDs differ or one is missing).` };
+    },
+    db_role(sv, c) {
+      const has = sv.isDbRoleMember(c.db, c.role, c.user);
+      return has === c.expect ? { ok: true } : { ok: false, reason: `${c.user} ${has ? 'is' : 'is not'} a member of ${c.role} in ${c.db}.` };
+    },
+    no_orphans(sv, c) {
+      const db = sv.db(c.db);
+      const orphans = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && !sv.loginBySid(u.sid)).map(u => u.name);
+      return orphans.length ? { ok: false, reason: `Orphaned users remain in ${c.db}: ${orphans.join(', ')}.` } : { ok: true };
+    },
+    recovery_model(sv, c) {
+      const db = sv.db(c.db);
+      return db.recovery === c.equals ? { ok: true } : { ok: false, reason: `${c.db} uses the ${db.recovery} recovery model.` };
+    },
+    log_backup_chain(sv, c) {
+      // A successful log backup taken after a full backup that was itself taken in FULL/BULK_LOGGED recovery.
+      const sets = sv.backupset.filter(b => lc(b.database_name) === lc(c.db));
+      const fullIdx = sets.findIndex(b => b.type === 'D' && !b.is_copy_only && b.recovery_model !== 'SIMPLE');
+      if (fullIdx < 0) return { ok: false, reason: `No full backup of ${c.db} has been taken under the FULL recovery model yet.` };
+      if (!sets.slice(fullIdx + 1).some(b => b.type === 'L')) return { ok: false, reason: `No transaction log backup of ${c.db} has succeeded after that full backup.` };
+      return { ok: true };
+    }
+  };
+
+  function runMssqlChecks(server, checks) {
+    const results = checks.map(c => {
+      const fn = CHECKS[c.type];
+      const r = fn ? fn(server, c) : { ok: false, reason: 'Unknown check ' + c.type };
+      return { ok: r.ok, label: c.label || c.type, reason: r.reason || '' };
+    });
+    return { ok: results.every(r => r.ok), results };
+  }
+
+  const api = { MssqlServer, SqlError, complexEnough, formatText, runMssqlChecks, CHECKS, SUPPORTED_HELP, DB_ROLES, SERVER_ROLES };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.MssqlSim = api;
+})(typeof window !== 'undefined' ? window : globalThis);

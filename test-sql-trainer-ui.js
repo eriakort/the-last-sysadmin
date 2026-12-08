@@ -1,6 +1,6 @@
 // Browser coverage for the SQL Sysadmin workspace: real PostgreSQL (PGlite)
 // starts in a worker, missions load and are checked by outcome, unsupported
-// meta-commands are refused, the planned SQL Server engine is signposted, and
+// meta-commands are refused, the simulated SQL Server engine works, and
 // the layout fits a phone. Served through server.js because module workers and
 // WebAssembly need http(s).
 'use strict';
@@ -94,14 +94,33 @@ const app = require('./server');
     if ((await page.textContent('#solved')).startsWith('2/')) ok('solved missions persist across reloads');
     else fail('progress lost on reload: ' + await page.textContent('#solved'));
 
-    // Planned SQL Server engine.
+    // Simulated SQL Server engine.
     await page.selectOption('#engine', 'mssql');
-    if ((await page.textContent('#brief')).includes('SQL Server') && await page.locator('#sql').isDisabled())
-      ok('SQL Server is signposted as planned and the console is disabled');
-    else fail('SQL Server planned state incorrect');
+    await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
+    const msList = await page.locator('[data-mission^="ms-"]').count();
+    if (msList >= 4 && !(await page.locator('#sql').isDisabled()) && (await page.textContent('#consoleTitle')).includes('simulated'))
+      ok('SQL Server engine lists its missions and opens a simulated sqlcmd console');
+    else fail('SQL Server engine did not load: missions=' + msList);
+    await page.click('[data-mission="ms-log-chain"]');
+    await page.waitForFunction(() => document.querySelector('#brief h1') && document.querySelector('#brief h1').textContent.includes('log backup'));
+    await run("SELECT name, recovery_model_desc FROM sys.databases WHERE name = 'SalesDB'");
+    if ((await page.textContent('#out')).includes('SIMPLE')) ok('catalog views answer in the simulator');
+    else fail('sys.databases query did not show SIMPLE');
+    await run('ALTER DATABASE SalesDB SET RECOVERY FULL;\nBACKUP LOG SalesDB TO DISK = \'D:\\MSSQL\\Backup\\s.trn\';');
+    if ((await page.textContent('#out')).includes('Msg 4214, Level 16, State 1')) ok('a log backup before a full backup fails with Msg 4214, as on SQL Server');
+    else fail('Msg 4214 not shown');
+    await run('DELETE FROM Orders;');
+    if ((await page.textContent('#out')).includes('does not support this statement')) ok('unmodelled T-SQL is refused clearly');
+    else fail('DELETE was not refused');
+    await run("BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\s.bak';\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\s.trn';");
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('the log-chain mission is solved through the simulated console');
+    await run('USE SalesDB');
+    if ((await page.textContent('#prompt')).includes('(SalesDB)')) ok('the prompt follows the current database');
+    else fail('prompt did not change database');
     await page.selectOption('#engine', 'postgres');
-    await page.waitForFunction(() => !document.getElementById('sql').disabled);
-    ok('switching back to PostgreSQL re-enables the console');
+    await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
+    ok('switching back to PostgreSQL restores the psql console');
 
     // Mobile layout.
     await page.setViewportSize({ width: 390, height: 844 });

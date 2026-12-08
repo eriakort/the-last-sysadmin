@@ -3,6 +3,13 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — SQL Server simulator prototype
+- The **SQL Server (simulated)** engine in SQL Sysadmin is now live, with a sqlcmd-style console on a simulated instance (SQLPROD01).
+- Models databases, recovery models, logins, users, fixed roles, and backups and restores with log-chain rules. Modelled errors use SQL Server's numbers and texts, for example 4208, 4214, 3035, 3159, 15118, 15007 and 15063.
+- Supports a T-SQL subset (`HELP`): login, user and role management, `ALTER DATABASE ... SET RECOVERY`, `BACKUP` and `RESTORE`, single-view catalog queries, `sp_helprolemember` and `sp_change_users_login 'Report'`. Other statements are refused clearly.
+- Four missions: disable `sa` safely, a least-privilege reporting login, fixing an orphaned user, and repairing a broken log-backup chain.
+- Tests: `sql-trainer/mssql-sim.test.js`, and SQL Server flows in `test-sql-trainer-ui.js`.
+
 ## Unreleased — SQL Sysadmin prototype
 - New **SQL Sysadmin** tab alongside Linux and Network Sysadmin, with an engine selector: **PostgreSQL** (live) and **SQL Server (simulated)** (planned).
 - PostgreSQL runs for real in the browser via PGlite 0.6.2 in a Web Worker; the runtime is vendored on install and cached by the service worker on first use.
