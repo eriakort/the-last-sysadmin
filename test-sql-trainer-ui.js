@@ -17,7 +17,13 @@ const app = require('./server');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   // PGlite's worker also logs the learner's own SQL errors (e.g. permission denied) to the console; those are expected.
-  page.on('console', m => { if (m.type() === 'error' && !/vendor\/pglite/.test(m.text())) errors.push('console: ' + m.text()); });
+  // Firefox reports those as a bare "Error", so also match on the message's source location.
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    const where = (m.location() && m.location().url) || '';
+    if (/vendor\/pglite|pg-worker\.js/.test(m.text() + ' ' + where)) return;
+    errors.push('console: ' + m.text() + (where ? ' @ ' + where : ''));
+  });
   const ok = m => console.log('  ✓ ' + m);
   const fail = m => errors.push(m);
   const run = async sql => { await page.fill('#sql', sql); await page.keyboard.press('Enter'); await page.waitForTimeout(250); };
