@@ -56,6 +56,22 @@ const app = require('./server');
     if ((await page.textContent('#solved')).startsWith('1/')) ok('a correct result solves the mission and updates progress');
     else fail('progress not updated: ' + await page.textContent('#solved'));
 
+    // Mission panel views, as in the Linux workspace.
+    if (await page.isVisible('#nextBtn') && (await page.getAttribute('#nextBtn', 'title')).startsWith('Next: ')) ok('a solved mission offers the next unsolved mission');
+    else fail('Next mission button missing after solving');
+    await page.click('#tabProgress');
+    if (await page.isVisible('#viewProgress') && !(await page.isVisible('#brief')) && (await page.textContent('#progress')).includes('1 / '))
+      ok('the Progress view replaces the briefing and counts solved missions');
+    else fail('Progress view did not show');
+    await page.click('#tabMissions');
+    if ((await page.textContent('#tabMissions')).includes('1/') && await page.locator('#missions .mission.done').count() === 1) ok('the Missions view lists missions with solved state and a count');
+    else fail('Missions view state wrong');
+    await page.focus('#tabMissions'); await page.keyboard.press('ArrowLeft');
+    if (await page.getAttribute('#tabMission', 'aria-selected') === 'true' && await page.isVisible('#brief')) ok('arrow keys move between the panel views');
+    else fail('arrow keys did not switch views');
+    if (await page.isVisible('#checkBtn')) ok('the action bar stays visible beside every view');
+    else fail('action bar hidden');
+
     // Diagnose question and hints.
     await page.locator('#diagnose .opt').nth(1).click();
     if ((await page.textContent('#diagWhy')).startsWith('Not quite.')) ok('diagnose question explains a wrong choice');
@@ -65,7 +81,7 @@ const app = require('./server');
     else fail('hint reveal failed');
 
     // Mission with real roles and privileges, solved through the console.
-    await page.click('[data-mission="pg-intern-salaries"]');
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-intern-salaries"]');
     await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
     await run('\\dp employees');
     if ((await page.textContent('#out')).includes('intern=r/postgres')) ok('\\dp shows the broad grant from the diagnose question');
@@ -95,7 +111,7 @@ const app = require('./server');
     else fail('progress lost on reload: ' + await page.textContent('#solved'));
 
     // A mission whose seed leaves a transaction open, and row-level security through SET ROLE.
-    await page.click('[data-mission="pg-open-transaction"]');
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-open-transaction"]');
     await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
     await run('SELECT sum(price) AS total FROM products;');
     if (/total\s*0\.00\s*\(1 row\)/.test(await page.textContent('#out'))) ok('the open-transaction seed shows the uncommitted zero prices');
@@ -103,7 +119,7 @@ const app = require('./server');
     await run('ROLLBACK;');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     ok('ROLLBACK in the console solves the open-transaction mission');
-    await page.click('[data-mission="pg-row-level-security"]');
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-row-level-security"]');
     await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
     await run('ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_isolation ON sales USING (branch = current_user);');
     await run("SET ROLE north;\nSELECT count(*) AS visible FROM sales;\nRESET ROLE;");
@@ -114,10 +130,10 @@ const app = require('./server');
     await page.selectOption('#engine', 'mssql');
     await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
     const msList = await page.locator('[data-mission^="ms-"]').count();
-    if (msList >= 4 && !(await page.locator('#sql').isDisabled()) && (await page.textContent('#consoleTitle')).includes('simulated'))
+    if (msList >= 8 && !(await page.locator('#sql').isDisabled()) && (await page.textContent('#consoleTitle')).includes('simulated'))
       ok('SQL Server engine lists its missions and opens a simulated sqlcmd console');
     else fail('SQL Server engine did not load: missions=' + msList);
-    await page.click('[data-mission="ms-log-chain"]');
+    await page.click('#tabMissions'); await page.click('[data-mission="ms-log-chain"]');
     await page.waitForFunction(() => document.querySelector('#brief h1') && document.querySelector('#brief h1').textContent.includes('log backup'));
     await run("SELECT name, recovery_model_desc FROM sys.databases WHERE name = 'SalesDB'");
     if ((await page.textContent('#out')).includes('SIMPLE')) ok('catalog views answer in the simulator');
@@ -134,6 +150,16 @@ const app = require('./server');
     await run('USE SalesDB');
     if ((await page.textContent('#prompt')).includes('(SalesDB)')) ok('the prompt follows the current database');
     else fail('prompt did not change database');
+    // A restore sequence through the simulated console, including an out-of-order log.
+    await page.click('#tabMissions'); await page.click('[data-mission="ms-restore-sequence"]');
+    await page.waitForFunction(() => document.querySelector('#brief h1') && document.querySelector('#brief h1').textContent.includes('Bring SalesDB back'));
+    await run("RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full_0600.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0900.trn' WITH NORECOVERY;");
+    if ((await page.textContent('#out')).includes('Msg 4305, Level 16')) ok('restoring a log out of order shows Msg 4305');
+    else fail('Msg 4305 not shown');
+    await run("RESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0700.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0800.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0900.trn' WITH RECOVERY;");
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('the restore-sequence mission is solved through the simulated console');
+    await run('USE master');
     await page.selectOption('#engine', 'postgres');
     await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
     ok('switching back to PostgreSQL restores the psql console');

@@ -42,11 +42,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,
 .brand .sub{color:var(--muted);font-size:12px;line-height:1.25;letter-spacing:0;text-transform:none;font-weight:400;white-space:nowrap}
 .mark{width:24px;height:18px;border:1.5px solid var(--muted);border-radius:4px;position:relative;flex:none}
 .mark::after{content:"";position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--amber)}
-.apptabs{display:flex;gap:4px}
-.apptab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;color:var(--muted);font-size:13.5px;font-weight:600;text-decoration:none;border:1px solid transparent}
-.apptab:hover{color:var(--ink)}
-.apptab.on{color:var(--ink);border-color:var(--line);border-bottom:2px solid var(--amber)}
-.apptab svg{width:17px;height:17px}
+
+
+
+
+
 .hud{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted)}
 .hud b{color:var(--ink);font-size:14px;margin-left:4px}
 #cols{display:grid;grid-template-columns:320px 1fr 320px;flex:1;min-height:0}
@@ -240,7 +240,7 @@ table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
 .help-note{padding:10px 12px;border-left:3px solid var(--amber);background:rgba(34,211,238,.05);font-size:11.5px;color:var(--muted);margin-top:12px}
 .help-note b{color:var(--ink)}
 @media(max-width:1100px){#cols{grid-template-columns:minmax(240px,280px) minmax(0,1fr)}#config{grid-column:1/-1;border-top:1px solid var(--line);border-left:0;max-height:380px}}
-@media(max-width:760px){#top{flex-direction:column;align-items:stretch;gap:8px}.apphdr{width:100%;gap:8px;flex-wrap:wrap}.hud{justify-content:flex-start;flex-wrap:wrap}#app{height:auto;min-height:100vh}#cols{display:flex;flex-direction:column}#brief{order:1;max-height:none}main{order:2;min-height:650px}#config{order:3;max-height:none}.hud{gap:6px;flex-wrap:wrap;justify-content:flex-end}.hud>span{display:none}.apphdr{gap:8px;flex-wrap:wrap}.apptabs{display:flex;flex-wrap:wrap;gap:4px;width:100%}.apptab{padding:5px 8px;font-size:12px}.deskbar>div{gap:5px}.desk-hint{width:100%}.help-groups{grid-template-columns:1fr}.help-command{grid-template-columns: minmax(135px,.8fr) 1.2fr}.journal-list{max-height:42vh}}
+@media(max-width:760px){#top{flex-direction:column;align-items:stretch;gap:8px}.apphdr{width:100%;gap:8px;flex-wrap:wrap}.hud{justify-content:flex-start;flex-wrap:wrap}#app{height:auto;min-height:100vh}#cols{display:flex;flex-direction:column}#brief{order:1;max-height:none}main{order:2;min-height:650px}#config{order:3;max-height:none}.hud{gap:6px;flex-wrap:wrap;justify-content:flex-end}.hud>span{display:none}.apphdr{gap:8px;flex-wrap:wrap}.deskbar>div{gap:5px}.desk-hint{width:100%}.help-groups{grid-template-columns:1fr}.help-command{grid-template-columns: minmax(135px,.8fr) 1.2fr}.journal-list{max-height:42vh}}
 
 /* Evidence-led diagnosis */
 .diag-evidence{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:7px;background:var(--raise);color:var(--muted);font-size:12px;line-height:1.45}

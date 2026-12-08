@@ -20,17 +20,21 @@
     '  USE <database>',
     '  SELECT ... FROM <catalog view> [WHERE ... AND ...] [ORDER BY ...]   (one view, no joins)',
     '    views: sys.databases, sys.server_principals, sys.sql_logins, sys.database_principals,',
-    '           sys.database_role_members, msdb.dbo.backupset',
+    '           sys.database_role_members, sys.configurations, msdb.dbo.backupset,',
+    '           msdb.dbo.backupmediafamily',
+    '  SELECT COUNT(*) FROM <table>            (row count of a user table in the current database)',
     '  SELECT DB_NAME(), SUSER_SNAME(), @@SERVERNAME, @@VERSION, IS_ROLEMEMBER(...), IS_SRVROLEMEMBER(...)',
     '  CREATE LOGIN <name> WITH PASSWORD = \'...\' [, CHECK_POLICY = ON|OFF] [, DEFAULT_DATABASE = <db>]',
     '  ALTER LOGIN <name> ENABLE | DISABLE        DROP LOGIN <name>',
-    '  CREATE USER <name> { FOR | FROM } LOGIN <login> | WITHOUT LOGIN',
+    '  CREATE USER <name> { FOR | FROM } LOGIN <login> | WITHOUT LOGIN | WITH PASSWORD = \'...\' (contained databases)',
     '  ALTER USER <name> WITH LOGIN = <login>      DROP USER <name>',
     '  ALTER ROLE <db role> { ADD | DROP } MEMBER <user>',
     '  ALTER SERVER ROLE <server role> { ADD | DROP } MEMBER <login>',
     '  ALTER DATABASE <db> SET RECOVERY { FULL | SIMPLE | BULK_LOGGED }',
+    '  ALTER DATABASE <db> SET CONTAINMENT = { PARTIAL | NONE }',
+    '  EXEC sp_configure \'contained database authentication\' [, 0 | 1]      RECONFIGURE [WITH OVERRIDE]',
     '  BACKUP DATABASE <db> TO DISK = \'path\' [WITH DIFFERENTIAL, INIT, COMPRESSION, ...]',
-    '  BACKUP LOG <db> TO DISK = \'path\'',
+    '  BACKUP LOG <db> TO DISK = \'path\' [WITH NORECOVERY]   (NORECOVERY: tail-log backup, leaves <db> RESTORING)',
     '  RESTORE DATABASE <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY } [, REPLACE]',
     '  RESTORE LOG <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY }',
     '  EXEC sp_helprolemember \'<role>\'          EXEC sp_change_users_login \'Report\'',
@@ -76,22 +80,39 @@
       this.backupset = [];
       this.currentDb = 'master';
       this.events = [];
+      // Log sequence numbers: one counter for the instance, shown in SQL Server's decimal style.
+      this.lsnCounter = 1000;
+      this.nextMediaSet = 1;
+      this.config = { 'contained database authentication': { value: 0, run: 0, min: 0, max: 1 } };
       for (const name of SYSTEM_DBS) this.addDatabase(name, { recovery: name === 'model' ? 'FULL' : 'SIMPLE', system: true });
       this.addLogin('sa', { type: 'S', sid: '0x01', principalId: 1, password: '*', roles: ['sysadmin'] });
       this.addLogin(this.currentLogin, { type: 'U', roles: ['sysadmin'] });
     }
 
     now() { return new Date(this.clock); }
+    nextLsn() { return ++this.lsnCounter; }
+    static fmtLsn(n) { return n == null ? null : '41' + String(n).padStart(9, '0') + '00001'; }
+
+    // Mission setup: change data in a database (advances its log). rows maps table name to row count.
+    changeRows(dbName, fn) {
+      const db = this.requireDb(dbName);
+      fn(db.rows);
+      db.lsn = this.nextLsn();
+      this.tick(5 * 60000);
+      return db;
+    }
     tick(ms = 60000) { this.clock += ms; }
 
     addDatabase(name, o = {}) {
       const db = {
         name, id: this.databases.size + 1, recovery: o.recovery || 'FULL', state: 'ONLINE', system: !!o.system,
         // A log backup needs a full backup taken while in FULL/BULK_LOGGED (the log chain).
-        logChain: !!o.logChain, hasFull: !!o.hasFull,
+        logChain: !!o.logChain, hasFull: !!o.hasFull, containment: o.containment || 'NONE',
+        lsn: this.nextLsn(), logFrom: null,
         users: new Map(), roleMembers: new Map(Object.keys(DB_ROLES).map(r => [r, new Set()])), nextUser: 5,
         rows: o.rows || {}
       };
+      if (db.logChain) db.logFrom = db.lsn;
       db.users.set('dbo', { name: 'dbo', principalId: 1, sid: '0x01', type: 'S', login: 'sa' });
       this.databases.set(lc(name), db);
       return db;
@@ -110,7 +131,7 @@
 
     addUser(dbName, name, o = {}) {
       const db = this.db(dbName);
-      const user = { name, principalId: db.nextUser++, sid: o.sid || null, type: o.type || 'S', withoutLogin: !!o.withoutLogin };
+      const user = { name, principalId: db.nextUser++, sid: o.sid || null, type: o.type || 'S', withoutLogin: !!o.withoutLogin, contained: !!o.contained };
       db.users.set(lc(name), user);
       for (const r of o.roles || []) db.roleMembers.get(r).add(lc(name));
       return user;
@@ -124,7 +145,7 @@
     static split(text) {
       // Batches are separated by GO lines; statements by ';' or by a new
       // statement keyword at the start of a line (T-SQL does not require ';').
-      const START = /^\s*(USE|CREATE|ALTER|DROP|BACKUP|RESTORE|SELECT|EXEC|EXECUTE|GRANT|REVOKE|DENY|INSERT|UPDATE|DELETE|DBCC|TRUNCATE|SHUTDOWN|DECLARE|PRINT|HELP)\b/i;
+      const START = /^\s*(USE|CREATE|ALTER|DROP|BACKUP|RESTORE|SELECT|EXEC|EXECUTE|GRANT|REVOKE|DENY|INSERT|UPDATE|DELETE|DBCC|TRUNCATE|SHUTDOWN|DECLARE|PRINT|HELP|RECONFIGURE|SP_CONFIGURE)\b/i;
       const CONT = /(\b(WITH|AND|OR|IN|UNION|EXISTS|AS|FROM|WHERE)|[,=(])\s*$/i;
       const src = String(text).replace(/\/\*[\s\S]*?\*\//g, ' ');
       const out = [];
@@ -180,6 +201,9 @@
       if ((m = s.match(new RegExp('^USE ' + IDENT + '$', 'i')))) return this.use(ident(m[1]));
       if (/^SELECT\b/i.test(s)) return this.select(s);
       if (/^(EXEC|EXECUTE)\b/i.test(s)) return this.execProc(s);
+      if (/^sp_configure\b/i.test(s)) return this.execProc('EXEC ' + s);
+      if (/^RECONFIGURE(?: WITH OVERRIDE)?$/i.test(s)) { for (const o of Object.values(this.config)) o.run = o.value; return null; }
+      if ((m = s.match(new RegExp('^ALTER DATABASE ' + IDENT + ' SET CONTAINMENT ?= ?(\\w+)$', 'i')))) return this.setContainment(ident(m[1]), m[2].toUpperCase());
       if (/^CREATE LOGIN\b/i.test(s)) return this.createLogin(s);
       if ((m = s.match(new RegExp('^ALTER LOGIN ' + IDENT + ' (ENABLE|DISABLE)$', 'i')))) return this.alterLoginState(ident(m[1]), /DISABLE/i.test(m[2]));
       if ((m = s.match(new RegExp('^DROP LOGIN ' + IDENT + '$', 'i')))) return this.dropLogin(ident(m[1]));
@@ -250,6 +274,13 @@
     createUser(s) {
       const db = this.db(this.currentDb);
       let m;
+      if ((m = s.match(new RegExp('^CREATE USER ' + IDENT + ' WITH PASSWORD ?= ?' + STR + '(?: ?, ?DEFAULT_SCHEMA ?= ?' + IDENT + ')?$', 'i')))) {
+        if (db.containment !== 'PARTIAL') throw err(33233, 'You can only create a user with a password in a contained database.');
+        const name = ident(m[1]);
+        if (db.users.has(lc(name)) || DB_ROLES[lc(name)] !== undefined) throw err(15023, `User, group, or role '${name}' already exists in the current database.`);
+        this.addUser(db.name, name, { sid: hexSid('contained:' + db.name + ':' + name), contained: true });
+        return null;
+      }
       if ((m = s.match(new RegExp('^CREATE USER ' + IDENT + ' WITHOUT LOGIN$', 'i')))) {
         const name = ident(m[1]);
         if (db.users.has(lc(name)) || DB_ROLES[lc(name)] !== undefined) throw err(15023, `User, group, or role '${name}' already exists in the current database.`);
@@ -303,6 +334,18 @@
       return null;
     }
 
+    setContainment(name, value) {
+      const db = this.requireDb(name);
+      if (!['PARTIAL', 'NONE'].includes(value)) throw err(102, `Incorrect syntax near '${value}'.`, 1, 15);
+      if (db.system) throw err(0, `The simulator does not change containment of the system database '${db.name}'.`, 0, 0);
+      if (value === 'PARTIAL' && this.config['contained database authentication'].run !== 1)
+        throw err(12824, "The sp_configure value 'contained database authentication' must be set to 1 in order to alter a contained database. You may need to use RECONFIGURE to set the value_in_use.");
+      if (value === 'NONE' && [...db.users.values()].some(u => u.contained))
+        throw err(0, `The simulator does not model converting '${db.name}' back to CONTAINMENT = NONE while contained users exist. Drop or migrate them first.`, 0, 0);
+      db.containment = value;
+      return null;
+    }
+
     // ---------- recovery and backups ----------
     setRecovery(name, model) {
       const db = this.requireDb(name);
@@ -310,7 +353,7 @@
       if (lc(name) === 'tempdb') throw err(5058, `Option 'RECOVERY' cannot be set in database 'tempdb'.`);
       // Switching to SIMPLE breaks the log chain; a full (or differential) backup is
       // needed after moving back to FULL/BULK_LOGGED before log backups work.
-      if (model === 'SIMPLE') db.logChain = false;
+      if (model === 'SIMPLE') { db.logChain = false; db.logFrom = null; }
       db.recovery = model;
       return null;
     }
@@ -333,6 +376,10 @@
       const label = isLog ? 'BACKUP LOG' : 'BACKUP DATABASE';
       if (lc(db.name) === 'tempdb') { const e = err(3147, 'Backup and restore operations are not allowed on database tempdb.'); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (db.state !== 'ONLINE') { const e = err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
+      if (/\b(NO_TRUNCATE|CONTINUE_AFTER_ERROR)\b/i.test(s)) throw err(0, 'The simulator does not model NO_TRUNCATE or CONTINUE_AFTER_ERROR (tail-log backups of damaged databases).', 0, 0);
+      const tail = isLog && /\bWITH\b.*\bNORECOVERY\b/i.test(s);
+      if (!isLog && /\bWITH\b.*\bNORECOVERY\b/i.test(s)) throw err(0, 'The simulator models NORECOVERY on BACKUP LOG only (a tail-log backup).', 0, 0);
+      if (tail && lc(this.currentDb) === lc(db.name)) { const e = err(3101, 'Exclusive access could not be obtained because the database is in use.', 2); e.follow = { num: 3013, text: 'BACKUP LOG is terminating abnormally.' }; throw e; }
       const diff = !isLog && /\bDIFFERENTIAL\b/i.test(s);
       const copyOnly = /\bCOPY_ONLY\b/i.test(s);
       if (isLog) {
@@ -342,13 +389,21 @@
       if (diff && !db.hasFull) { const e = err(3035, `Cannot perform a differential backup for database "${db.name}", because a current database backup does not exist. Perform a full database backup by reissuing BACKUP DATABASE, omitting the WITH DIFFERENTIAL option.`); e.follow = { num: 3013, text: 'BACKUP DATABASE is terminating abnormally.' }; throw e; }
       const type = isLog ? 'L' : diff ? 'I' : 'D';
       const start = this.now(); this.tick(30000); const finish = this.now();
-      const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, rows: JSON.parse(JSON.stringify(db.rows)) };
+      // LSN ranges: a log backup covers everything since the previous log backup (or the
+      // start of the chain); a database backup covers the point at which it was taken.
+      let firstLsn, lastLsn;
+      if (isLog) { firstLsn = db.logFrom; lastLsn = this.nextLsn(); db.lsn = lastLsn; if (!copyOnly) db.logFrom = lastLsn; }
+      else { firstLsn = db.lsn; lastLsn = this.nextLsn(); db.lsn = lastLsn; }
+      const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, media_set_id: this.nextMediaSet++, first_lsn: firstLsn, last_lsn: lastLsn, rows: JSON.parse(JSON.stringify(db.rows)) };
       this.backupset.push(entry);
       this.disk.set(lc(path), entry);
+      const startsChain = !db.logChain;
       if (type === 'D' && !copyOnly) { db.hasFull = true; if (db.recovery !== 'SIMPLE') db.logChain = true; }
       if (type === 'I' && db.recovery !== 'SIMPLE' && db.hasFull) db.logChain = true;
+      if (startsChain && db.logChain) db.logFrom = firstLsn;
+      if (tail) db.state = 'RESTORING';
       const pages = isLog ? 9 : 472;
-      return { kind: 'message', text: `Processed ${pages} pages for database '${db.name}' (simulated).\n${label} successfully processed ${pages} pages (simulated timing).` };
+      return { kind: 'message', text: `Processed ${pages} pages for database '${db.name}' (simulated).\n${label} successfully processed ${pages} pages (simulated timing).${tail ? `\nThe database '${db.name}' is now RESTORING (tail-log backup WITH NORECOVERY).` : ''}` };
     }
 
     restore(s) {
@@ -381,9 +436,16 @@
         db.recovery = file.recovery_model;
         db.state = norecovery ? 'RESTORING' : 'ONLINE';
         db.hasFull = true; db.logChain = db.recovery !== 'SIMPLE';
+        if (file.last_lsn != null) { db.lsn = file.last_lsn; db.logFrom = db.logChain ? file.last_lsn : null; }
       } else {
         if (!db || db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
         if (file.type !== 'L') fail(3241, 'The media family on device is incorrectly formed. SQL Server cannot process this media family.');
+        const F = MssqlServer.fmtLsn;
+        if (file.first_lsn != null && db.lsn != null) {
+          if (file.first_lsn > db.lsn) fail(4305, `The log in this backup set begins at LSN ${F(file.first_lsn)}, which is too recent to apply to the database. An earlier log backup that includes LSN ${F(db.lsn)} can be restored.`);
+          if (file.last_lsn <= db.lsn) fail(4326, `The log in this backup set terminates at LSN ${F(file.last_lsn)}, which is too early to apply to the database. A more recent log backup that includes LSN ${F(db.lsn)} can be restored.`);
+          db.lsn = file.last_lsn; db.logFrom = file.last_lsn;
+        }
         db.rows = JSON.parse(JSON.stringify(file.rows));
         db.state = norecovery ? 'RESTORING' : 'ONLINE';
       }
@@ -403,13 +465,31 @@
         for (const r of roles) for (const mname of db.roleMembers.get(r) || []) { const u = db.users.get(mname); if (u) rows.push([r, u.name, u.sid]); }
         return { kind: 'table', columns: ['DbRole', 'MemberName', 'MemberSID'], rows };
       }
+      if (proc === 'sp_configure') {
+        const raw = (m[2] || '').trim();
+        const a = raw.match(new RegExp('^(?:N?' + STR + ')?(?: ?, ?N?(?:' + STR + '|(-?\\d+)))?$', 'i'));
+        if (!a) throw err(102, "Incorrect syntax near 'sp_configure'.", 1, 15);
+        const name = a[1] !== undefined ? unq(a[1]) : null;
+        const value = a[2] !== undefined ? Number(unq(a[2])) : a[3] !== undefined ? Number(a[3]) : null;
+        const known = Object.keys(this.config);
+        const row = n => { const o = this.config[n]; return [n, o.min, o.max, o.value, o.run]; };
+        const cols = ['name', 'minimum', 'maximum', 'config_value', 'run_value'];
+        if (name === null) return [{ kind: 'table', columns: cols, rows: known.map(row) }, { kind: 'message', text: '(The simulator lists only the configuration options it models.)' }];
+        const key = known.find(n => lc(n) === lc(name));
+        if (!key) throw err(0, `The simulator only models the configuration option 'contained database authentication'. '${name}' is not modelled.`, 0, 0);
+        if (value === null) return { kind: 'table', columns: cols, rows: [row(key)] };
+        const o = this.config[key];
+        if (!Number.isInteger(value) || value < o.min || value > o.max) throw err(0, `The simulator accepts ${o.min} or ${o.max} for '${key}'.`, 0, 0);
+        const old = o.value; o.value = value;
+        return { kind: 'message', text: `Configuration option '${key}' changed from ${old} to ${value}. Run the RECONFIGURE statement to install.` };
+      }
       if (proc === 'sp_change_users_login') {
         if (!args.length || lc(args[0]) !== 'report') throw err(0, "The simulator only supports sp_change_users_login 'Report'. To fix an orphaned user, use ALTER USER ... WITH LOGIN = ... (sp_change_users_login is deprecated).", 0, 0);
         const db = this.db(this.currentDb);
-        const rows = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && u.type === 'S' && !this.loginBySid(u.sid)).map(u => [u.name, u.sid]);
+        const rows = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && !u.contained && u.type === 'S' && !this.loginBySid(u.sid)).map(u => [u.name, u.sid]);
         return { kind: 'table', columns: ['UserName', 'UserSID'], rows };
       }
-      throw err(0, `The SQL Sysadmin simulator does not model the procedure '${m ? m[1] : s}'. Supported: sp_helprolemember, sp_change_users_login 'Report'.`, 0, 0);
+      throw err(0, `The SQL Sysadmin simulator does not model the procedure '${m ? m[1] : s}'. Supported: sp_helprolemember, sp_change_users_login 'Report', sp_configure.`, 0, 0);
     }
 
     // ---------- catalog views ----------
@@ -418,14 +498,17 @@
       const parts = n.split('.');
       let dbName = this.currentDb, viewName = n;
       if (parts.length === 3) { dbName = parts[0]; viewName = parts[1] + '.' + parts[2]; }
-      if (parts.length === 3 && parts[1] === 'dbo' && parts[2] === 'backupset') { dbName = parts[0]; viewName = 'dbo.backupset'; }
+      if (parts.length === 3 && parts[1] === 'dbo' && (parts[2] === 'backupset' || parts[2] === 'backupmediafamily')) { dbName = parts[0]; viewName = 'dbo.' + parts[2]; }
       const db = this.db(dbName);
       if (!db) throw err(208, `Invalid object name '${name}'.`);
       const fmtDate = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}.000`;
       switch (viewName) {
         case 'sys.databases':
-          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc'],
-            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER']) };
+          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc', 'containment_desc'],
+            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER', d.containment]) };
+        case 'sys.configurations':
+          return { columns: ['name', 'value', 'minimum', 'maximum', 'value_in_use', 'is_advanced'],
+            rows: Object.entries(this.config).map(([n, o]) => [n, o.value, o.min, o.max, o.run, 0]) };
         case 'sys.server_principals': {
           const roles = ['public', ...SERVER_ROLES].map((r, i) => [r, i === 0 ? 2 : i + 2, i === 0 ? '0x02' : '0x0' + (i + 2).toString(16).toUpperCase(), 'SERVER_ROLE', 0, null]);
           const logins = [...this.logins.values()].map(l => [l.name, l.principalId, l.sid, l.type === 'U' ? 'WINDOWS_LOGIN' : 'SQL_LOGIN', l.disabled ? 1 : 0, l.defaultDb]);
@@ -435,7 +518,7 @@
           return { columns: ['name', 'principal_id', 'sid', 'is_disabled', 'is_policy_checked'],
             rows: [...this.logins.values()].filter(l => l.type === 'S').map(l => [l.name, l.principalId, l.sid, l.disabled ? 1 : 0, l.checkPolicy ? 1 : 0]) };
         case 'sys.database_principals': {
-          const users = [...db.users.values()].map(u => [u.name, u.principalId, u.withoutLogin ? 'SQL_USER' : u.type === 'U' ? 'WINDOWS_USER' : 'SQL_USER', u.sid, u.withoutLogin ? 'NONE' : u.type === 'U' ? 'WINDOWS' : 'INSTANCE']);
+          const users = [...db.users.values()].map(u => [u.name, u.principalId, u.withoutLogin ? 'SQL_USER' : u.type === 'U' ? 'WINDOWS_USER' : 'SQL_USER', u.sid, u.contained ? 'DATABASE' : u.withoutLogin ? 'NONE' : u.type === 'U' ? 'WINDOWS' : 'INSTANCE']);
           // Role SIDs are not modelled by the simulator and are shown as NULL.
           const roles = Object.entries(DB_ROLES).map(([r, id]) => [r, id, 'DATABASE_ROLE', null, 'NONE']);
           return { columns: ['name', 'principal_id', 'type_desc', 'sid', 'authentication_type_desc'], rows: [...users, ...roles] };
@@ -447,8 +530,12 @@
         }
         case 'dbo.backupset':
           if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
-          return { columns: ['database_name', 'type', 'backup_start_date', 'backup_finish_date', 'recovery_model', 'is_copy_only'],
-            rows: this.backupset.map(b => [b.database_name, b.type, fmtDate(b.backup_start_date), fmtDate(b.backup_finish_date), b.recovery_model, b.is_copy_only]) };
+          return { columns: ['database_name', 'type', 'backup_start_date', 'backup_finish_date', 'recovery_model', 'is_copy_only', 'media_set_id', 'first_lsn', 'last_lsn'],
+            rows: this.backupset.map(b => [b.database_name, b.type, fmtDate(b.backup_start_date), fmtDate(b.backup_finish_date), b.recovery_model, b.is_copy_only, b.media_set_id == null ? null : b.media_set_id, MssqlServer.fmtLsn(b.first_lsn), MssqlServer.fmtLsn(b.last_lsn)]) };
+        case 'dbo.backupmediafamily':
+          if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
+          return { columns: ['media_set_id', 'family_sequence_number', 'physical_device_name'],
+            rows: this.backupset.filter(b => b.media_set_id != null).map(b => [b.media_set_id, 1, b.physical_device_name]) };
         default:
           throw err(208, `Invalid object name '${name}'.`);
       }
@@ -486,6 +573,12 @@
       const m = s.match(/^SELECT (?:TOP \(?(\d+)\)? )?(.+?)(?: FROM (\S+)(?: (?:AS )?(?!WHERE\b|ORDER\b)(\w+))?)?(?: WHERE (.+?))?(?: ORDER BY (.+?))?$/i);
       if (!m) throw err(102, "Incorrect syntax near 'SELECT'.", 1, 15);
       const [, top, colsRaw, from, alias, where, order] = m;
+      if (from && /^COUNT\(\s*\*\s*\)(?:\s+AS\s+(\[[^\]]+\]|\w+))?$/i.test(colsRaw.trim()) && !where) {
+        const t = ident(from).replace(/^dbo\./i, '');
+        const db = this.db(this.currentDb);
+        const key = Object.keys(db.rows).find(k => lc(k) === lc(t));
+        if (key !== undefined) { const a = colsRaw.match(/AS\s+(\[[^\]]+\]|\w+)/i); return { kind: 'table', columns: [a ? ident(a[1]) : '(No column name)'], rows: [[db.rows[key]]] }; }
+      }
       const colExprs = splitTop(colsRaw);
       if (!from) {
         const cols = colExprs.map(c => { const a = c.match(/^(.+?)\s+AS\s+(\[[^\]]+\]|\w+)$/i); return a ? { expr: a[1], name: ident(a[2]) } : { expr: c, name: '' }; });
@@ -602,11 +695,56 @@
     },
     no_orphans(sv, c) {
       const db = sv.db(c.db);
-      const orphans = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && !sv.loginBySid(u.sid)).map(u => u.name);
+      const orphans = [...db.users.values()].filter(u => u.name !== 'dbo' && !u.withoutLogin && !u.contained && !sv.loginBySid(u.sid)).map(u => u.name);
       return orphans.length ? { ok: false, reason: `Orphaned users remain in ${c.db}: ${orphans.join(', ')}.` } : { ok: true };
+    },
+    db_role_members(sv, c) {
+      const db = sv.db(c.db);
+      const members = [...(db && db.roleMembers.get(lc(c.role))) || []].map(u => db.users.get(u)).filter(Boolean).map(u => u.name).sort();
+      const want = c.equals.slice().sort();
+      return JSON.stringify(members.map(lc)) === JSON.stringify(want.map(lc)) ? { ok: true } : { ok: false, reason: `${c.role} in ${c.db} has ${members.length ? members.join(', ') : 'no members'}${want.length ? `; expected ${want.join(', ')}` : '; expected no members'}.` };
+    },
+    user_absent(sv, c) {
+      const db = sv.db(c.db);
+      return db && db.users.has(lc(c.user)) ? { ok: false, reason: `User ${c.user} still exists in ${c.db}.` } : { ok: true };
+    },
+    config_in_use(sv, c) {
+      const o = sv.config[c.name];
+      return o && o.run === c.equals ? { ok: true } : { ok: false, reason: o && o.value === c.equals ? `'${c.name}' is set to ${c.equals} but not in use yet: run RECONFIGURE.` : `'${c.name}' is ${o ? o.run : 'unknown'} in use.` };
+    },
+    containment(sv, c) {
+      const db = sv.db(c.db);
+      return db && db.containment === c.equals ? { ok: true } : { ok: false, reason: `${c.db} containment is ${db ? db.containment : 'unknown'}.` };
+    },
+    contained_user(sv, c) {
+      const db = sv.db(c.db), u = db && db.users.get(lc(c.user));
+      if (!u) return { ok: false, reason: `There is no user ${c.user} in ${c.db}.` };
+      return u.contained ? { ok: true } : { ok: false, reason: `${c.user} is mapped to a server login; it should authenticate at the database (WITH PASSWORD).` };
+    },
+    no_login(sv, c) {
+      return sv.login(c.name) ? { ok: false, reason: `A server login named ${c.name} exists; a contained user needs no login.` } : { ok: true };
+    },
+    db_state(sv, c) {
+      const db = sv.db(c.db);
+      return db && db.state === c.equals ? { ok: true } : { ok: false, reason: db ? `${c.db} is ${db.state}.` : `${c.db} does not exist.` };
+    },
+    tail_log_taken(sv, c) {
+      // The newest backup of the database is a log backup that reaches the current end of its log.
+      const db = sv.db(c.db);
+      const sets = sv.backupset.filter(b => lc(b.database_name) === lc(c.db));
+      const last = sets[sets.length - 1];
+      if (!db || !last || last.type !== 'L') return { ok: false, reason: `The newest backup of ${c.db} is not a log backup.` };
+      if (last.last_lsn !== db.lsn) return { ok: false, reason: `Changes were made to ${c.db} after its newest log backup.` };
+      return { ok: true };
+    },
+    row_count(sv, c) {
+      const db = sv.db(c.db);
+      const n = db && db.rows[c.table];
+      return n === c.equals ? { ok: true } : { ok: false, reason: db ? `${c.table} in ${c.db} has ${n == null ? 'no' : n} rows; the latest backed-up state has ${c.equals}.` : `${c.db} does not exist.` };
     },
     recovery_model(sv, c) {
       const db = sv.db(c.db);
+      if (!db) return { ok: false, reason: `${c.db} does not exist.` };
       return db.recovery === c.equals ? { ok: true } : { ok: false, reason: `${c.db} uses the ${db.recovery} recovery model.` };
     },
     log_backup_chain(sv, c) {
@@ -622,7 +760,8 @@
   function runMssqlChecks(server, checks) {
     const results = checks.map(c => {
       const fn = CHECKS[c.type];
-      const r = fn ? fn(server, c) : { ok: false, reason: 'Unknown check ' + c.type };
+      let r;
+      try { r = fn ? fn(server, c) : { ok: false, reason: 'Unknown check ' + c.type }; } catch (e) { r = { ok: false, reason: e.message }; }
       return { ok: r.ok, label: c.label || c.type, reason: r.reason || '' };
     });
     return { ok: results.every(r => r.ok), results };

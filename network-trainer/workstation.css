@@ -31,7 +31,6 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,syste
 .brand .sub{font-size:10px;color:#8fa3bb}
 .mark{width:25px;height:25px;border-radius:8px;border-color:#31556b;background:#13283a}
 .mark::after{right:8px;width:7px;height:7px;background:var(--good);box-shadow:0 0 10px #43d6a088}
-.apptabs{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;flex:none}
 .hud{gap:5px;font-size:10px;flex-wrap:wrap;justify-content:flex-end}
 .hud>span{padding:4px 7px;border:1px solid #27394d;border-radius:7px;background:#0e1723}
 .hud b{font-size:12px}
@@ -74,8 +73,6 @@ aside{scrollbar-color:#344a60 transparent}
  .nav-soon{display:none}
  #top{align-items:flex-start;flex-direction:column;padding:10px 12px}
  .apphdr{width:100%;flex-wrap:wrap;gap:8px}
- .apptabs{width:100%;gap:4px}
- .apptab{padding:5px 8px;font-size:12px}
  .hud{justify-content:flex-start;width:100%}
  .hud>span{display:none}
  #cols{display:flex;flex-direction:column}
@@ -1031,3 +1028,26 @@ body.ccna-track .nav-item[aria-current=page]{background:#183c5b;border-color:#36
   .tq-option{grid-template-columns:28px minmax(0,1fr)}
   .tq-opt-state{grid-column:2}
 }
+
+/* app-tabs:start — shared workspace tabs. Keep this block identical in src/game.html,
+   network-trainer/workstation.css and sql-trainer/index.html (test-app-tabs.js checks). */
+nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+nav.apptabs .apptab{--tab:#f2b04b;--tab-rgb:242,176,75;position:relative;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:4px 13px 4px 4px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.2;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s}
+nav.apptabs .apptab[data-track="network"]{--tab:#22d3ee;--tab-rgb:34,211,238}
+nav.apptabs .apptab[data-track="sql"]{--tab:#a78bfa;--tab-rgb:167,139,250}
+nav.apptabs .apptab-ico{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;color:var(--tab);background:rgba(var(--tab-rgb),.14);transition:background-color .18s,color .18s}
+nav.apptabs .apptab-ico svg{width:16px;height:16px;display:block}
+nav.apptabs .apptab-txt{overflow:hidden;text-overflow:ellipsis}
+nav.apptabs .apptab:hover{color:var(--ink);background:rgba(var(--tab-rgb),.09)}
+nav.apptabs .apptab:hover .apptab-ico{background:rgba(var(--tab-rgb),.24)}
+nav.apptabs .apptab.on{color:var(--ink);border-color:rgba(var(--tab-rgb),.5);background:linear-gradient(180deg,rgba(var(--tab-rgb),.22),rgba(var(--tab-rgb),.07));box-shadow:inset 0 -2px 0 var(--tab),0 8px 20px -12px rgba(var(--tab-rgb),.9)}
+nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
+nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
+@media(max-width:640px){
+  nav.apptabs{display:flex;width:100%}
+  nav.apptabs .apptab{flex:1 1 0;justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
+  nav.apptabs .apptab-long{display:none}
+}
+@media(max-width:360px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
+/* app-tabs:end */
