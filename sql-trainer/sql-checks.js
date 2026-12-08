@@ -77,6 +77,33 @@
       return norm(v) === norm(c.equals) ? { ok: true } : { ok: false, reason: c.failReason || `Expected ${c.equals}, found ${norm(v)}.` };
     },
 
+    // Runs a scalar query as another role (SET ROLE), e.g. to prove row-level security.
+    async scalar_as_role(db, c) {
+      await db.exec('SET ROLE ' + qi(c.role));
+      let v;
+      try {
+        const r = await db.query(c.sql);
+        const row = r.rows[0] || {};
+        v = row[Object.keys(row)[0]];
+      } catch (e) {
+        return { ok: false, reason: c.failReason || `As ${c.role}: ${e.message}` };
+      } finally {
+        await db.exec('RESET ROLE');
+      }
+      return norm(v) === norm(c.equals) ? { ok: true } : { ok: false, reason: c.failReason || `As ${c.role}, expected ${c.equals} but got ${norm(v)}.` };
+    },
+
+    // The plan for a query must not contain a given node type (for example Sort or Seq Scan).
+    async plan_lacks(db, c) {
+      const r = await db.query('EXPLAIN (FORMAT JSON) ' + c.query);
+      const raw = r.rows[0][Object.keys(r.rows[0])[0]];
+      const plan = (typeof raw === 'string' ? JSON.parse(raw) : raw)[0];
+      const nodes = planNodes(plan).map(n => n['Node Type']);
+      return nodes.includes(c.node)
+        ? { ok: false, reason: `The plan still contains ${c.node}: ${nodes.join(' → ')}.` }
+        : { ok: true };
+    },
+
     async privilege(db, c) {
       const r = c.column
         ? await db.query('SELECT has_column_privilege($1, $2, $3, $4) AS p', [c.role, c.table, c.column, c.priv])
@@ -134,15 +161,24 @@
     return { ok: out.every(r => r.ok), results: out };
   }
 
+  // A seed is a SQL string, or an array of strings run as separate exec calls.
+  async function runSeed(db, seed) {
+    for (const part of [].concat(seed)) await db.exec(part);
+  }
+
   // Returns the database to an empty public schema with only the bootstrap
   // superuser, so each mission starts from its own seed.
   async function resetDatabase(db) {
+    // A mission may leave a transaction open (or aborted) on the single connection.
+    await db.exec('ROLLBACK; RESET ROLE;');
     const roles = await db.query("SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> current_user AND rolname <> 'postgres'");
-    await db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC; RESET ROLE;');
+    // Recreate public with the PostgreSQL 15+ defaults: owned by pg_database_owner,
+    // USAGE for everyone, and no CREATE for PUBLIC.
+    await db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;');
     for (const r of roles.rows) await db.exec(`DROP OWNED BY ${qi(r.rolname)}; DROP ROLE ${qi(r.rolname)};`);
   }
 
-  const api = { CHECKS, runChecks, resetDatabase, sameRows, rowsAsArrays, planNodes };
+  const api = { CHECKS, runChecks, resetDatabase, runSeed, sameRows, rowsAsArrays, planNodes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SQLChecks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

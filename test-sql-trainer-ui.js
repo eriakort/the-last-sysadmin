@@ -94,6 +94,22 @@ const app = require('./server');
     if ((await page.textContent('#solved')).startsWith('2/')) ok('solved missions persist across reloads');
     else fail('progress lost on reload: ' + await page.textContent('#solved'));
 
+    // A mission whose seed leaves a transaction open, and row-level security through SET ROLE.
+    await page.click('[data-mission="pg-open-transaction"]');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('SELECT sum(price) AS total FROM products;');
+    if (/total\s*0\.00\s*\(1 row\)/.test(await page.textContent('#out'))) ok('the open-transaction seed shows the uncommitted zero prices');
+    else fail("seed did not leave the UPDATE in an open transaction: " + (await page.textContent("#out")).slice(-300));
+    await run('ROLLBACK;');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('ROLLBACK in the console solves the open-transaction mission');
+    await page.click('[data-mission="pg-row-level-security"]');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_isolation ON sales USING (branch = current_user);');
+    await run("SET ROLE north;\nSELECT count(*) AS visible FROM sales;\nRESET ROLE;");
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('row-level security mission solved through the console');
+
     // Simulated SQL Server engine.
     await page.selectOption('#engine', 'mssql');
     await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
@@ -121,6 +137,26 @@ const app = require('./server');
     await page.selectOption('#engine', 'postgres');
     await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
     ok('switching back to PostgreSQL restores the psql console');
+
+    // The console input stays visible however much output there is (like the Linux terminal).
+    const inView = async () => page.evaluate(() => {
+      const r = document.getElementById('sql').getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight + 1;
+    });
+    await page.setViewportSize({ width: 1440, height: 760 });
+    for (let i = 0; i < 6; i++) await run('SELECT g AS n FROM generate_series(1, 60) AS g;');
+    const out = await page.evaluate(() => { const o = document.getElementById('out'); return { scroll: o.scrollHeight, client: o.clientHeight, top: o.scrollTop, page: document.documentElement.scrollHeight - window.innerHeight }; });
+    if (await inView() && out.scroll > out.client && out.top + out.client >= out.scroll - 2 && out.page <= 1)
+      ok('long output scrolls inside the console; the input row stays pinned and visible');
+    else fail('console input pushed out of view or page grew: ' + JSON.stringify(out));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#sql').scrollIntoViewIfNeeded();
+    for (let i = 0; i < 3; i++) await run('SELECT g AS n FROM generate_series(1, 60) AS g;');
+    const consoleBox = await page.locator('.console').boundingBox();
+    const inputBox = await page.locator('#sql').boundingBox();
+    if (consoleBox && inputBox && inputBox.y + inputBox.height <= consoleBox.y + consoleBox.height + 1 && consoleBox.height <= 844)
+      ok('on a phone the console has a fixed height with its input inside it');
+    else fail('mobile console grew past the screen: ' + JSON.stringify({ consoleBox, inputBox }));
 
     // Mobile layout.
     await page.setViewportSize({ width: 390, height: 844 });

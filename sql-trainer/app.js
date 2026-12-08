@@ -5,7 +5,7 @@
 import { PGliteWorker } from './vendor/pglite/worker/index.js';
 
 const { LEVELS, ENGINES, missions } = window.SQL_MISSIONS;
-const { runChecks, resetDatabase } = window.SQLChecks;
+const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
 
@@ -245,7 +245,7 @@ async function seedMission(m, announce) {
   setPrompt();
   setStatus('Loading mission data…');
   await resetDatabase(db);
-  await db.exec(m.seed);
+  await runSeed(db, m.seed);
   lastResult = null;
   if ($('checks')) $('checks').innerHTML = '';
   $('out').innerHTML = '';

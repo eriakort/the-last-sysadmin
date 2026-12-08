@@ -3,6 +3,14 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — More PostgreSQL missions and a pinned SQL console
+- Seven new PostgreSQL missions (14 in total): backfill then enforce `NOT NULL` with a `DEFAULT`; archive orphaned rows and add a foreign key; roll back a colleague's open transaction; a read-only reporting login with `ALTER DEFAULT PRIVILEGES`; row-level security per branch role; a composite index that removes a Sort; and an expression index on `lower(email)`.
+- New outcome checks: `scalar_as_role` (runs a query as another role, then always resets the role) and `plan_lacks` (the plan must not contain a node type such as Sort). Seeds may now be a list of SQL strings run separately.
+- `resetDatabase` now rolls back any open transaction and recreates `public` with the PostgreSQL 15+ defaults.
+- The SQL console now behaves like the Linux terminal: output scrolls inside the console and the input line stays visible, on desktop and on phones.
+- Not included, because PGlite cannot model them honestly: VACUUM and table-bloat missions (dead-tuple statistics are not maintained), lock and concurrency missions (a single connection), and `pg_dump` or point-in-time recovery (no server tools).
+- Tests: negative cases for every new mission in `sql-trainer/sql-missions.test.js`; console layout assertions in `test-sql-trainer-ui.js`.
+
 ## Unreleased — SQL Server simulator prototype
 - The **SQL Server (simulated)** engine in SQL Sysadmin is now live, with a sqlcmd-style console on a simulated instance (SQLPROD01).
 - Models databases, recovery models, logins, users, fixed roles, and backups and restores with log-chain rules. Modelled errors use SQL Server's numbers and texts, for example 4208, 4214, 3035, 3159, 15118, 15007 and 15063.

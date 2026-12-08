@@ -238,6 +238,230 @@ ANALYZE orders;
       ],
       solution: ['CREATE INDEX orders_customer_id_idx ON orders (customer_id);', 'ANALYZE orders;'],
       debrief: 'Indexes speed up reads on selective columns but cost space and slow down writes, so add them for real query patterns. `EXPLAIN ANALYZE` also runs the query and shows actual timings.'
+    },
+    {
+      id: 'pg-not-null-default', engine: 'postgres', level: 2,
+      title: 'Orders without a status',
+      story: 'The new fulfilment app crashes whenever it meets an order with no status. Older imports left the status empty on some orders, and nothing stops it happening again.',
+      objective: 'Set every missing order status to pending, make pending the default for new orders, and make the database reject orders without a status. Do not change orders that already have a status.',
+      ticket: { id: 'DBA-1083', from: 'Fulfilment team', priority: 'P2', symptom: 'The picker app throws "status is null" on about a dozen old orders. Can the database guarantee a status from now on?' },
+      diagnose: {
+        q: 'You run `ALTER TABLE orders ALTER COLUMN status SET NOT NULL;` first. What happens?',
+        options: ['It fails, because existing rows still contain NULL in status', 'It succeeds and deletes the rows with NULL', 'It succeeds and fills NULLs with an empty string'],
+        answer: 0,
+        because: 'Adding NOT NULL checks every existing row and fails if any row violates it. Fix the data first, then add the constraint. A DEFAULT only applies to future inserts.'
+      },
+      hints: [
+        'Count the problem rows: `SELECT count(*) FROM orders WHERE status IS NULL;`',
+        'Three steps: UPDATE the NULL rows, then ALTER COLUMN ... SET DEFAULT, then ALTER COLUMN ... SET NOT NULL.',
+        "Run `UPDATE orders SET status = 'pending' WHERE status IS NULL;` then `ALTER TABLE orders ALTER COLUMN status SET DEFAULT 'pending';` and `ALTER TABLE orders ALTER COLUMN status SET NOT NULL;`"
+      ],
+      seed: `
+CREATE TABLE orders (id integer PRIMARY KEY, customer text NOT NULL, status text, placed_on date NOT NULL);
+INSERT INTO orders SELECT g, 'customer ' || g, CASE WHEN g % 7 = 0 THEN NULL WHEN g % 3 = 0 THEN 'shipped' ELSE 'packed' END, date '2026-11-01' + (g % 30) FROM generate_series(1, 90) AS g;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'No order is missing a status', sql: 'SELECT count(*) FROM orders WHERE status IS NULL', equals: 0, failReason: 'Some orders still have no status.' },
+        { type: 'scalar_equals', label: 'The old orders now say pending', sql: "SELECT count(*) FROM orders WHERE status = 'pending'", equals: 12, failReason: 'The 12 orders that had no status should now be pending, and no others.' },
+        { type: 'scalar_equals', label: 'Existing statuses are unchanged', sql: "SELECT count(*) FROM orders WHERE status IN ('shipped','packed')", equals: 78, failReason: 'Orders that already had a status were changed.' },
+        { type: 'scalar_equals', label: 'New orders default to pending', sql: "SELECT column_default LIKE '''pending''%' FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'status'", equals: 'true', failReason: "status has no DEFAULT 'pending' yet." },
+        { type: 'scalar_equals', label: 'The database rejects a missing status', sql: "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'status'", equals: 'NO', failReason: 'status still accepts NULL.' }
+      ],
+      solution: ["UPDATE orders SET status = 'pending' WHERE status IS NULL;", "ALTER TABLE orders ALTER COLUMN status SET DEFAULT 'pending';", 'ALTER TABLE orders ALTER COLUMN status SET NOT NULL;'],
+      debrief: 'A DEFAULT fills in values the application leaves out, and NOT NULL rejects explicit NULLs. Together they guarantee the column, whichever application writes the row. On big tables, adding NOT NULL scans the whole table, so plan it for a quiet period.'
+    },
+    {
+      id: 'pg-foreign-key', engine: 'postgres', level: 2,
+      title: 'Orders for customers who do not exist',
+      story: 'The monthly invoice run fails on orders whose customer no longer exists. Finance confirmed they belong to accounts closed last year and may be archived.',
+      objective: 'Move the orders that point to missing customers into orders_archive, then make the database refuse orders for customers that do not exist.',
+      ticket: { id: 'DBA-1091', from: 'Finance systems', priority: 'P2', symptom: 'Invoice run aborted: "customer not found" for several orders. Please archive them and stop this from coming back.' },
+      diagnose: {
+        q: 'Why does `ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES customers(id);` fail right now?',
+        options: ['Existing orders reference customer ids that are not in customers', 'Foreign keys can only point to text columns', 'customers.id is not indexed'],
+        answer: 0,
+        because: 'Adding a foreign key validates every existing row. Orphaned rows must be fixed or removed first. The referenced column must be a primary key or unique, which customers.id is.'
+      },
+      hints: [
+        'Find the orphans: `SELECT * FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);`',
+        'Copy them with INSERT INTO orders_archive SELECT ..., delete them from orders, then add the constraint.',
+        'Run `INSERT INTO orders_archive SELECT * FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);`, the matching `DELETE FROM orders o WHERE NOT EXISTS (...);`, then `ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(id);`'
+      ],
+      seed: `
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL);
+INSERT INTO customers VALUES (1,'Ada'),(2,'Alan'),(3,'Grace'),(4,'Edsger'),(5,'Barbara');
+CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL, amount numeric(10,2) NOT NULL);
+INSERT INTO orders VALUES (1,1,10),(2,2,20),(3,9,30),(4,3,40),(5,12,50),(6,4,60),(7,9,70),(8,5,80),(9,1,90);
+CREATE TABLE orders_archive (LIKE orders);
+`,
+      success: [
+        { type: 'scalar_equals', label: 'No order points to a missing customer', sql: 'SELECT count(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)', equals: 0, failReason: 'Orphaned orders remain in orders.' },
+        { type: 'scalar_equals', label: 'The three orphaned orders are in the archive', sql: 'SELECT count(*) FROM orders_archive WHERE id IN (3,5,7)', equals: 3, failReason: 'Orders 3, 5 and 7 should be in orders_archive.' },
+        { type: 'scalar_equals', label: 'Valid orders were kept', sql: 'SELECT count(*) FROM orders', equals: 6, failReason: 'Orders for existing customers were removed.' },
+        { type: 'constraint_exists', label: 'A foreign key protects orders.customer_id', table: 'orders', kind: 'f', columns: ['customer_id'] }
+      ],
+      solution: [
+        'INSERT INTO orders_archive SELECT * FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);',
+        'DELETE FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);',
+        'ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(id);'
+      ],
+      debrief: 'Foreign keys enforce referential integrity: the database refuses an order for an unknown customer, and by default refuses to delete a customer who still has orders. Wrap the archive and delete in a transaction (BEGIN … COMMIT) on a busy system so both happen or neither does.'
+    },
+    {
+      id: 'pg-open-transaction', engine: 'postgres', level: 2,
+      title: 'The uncommitted price change',
+      story: 'A colleague was testing a discount on the shared admin session, ran an UPDATE that set every product price to zero, and went to lunch. The transaction has not been committed yet.',
+      objective: 'Undo the price change without making it permanent, and leave no transaction open on the session.',
+      ticket: { id: 'DBA-1098', from: 'Team lead', priority: 'P1', symptom: 'Mo says he left something running on the admin session before lunch: an UPDATE on products in a transaction. Nobody commit anything! Please clean it up.' },
+      diagnose: {
+        q: 'In this session `SELECT price FROM products;` shows zeros. What do other sessions see right now?',
+        options: ['The old prices, because uncommitted changes are visible only inside the transaction that made them', 'Zeros, because the UPDATE already ran', 'An error until the transaction ends'],
+        answer: 0,
+        because: 'PostgreSQL never shows other sessions uncommitted data (there is no dirty read). The change becomes visible to everyone only after COMMIT, and ROLLBACK discards it.'
+      },
+      hints: [
+        'Prices look wrong in this session because you are inside the open transaction.',
+        'COMMIT would make the change permanent. The opposite command discards it.',
+        'Run `ROLLBACK;` and then check `SELECT name, price FROM products;`'
+      ],
+      // Two separate exec calls: in one multi-statement string, PostgreSQL would fold the
+      // CREATE TABLE into the explicit transaction and ROLLBACK would drop the table too.
+      seed: [
+        `CREATE TABLE products (id integer PRIMARY KEY, name text NOT NULL, price numeric(10,2) NOT NULL);
+INSERT INTO products VALUES (1,'USB-C dock',189.00),(2,'Mechanical keyboard',119.00),(3,'Webcam',79.00),(4,'Laptop stand',45.00);`,
+        'BEGIN; UPDATE products SET price = 0;'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'The original prices are back', sql: 'SELECT sum(price) FROM products', equals: 432, failReason: 'Prices are not back to their original values.' },
+        { type: 'scalar_equals', label: 'No transaction is left open', sql: 'SELECT pg_current_xact_id_if_assigned() IS NULL', equals: 'true', failReason: 'A transaction holding changes is still open on this session.' }
+      ],
+      solution: ['ROLLBACK;'],
+      debrief: 'Transactions make changes all-or-nothing: until COMMIT, ROLLBACK undoes everything. Long-open transactions are dangerous on real servers because they hold locks and stop VACUUM from cleaning up old row versions. If this had been committed, recovery would need a backup.'
+    },
+    {
+      id: 'pg-readonly-role', engine: 'postgres', level: 3,
+      title: 'Read-only for today and tomorrow',
+      story: 'The analytics team needs a login that can read every table in the shop schema, including tables the developers will add next month, but must never change data.',
+      objective: 'Create a login role named reporting that can read all existing tables in public, will automatically be able to read tables created later (by postgres), and cannot insert, update or delete.',
+      ticket: { id: 'DBA-1104', from: 'Analytics', priority: 'P3', symptom: 'Last time you gave us access we lost it every time a new table appeared. Can we get a read-only login that keeps working?' },
+      diagnose: {
+        q: '`GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;` runs today. Next month postgres creates a table `refunds`. Can reporting read it?',
+        options: ['No, the grant covers only tables that existed when it ran', 'Yes, ALL TABLES includes future tables', 'Yes, but only after a server restart'],
+        answer: 0,
+        because: 'GRANT ... ON ALL TABLES is a one-time grant on existing tables. ALTER DEFAULT PRIVILEGES sets the privileges for tables created later by that role.'
+      },
+      hints: [
+        'Create the role with LOGIN and a password, then grant SELECT on existing tables.',
+        'For future tables, use ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ...',
+        "Run `CREATE ROLE reporting LOGIN PASSWORD 'An4lytics!2026';`, `GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;` and `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;`"
+      ],
+      seed: SHOP_SEED,
+      success: [
+        { type: 'scalar_equals', label: 'reporting exists and can log in', sql: "SELECT coalesce((SELECT rolcanlogin FROM pg_roles WHERE rolname = 'reporting'), false)", equals: 'true', failReason: 'There is no role named reporting with LOGIN.' },
+        { type: 'privilege', label: 'reporting can read customers', role: 'reporting', table: 'customers', priv: 'SELECT', expect: true },
+        { type: 'privilege', label: 'reporting can read orders', role: 'reporting', table: 'orders', priv: 'SELECT', expect: true },
+        { type: 'privilege', label: 'reporting can read products', role: 'reporting', table: 'products', priv: 'SELECT', expect: true },
+        { type: 'privilege', label: 'reporting cannot insert into orders', role: 'reporting', table: 'orders', priv: 'INSERT', expect: false },
+        { type: 'privilege', label: 'reporting cannot delete from customers', role: 'reporting', table: 'customers', priv: 'DELETE', expect: false },
+        { type: 'scalar_equals', label: 'Tables created later will be readable too', sql: "SELECT count(*) FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace WHERE n.nspname = 'public' AND d.defaclobjtype = 'r' AND d.defaclacl::text LIKE '%reporting=r/%'", equals: 1, failReason: 'No default privilege gives reporting SELECT on future tables in public.' }
+      ],
+      solution: ["CREATE ROLE reporting LOGIN PASSWORD 'An4lytics!2026';", 'GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;', 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;'],
+      debrief: 'Default privileges apply to objects created later by the role that set them (here postgres); add FOR ROLE if another role creates the tables. PostgreSQL 14 and later also ship a predefined role, pg_read_all_data, which reads every table in every schema; it is broader than this ticket needs.'
+    },
+    {
+      id: 'pg-row-level-security', engine: 'postgres', level: 3,
+      title: 'Each branch sees only its own sales',
+      story: 'Branch managers log in with roles named after their branch (north and south) and can currently read every branch’s sales figures. The rule must hold whatever query or tool they use.',
+      objective: 'Make the database itself return only rows where sales.branch matches the role reading them: north sees north, south sees south. postgres, the owner, must still see everything.',
+      ticket: { id: 'DBA-1112', from: 'Regional director', priority: 'P2', symptom: 'The north manager quoted south’s numbers in a meeting. Branch data must be private to each branch, in every report.' },
+      diagnose: {
+        q: 'You enable row-level security on sales but create no policy yet. What do north and south see?',
+        options: ['No rows at all, because RLS without a policy denies everything to non-owners', 'Every row, until a policy exists', 'Only rows they inserted themselves'],
+        answer: 0,
+        because: 'Once row-level security is enabled, rows are visible to ordinary roles only if a policy allows them (default deny). Superusers and roles with BYPASSRLS always bypass it; the table owner does too unless FORCE ROW LEVEL SECURITY is set.'
+      },
+      hints: [
+        'Two steps: enable row-level security on the table, then create a policy.',
+        'A policy USING clause is a condition each row must meet; current_user is the role running the query.',
+        'Run `ALTER TABLE sales ENABLE ROW LEVEL SECURITY;` then `CREATE POLICY branch_isolation ON sales USING (branch = current_user);` and test with `SET ROLE north; SELECT * FROM sales; RESET ROLE;`'
+      ],
+      seed: `
+CREATE TABLE sales (id integer PRIMARY KEY, branch text NOT NULL, month date NOT NULL, amount numeric(10,2) NOT NULL);
+INSERT INTO sales VALUES (1,'north','2026-10-01',12500),(2,'south','2026-10-01',9800),(3,'north','2026-11-01',13100),(4,'south','2026-11-01',10400),(5,'south','2026-12-01',4100),(6,'east','2026-11-01',7700);
+CREATE ROLE north NOLOGIN;
+CREATE ROLE south NOLOGIN;
+GRANT SELECT ON sales TO north, south;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'Row-level security is enabled on sales', sql: "SELECT relrowsecurity FROM pg_class WHERE relname = 'sales' AND relnamespace = 'public'::regnamespace", equals: 'true', failReason: 'Row-level security is not enabled on sales.' },
+        { type: 'scalar_as_role', label: 'north sees only its 2 rows', role: 'north', sql: 'SELECT count(*) FROM sales', equals: 2 },
+        { type: 'scalar_as_role', label: 'north never sees another branch', role: 'north', sql: "SELECT count(*) FROM sales WHERE branch <> 'north'", equals: 0 },
+        { type: 'scalar_as_role', label: 'south sees only its 3 rows', role: 'south', sql: 'SELECT count(*) FROM sales', equals: 3 },
+        { type: 'scalar_equals', label: 'postgres still sees all 6 rows', sql: 'SELECT count(*) FROM sales', equals: 6, failReason: 'The owner should still see every row.' }
+      ],
+      solution: ['ALTER TABLE sales ENABLE ROW LEVEL SECURITY;', 'CREATE POLICY branch_isolation ON sales USING (branch = current_user);'],
+      debrief: 'Row-level security filters rows inside the database, so every client and report obeys it. Policies can differ per command (FOR SELECT, INSERT, UPDATE, DELETE) and use WITH CHECK to control which rows may be written. Mapping roles to branches through a lookup table scales better than naming roles after data values.'
+    },
+    {
+      id: 'pg-composite-index', engine: 'postgres', level: 5,
+      title: 'Latest orders, still slow',
+      story: 'The account page shows each customer’s ten most recent orders. There is already an index on customer_id, yet the query still sorts every matching row before taking ten.',
+      objective: 'Make `SELECT * FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10` find the rows and their order from an index, with no separate Sort step.',
+      ticket: { id: 'DBA-1121', from: 'Web team on-call', priority: 'P3', symptom: '"Recent orders" got slower as big customers grew. EXPLAIN shows an index scan but also a Sort. Can that Sort go away?' },
+      diagnose: {
+        q: 'The plan shows a Bitmap Index Scan on orders_customer_id_idx followed by Sort on placed_on. Why is the Sort there?',
+        options: ['The index finds the customer’s rows but stores them in customer_id order only, not by date', 'The index is corrupt', 'LIMIT always forces a sort'],
+        answer: 0,
+        because: 'A single-column index on customer_id finds the matching rows, but they still have to be sorted by placed_on. An index on (customer_id, placed_on) keeps each customer’s rows in date order, so PostgreSQL reads them backwards and stops after ten.'
+      },
+      hints: [
+        'Run `EXPLAIN` on the query and look for the Sort node.',
+        'Column order matters in a multicolumn index: the equality column first, then the sort column.',
+        'Run `CREATE INDEX orders_customer_placed_idx ON orders (customer_id, placed_on);` and EXPLAIN again.'
+      ],
+      seed: `
+CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL, amount numeric(10,2) NOT NULL, placed_on date NOT NULL);
+INSERT INTO orders SELECT g, 1 + (g % 4000), round((random() * 500)::numeric, 2), date '2024-01-01' + (g % 900) FROM generate_series(1, 60000) AS g;
+CREATE INDEX orders_customer_id_idx ON orders (customer_id);
+ANALYZE orders;
+`,
+      success: [
+        { type: 'index_exists', label: 'An index on (customer_id, placed_on) exists', table: 'orders', columns: ['customer_id', 'placed_on'] },
+        { type: 'plan_lacks', label: 'The query no longer needs a Sort step', node: 'Sort', query: 'SELECT * FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10' },
+        { type: 'plan_uses_index', label: 'The query reads from an index', query: 'SELECT * FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10' }
+      ],
+      solution: ['CREATE INDEX orders_customer_placed_idx ON orders (customer_id, placed_on);'],
+      debrief: 'B-tree indexes can be scanned in either direction, so (customer_id, placed_on) also serves DESC. The new index makes the old one on customer_id alone redundant: dropping it saves space and speeds up writes.'
+    },
+    {
+      id: 'pg-expression-index', engine: 'postgres', level: 5,
+      title: 'Case-insensitive login lookups',
+      story: 'Users sign in with their email in any capitalisation, so the login query compares lower(email). There is an index on email, but logins got slow as the user base grew.',
+      objective: "Make `SELECT id FROM customers WHERE lower(email) = 'user41@example.com'` use an index instead of a sequential scan.",
+      ticket: { id: 'DBA-1127', from: 'Identity team', priority: 'P2', symptom: 'Login takes 600 ms at peak. The DBA from the old company said there is an index on email already?' },
+      diagnose: {
+        q: 'Why does the existing index on email not help `WHERE lower(email) = ...`?',
+        options: ['The index stores email values, but the query searches on lower(email), a different value', 'Indexes do not work on text columns', 'The index only works with LIKE'],
+        answer: 0,
+        because: 'An index helps only when the query condition matches what was indexed. Applying a function to the column produces new values the plain index does not contain, so PostgreSQL scans the table.'
+      },
+      hints: [
+        'EXPLAIN the query: it shows a Seq Scan with a Filter on lower(email).',
+        'PostgreSQL can index the result of an expression, not just a column.',
+        'Run `CREATE INDEX customers_email_lower_idx ON customers (lower(email));` and EXPLAIN again.'
+      ],
+      seed: `
+CREATE TABLE customers (id integer PRIMARY KEY, email text NOT NULL);
+INSERT INTO customers SELECT g, (CASE WHEN g % 2 = 0 THEN 'User' ELSE 'user' END) || g || '@Example.com' FROM generate_series(1, 30000) AS g;
+CREATE INDEX customers_email_idx ON customers (email);
+ANALYZE customers;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'An index on lower(email) exists', sql: "SELECT count(*) > 0 FROM pg_indexes WHERE tablename = 'customers' AND indexdef ILIKE '%lower(email)%'", equals: 'true', failReason: 'No expression index on lower(email) yet.' },
+        { type: 'plan_uses_index', label: 'The login query uses an index', query: "SELECT id FROM customers WHERE lower(email) = 'user41@example.com'" }
+      ],
+      solution: ['CREATE INDEX customers_email_lower_idx ON customers (lower(email));'],
+      debrief: 'Expression indexes must match the query’s expression exactly. An alternative is the citext extension, a case-insensitive text type; a UNIQUE index on lower(email) also stops duplicate accounts that differ only in case.'
     }
   ];
 
