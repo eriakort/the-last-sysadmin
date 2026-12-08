@@ -109,7 +109,7 @@
       "topic": "Multicast",
       "command": "show ip mroute",
       "difficulty": "exam",
-      "q": "In PIM Sparse Mode (PIM-SM), which router initiates the Source-Specific Tree (SPT) switchover (`SPT threshold = 0`) once multicast traffic flows from the Rendezvous Point?",
+      "q": "In PIM Sparse Mode (PIM-SM), which router initiates the Shortest-Path Tree (SPT, or source tree) switchover (`SPT threshold = 0`) once multicast traffic flows from the Rendezvous Point?",
       "options": [
         "The Designated Router (DR) attached to the multicast source",
         "The Rendezvous Point (RP) itself",
@@ -190,7 +190,7 @@
       "topic": "DMVPN",
       "command": "show dmvpn",
       "difficulty": "exam",
-      "q": "Inspect `show dmvpn` on Spoke-1 below. What does the `S` vs `D` attribute flag signify, and why is spoke-to-spoke traffic still hairpinned via Hub?",
+      "q": "Inspect `show dmvpn` on Spoke-1 below. What do the `S` and `D` attribute flags tell you about how Spoke-1 reaches the hub and Spoke-2?",
       "code": "Spoke1# show dmvpn\nPeer NBMA Addr    Peer Tunnel Addr  State  UpDn Time  Attrb\n198.51.100.1      172.16.0.1        UP     02:14:09   S\n192.0.2.20        172.16.0.20       UP     00:04:12   D",
       "options": [
         "S = Dynamic Spoke, D = Default route; Hub lacks an IPsec certificate",
@@ -1207,7 +1207,7 @@
       "id": "q-sec2-03",
       "domain": "1.0 Security Concepts",
       "topic": "Threat Modeling & Attack Chain",
-      "command": "show flows",
+      "command": "Lateral movement triage",
       "difficulty": "exam",
       "q": "In the MITRE ATT&CK / Cyber Kill Chain framework, an attacker compromises a workstation and probes internal shares over TCP/445 to find domain controllers. Which phase is occurring?",
       "options": [
@@ -1241,7 +1241,7 @@
       "topic": "Post-Quantum Readiness",
       "command": "show crypto isakmp policy",
       "difficulty": "exam",
-      "q": "Under current CCNP SCOR v2.0 guidance, why do organizations adopt Pre-Shared Key (PPK / RFC 8784) mixing or ML-KEM alongside IKEv2 ECDH?",
+      "q": "SCOR v2.0 lists post-quantum cryptography among its exam topics. Why do organizations add Postquantum Preshared Keys (PPK, RFC 8784) or ML-KEM alongside IKEv2 ECDH?",
       "options": [
         "To shrink IPsec ESP header size to 4 bytes",
         "To defend long-lived VPN traffic against \"harvest now, decrypt later\" attacks by future fault-tolerant quantum computers running Shor’s algorithm",
@@ -1303,7 +1303,7 @@
       "id": "q-sec2-09",
       "domain": "1.0 Security Concepts",
       "topic": "NetFlow Security Telemetry",
-      "command": "show flows",
+      "command": "Flow log review",
       "difficulty": "core",
       "q": "When investigating a suspected DNS tunneling or C2 beacon host without full packet capture (PCAP), what does NetFlow / IPFIX reveal immediately?",
       "options": [
@@ -1400,29 +1400,29 @@
       "id": "q-sec2-15",
       "domain": "2.0 Network Security",
       "topic": "Snort 3 IDS vs IPS",
-      "command": "snort mode ips",
+      "command": "Snort 3 inline IPS mode",
       "difficulty": "core",
-      "q": "An engineer adds `snort rule add 1000101 tcp 80 drop HTTP SQLi Block` on a Snort 3 sensor, runs traffic, and sees alerts logged—yet TCP/80 exploit packets STILL reach the backend server. Why?",
+      "q": "An engineer adds a custom Snort 3 rule with the `drop` action (SID 1000101) for an HTTP SQL-injection pattern, runs traffic, and sees alerts logged, yet the TCP/80 exploit packets still reach the backend server. Why?",
       "options": [
         "Snort 3 drops packets only when SID numbers are below 100",
         "Drop rules require disabling TCP port 443 on the server first",
-        "`snort test` was run after `snort mode ips`",
-        "The Snort 3 engine is still running in passive `ids` mode instead of inline `ips` prevention mode"
+        "Drop rules take effect only after the sensor reboots twice",
+        "The sensor is deployed passively (for example on a SPAN port or tap, without an inline DAQ) instead of inline in IPS mode"
       ],
       "answer": 3,
-      "because": "In passive IDS mode, even `drop` rules only emit alert telemetry; active inline packet dropping requires `ips` mode."
+      "because": "A passive sensor only sees copies of the traffic, so a `drop` rule can raise an alert but cannot stop the original packet. Blocking requires the sensor to sit inline in the forwarding path in IPS mode."
     },
     {
       "id": "q-sec2-16",
       "domain": "2.0 Network Security",
       "topic": "Snort 3 False Positives",
-      "command": "show snort rules",
+      "command": "Snort 3 rule tuning",
       "difficulty": "exam",
       "q": "An overnight signature update installed rule SID `1000443 (tcp 443 drop)`, breaking legitimate ERP HTTPS synchronization while inline Snort protects against SMB/445 lateral movement. What is the safest remediation?",
       "options": [
-        "Switch the entire sensor back to passive `ids` mode globally",
+        "Switch the entire sensor back to passive IDS mode globally",
         "Unplug the inline firewall bypass cable permanently",
-        "Delete or tune only the offending false-positive rule (`snort rule delete 1000443`) while keeping inline `ips` mode active for real exploit rules",
+        "Disable, suppress, or tune only the false-positive SID 1000443 while keeping inline IPS protection active for real exploit rules",
         "Add an `allow` rule for `tcp 445` to balance the hit counters"
       ],
       "answer": 2,
@@ -1608,7 +1608,7 @@
       "id": "q-sec2-28",
       "domain": "2.0 Network Security",
       "topic": "Snort 3 Rule Anatomy",
-      "command": "snort rule add",
+      "command": "Snort 3 rule syntax",
       "difficulty": "core",
       "q": "In Snort 3 rule syntax, which two header/option fields uniquely identify a custom signature and decide whether matching traffic is logged only or dropped inline?",
       "options": [
@@ -1659,7 +1659,7 @@
       "command": "nat (inside,outside) static interface",
       "difficulty": "core",
       "q": "Inspect the ASA cloud-edge configuration below. What two requirements must hold so Internet clients reach backend workload `10.20.0.10` ONLY on HTTPS (`443`) while SSH (`22`) stays blocked?",
-      "code": "access-list OUTSIDE_IN extended permit tcp any host 198.51.100.10 eq 443\naccess-group OUTSIDE_IN in interface outside\nobject network CLOUD-API\n host 10.20.0.10\n nat (inside,outside) static interface service tcp 443 443",
+      "code": "access-list OUTSIDE_IN extended permit tcp any host 10.20.0.10 eq 443\naccess-group OUTSIDE_IN in interface outside\nobject network CLOUD-API\n host 10.20.0.10\n nat (inside,outside) static interface service tcp 443 443",
       "options": [
         "Only `OUTSIDE_IN` ACL is needed; PAT happens automatically across `nameif outside`",
         "`outside` must be configured with `security-level 100`",
@@ -1667,7 +1667,7 @@
         "The inbound `OUTSIDE_IN` ACL must permit only TCP/443 (implicit deny drops 22/80) AND `object network` static PAT maps public port 443 to `10.20.0.10:443`"
       ],
       "answer": 3,
-      "because": "Cloud DMZ publishing combines explicit least-privilege ACLs on ingress with single-port static PAT so management ports are neither translated nor permitted."
+      "because": "Since ASA 8.3, NAT un-translates the destination before the ACL check, so the inbound ACL must reference the real address (10.20.0.10), not the mapped public address. Combining that least-privilege ACL with a single-port static PAT means management ports are neither translated nor permitted."
     },
     {
       "id": "q-sec2-32",
@@ -1977,7 +1977,7 @@
       "id": "q-sec2-51",
       "domain": "5.0 Endpoint Protection and Detection",
       "topic": "Lateral SMB Containment",
-      "command": "snort rule add 1000445 tcp 445 drop",
+      "command": "Snort 3 drop rule (TCP 445)",
       "difficulty": "core",
       "q": "During an active ransomware outbreak spreading laterally via SMB (`TCP/445`), an engineer clears port-security err-disable on a remediated host, adds a Snort 3 drop rule for `tcp 445` in `ips` mode, and forwards `logging host` to SIEM. Why keep `TCP/445` blocked inline even after host cleanup?",
       "options": [
@@ -2121,7 +2121,7 @@
       "id": "q-sec2-60",
       "domain": "5.0 Endpoint Protection and Detection",
       "topic": "Endpoint Patch vs Virtual Patching",
-      "command": "snort mode ips",
+      "command": "Snort 3 inline IPS mode",
       "difficulty": "core",
       "q": "What does \"virtual patching\" using an IPS (like Snort 3) accomplish on legacy medical or OT systems that cannot immediately accept OS vendor patches?",
       "options": [
@@ -2217,12 +2217,12 @@
       "id": "q-sec2-66",
       "domain": "6.0 Network Access, Visibility, and Enforcement",
       "topic": "Flow Telemetry & Compliance Audit",
-      "command": "show flows",
+      "command": "Flow log review",
       "difficulty": "core",
-      "q": "During a compliance audit, why must operators capture live permitted (`443`) and denied (`23`) probes in `show flows` + SOC syslog rather than showing `show access-lists` config alone?",
+      "q": "During a compliance audit, why must operators capture live permitted (`443`) and denied (`23`) test probes in flow or connection logs and SOC syslog, rather than showing the `show access-lists` configuration alone?",
       "options": [
         "Runtime flow logs prove packets actually traversed the enforcement interface and hit permit/deny rules rather than sitting on an unattached or overridden ACL",
-        "ACLs only become active after `show flows` is executed once",
+        "ACLs only become active after the flow log has been viewed once",
         "`show access-lists` hides sequence numbers below 100",
         "Syslog automatically disables Telnet ports without an ACL"
       ],
@@ -2299,7 +2299,7 @@
       "topic": "802.1X Closed vs Monitor Mode",
       "command": "authentication open",
       "difficulty": "exam",
-      "q": "During a phased 802.1X deployment, why do engineers deploy Low-Impact / Monitor Mode (`authentication open`) before enforcing strict Closed Mode?",
+      "q": "During a phased 802.1X deployment, why do engineers start in Monitor Mode (`authentication open` with no pre-auth ACL) before moving to Low-Impact or Closed Mode?",
       "options": [
         "Monitor Mode disables all RADIUS packets between switch and ISE",
         "Monitor Mode forces every laptop onto guest VLAN 999 immediately",

@@ -1426,13 +1426,13 @@
         q: 'Inspect the trunk outputs between SW1 and SW2. What warning does CDP/STP emit and what happens to untagged frames?',
         code: 'SW1# show interfaces Gi0/1 trunk\nPort  Mode  Encapsulation  Status    Native vlan\nGi0/1 on    802.1q         trunking  10\nSW2# show interfaces Gi0/1 trunk\nPort  Mode  Encapsulation  Status    Native vlan\nGi0/1 on    802.1q         trunking  99',
         options: [
-          'Native VLAN mismatch: untagged VLAN 10 frames from SW1 arrive into VLAN 99 on SW2.',
+          'Native VLAN mismatch: CDP reports it, and PVST+ blocks the port as PVID-inconsistent for VLANs 10 and 99, so untagged frames do not leak between them.',
           '802.1Q encapsulation mismatch shuts down Gi0/1.',
           'Both switches add double Q-in-Q tags automatically.',
           'Only VLAN 1 frames can cross Gi0/1.'
         ],
         answer: 0,
-        because: 'Native VLAN frames cross 802.1Q trunks untagged; mismatching native VLANs leaks traffic between VLAN 10 and VLAN 99 and triggers CDP native VLAN warnings.'
+        because: 'Native VLAN frames cross 802.1Q trunks untagged, so mismatched native VLANs would leak traffic between VLAN 10 and VLAN 99. CDP logs a native VLAN mismatch, and PVST+ detects the BPDUs arriving in the wrong VLAN and blocks the port for both VLANs (PVID-inconsistent) until the native VLANs match.'
       },
       {
         id: 'q-ccna-17',
@@ -1624,7 +1624,7 @@
           'switchport port-security maximum 20'
         ],
         answer: 0,
-        because: '`storm-control broadcast level <pct>` monitors broadcast/multicast/unknown-unicast traffic utilization and suppresses or drops traffic above the threshold.'
+        because: '`storm-control broadcast level <pct>` monitors broadcast traffic against the threshold and filters the excess; multicast and unicast storms use their own `storm-control multicast` and `storm-control unicast` settings.'
       },
       {
         id: 'q-ccna-29',
@@ -2720,15 +2720,15 @@
         topic: 'Troubleshooting',
         command: 'crypto map',
         difficulty: 'exam',
-        q: 'Router R1’s interesting-traffic ACL specifies `permit ip 10.1.0.0 0.0.0.255 10.2.0.0 0.0.0.255`. Peer R2 configures `permit ip 10.2.0.0 0.0.0.255 10.0.0.0 0.0.255.255`. What happens during IKE Phase 2 Quick Mode?',
+        q: 'Router R1’s interesting-traffic ACL specifies `permit ip 10.1.0.0 0.0.0.255 10.2.0.0 0.0.0.255`. Peer R2 configures `permit ip 10.2.0.0 0.0.0.255 10.0.0.0 0.0.255.255`. What happens when the two routers negotiate IKE Phase 2 Quick Mode?',
         options: [
-          'Phase 2 fails due to proxy ID / crypto ACL symmetry mismatch.',
+          'Phase 2 is unreliable: it can succeed when R1 initiates (its narrower proposal falls inside R2’s policy) but fails when R2 proposes the /16 that R1’s ACL does not permit; mirror the crypto ACLs.',
           'Phase 2 negotiates the /16 superset automatically.',
           'Phase 1 disconnects and falls back to plaintext GRE.',
           'NAT-T rewrites the subnet masks automatically.'
         ],
         answer: 0,
-        because: 'Policy-based IPsec crypto-map proxy selectors (`local/remote ident`) MUST be exact mirror images on both peers (unlike route-based VTI `0.0.0.0/0`).'
+        because: 'A responder accepts a Phase 2 proposal only if it falls within its own crypto ACL. R1’s 10.1.0.0/24-to-10.2.0.0/24 proposal fits inside R2’s policy, but R2’s 10.2.0.0/24-to-10.0.0.0/16 proposal is wider than R1’s ACL, so the tunnel comes up only some of the time. Cisco recommends mirror-image crypto ACLs on both peers.'
       },
       {
         id: 'q-csec-25',
@@ -3346,7 +3346,7 @@
         topic: 'CLI Syntax',
         command: 'content / nocase / offset',
         difficulty: 'exam',
-        q: 'In a Snort 3 rule body `(msg:"SQLi"; content:"union select"; nocase; pcre:"/union\s+select/i"; sid:1000100;)`, why include `content:"union select"` alongside `pcre`?',
+        q: 'In a Snort 3 rule body `(msg:"SQLi"; content:"union select"; nocase; pcre:"/union\\s+select/i"; sid:1000100;)`, why include `content:"union select"` alongside `pcre`?',
         options: [
           'The fast-pattern `content` pre-filter skips packets lacking those literals in hardware/CPU before running expensive regex `pcre`.',
           '`content` encrypts the PCRE pattern.',
