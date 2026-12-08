@@ -26,7 +26,7 @@ function references(page) {
   return [...out].map(u => path.posix.normalize(path.posix.join(base, u.split('?')[0])) + (u.split('?')[0].endsWith('/') || u === '.' ? '/' : ''));
 }
 const missing = [];
-for (const page of ['index.html', 'network-trainer/index.html']) {
+for (const page of ['index.html', 'network-trainer/index.html', 'sql-trainer/index.html']) {
   for (const ref of references(page)) if (!publicFileFor('/' + ref.replace(/^\.\/?/, ''))) missing.push(page + ' -> ' + ref);
 }
 const sw = fs.readFileSync(path.join(ROOT, 'service-worker.js'), 'utf8');
@@ -45,6 +45,15 @@ const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   await expect('/network-trainer/', 200, 'the Network Trainer');
   const red = await expect('/network-trainer', 301);
   if (red.location !== '/network-trainer/') fail('redirect target ' + red.location);
+  await expect('/sql-trainer/', 200, 'the SQL Sysadmin workspace');
+  const sqlRed = await expect('/sql-trainer', 301);
+  if (sqlRed.location !== '/sql-trainer/') fail('redirect target ' + sqlRed.location);
+  const wasm = await get('/sql-trainer/vendor/pglite/pglite.wasm');
+  if (wasm.status === 200 && String(wasm.type).startsWith('application/wasm')) ok('the PostgreSQL runtime is served as application/wasm');
+  else fail('pglite.wasm → ' + wasm.status + ' ' + wasm.type);
+  // The SQL page imports these modules from JavaScript, not from <script> tags.
+  for (const m of ['/sql-trainer/pg-worker.js', '/sql-trainer/vendor/pglite/index.js', '/sql-trainer/vendor/pglite/worker/index.js', '/sql-trainer/vendor/pglite/pglite.data', '/sql-trainer/vendor/pglite/initdb.wasm'])
+    await expect(m, 200, 'SQL Sysadmin runtime');
   await expect('/src/feedback.js?v=101', 200);
   await expect('/network-trainer/workstation.css?v=abc', 200);
   const types = { '/': 'text/html', '/network-trainer/workstation.css': 'text/css', '/service-worker.js': 'text/javascript', '/questions.json': 'application/json', '/icon-192.png': 'image/png', '/icon.svg': 'image/svg+xml', '/manifest.webmanifest': 'application/manifest+json' };
@@ -56,7 +65,7 @@ const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   const post = await get('/', { method: 'POST' });
   if (post.status === 404) ok('other methods get 404'); else fail('POST / → ' + post.status);
   for (const p of ['/server.js', '/package.json', '/public-files.js', '/network-trainer/ui.js', '/network-trainer/net-model.js', '/tools/check-fresh.js',
-    '/supabase-setup.sql', '/.git/config', '/.github/workflows/ci.yml', '/%2e%2e/server.js', '/network-trainer/%2e%2e/package.json', '/node_modules/express/package.json'])
+    '/supabase-setup.sql', '/sql-trainer/sql-missions.test.js', '/tools/vendor-pglite.js', '/.git/config', '/.github/workflows/ci.yml', '/%2e%2e/server.js', '/network-trainer/%2e%2e/package.json', '/node_modules/express/package.json'])
     await expect(p, 404, 'not part of the app');
   srv.close();
   if (failed) { console.error('\n' + failed + ' problem(s)'); process.exit(1); }

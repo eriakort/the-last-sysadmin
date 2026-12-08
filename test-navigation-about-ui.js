@@ -39,12 +39,13 @@ const BUILD = fs.readFileSync(path.join(process.cwd(), 'src/version.txt'), 'utf8
 
   const primaryTabs = page.locator('nav.apptabs a[title]');
   const primaryLabels = (await primaryTabs.allTextContents()).map(text => text.trim());
-  if (await primaryTabs.count() === 2 &&
+  if (await primaryTabs.count() === 3 &&
       primaryLabels.some(label => label.includes('Linux Sysadmin')) &&
       primaryLabels.some(label => label.includes('Network Sysadmin')) &&
+      primaryLabels.some(label => label.includes('SQL Sysadmin')) &&
       await page.locator('#btnNew').getAttribute('title'))
-    ok('two primary application tabs and destructive action provide tooltips');
-  else fail('primary navigation should expose only Linux Sysadmin and Network Sysadmin with tooltips');
+    ok('three primary application tabs and destructive action provide tooltips');
+  else fail('primary navigation should expose only Linux, Network and SQL Sysadmin with tooltips');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);

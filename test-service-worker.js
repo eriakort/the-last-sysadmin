@@ -74,6 +74,8 @@ async function dispatch(name, properties) {
   assert(precache.has('network-trainer/'), 'Network workspace directory is included in the atomic precache');
   assert(precache.has('network-trainer/index.html'), 'Network workspace document is included in the atomic precache');
   assert.strictEqual(precache.get('network-trainer/index.html').body, 'cached:network-trainer/index.html', 'Network workspace document is available offline immediately after install');
+  assert(precache.has('sql-trainer/') && precache.has('sql-trainer/index.html') && precache.has('sql-trainer/app.js'), 'SQL Sysadmin page and scripts are included in the atomic precache');
+  assert(![...precache.keys()].some(k => k.includes('vendor/pglite')), 'The large PostgreSQL runtime is not part of the atomic precache');
 
   store.set('last-sysadmin-vold', { entries: new Map() });
   store.set('unrelated-app-cache', { entries: new Map() });

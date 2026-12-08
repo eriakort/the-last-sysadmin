@@ -4,6 +4,25 @@
 // every asset the two app pages and the service worker reference is here.
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
+function vendoredPglite() {
+  const base = path.join(__dirname, 'sql-trainer', 'vendor', 'pglite');
+  const out = [];
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of entries) {
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) walk(path.join(dir, e.name), r);
+      else out.push('sql-trainer/vendor/pglite/' + r);
+    }
+  };
+  walk(base, '');
+  return out.sort();
+}
+
 const PUBLIC_FILES = [
   // The Last Sysadmin (Linux trainer)
   'index.html',
@@ -36,6 +55,16 @@ const PUBLIC_FILES = [
   'network-trainer/ccna-objective-coverage.js',
   'network-trainer/track-quiz.js',
   'network-trainer/workstation-shell.js',
+  // SQL Sysadmin
+  'sql-trainer/index.html',
+  'sql-trainer/app.js',
+  'sql-trainer/pg-worker.js',
+  'sql-trainer/sql-missions.js',
+  'sql-trainer/sql-checks.js',
+  'sql-trainer/sql-psql.js',
+  // The PostgreSQL (PGlite) runtime, copied from node_modules on install by
+  // tools/vendor-pglite.js. Its file names change with each PGlite release.
+  ...vendoredPglite(),
 ];
 
 const SET = new Set(PUBLIC_FILES);
@@ -53,4 +82,4 @@ function publicFileFor(urlPath) {
   return null;
 }
 
-module.exports = { PUBLIC_FILES, publicFileFor };
+module.exports = { PUBLIC_FILES, publicFileFor, vendoredPglite };

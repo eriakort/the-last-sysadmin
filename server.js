@@ -14,7 +14,7 @@ const ROOT = __dirname;
 // (so a rebuild shows up without a restart). Requests never touch the file
 // system, and nothing else in the working copy can be reached.
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
 const FILES = new Map();
 function load(rel) {
   try {
@@ -34,6 +34,7 @@ const notFound = res => res.status(404).type('text/plain').send('Not found');
 app.use((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
   if (req.path === '/network-trainer') return res.redirect(301, '/network-trainer/');
+  if (req.path === '/sql-trainer') return res.redirect(301, '/sql-trainer/');
   const file = publicFileFor(req.path), entry = file && FILES.get(file);
   if (!entry) return notFound(res);
   res.set({ 'Content-Type': entry.type, ETag: entry.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
