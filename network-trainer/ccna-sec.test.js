@@ -1,4 +1,5 @@
-// CCNA Security (210-260 IINS) curriculum, simulator labs, blueprints, drills, and headless UI tests.
+// CCNA Cybersecurity (200-201 CCNACBR v1.2) track: blueprint, drills, hands-on defence labs and headless UI tests.
+// The 24 device-defence labs are scored only in the Hands-on Defence Labs view, not against the 200-201 blueprint.
 const { ccnaSecurityChapters } = require('./ccna-sec-chapters');
 const { startMission } = require('./net-mission');
 const {
@@ -12,8 +13,8 @@ const {
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-console.log('Verifying CCNA Security (210-260 IINS) real-world labs...');
-assert(Array.isArray(ccnaSecurityChapters) && ccnaSecurityChapters.length === 24, `Expected 24 CCNA Security labs, got ${ccnaSecurityChapters && ccnaSecurityChapters.length}`);
+console.log('Verifying CCNA Cybersecurity hands-on defence labs...');
+assert(Array.isArray(ccnaSecurityChapters) && ccnaSecurityChapters.length === 24, `Expected 24 CCNA Cybersecurity defence labs, got ${ccnaSecurityChapters && ccnaSecurityChapters.length}`);
 
 const seenIds = new Set();
 const seenTickets = new Set();
@@ -48,10 +49,14 @@ for (const m of ccnaSecurityChapters) {
   console.log(`  ✓ ${m.ticket.id} (${m.id}) verified`);
 }
 
-// Validate both IINS blueprints, domain weights, lab mappings, drills, and readiness scoring
+// Validate the 200-201 blueprint and the Hands-on Defence Labs view: weights, lab mapping, drills and readiness scoring
 const spec = CCNP_BLUEPRINTS['ccna-sec'];
 assert(spec, 'Missing blueprint spec for ccna-sec');
-const versions = ['iins-210-260', 'iins-practical'];
+assert(spec.defaultVersion === 'ccnacbr-200-201', 'ccna-sec must default to the 200-201 CCNACBR blueprint');
+const versions = ['ccnacbr-200-201', 'iins-practical'];
+const CBR = ['1.0 Security Concepts', '2.0 Security Monitoring', '3.0 Host-Based Analysis', '4.0 Network Intrusion Analysis', '5.0 Security Policies and Procedures'];
+assert(JSON.stringify(spec.versions['ccnacbr-200-201'].domains.map(d => d.id)) === JSON.stringify(CBR), '200-201 domains must match the published v1.2 blueprint');
+assert(JSON.stringify(spec.versions['ccnacbr-200-201'].domains.map(d => d.weight)) === JSON.stringify([20, 25, 20, 20, 15]), '200-201 weights must match the published v1.2 blueprint');
 
 for (const ver of versions) {
   const vSpec = spec.versions[ver];
@@ -67,11 +72,13 @@ for (const ver of versions) {
   const validIds = new Set(vSpec.domains.map(d => d.id));
   for (const m of ccnaSecurityChapters) {
     const dom = domainKeyFor('ccna-sec', m, ver);
-    assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
+    if (ver === 'ccnacbr-200-201') assert(dom === null, `${m.id} must not be scored against the 200-201 blueprint`);
+    else assert(validIds.has(dom), `${m.id} mapped to invalid ${ver} domain: ${dom}`);
   }
 
   const emptySummary = computeCCNPReadiness('ccna-sec', ccnaSecurityChapters, {}, {}, ver);
-  assert(emptySummary.groups.every(g => g.labsTotal > 0 && g.drillsTotal > 0), `ccna-sec/${ver} every domain requires >= 1 lab and >= 1 drill`);
+  assert(emptySummary.groups.every(g => g.drillsTotal > 0), `ccna-sec/${ver} every domain requires >= 1 drill`);
+  if (ver === 'iins-practical') assert(emptySummary.groups.every(g => g.labsTotal > 0), 'Every Hands-on Defence Labs domain requires >= 1 lab');
   assert(emptySummary.weightedPct === 0, `ccna-sec/${ver} empty progress should yield 0%`);
 
   const fullDone = Object.fromEntries(ccnaSecurityChapters.map(m => [m.id, true]));
@@ -83,10 +90,12 @@ for (const d of spec.drills) {
   assert(d.id && Array.isArray(d.options) && d.options.length >= 2, `Drill ${d.id} requires options`);
   assert(Number.isInteger(d.answer) && d.answer >= 0 && d.answer < d.options.length, `Drill ${d.id} answer out of range`);
   for (const ver of versions) {
-    assert(spec.versions[ver].domains.some(x => x.id === drillDomainFor('ccna-sec', d, ver)), `Invalid ${ver} domain on drill ${d.id}`);
+    const dom = drillDomainFor('ccna-sec', d, ver);
+    assert(dom === null || spec.versions[ver].domains.some(x => x.id === dom), `Invalid ${ver} domain on drill ${d.id}`);
   }
+  assert(drillDomainFor('ccna-sec', d, 'ccnacbr-200-201') || drillDomainFor('ccna-sec', d, 'iins-practical'), `Drill ${d.id} must be scored in at least one view`);
 }
-console.log('  ✓ CCNA Security blueprints, weights & 14 drills validated');
+console.log(`  ✓ CCNA Cybersecurity blueprints, weights & ${spec.drills.length} drills validated`);
 
 // Headless UI interaction test
 function makeMockEl() {
@@ -140,20 +149,23 @@ let saveCalls = 0, lastView = null, loadedIndex = -1;
 const ui = createCCNPInterface('ccna-sec', ccnaSecurityChapters, prog, esc, () => 'Engineer', i => { loadedIndex = i; }, v => { lastView = v; }, sel => dom[sel] || null, () => { saveCalls++; });
 
 ui.renderCCNADashboard();
-assert(dom['#overview']._html.includes('CCNA Security Learning Centre'), 'Missing CCNA Security Learning Centre heading');
+assert(dom['#overview']._html.includes('CCNA Cybersecurity Learning Centre'), 'Missing CCNA Cybersecurity Learning Centre heading');
 assert(dom['#overview']._html.includes('Weighted exam readiness'), 'Missing weighted readiness card');
 
 const pickButtons = dom['#overview'].querySelectorAll('[data-drill-pick]');
 assert(pickButtons.length >= 2, 'ccna-sec dashboard must render drill options');
-const correctBtn = pickButtons.find(b => b.dataset.drillPick.endsWith(':' + spec.drills[0].answer));
+const shownDrillId = pickButtons[0].dataset.drillPick.split(':')[0];
+const scoredDrill = spec.drills.find(d => d.id === shownDrillId);
+assert(scoredDrill && scoredDrill.primary, 'The 200-201 dashboard should feature a drill scored against the 200-201 blueprint');
+const correctBtn = pickButtons.find(b => b.dataset.drillPick === `${scoredDrill.id}:${scoredDrill.answer}`);
 correctBtn.listeners.click[0]();
-assert(prog.xp === 25 && prog.examDrills[spec.drills[0].id].correct === true, 'ccna-sec drill must award 25 XP');
+assert(prog.xp === 25 && prog.examDrills[scoredDrill.id].correct === true, 'ccna-sec drill must award 25 XP');
 const prevSaves = saveCalls;
-dom['#overview'].querySelectorAll('[data-drill-pick]').find(b => b.dataset.drillPick.endsWith(':' + spec.drills[0].answer)).listeners.click[0]();
+dom['#overview'].querySelectorAll('[data-drill-pick]').find(b => b.dataset.drillPick === `${scoredDrill.id}:${scoredDrill.answer}`).listeners.click[0]();
 assert(prog.xp === 25 && saveCalls === prevSaves + 1, 'ccna-sec repeat drill must not double-award XP');
 
 ui.renderCCNADomains();
-assert(dom['#ccnaDomainsView']._html.includes('5.0 Cisco Firewall Technologies'), 'Default domains view missing 5.0 Cisco Firewall Technologies');
+assert(dom['#ccnaDomainsView']._html.includes('4.0 Network Intrusion Analysis'), 'Default domains view missing 4.0 Network Intrusion Analysis');
 assert(dom['#ccnaDomainsView']._html.includes('Domain study notes') && dom['#ccnaDomainsView']._html.includes('In-depth study:'), 'ccna-sec domains view missing study notes or link');
 const altBtn = dom['#ccnaDomainsView'].querySelectorAll('[data-ccna-ver]').find(b => b.dataset.ccnaVer === 'iins-practical');
 altBtn.listeners.click[0]();
@@ -166,5 +178,5 @@ const missionCardCount = (dom['#ccnaLabsView']._html.match(/data-ccna-mission="/
 assert(missionCardCount === ccnaSecurityChapters.length, `ccna-sec labs view expected ${ccnaSecurityChapters.length} cards, got ${missionCardCount}`);
 assert(loadedIndex === -1 && lastView === null, 'Unexpected navigation side effect in headless test');
 
-console.log('  ✓ CCNA Security headless UI dashboard, domains, 24-lab catalog & drills passed');
-console.log('CCNA Security curriculum tests passed.');
+console.log('  ✓ CCNA Cybersecurity headless UI dashboard, domains, 24-lab catalog & drills passed');
+console.log('CCNA Cybersecurity curriculum tests passed.');

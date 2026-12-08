@@ -38,14 +38,15 @@
     const TRACK = 'ccna-sec';
 
     // -----------------------------------------------------------------------
-    // CCNA Security (210-260 IINS): 24 Real-World Labs across all 7 domains
+    // CCNA Cybersecurity track: 24 hands-on defence labs. They originate from the retired 210-260 IINS
+    // blueprint (see `domain`) and are scored only in the Hands-on Defence Labs view (`opsDomain`).
     // -----------------------------------------------------------------------
     const ccnaSecurityChapters = [
       // === 1.0 Security Concepts (12%) ===
       {
         id: 'ccna-sec-mgmt-surface-containment',
         track: TRACK,
-        chapter: 'CCNA Security · 1.0 Security Concepts',
+        chapter: 'Hands-on defence lab · 1.0 Security Concepts',
         domain: '1.0 Security Concepts',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Minimize attack surface: block cleartext Telnet/HTTP & enforce HTTPS',
@@ -115,7 +116,7 @@
       {
         id: 'ccna-sec-brute-force-shadowed-acl',
         track: TRACK,
-        chapter: 'CCNA Security · 1.0 Security Concepts',
+        chapter: 'Hands-on defence lab · 1.0 Security Concepts',
         domain: '1.0 Security Concepts',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Contain active SSH brute-force & fix shadowed emergency deny',
@@ -190,7 +191,7 @@
       {
         id: 'ccna-sec-forensic-ntp-syslog',
         track: TRACK,
-        chapter: 'CCNA Security · 1.0 Security Concepts',
+        chapter: 'Hands-on defence lab · 1.0 Security Concepts',
         domain: '1.0 Security Concepts',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Restore forensic NTP time sync & SIEM Syslog chain-of-custody',
@@ -256,7 +257,7 @@
       {
         id: 'ccna-sec-ise-quarantine-vlan-dacl',
         track: TRACK,
-        chapter: 'CCNA Security · 2.0 Secure Access',
+        chapter: 'Hands-on defence lab · 2.0 Secure Access',
         domain: '2.0 Secure Access',
         opsDomain: '2.0 Switching & Access Hardening',
         title: 'Isolate non-compliant 802.1X host into Quarantine VLAN + dACL',
@@ -334,7 +335,7 @@
       {
         id: 'ccna-sec-aaa-tacacs-plane-lockdown',
         track: TRACK,
-        chapter: 'CCNA Security · 2.0 Secure Access',
+        chapter: 'Hands-on defence lab · 2.0 Secure Access',
         domain: '2.0 Secure Access',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Lock down AAA TACACS+/RADIUS & bastion SSH to admin VLAN',
@@ -401,7 +402,7 @@
       {
         id: 'ccna-sec-byod-guest-segmentation',
         track: TRACK,
-        chapter: 'CCNA Security · 2.0 Secure Access',
+        chapter: 'Hands-on defence lab · 2.0 Secure Access',
         domain: '2.0 Secure Access',
         opsDomain: '2.0 Switching & Access Hardening',
         title: 'Contain BYOD guest access while restoring guest portal & DNS',
@@ -485,7 +486,7 @@
       {
         id: 'ccna-sec-ipsec-psk-crypto-recovery',
         track: TRACK,
-        chapter: 'CCNA Security · 3.0 VPN',
+        chapter: 'Hands-on defence lab · 3.0 VPN',
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Repair site-to-site VPN PSK mismatch & protected traffic route',
@@ -550,7 +551,7 @@
       {
         id: 'ccna-sec-vpn-underlay-next-hop',
         track: TRACK,
-        chapter: 'CCNA Security · 3.0 VPN',
+        chapter: 'Hands-on defence lab · 3.0 VPN',
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Fix broken VPN underlay route & stale peer key after ISP maintenance',
@@ -620,7 +621,7 @@
       {
         id: 'ccna-sec-pki-ca-trust-rollover',
         track: TRACK,
-        chapter: 'CCNA Security · 3.0 VPN',
+        chapter: 'Hands-on defence lab · 3.0 VPN',
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Restore IKEv2 mutual PKI authentication after Root CA rotation',
@@ -703,7 +704,7 @@
       {
         id: 'ccna-sec-remote-access-vpn-split-dns',
         track: TRACK,
-        chapter: 'CCNA Security · 3.0 VPN',
+        chapter: 'Hands-on defence lab · 3.0 VPN',
         domain: '3.0 VPN',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Fix remote-access VPN split-DNS & client tunnel steering',
@@ -774,7 +775,7 @@
       {
         id: 'ccna-sec-l2-port-security-rogue',
         track: TRACK,
-        chapter: 'CCNA Security · 4.0 Secure Routing and Switching',
+        chapter: 'Hands-on defence lab · 4.0 Secure Routing and Switching',
         domain: '4.0 Secure Routing and Switching',
         opsDomain: '2.0 Switching & Access Hardening',
         title: 'Stop CAM flooding & rogue switchport access with sticky Port-Security',
@@ -840,7 +841,7 @@
       {
         id: 'ccna-sec-stp-root-hijack-defense',
         track: TRACK,
-        chapter: 'CCNA Security · 4.0 Secure Routing and Switching',
+        chapter: 'Hands-on defence lab · 4.0 Secure Routing and Switching',
         domain: '4.0 Secure Routing and Switching',
         opsDomain: '2.0 Switching & Access Hardening',
         title: 'Defend STP topology against edge switch Root Bridge hijack',
@@ -904,7 +905,7 @@
       {
         id: 'ccna-sec-vlan-hopping-native-hardening',
         track: TRACK,
-        chapter: 'CCNA Security · 4.0 Secure Routing and Switching',
+        chapter: 'Hands-on defence lab · 4.0 Secure Routing and Switching',
         domain: '4.0 Secure Routing and Switching',
         opsDomain: '2.0 Switching & Access Hardening',
         title: 'Mitigate VLAN hopping: harden native VLAN 999 & user switchport mode',
@@ -967,7 +968,7 @@
       {
         id: 'ccna-sec-ospf-passive-area-hardening',
         track: TRACK,
-        chapter: 'CCNA Security · 4.0 Secure Routing and Switching',
+        chapter: 'Hands-on defence lab · 4.0 Secure Routing and Switching',
         domain: '4.0 Secure Routing and Switching',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Harden OSPF passive LAN ports & recover Area 0 routing integrity',
@@ -1044,7 +1045,7 @@
       {
         id: 'ccna-sec-bgp-bogon-prefix-hygiene',
         track: TRACK,
-        chapter: 'CCNA Security · 4.0 Secure Routing and Switching',
+        chapter: 'Hands-on defence lab · 4.0 Secure Routing and Switching',
         domain: '4.0 Secure Routing and Switching',
         opsDomain: '3.0 VPN & Routing Protection',
         title: 'Block leaked RFC 1918 prefix from eBGP transit peer via prefix-list',
@@ -1107,7 +1108,7 @@
       {
         id: 'ccna-sec-asa-zones-object-groups',
         track: TRACK,
-        chapter: 'CCNA Security · 5.0 Cisco Firewall Technologies',
+        chapter: 'Hands-on defence lab · 5.0 Cisco Firewall Technologies',
         domain: '5.0 Cisco Firewall Technologies',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Configure Cisco ASA security-levels & modular object-group policy',
@@ -1171,7 +1172,7 @@
       {
         id: 'ccna-sec-asa-dmz-static-pat',
         track: TRACK,
-        chapter: 'CCNA Security · 5.0 Cisco Firewall Technologies',
+        chapter: 'Hands-on defence lab · 5.0 Cisco Firewall Technologies',
         domain: '5.0 Cisco Firewall Technologies',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Publish DMZ HTTPS via Cisco ASA Static PAT & block external SSH',
@@ -1231,7 +1232,7 @@
       {
         id: 'ccna-sec-firewall-egress-pat-hardening',
         track: TRACK,
-        chapter: 'CCNA Security · 5.0 Cisco Firewall Technologies',
+        chapter: 'Hands-on defence lab · 5.0 Cisco Firewall Technologies',
         domain: '5.0 Cisco Firewall Technologies',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Restore outbound PAT masquerade & drop cleartext egress Telnet',
@@ -1301,7 +1302,7 @@
       {
         id: 'ccna-sec-inc-nat-acl-exhaustion-fix',
         track: TRACK,
-        chapter: 'CCNA Security · 5.0 Cisco Firewall Technologies',
+        chapter: 'Hands-on defence lab · 5.0 Cisco Firewall Technologies',
         domain: '5.0 Cisco Firewall Technologies',
         opsDomain: '1.0 Perimeter & Firewall Defense',
         title: 'Remediate NAT/ACL misalignment & stop external SSH scanner flood',
@@ -1368,7 +1369,7 @@
       {
         id: 'ccna-sec-zone-segmentation-flow-audit',
         track: TRACK,
-        chapter: 'CCNA Security · 5.0 Cisco Firewall Technologies',
+        chapter: 'Hands-on defence lab · 5.0 Cisco Firewall Technologies',
         domain: '5.0 Cisco Firewall Technologies',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Isolate DMZ from internal DB & verify ZBFW-style zone policy in flows',
@@ -1437,7 +1438,7 @@
       {
         id: 'ccna-sec-ips-smb-telnet-inline',
         track: TRACK,
-        chapter: 'CCNA Security · 6.0 Intrusion Prevention (IPS)',
+        chapter: 'Hands-on defence lab · 6.0 Intrusion Prevention (IPS)',
         domain: '6.0 Intrusion Prevention (IPS)',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Switch inline sensor to IPS mode & drop SMB/Telnet exploit traffic',
@@ -1502,7 +1503,7 @@
       {
         id: 'ccna-sec-ips-false-positive-tuning',
         track: TRACK,
-        chapter: 'CCNA Security · 6.0 Intrusion Prevention (IPS)',
+        chapter: 'Hands-on defence lab · 6.0 Intrusion Prevention (IPS)',
         domain: '6.0 Intrusion Prevention (IPS)',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Tune out Snort false-positive outage while keeping SQLi/80 blocked',
@@ -1570,7 +1571,7 @@
       {
         id: 'ccna-sec-dns-hijack-content-security',
         track: TRACK,
-        chapter: 'CCNA Security · 7.0 Content and Endpoint Security',
+        chapter: 'Hands-on defence lab · 7.0 Content and Endpoint Security',
         domain: '7.0 Content and Endpoint Security',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Contain unauthorized DNS resolver & enforce Umbrella/DNS security',
@@ -1636,7 +1637,7 @@
       {
         id: 'ccna-sec-endpoint-swg-egress-dlp',
         track: TRACK,
-        chapter: 'CCNA Security · 7.0 Content and Endpoint Security',
+        chapter: 'Hands-on defence lab · 7.0 Content and Endpoint Security',
         domain: '7.0 Content and Endpoint Security',
         opsDomain: '4.0 IPS, Content & Incident Visibility',
         title: 'Block endpoint plaintext HTTP & direct RDP exfiltration; steer via SWG',
