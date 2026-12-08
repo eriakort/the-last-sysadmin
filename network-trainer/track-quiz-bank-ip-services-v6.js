@@ -66,7 +66,7 @@
         id: 'q-ccna3-04',
         domain: '4.0 IP Services',
         topic: 'Syslog over IPv6',
-        command: 'logging host 2001:db8:100::10',
+        command: 'logging host ipv6 2001:db8:100::10',
         difficulty: 'exam',
         stack: 'v6',
         service: 'syslog',
@@ -77,26 +77,26 @@
           'logging server 6 2001:db8:100::10 with logging ipv6',
           'logging console 2001:db8:100::10 with logging monitor'
         ],
-        answer: 1,
-        because: 'IOS takes the IPv6 literal directly in `logging host`; there is no `ipv6` keyword. `logging trap` sets the severity filter for messages sent to the collector, and `informational` is severity 6. Syslog stays on UDP 514 regardless of the IP version.'
+        answer: 0,
+        because: 'On IOS an IPv6 syslog collector is configured with the `ipv6` keyword: `logging host ipv6 2001:db8:100::10`. Without it, `logging host` expects an IPv4 address or a hostname. `logging trap 6` (the same as `logging trap informational`) sends severities 0 to 6 to the collector. Syslog uses UDP 514 by default whichever IP version carries it.'
       },
       {
         id: 'q-ccna3-05',
         domain: '4.0 IP Services',
         topic: 'SNMP over IPv6',
-        command: 'snmp-server host 2001:db8:100::20',
+        command: 'snmp-server user NetMon NETMON v3 auth sha <auth-key> priv aes 128 <priv-key>',
         difficulty: 'exam',
         stack: 'v6',
         service: 'snmp',
-        q: 'The NMS polls 2001:db8:100::20 with an SNMPv3 authPriv user named NetMon. Which configuration lets the router accept that poll over IPv6?',
+        q: 'The NMS at 2001:db8:100::20 polls the router with an SNMPv3 authPriv user named NetMon. Which configuration lets the router accept that poll?',
         options: [
+          'snmp-server group NETMON v3 priv, then snmp-server user NetMon NETMON v3 auth sha <auth-key> priv aes 128 <priv-key>',
           'snmp-server host 2001:db8:100::20 version 3 priv NetMon',
-          'snmp-server host ipv6 2001:db8:100::20 version 2c public',
-          'snmp-server community public 2001:db8:100::20',
+          'snmp-server community public RO',
           'snmp ipv6 enable 2001:db8:100::20 authPriv'
         ],
         answer: 0,
-        because: '`snmp-server host` accepts an IPv6 address together with `version 3 priv <user>`, which matches the authPriv user that provides authentication and encryption. An SNMPv2c community string supplies neither, so it cannot satisfy an authPriv requirement even if polling technically works.'
+        because: 'Polling needs the SNMPv3 user to exist on the agent: `snmp-server group ... v3 priv` sets the authPriv security level, and `snmp-server user ... auth ... priv ...` creates NetMon with its authentication and encryption keys. `snmp-server host` only names where the router sends traps or informs; it grants no polling access. A v2c community provides neither authentication nor encryption. IOS SNMP runs over IPv6 transport, and an IPv6 access list (`access ipv6 <acl>` on the user) can optionally limit which managers may poll.'
       },
       {
         id: 'q-ccna3-06',
@@ -124,15 +124,15 @@
         difficulty: 'exam',
         stack: 'v6',
         service: 'transfer',
-        q: 'An administrator must copy the running configuration to the SCP server 2001:db8:100::10 as user admin. Which syntax is correct?',
+        q: 'R1 must back up its running configuration to the server at 2001:db8:100::10 over IPv6, and the transfer must be authenticated and encrypted. Which command starts it?',
         options: [
-          'copy running-config scp://admin@2001:db8:100::10/r1.cfg',
-          'copy running-config scp://admin@[2001:db8:100::10]/r1.cfg',
-          'copy running-config scp:2001:db8:100::10 r1.cfg',
-          'copy running-config tftp://admin@2001:db8:100::10/r1.cfg'
+          'copy running-config scp:',
+          'copy running-config tftp:',
+          'copy scp: running-config',
+          'copy running-config ftp:'
         ],
-        answer: 1,
-        because: 'In a URL a literal IPv6 address must be enclosed in square brackets so the colons are not parsed as a port separator: scp://user@[2001:db8:100::10]/file. SCP also needs `ip scp server enable` and working SSH/AAA authentication on the destination, and it is authenticated and encrypted where TFTP is neither.'
+        answer: 0,
+        because: '`copy running-config scp:` uses Secure Copy, which runs over SSH, so the transfer is authenticated and encrypted. IOS then prompts for the remote host (the IPv6 address can be entered there), the username and the destination filename. TFTP has no authentication or encryption, and FTP sends credentials and data in clear text. `copy scp: running-config` copies in the opposite direction, merging a file from the server into the running configuration.'
       },
       {
         id: 'q-ccna3-08',
@@ -163,12 +163,12 @@
         q: 'An IPv6 ACL applied inbound on a client VLAN now leaves hosts with no addresses and no DHCPv6 leases. Which permits are missing?',
         options: [
           'permit ipv6 any any, because IPv6 ACLs track connection state',
-          'permit udp any eq 547 any eq 546 for DHCPv6 replies, plus ICMPv6 router-advertisement and neighbour-discovery',
-          'permit tcp any any eq 546 only',
+          'permit udp any any eq 547 for DHCPv6 client messages, plus permit icmp any any router-solicitation',
+          'permit udp any eq 547 any eq 546 for DHCPv6 replies, plus permit icmp any any router-advertisement',
           'No change is needed, because IPv6 ACLs do not filter ICMPv6'
         ],
         answer: 1,
-        because: 'IPv6 ACLs are stateless, so every flow the host depends on must be permitted explicitly. DHCPv6 replies arrive from server UDP 547 to client 546, and SLAAC plus duplicate address detection depend on ICMPv6 router-advertisement and neighbour solicitation/advertisement, which an over-strict ACL silently drops.'
+        because: 'An inbound filter on the client VLAN sees traffic arriving from the hosts. Clients send DHCPv6 Solicit and Request messages to servers and relay agents on UDP 547, and send ICMPv6 router solicitations to find the router, so both must be permitted. Router advertisements and DHCPv6 replies travel from the router to the hosts, the opposite direction. Neighbour solicitation and advertisement are already allowed by the implicit `permit icmp any any nd-na` and `nd-ns` entries that IOS places before the implicit `deny ipv6 any any`.'
       },
       {
         id: 'q-ccna3-10',

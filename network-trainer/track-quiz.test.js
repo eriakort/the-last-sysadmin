@@ -4,16 +4,25 @@
 'use strict';
 const assert = require('node:assert/strict');
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 require('./track-quiz-bank-core');
 require('./track-quiz-bank-ccnp');
 require('./track-quiz-bank-expansion');
+require('./track-quiz-bank-ccna-v2');
+require('./track-quiz-bank-ip-services-v6');
 const Engine = require('./track-quiz');
 
 const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
+// Minimum totals per track. CCNA includes the v1.1 bank, the v2.0 delta set and the
+// IPv6 IP Services counterparts, so a missing bank file fails here instead of
+// silently shrinking the quiz.
+const MINIMUMS = { network: 172, ccna: 235, 'ccna-sec': 102, 'ccnp-ent': 172, 'ccnp-sec': 172 };
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
-  const minimum = trackId === 'ccna-sec' ? 102 : 172;
+  const minimum = MINIMUMS[trackId];
   assert.ok(Array.isArray(bank) && bank.length >= minimum, `${trackId} must contain at least ${minimum} questions, got ${bank && bank.length}`);
 
   const seenIds = new Set();
@@ -38,26 +47,40 @@ for (const trackId of TRACKS) {
   console.log(`  ✓ ${trackId}: ${bank.length} questions across ${domains.length} domains verified`);
 }
 
-// New expansion entries must be unique and retain exam-style answer/rationale structure.
+// Every question must keep exam-style structure, whatever id scheme it uses.
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);
   const ids = bank.map(q => q.id);
   assert.equal(new Set(ids).size, ids.length, `${trackId} contains duplicate IDs`);
-  const added = bank.filter(q => Number(q.id.split('-').pop()) >= 73);
-  const expectedAdded = trackId === 'ccna-sec' ? 30 : 100;
-  assert.equal(added.length, expectedAdded, `${trackId} must include ${expectedAdded} expansion questions`);
-  assert.ok(added.every(q => q.options.length === 4 && q.because.length > 15));
-  const batchStart = trackId === 'ccna-sec' ? 93 : 163;
-  const batchEnd = trackId === 'ccna-sec' ? 102 : 172;
-  const latestBatch = added.filter(q => Number(q.id.split('-').pop()) >= batchStart && Number(q.id.split('-').pop()) <= batchEnd);
-  assert.equal(latestBatch.length, 10, `${trackId} must include ten questions in the latest batch`);
-  const answerCounts = [0, 0, 0, 0];
-  latestBatch.forEach(q => answerCounts[q.answer]++);
-  assert.ok(answerCounts.every(count => count >= 2 && count <= 3), `${trackId} latest-batch answers should be distributed across A/B/C/D, got ${JSON.stringify(answerCounts)}`);
+  for (const q of bank) {
+    assert.ok(Array.isArray(q.options) && q.options.length === 4, `${q.id} must have 4 options`);
+    assert.ok(q.because && q.because.length > 15, `Missing rationale on ${q.id}`);
+  }
   const normalizedPrompts = bank.map(q => q.q.trim().toLowerCase().replace(/\s+/g, ' '));
   assert.equal(new Set(normalizedPrompts).size, normalizedPrompts.length, `${trackId} contains duplicate normalized prompts`);
 }
 
+// Option shuffling must spread the correct answer across all four positions. Source
+// banks may author the answer first, which is harmless only while shuffling works.
+for (const trackId of TRACKS) {
+  const session = Engine.buildSessionQuestions(trackId, { count: 40, seed: 7 });
+  const positions = [0, 0, 0, 0];
+  session.forEach(q => positions[q.displayAnswer]++);
+  assert.ok(positions.every(p => p > 0), `${trackId} shuffled answers must use all four positions, got ${JSON.stringify(positions)}`);
+}
+
+// Guard against silent question loss: every bank file on disk must be loaded by
+// index.html, otherwise its questions never reach the app and the totals above
+// still pass because they only read the module registry.
+{
+  const bankFiles = fs.readdirSync(__dirname).filter(f => /^track-quiz-bank-.*\.js$/.test(f)).sort();
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const referenced = new Set([...html.matchAll(/track-quiz-bank-[a-z0-9-]+\.js/g)].map(m => m[0]));
+  for (const file of bankFiles) {
+    assert.ok(referenced.has(file), `index.html does not load ${file}; its questions never reach the app`);
+  }
+  console.log(`  ✓ index.html loads all ${bankFiles.length} quiz bank files`);
+}
 
 // CCNA Security's second expansion batch is a 20-question set with current CCNA security-fundamentals coverage.
 const csecBatch2 = Engine.getTrackBank('ccna-sec').filter(q => /^q-csec-(8[3-9]|9[0-9]|10[0-2])$/.test(q.id));
