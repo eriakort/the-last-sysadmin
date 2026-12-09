@@ -3023,6 +3023,20 @@ function showMistakeCoach(raw) {
   panel.querySelector('[data-mistake-reason]').textContent = reason;
   panel.querySelector('[data-mistake-next]').textContent = next;
   panel.hidden = false;
+  triggerAnim(panel, 'is-anim');
+}
+function triggerAnim(el, cls) {
+  if (!el || !el.classList) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+function pulseTermBar(state) {
+  const bar = document.querySelector('.term-bar');
+  if (!bar) return;
+  bar.classList.remove('is-ok', 'is-err');
+  void bar.offsetWidth;
+  bar.classList.add(state === 'err' ? 'is-err' : 'is-ok');
 }
 function emit(text, cls) {
   if (text === '' || text == null) return;
@@ -3031,13 +3045,15 @@ function emit(text, cls) {
   div.className = 'o' + (cls ? ' ' + cls : '');
   div.innerHTML = fmtTerm(text.replace(/\n$/, ''));
   tout.appendChild(div); trimOut();
-  if (cls === 'err') showMistakeCoach(text);
+  if (cls === 'err') { pulseTermBar('err'); showMistakeCoach(text); }
 }
 function emitSys(html, kind) {
   const div = document.createElement('div');
   div.className = 'sys ' + (kind || '');
   div.innerHTML = html;
   tout.appendChild(div); trimOut(); scrollEnd();
+  if (kind === 'ok') pulseTermBar('ok');
+  else if (kind === 'warn') pulseTermBar('err');
 }
 const promptPath = () => S.cwd === HOME ? '~' : S.cwd.startsWith(HOME + '/') ? '~' + S.cwd.slice(HOME.length) : S.cwd;
 const promptHTML = () => `<span class="pu">${USER}@${HOST}</span>:<span class="pp">${esc(promptPath())}</span>$`;
@@ -3173,10 +3189,13 @@ async function recordAttempt(m) {
   } catch (e) {}
 }
 let lastResolvedBanner = null;
+let lastAnimatedBannerTicket = null;
 function completeMission() {
   const m = MISSIONS[S.mission], gain = rewardFor(m);
   const elapsedMs = S.missionStart ? Date.now() - S.missionStart : null;
   S.xp += gain; S.done.push(m.id);
+  triggerAnim($('#xp'), 'is-updated');
+  triggerAnim($('#doneCount'), 'is-updated');
   revisionScheduleMission(m);
   let timeStr = '';
   if (S.tracker && S.missionStart) {
@@ -4081,6 +4100,12 @@ function render() {
     if (showBanner) {
       $('#mrbTitle').textContent = `✓ ${lastResolvedBanner.ticket} resolved · +${lastResolvedBanner.gain} XP`;
       $('#mrbMeta').textContent = lastResolvedBanner.title + (lastResolvedBanner.chapterOutro ? ` · ${lastResolvedBanner.chapterOutro}` : '');
+      if (lastAnimatedBannerTicket !== lastResolvedBanner.ticket) {
+        lastAnimatedBannerTicket = lastResolvedBanner.ticket;
+        triggerAnim(mrb, 'is-entering', 320);
+      }
+    } else {
+      lastAnimatedBannerTicket = null;
     }
   }
   renderJourney();

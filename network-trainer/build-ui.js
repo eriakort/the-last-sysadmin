@@ -52,7 +52,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,
 #cols{display:grid;grid-template-columns:320px 1fr 320px;flex:1;min-height:0}
 aside{background:var(--panel);overflow:auto;padding:16px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 #brief{border-left:none}
-.done{color:var(--good);font-weight:600}
+.done{color:var(--good);font-weight:600;display:inline-block;animation:ntBadgeIn .24s cubic-bezier(.16,1,.3,1)}
 main{display:flex;flex-direction:column;min-width:0}
 #topoWrap{position:relative;flex:1;overflow:auto;padding:16px;display:flex;align-items:center;justify-content:center}
 svg#topo{max-width:100%;height:auto}
@@ -129,7 +129,7 @@ h1{font-size:20px;margin:6px 0}
 .diag-fb{margin-top:8px;font-size:12.5px;min-height:0}
 .diag-fb.bad{color:#ffbcbc}
 .diag-tip{font-size:11.5px;margin-top:10px}
-.diag-done{background:rgba(110,231,183,.08);border:1px solid var(--good);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--ink);margin:10px 0 4px}
+.diag-done{background:rgba(110,231,183,.08);border:1px solid var(--good);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--ink);margin:10px 0 4px;animation:ntStatusIn .22s cubic-bezier(.16,1,.3,1)}
 .builder{border:1px solid var(--amber);border-radius:8px;padding:8px 10px;margin:0 0 12px;background:rgba(34,211,238,.04)}
 .pal-row{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0;align-items:center}
 .btn.pal{background:var(--raise)}
@@ -165,7 +165,7 @@ select,input{background:var(--raise);border:1px solid var(--line);color:var(--in
 table.stats{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
 table.stats th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;padding:4px 6px;border-bottom:1px solid var(--line)}
 table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
-.finale{margin-top:8px;padding:8px 10px;border:1px solid var(--good);border-radius:8px;color:var(--ink)}
+.finale{margin-top:8px;padding:8px 10px;border:1px solid var(--good);border-radius:8px;color:var(--ink);animation:ntStatusIn .28s cubic-bezier(.16,1,.3,1)}
 #pick{width:100%;margin-bottom:10px}
 .ifrow,.rrow,.addrow{display:flex;gap:5px;align-items:center;margin:4px 0;flex-wrap:wrap;font-family:ui-monospace,monospace;font-size:12.5px}
 .ifrow .ip{width:110px}.ifn{color:var(--amber);width:38px}
@@ -173,11 +173,14 @@ table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
 .rrow{color:var(--ink)}
 .x{background:none;border:none;color:var(--bad);cursor:pointer;font-size:12px}
 .addrow input{flex:1;min-width:70px}
-#status{margin-top:12px;padding:10px;border-radius:8px;font-size:13px}
+#status{margin-top:12px;padding:10px;border-radius:8px;font-size:13px;transition:background-color .2s ease,border-color .2s ease,color .2s ease}
 #status.ok{background:rgba(125,255,158,.1);border:1px solid var(--good);color:var(--good)}
 #status.info{background:color-mix(in srgb,var(--host) 12%,transparent);border:1px solid color-mix(in srgb,var(--host) 55%,var(--line));color:var(--ink)}
 #status.bad{background:rgba(255,128,128,.08);border:1px solid #5a3b3b;color:#ffbcbc}
+#status[data-anim="1"]{animation:ntStatusIn .22s cubic-bezier(.16,1,.3,1)}
 #status ul{margin:6px 0 0;padding-left:18px}
+@keyframes ntStatusIn{0%{opacity:0;transform:translateY(5px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes ntBadgeIn{0%{opacity:0;transform:scale(.92)}100%{opacity:1;transform:scale(1)}}
 :root[data-theme="halcyon"]{--bg:#0f141c;--panel:#161d28;--raise:#1d2634;--line:#2a3545;--ink:#e6ecf5;--muted:#8da1bd;--amber:#f2b04b;--good:#7dff9e;--bad:#ff8080;--host:#3b82f6;--switch:#8b5cf6;--router:#f2b04b;--fw:#ef4444}
 :root[data-theme="amber"]{--bg:#120d02;--panel:#1a1304;--raise:#241905;--line:#3a2a08;--ink:#ffe8c2;--muted:#b89158;--amber:#ffb224}
 :root[data-theme="green"]{--bg:#02100a;--panel:#061a10;--raise:#0a2417;--line:#113524;--ink:#c8ffd9;--muted:#6fae86;--amber:#7dff9e}
@@ -244,6 +247,7 @@ table.stats td{padding:5px 6px;border-bottom:1px solid var(--line)}
 
 /* Evidence-led diagnosis */
 .diag-evidence{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:7px;background:var(--raise);color:var(--muted);font-size:12px;line-height:1.45}
+.diag-evidence.is-flash{animation:ntStatusIn .2s cubic-bezier(.16,1,.3,1)}
 
 /* Daily service desk */
 .queue-launch{border-color:var(--good);color:var(--good);font-weight:700}

@@ -572,7 +572,49 @@ function renderOverview() {
 function refreshOverview() { if ($('#overview') && !$('#overview').hidden) renderOverview(); }
 
 /* ---------- panels ---------- */
-function updateHud() { const q = $('#queueOpenCount'); if (q) q.textContent = allTickets().filter(t => t.status !== 'resolved').length; $('#xp').textContent = PROG.xp; $('#rank').textContent = rankFor(PROG.xp); const n = chapters.filter(c => PROG.done[c.id]).length; $('#prog').textContent = `${n}/${chapters.length}`; refreshOverview(); }
+let LAST_HUD_SNAPSHOT = null;
+function triggerUiAnim(el, cls) {
+  if (!el || !el.classList) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+function triggerAttrAnim(el) {
+  if (!el || !el.removeAttribute) return;
+  el.removeAttribute('data-anim');
+  void el.offsetWidth;
+  el.setAttribute('data-anim', '1');
+}
+function flashTermStatus(msg, tone = 'good') {
+  const status = $('#termEvidenceStatus');
+  if (!status) return;
+  status.classList.toggle('is-warn', tone === 'warn');
+  status.textContent = msg;
+  triggerUiAnim(status, 'is-flash');
+}
+function pulseTermLed(state) {
+  const head = $('.term-head');
+  if (!head) return;
+  head.classList.remove('is-ok', 'is-err');
+  void head.offsetWidth;
+  head.classList.add(state === 'err' ? 'is-err' : 'is-ok');
+}
+function updateHud() {
+  const openCount = allTickets().filter(t => t.status !== 'resolved').length;
+  const solvedCount = chapters.filter(c => PROG.done[c.id]).length;
+  const q = $('#queueOpenCount'), xpEl = $('#xp'), rankEl = $('#rank'), progEl = $('#prog');
+  if (q) q.textContent = openCount;
+  xpEl.textContent = PROG.xp;
+  rankEl.textContent = rankFor(PROG.xp);
+  progEl.textContent = `${solvedCount}/${chapters.length}`;
+  if (LAST_HUD_SNAPSHOT) {
+    if (PROG.xp > LAST_HUD_SNAPSHOT.xp) triggerUiAnim(xpEl, 'hud-bump');
+    if (solvedCount > LAST_HUD_SNAPSHOT.solvedCount) triggerUiAnim(progEl, 'hud-bump');
+    if (openCount < LAST_HUD_SNAPSHOT.openCount && q) triggerUiAnim(q, 'hud-bump');
+  }
+  LAST_HUD_SNAPSHOT = { xp: PROG.xp, solvedCount, openCount };
+  refreshOverview();
+}
 /* ---------- service desk / ticket workflow ---------- */
 const TICKET_STATES = ['new', 'acknowledged', 'investigating', 'resolved'];
 const SLA_TARGET = { P1: '1 hour', P2: '4 hours', P3: '1 business day', P4: '3 business days' };
@@ -1139,38 +1181,37 @@ function refreshEvidenceTicketOptions() {
   select.value=tickets.some(t=>t.id===preferred)?preferred:'';
 }
 function wireEvidenceTools() {
-  const status = $('#termEvidenceStatus');
   const ticketSelect=$('#termEvidenceTicket');
-  if(ticketSelect){ticketSelect.addEventListener('focus',refreshEvidenceTicketOptions);ticketSelect.addEventListener('change',()=>{if(status)status.textContent=ticketSelect.value?'Evidence will be linked to '+ticketSelect.value+'.':'Evidence will remain unlinked.';});}
+  if(ticketSelect){ticketSelect.addEventListener('focus',refreshEvidenceTicketOptions);ticketSelect.addEventListener('change',()=>flashTermStatus(ticketSelect.value?'Evidence will be linked to '+ticketSelect.value+'.':'Evidence will remain unlinked.'));}
   const copy = $('#termCopyOutput');
   if (copy) copy.addEventListener('click', async () => {
     const output = $('#tout')?.textContent || '';
-    if (!output.trim()) { if(status)status.textContent='No output to copy.'; return; }
+    if (!output.trim()) { flashTermStatus('No output to copy.', 'warn'); return; }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(output);
       else {
         const field=document.createElement('textarea'); field.value=output; field.style.position='fixed'; field.style.opacity='0'; document.body.appendChild(field); field.select();
         const copied=document.execCommand('copy'); field.remove(); if(!copied)throw new Error('Clipboard unavailable');
       }
-      if(status)status.textContent='Console output copied.';
-    } catch (_) { if(status)status.textContent='Clipboard access unavailable in this browser.'; }
+      flashTermStatus('Console output copied.');
+    } catch (_) { flashTermStatus('Clipboard access unavailable in this browser.', 'warn'); }
   });
   const save = $('#termSaveEvidence');
   if (save) save.addEventListener('click', () => {
     const output=$('#tout')?.textContent || '';
-    if (!SEL || !output.trim()) { if(status)status.textContent='Select a device and collect output first.'; return; }
+    if (!SEL || !output.trim()) { flashTermStatus('Select a device and collect output first.', 'warn'); return; }
     refreshEvidenceTicketOptions();
     const ticket=$('#termEvidenceTicket')?.value || '';
     addJournalEntry({type:'command evidence',ticket,device:SEL,command:HIST[HIST.length-1] || '',result:'captured',text:'Captured console transcript from the Workbench.'+(ticket?' and linked it to '+ticket+'.':'.'),output});
-    if(status)status.textContent='Evidence saved to Engineering Journal.';
+    flashTermStatus('Evidence saved to Engineering Journal.');
   });
   const download = $('#termDownload');
   if (download) download.addEventListener('click', () => {
     const output=$('#tout')?.textContent || '';
-    if(!output.trim()){if(status)status.textContent='No output to download.';return;}
+    if(!output.trim()){flashTermStatus('No output to download.', 'warn');return;}
     const device=SEL || 'console', blob=new Blob([output],{type:'text/plain;charset=utf-8'}), url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url;a.download='network-console-'+device+'.txt';a.click();URL.revokeObjectURL(url);
-    if(status)status.textContent='Transcript download prepared.';
+    flashTermStatus('Transcript download prepared.');
   });
 }
 function runningConfigForDevice(deviceId) {
@@ -1188,10 +1229,10 @@ function runningConfigForDevice(deviceId) {
 }
 function currentRunningConfig() { return runningConfigForDevice(SEL); }
 function openCaptureCheckpoint() {
-  const device=SEL && RUN && RUN.net.devices[SEL], status=$('#termEvidenceStatus');
-  if(!device){if(status)status.textContent='Select a device before saving a checkpoint.';return;}
+  const device=SEL && RUN && RUN.net.devices[SEL];
+  if(!device){flashTermStatus('Select a device before saving a checkpoint.', 'warn');return;}
   const output=currentRunningConfig();
-  if(output==null || !output.trim()){if(status)status.textContent='Running configuration is unavailable for this device.';return;}
+  if(output==null || !output.trim()){flashTermStatus('Running configuration is unavailable for this device.', 'warn');return;}
   const wrap=document.createElement('div');wrap.id='checkpointCaptureModal';wrap.className='config-history-overlay';
   const count=(PROG.configArchives||[]).filter(x=>x.device===SEL).length+1;
   wrap.innerHTML=`<form class="config-history-sheet checkpoint-capture-form"><div class="modal-head"><div><div class="eyebrow">Configuration assurance · local archive</div><h2>Save configuration checkpoint</h2><p class="dim">${esc(device.hostname||SEL)} · ${esc(SEL)}</p></div><button type="button" class="btn sm" id="cancelCheckpoint">Cancel</button></div><label>Checkpoint label<input name="label" maxlength="80" required value="Checkpoint ${count}" placeholder="e.g. Before VLAN rollout"></label><label>Operator note <span class="dim">(optional)</span><textarea name="note" rows="3" maxlength="500" placeholder="Known-good state, maintenance window, ticket reference…"></textarea></label><div class="checkpoint-capture-actions"><button type="submit" class="btn primary">Save checkpoint</button></div></form>`;
@@ -1202,35 +1243,35 @@ function openCaptureCheckpoint() {
   wrap.querySelector('[name="label"]').focus();
 }
 function captureConfigCheckpoint(label,note='') {
-  const output=currentRunningConfig(), device=SEL && RUN && RUN.net.devices[SEL], status=$('#termEvidenceStatus');
-  if(!device){if(status)status.textContent='Select a device before saving a checkpoint.';return;}
-  if(output==null || !output.trim()){if(status)status.textContent='Running configuration is unavailable for this device.';return;}
+  const output=currentRunningConfig(), device=SEL && RUN && RUN.net.devices[SEL];
+  if(!device){flashTermStatus('Select a device before saving a checkpoint.', 'warn');return;}
+  if(output==null || !output.trim()){flashTermStatus('Running configuration is unavailable for this device.', 'warn');return;}
   PROG.configArchives=Array.isArray(PROG.configArchives)?PROG.configArchives:[];
   const count=PROG.configArchives.filter(x=>x.device===SEL).length+1, cleanLabel=String(label||('Checkpoint '+count)).trim().slice(0,80);
-  if(!cleanLabel){if(status)status.textContent='Enter a checkpoint label.';return;}
+  if(!cleanLabel){flashTermStatus('Enter a checkpoint label.', 'warn');return;}
   const record={id:Date.now(),device:SEL,hostname:device.hostname||SEL,kind:device.kind||'device',at:new Date().toISOString(),label:cleanLabel,note:String(note||'').trim().slice(0,500),baseline:!PROG.configArchives.some(x=>x.device===SEL&&x.baseline),config:output};
   PROG.configArchives.unshift(record);PROG.configArchives=PROG.configArchives.slice(0,100);saveProg();
   addJournalEntry({type:'configuration checkpoint',device:SEL,command:'show running-config',result:'captured',text:'Saved checkpoint "'+cleanLabel+'".'});
-  if(status)status.textContent='Configuration checkpoint "'+cleanLabel+'" saved locally.'+(record.baseline?' Marked as the known-good baseline.':'');
+  flashTermStatus('Configuration checkpoint "'+cleanLabel+'" saved locally.'+(record.baseline?' Marked as the known-good baseline.':''));
 }
 function setConfigBaseline(checkpointId) {
   const old=$('#configHistoryModal');if(old)old.remove();
   const records=(PROG.configArchives||[]).filter(x=>x.device===SEL), target=records.find(x=>String(x.id)===String(checkpointId));if(!target)return;
   records.forEach(x=>{x.baseline=x===target;});saveProg();openConfigHistory();
-  const status=$('#termEvidenceStatus');if(status)status.textContent='Known-good baseline set to "'+(target.label||target.hostname||target.device)+'".';
+  flashTermStatus('Known-good baseline set to "'+(target.label||target.hostname||target.device)+'".');
 }
 function deleteConfigCheckpoint(checkpointId) {
   const old=$('#configHistoryModal');if(old)old.remove();
   const target=(PROG.configArchives||[]).find(x=>x.device===SEL&&String(x.id)===String(checkpointId));if(!target)return;
-  if(target.baseline){const status=$('#termEvidenceStatus');if(status)status.textContent='Unpin this known-good baseline before deleting it.';return;}
+  if(target.baseline){flashTermStatus('Unpin this known-good baseline before deleting it.', 'warn');return;}
   PROG.configArchives=PROG.configArchives.filter(x=>!(x.device===SEL&&String(x.id)===String(checkpointId)));saveProg();openConfigHistory();
-  const status=$('#termEvidenceStatus');if(status)status.textContent='Checkpoint deleted from this browser-local archive.';
+  flashTermStatus('Checkpoint deleted from this browser-local archive.');
 }
 function reviewConfigDrift(checkpointId) {
-  const device=SEL && RUN && RUN.net.devices[SEL], status=$('#termEvidenceStatus');
-  if(!device){if(status)status.textContent='Select a device before reviewing configuration.';return;}
+  const device=SEL && RUN && RUN.net.devices[SEL];
+  if(!device){flashTermStatus('Select a device before reviewing configuration.', 'warn');return;}
   const output=currentRunningConfig();
-  if(output==null){if(status)status.textContent='Could not read the current running configuration.';return;}
+  if(output==null){flashTermStatus('Could not read the current running configuration.', 'warn');return;}
   const snapshots=(PROG.configArchives||[]).filter(x=>x.device===SEL).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
   const latest=snapshots.find(x=>String(x.id)===String(checkpointId))||snapshots.find(x=>x.baseline)||snapshots[0], baseline=latest?latest.config:'';
   const oldLines=baseline.split('\n'), newLines=output.split('\n');
@@ -1267,19 +1308,18 @@ function reviewConfigDrift(checkpointId) {
   if(saveEvidence&&latest)saveEvidence.addEventListener('click',()=>{
     addJournalEntry({type:'configuration drift review',device:SEL,command:'show running-config',result:changes?'drift detected':'no drift',text:'Compared current running configuration with "'+baselineLabel+'": '+added.length+' added and '+removed.length+' removed lines.',output:reportText});
     saveEvidence.textContent='Saved to journal';saveEvidence.disabled=true;
-    if(status)status.textContent='Configuration drift review saved to the Engineering Journal.';
+    flashTermStatus('Configuration drift review saved to the Engineering Journal.');
   });
   const downloadReport=wrap.querySelector('#downloadConfigDriftReport');
   if(downloadReport&&latest)downloadReport.addEventListener('click',()=>{
     const blob=new Blob([reportText+'\n'],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='config-drift-'+SEL+'-'+reviewedAt.toISOString().slice(0,10)+'.txt';a.click();URL.revokeObjectURL(url);
-    if(status)status.textContent='Configuration drift report downloaded.';
+    flashTermStatus('Configuration drift report downloaded.');
   });
 }
 function openConfigHistory() {
   const snapshots=(PROG.configArchives||[]).filter(x=>x.device===SEL).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-  const status=$('#termEvidenceStatus');
-  if(!SEL){if(status)status.textContent='Select a device before viewing checkpoint history.';return;}
+  if(!SEL){flashTermStatus('Select a device before viewing checkpoint history.', 'warn');return;}
   const wrap=document.createElement('div');wrap.id='configHistoryModal';wrap.className='config-history-overlay';
   const rows=snapshots.map((x,i)=>`<article class="config-history-item"><div class="config-history-meta"><b>${x.baseline?'KNOWN-GOOD BASELINE':i===0?'LATEST CHECKPOINT':'CHECKPOINT '+(i+1)}</b><time>${esc(new Date(x.at).toLocaleString())}</time></div><strong>${esc(x.label||x.hostname||x.device)} · ${esc(x.kind||'device')}</strong><small>${String(x.config||'').split('\n').filter(line=>line.trim()).length} non-empty configuration lines · ID ${esc(String(x.id))}</small>${x.note?'<p class="config-history-note">'+esc(x.note)+'</p>':''}<div class="config-history-actions"><button type="button" class="btn sm" data-config-compare="${esc(String(x.id))}">Compare current</button><button type="button" class="btn sm" data-config-baseline="${esc(String(x.id))}" ${x.baseline?'disabled':''}>${x.baseline?'Pinned baseline':'Set as baseline'}</button><button type="button" class="btn sm danger" data-config-delete="${esc(String(x.id))}" ${x.baseline?'disabled':''}>Delete</button></div></article>`).join('');
   wrap.innerHTML=`<section class="config-history-sheet"><div class="modal-head"><div><div class="eyebrow">Configuration assurance · local archive</div><h2>Checkpoint history</h2><p class="dim">${esc(SEL)} · ${snapshots.length} saved checkpoint${snapshots.length===1?'':'s'}</p></div><button class="btn sm" id="closeConfigHistory">Close</button></div><div class="config-history-list">${rows||'<div class="config-drift-empty">No checkpoints saved for this device yet. Use Save checkpoint after establishing a known-good configuration.</div>'}</div><p class="dim config-drift-foot">Choose any historical snapshot as the baseline for a read-only comparison with the current running configuration.</p></section>`;
@@ -1305,7 +1345,7 @@ function scanConfigFleet() {
   }).sort((a,b)=>{const order={drift:0,'no-baseline':1,unavailable:2,clean:3};return order[a.state]-order[b.state]||a.hostname.localeCompare(b.hostname);});
 }
 function openConfigFleetAssurance() {
-  if(!RUN){const status=$('#termEvidenceStatus');if(status)status.textContent='Start a simulator scenario before scanning configuration.';return;}
+  if(!RUN){flashTermStatus('Start a simulator scenario before scanning configuration.', 'warn');return;}
   const wrap=document.createElement('div');wrap.id='configFleetModal';wrap.className='config-history-overlay';
   let rows=scanConfigFleet();
   const summary=()=>{const count=state=>rows.filter(x=>x.state===state).length;return '<div class="fleet-config-summary"><div><b>'+rows.length+'</b><span>Devices scanned</span></div><div class="drift"><b>'+count('drift')+'</b><span>Drift detected</span></div><div class="unbaselined"><b>'+count('no-baseline')+'</b><span>No baseline</span></div><div class="clean"><b>'+count('clean')+'</b><span>In baseline</span></div></div>';};
@@ -1313,15 +1353,15 @@ function openConfigFleetAssurance() {
   const renderRows=()=>rows.map(item=>`<article class="fleet-config-row state-${item.state}" data-state="${item.state}" data-device="${esc(item.id)}"><div class="fleet-config-row-head"><div><b>${esc(item.hostname)}</b><small>${esc(item.id)} · ${esc(item.kind)}</small></div><span class="fleet-state">${label(item.state)}</span></div><div class="fleet-config-detail">${item.baseline?'Baseline: '+esc(item.baseline.label||item.baseline.hostname||item.baseline.device)+' · '+esc(new Date(item.baseline.at).toLocaleString()):'No pinned baseline'} · ${item.snapshots.length} checkpoint(s)${item.state==='drift'?' · '+item.added.length+' added / '+item.removed.length+' removed':''}</div><div class="fleet-config-actions"><button class="btn sm primary" type="button" data-fleet-open="${esc(item.id)}">${item.baseline?'Review drift':'Save first baseline'}</button></div></article>`).join('')||'<div class="config-drift-empty">No devices are available in this scenario.</div>';
   const report=()=>['NETWORK CONFIGURATION FLEET ASSURANCE','Scanned: '+new Date().toISOString(),'','SUMMARY: '+rows.length+' devices; '+rows.filter(x=>x.state==='drift').length+' drift; '+rows.filter(x=>x.state==='clean').length+' clean; '+rows.filter(x=>x.state==='no-baseline').length+' without baseline; '+rows.filter(x=>x.state==='unavailable').length+' unavailable','',...rows.flatMap(x=>['DEVICE '+x.hostname+' ('+x.id+')','Status: '+label(x.state),'Baseline: '+(x.baseline?(x.baseline.label||x.baseline.id):'none'),'Checkpoints: '+x.snapshots.length,'Added lines: '+x.added.length,...x.added.map(v=>'+ '+v),'Removed lines: '+x.removed.length,...x.removed.map(v=>'- '+v),''])].join('\n');
   const render=()=>{wrap.innerHTML=`<section class="config-history-sheet fleet-config-sheet"><div class="modal-head"><div><div class="eyebrow">Configuration assurance · simulator fleet</div><h2>Fleet configuration overview</h2><p class="dim">Read-only running-config comparison against each device's pinned browser-local baseline</p></div><button class="btn sm" id="closeConfigFleet">Close</button></div>${summary()}<div class="fleet-config-toolbar"><input id="fleetConfigSearch" type="search" placeholder="Search device name or ID" aria-label="Search devices"><select id="fleetConfigFilter" aria-label="Filter configuration status"><option value="all">All statuses</option><option value="drift">Drift detected</option><option value="no-baseline">No baseline</option><option value="clean">In baseline</option><option value="unavailable">Unavailable</option></select><button type="button" class="btn sm" id="rescanConfigFleet">Rescan</button><button type="button" class="btn sm" id="exportConfigFleet">Export report</button><button type="button" class="btn sm primary" id="saveConfigFleet">Save scan to journal</button></div><div class="fleet-config-list" id="fleetConfigRows">${renderRows()}</div><p class="dim config-drift-foot">This scan reads the active simulator only. It does not poll physical equipment or apply configuration changes.</p></section>`;};
-  const bind=()=>{wrap.querySelector('#closeConfigFleet').addEventListener('click',()=>wrap.remove());const apply=()=>{const q=wrap.querySelector('#fleetConfigSearch').value.trim().toLowerCase(),filter=wrap.querySelector('#fleetConfigFilter').value;wrap.querySelectorAll('.fleet-config-row').forEach(el=>{el.hidden=(filter!=='all'&&el.dataset.state!==filter)||!el.textContent.toLowerCase().includes(q);});};wrap.querySelector('#fleetConfigSearch').addEventListener('input',apply);wrap.querySelector('#fleetConfigFilter').addEventListener('change',apply);wrap.querySelector('#rescanConfigFleet').addEventListener('click',()=>{rows=scanConfigFleet();render();bind();});wrap.querySelector('#exportConfigFleet').addEventListener('click',()=>{const blob=new Blob([report()],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='network-config-fleet-'+new Date().toISOString().slice(0,10)+'.txt';a.click();URL.revokeObjectURL(url);});wrap.querySelector('#saveConfigFleet').addEventListener('click',()=>{const drift=rows.filter(x=>x.state==='drift').length,clean=rows.filter(x=>x.state==='clean').length,unbaselined=rows.filter(x=>x.state==='no-baseline').length;addJournalEntry({type:'configuration fleet scan',device:'fleet',command:'show running-config',result:drift?'drift detected':'scan complete',text:'Scanned '+rows.length+' simulator devices: '+drift+' drift, '+clean+' in baseline, '+unbaselined+' without baseline.',output:report()});const btn=wrap.querySelector('#saveConfigFleet');btn.textContent='Saved to journal';btn.disabled=true;const status=$('#termEvidenceStatus');if(status)status.textContent='Fleet configuration scan saved to the Engineering Journal.';});wrap.querySelectorAll('[data-fleet-open]').forEach(btn=>btn.addEventListener('click',()=>{const item=rows.find(x=>x.id===btn.dataset.fleetOpen);if(!item)return;selectDevice(item.id);wrap.remove();if(item.baseline)reviewConfigDrift(item.baseline.id);else openCaptureCheckpoint();}));};
+  const bind=()=>{wrap.querySelector('#closeConfigFleet').addEventListener('click',()=>wrap.remove());const apply=()=>{const q=wrap.querySelector('#fleetConfigSearch').value.trim().toLowerCase(),filter=wrap.querySelector('#fleetConfigFilter').value;wrap.querySelectorAll('.fleet-config-row').forEach(el=>{el.hidden=(filter!=='all'&&el.dataset.state!==filter)||!el.textContent.toLowerCase().includes(q);});};wrap.querySelector('#fleetConfigSearch').addEventListener('input',apply);wrap.querySelector('#fleetConfigFilter').addEventListener('change',apply);wrap.querySelector('#rescanConfigFleet').addEventListener('click',()=>{rows=scanConfigFleet();render();bind();});wrap.querySelector('#exportConfigFleet').addEventListener('click',()=>{const blob=new Blob([report()],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='network-config-fleet-'+new Date().toISOString().slice(0,10)+'.txt';a.click();URL.revokeObjectURL(url);});wrap.querySelector('#saveConfigFleet').addEventListener('click',()=>{const drift=rows.filter(x=>x.state==='drift').length,clean=rows.filter(x=>x.state==='clean').length,unbaselined=rows.filter(x=>x.state==='no-baseline').length;addJournalEntry({type:'configuration fleet scan',device:'fleet',command:'show running-config',result:drift?'drift detected':'scan complete',text:'Scanned '+rows.length+' simulator devices: '+drift+' drift, '+clean+' in baseline, '+unbaselined+' without baseline.',output:report()});const btn=wrap.querySelector('#saveConfigFleet');btn.textContent='Saved to journal';btn.disabled=true;flashTermStatus('Fleet configuration scan saved to the Engineering Journal.');});wrap.querySelectorAll('[data-fleet-open]').forEach(btn=>btn.addEventListener('click',()=>{const item=rows.find(x=>x.id===btn.dataset.fleetOpen);if(!item)return;selectDevice(item.id);wrap.remove();if(item.baseline)reviewConfigDrift(item.baseline.id);else openCaptureCheckpoint();}));};
   document.body.appendChild(wrap);render();bind();wrap.addEventListener('click',e=>{if(e.target===wrap)wrap.remove();});
 }
 function exportConfigArchive() {
   const records=(PROG.configArchives||[]).filter(x=>!SEL||x.device===SEL);
-  if(!records.length){const status=$('#termEvidenceStatus');if(status)status.textContent='No saved configuration checkpoints for this device.';return;}
+  if(!records.length){flashTermStatus('No saved configuration checkpoints for this device.', 'warn');return;}
   const blob=new Blob([JSON.stringify(records,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='network-config-checkpoints-'+(SEL||'archive')+'.json';a.click();URL.revokeObjectURL(url);
-  const status=$('#termEvidenceStatus');if(status)status.textContent='Configuration checkpoint archive exported.';
+  flashTermStatus('Configuration checkpoint archive exported.');
 }
 function wireConfigArchiveTools() {
   $('#termConfigSave')?.addEventListener('click',openCaptureCheckpoint);
@@ -1360,7 +1400,15 @@ function refresh() {
   refreshFlows(); $('#config').innerHTML = renderConfig();
   const tabs = $('#sessionTabs'); if (tabs) tabs.innerHTML = renderSessionTabs();
   wireTopo(); wireConfig(); wireSessionTabs();
-  const target = $('#termTarget'); if (target) target.textContent = SEL || 'NO DEVICE';
+  const target = $('#termTarget');
+  if (target) {
+    const nextTarget = SEL || 'NO DEVICE';
+    if (target.textContent !== nextTarget) {
+      target.textContent = nextTarget;
+      triggerUiAnim(target, 'is-switch', 240);
+      pulseTermLed('ok');
+    }
+  }
   const pr = $('#termPrompt'); if (pr) { const p = termPrompt(SEL); pr.textContent = p.text; pr.classList.toggle('t-sep', !!p.sep); }
   syncTerminalToggleButtons();
   refreshOverview(); refreshInfrastructureView();
@@ -1403,6 +1451,8 @@ function doCheck() {
     box.className = done ? 'ok' : 'bad';
     box.innerHTML = (done ? '✓ Scenario complete — the network meets every objective.' : 'Not there yet:') + feedback
       + (done ? '' : '<ul>' + RUN.results().filter(r => !r.ok).map(r => '<li>' + esc(r.reason) + '</li>').join('') + '</ul>');
+    triggerAttrAnim(box, 260);
+    if (done) pulseTermLed('ok');
     if (done && AUTHUSER && PLAYING_DBID) {           // an assigned scenario: record the attempt for the teacher
       const dbid = PLAYING_DBID, ms = Date.now() - TSTART;
       getSB().then(sb => { if (sb) NC.recordAttempt(sb, AUTHUSER.id, dbid, { passed: true, ms, hints: HINTS }); });
@@ -1437,11 +1487,14 @@ function doCheck() {
     const ni = nextUnsolved(), allDone = chapters.every(c => PROG.done[c.id]);
     box.className = 'ok';
     box.innerHTML = msg + feedback + (ni >= 0 ? ' <button class="btn sm" id="next">Next ticket →</button>' : (allDone ? `<div class="finale">🎓 All ${chapters.length} tickets cleared — final rank <b>${rankFor(PROG.xp)}</b>, ${PROG.xp} XP.</div>` : ''));
+    triggerAttrAnim(box, 260);
+    pulseTermLed('ok');
     const nb = $('#next'); if (nb) nb.addEventListener('click', () => reloadMission(ni));
   } else {
     // Unmet reasons come from status() so decision/comms gates surface too, not just failed network checks.
     const unmet = RUN.status().split('\n').filter(l => /✗/.test(l)).map(l => l.replace(/^[\s✗]+/, ''));
     box.className = 'bad'; box.innerHTML = 'Not resolved yet:' + feedback + '<ul>' + unmet.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>';
+    triggerAttrAnim(box, 260);
   }
 }
 
@@ -2067,7 +2120,7 @@ function zoomTopologyAt(svg, factor, clientX, clientY) {
   TOPO_VIEW=[p[0]-rx*w,p[1]-ry*h,w,h]; svg.setAttribute('viewBox',TOPO_VIEW.join(' '));
 }
 function autoArrange() { if (RUN && RUN.net) { delete RUN.net.pos; TOPO_VIEW = null; refresh(); } }
-function flashStatus(msg, tone = 'bad') { const b = $('#status'); if (b) { b.className = (tone === 'ok' || tone === 'info') ? tone : 'bad'; b.textContent = msg; } }
+function flashStatus(msg, tone = 'bad') { const b = $('#status'); if (b) { b.className = (tone === 'ok' || tone === 'info') ? tone : 'bad'; b.textContent = msg; triggerAttrAnim(b, 260); } }
 function wireBrief() {
   if (MODE === 'build') {                              // authoring panel
     renderCheckArgs();
@@ -2822,6 +2875,7 @@ function explainNetworkMistake(command, output) {
   panel.querySelector('[data-network-mistake-next]').textContent = feedback.next;
   panel.dataset.feedbackCategory = feedback.category;
   panel.hidden = false;
+  triggerUiAnim(panel, 'is-anim', 240);
 }
 function clearNetworkMistake() {
   const panel = $('#networkMistakeCoach');
@@ -2859,9 +2913,11 @@ function wireTerm() {
     if (RUN && RUN.requiresDiagnosis && !DIAGNOSED && r.code === 0 && isDiagnosticEvidenceCommand(line)) {
       if (!DIAG_EVIDENCE.includes(line.trim())) DIAG_EVIDENCE.push(line.trim());
       const evidence = $('#diagEvidence');
-      if (evidence) evidence.textContent = 'Evidence captured: ' + DIAG_EVIDENCE.join(' · ') + '. You can now submit your diagnosis.';
+      if (evidence) { evidence.textContent = 'Evidence captured: ' + DIAG_EVIDENCE.join(' · ') + '. You can now submit your diagnosis.'; triggerUiAnim(evidence, 'is-flash', 240); }
     }
-    if (r.out) termEcho(r.out, r.code !== 0 ? 'err' : 'out'); if (r.code !== 0) explainNetworkMistake(line, r.out); else clearNetworkMistake(); addJournalEntry({ type: 'command', device: SEL || '', command: line, result: r.code === 0 ? 'success' : 'error', output: r.out || (r.code === 0 ? 'Command completed without output.' : 'Command failed.') }); refresh(); return; }
+    if (r.out) termEcho(r.out, r.code !== 0 ? 'err' : 'out');
+    pulseTermLed(r.code !== 0 ? 'err' : 'ok');
+    if (r.code !== 0) explainNetworkMistake(line, r.out); else clearNetworkMistake(); addJournalEntry({ type: 'command', device: SEL || '', command: line, result: r.code === 0 ? 'success' : 'error', output: r.out || (r.code === 0 ? 'Command completed without output.' : 'Command failed.') }); refresh(); return; }
     if (e.key === 'ArrowUp' && HIST.length) { HISTI = Math.max(0, HISTI - 1); inp.value = HIST[HISTI] || ''; e.preventDefault(); persistTerminalSession(); }
     if (e.key === 'ArrowDown' && HIST.length) { HISTI = Math.min(HIST.length, HISTI + 1); inp.value = HIST[HISTI] || ''; e.preventDefault(); persistTerminalSession(); }
   });
