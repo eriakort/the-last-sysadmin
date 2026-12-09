@@ -2694,7 +2694,8 @@ function ensureBuildMenuStyles() {
       cursor: pointer;
       font-size: 13px;
     }
-    .build-menu-item:hover, .build-menu-item:focus { background: rgba(255,255,255,.06); outline: none; }
+    /* Hover/focus colours come from workstation.css so they follow the theme; keep the focus outline. */
+    .build-menu-item:hover, .build-menu-item:focus { background: var(--panel, transparent); color: var(--ink, inherit); }
   `;
   document.head.appendChild(style);
 }

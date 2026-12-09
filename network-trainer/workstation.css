@@ -17,7 +17,8 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,syste
 .nav-section{padding:12px 10px 5px;color:#71859d;font-size:9px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
 .nav-item{display:flex;align-items:center;gap:11px;width:100%;min-height:40px;padding:9px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:#a9b8ca;text-align:left;font:inherit;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer}
 .nav-item .nav-glyph{display:grid;place-items:center;width:19px;color:#8296ad;font-size:15px}
-.nav-item:hover:not(:disabled){background:#17283a;color:var(--ink)}
+/* The sidebar is dark in every theme, so hovered text stays light (var(--ink) is dark in light themes). */
+.nav-item:hover:not(:disabled){background:#17283a;color:#eafaff}
 .nav-item[aria-current=page]{background:#173147;border-color:#28536c;color:#eafaff;box-shadow:inset 2px 0 var(--amber)}
 .nav-item[aria-current=page] .nav-glyph{color:var(--amber)}
 .nav-item:disabled{opacity:.48;cursor:not-allowed}
@@ -596,12 +597,13 @@ aside{scrollbar-color:#344a60 transparent}
 .build-menu>#btnBuild{display:inline-flex;align-items:center;gap:6px}
 .build-menu>#btnBuild .caret{font-size:10px;opacity:.85}
 .build-menu>#btnBuild[aria-expanded="true"]{border-color:var(--amber);color:var(--ink)}
-.build-menu-panel{position:absolute;top:calc(100% + 6px);right:0;z-index:60;display:flex;flex-direction:column;min-width:210px;padding:6px;border:1px solid #31536b;border-radius:10px;background:#0c1b28;box-shadow:0 18px 50px #000a}
+.build-menu-panel{position:absolute;top:calc(100% + 6px);right:0;z-index:60;display:flex;flex-direction:column;min-width:210px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 18px 50px #0006}
 .build-menu-panel[hidden]{display:none!important}
-.build-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:#dff7ff;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+.build-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink);font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
 .build-menu-item>span{color:var(--amber);font-size:14px;width:18px;text-align:center}
-.build-menu-item:hover{background:linear-gradient(110deg,#174b60,#15344a);border-color:#2d91ae;color:#fff}
-.build-menu-item:focus-visible{outline:2px solid #8bdcf1;outline-offset:1px}
+/* Hover and focus keep the theme's text colour on the theme's raised surface, so items stay readable in light and dark themes. */
+.build-menu-panel .build-menu-item:hover,.build-menu-panel .build-menu-item:focus{background:var(--panel);background:color-mix(in srgb,var(--amber) 10%,var(--bg));border-color:var(--amber);color:var(--ink)}
+.build-menu-panel .build-menu-item:focus-visible{outline:2px solid var(--focus,var(--amber));outline-offset:1px}
 @media(max-width:760px){.build-menu-panel{right:auto;left:0}}
 @media(max-width:760px){
  .terminal-dock{height:54vh;min-height:220px}
@@ -1051,3 +1053,18 @@ nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2p
 @media(max-width:360px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
 @media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
 /* app-tabs:end */
+
+/* The workstation header stays dark in every theme, including the light ones,
+   so the shared tab bar uses light text here whatever the theme's --ink is. */
+#top nav.apptabs{--ink:#eef6fb;--muted:#a9b8ca;--line:rgba(255,255,255,.14)}
+
+/* CCNA cards use light blue tuned for dark themes. Light themes need a dark
+   blue so kicker text, domain links and study links stay readable. */
+:root[data-theme="latte"],:root[data-theme="solarized-light"]{--ccna-link:#1f5f99}
+:root[data-theme="latte"] .ccna-kicker,:root[data-theme="solarized-light"] .ccna-kicker,
+:root[data-theme="latte"] .ccna-domain-link,:root[data-theme="solarized-light"] .ccna-domain-link,
+:root[data-theme="latte"] .ccna-study-link,:root[data-theme="solarized-light"] .ccna-study-link,
+:root[data-theme="latte"] .ct-notes summary,:root[data-theme="solarized-light"] .ct-notes summary,
+:root[data-theme="latte"] .ccna-domain-weight,:root[data-theme="solarized-light"] .ccna-domain-weight{color:var(--ccna-link)}
+:root[data-theme="latte"] .ccna-study-link:hover,:root[data-theme="solarized-light"] .ccna-study-link:hover,
+:root[data-theme="latte"] .ccna-study-link:focus-visible,:root[data-theme="solarized-light"] .ccna-study-link:focus-visible{border-color:var(--ccna-link);color:var(--ccna-link)}

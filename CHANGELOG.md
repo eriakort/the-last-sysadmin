@@ -3,6 +3,12 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Readable hover states in every theme
+- **Network workspace, Build menu:** hovered or focused items turned white on white in the light themes. Two style rules disagreed; the menu now uses the theme's own panel, text and accent colours, and keeps its keyboard focus outline (one rule had removed it).
+- **Network workspace, sidebar and header tabs:** both stay dark in every theme, but their text followed light themes and went dark on dark. Their text now stays light.
+- **CCNA study cards:** links, summaries and labels used light blue tuned for dark themes. Light themes now use a dark blue.
+- New `network-trainer/test-theme-contrast-ui.js` hovers and focuses these controls in all 12 themes and requires WCAG AA contrast (4.5:1).
+
 ## Unreleased — Workspace tabs, Linux-style SQL mission panel, four SQL Server missions
 - **Workspace tabs** have a new shared design on every page. Each workspace has its own colour (Linux amber, Network cyan, SQL violet) and the same shape and position. On phones the three tabs share one row and the labels shorten to Linux, Network and SQL. One style block is kept identical across the three pages (`test-app-tabs.js` checks it).
 - **SQL Sysadmin layout** now follows the Linux workspace:
