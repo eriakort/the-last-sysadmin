@@ -1345,6 +1345,565 @@ RESET ROLE;
     }
   );
 
+  CHAPTERS.postgres.push({
+    id: 'pg-c5', n: 5, name: 'Peak season', topic: 'Partitioning, JSONB, materialized views, index health and timeouts',
+    intro: 'December. Parcel volume has tripled, the scan history is growing by a million rows a week, and the database that coped in October is struggling. Priya gives you the week to get ahead of it before the Christmas peak.',
+    outro: 'Chapter 5 complete. Old scans leave by dropping a partition instead of a million-row DELETE, hazardous-goods lookups and the hub dashboard read prepared structures, a broken index is working again, and a runaway report can no longer hold the database hostage. Next: the data itself.',
+    seed: `
+CREATE TABLE scan_events (id bigint NOT NULL, tracking_no text NOT NULL, hub text NOT NULL, scanned_at timestamptz NOT NULL);
+INSERT INTO scan_events SELECT g, 'HF-' || (300000 + g % 20000), (ARRAY['MIL','FRA','LYS','BCN'])[1 + g % 4], timestamptz '2026-10-01 00:00+00' + (g % 92) * interval '1 day' + (g % 1440) * interval '1 min' FROM generate_series(1, 30000) AS g;
+CREATE TABLE parcels (id integer PRIMARY KEY, tracking_no text NOT NULL, attrs jsonb NOT NULL);
+INSERT INTO parcels SELECT g, 'HF-' || (300000 + g), jsonb_build_object('hazmat', g % 120 = 0, 'temp', CASE WHEN g % 7 = 0 THEN 'chilled' ELSE 'ambient' END, 'weight_kg', g % 40) FROM generate_series(1, 80000) AS g;
+CREATE INDEX parcels_tracking_idx ON parcels (tracking_no);
+ANALYZE parcels;
+UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'parcels_tracking_idx'::regclass;
+CREATE ROLE reporting LOGIN;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c6', n: 6, name: 'Data you can trust', topic: 'Constraints on live tables, de-duplication, upserts and recursive queries',
+    intro: 'Halcyon is signing its first enterprise customer, and their auditors want proof that the data is clean and stays clean. Lena from Finance has a list of everything the auditors found.',
+    outro: 'Chapter 6 complete. Bad weights can no longer get in, duplicate contacts are gone and cannot come back, the nightly rate import updates instead of failing, and you can answer "what is affected if a hub goes down" with one query. Next: someone has been changing prices.',
+    seed: `
+CREATE TABLE packages (id integer PRIMARY KEY, tracking_no text NOT NULL, weight_kg numeric(8,2));
+INSERT INTO packages SELECT g, 'HF-' || (400000 + g), CASE WHEN g % 97 = 0 THEN 0 ELSE 0.5 + (g % 30) END FROM generate_series(1, 5000) AS g;
+CREATE TABLE manifest (tracking_no text PRIMARY KEY, declared_weight_kg numeric(8,2) NOT NULL);
+INSERT INTO manifest SELECT 'HF-' || (400000 + g), 1.25 + (g % 30) FROM generate_series(1, 5000) AS g WHERE g % 97 = 0;
+CREATE TABLE customer_contacts (id integer PRIMARY KEY, customer_id integer NOT NULL, email text NOT NULL, created_at timestamptz NOT NULL);
+INSERT INTO customer_contacts SELECT g, 1 + g % 900, 'contact' || (g % 900) || '@client.example', timestamptz '2026-01-01 00:00+00' + g * interval '1 hour' FROM generate_series(1, 900) AS g;
+INSERT INTO customer_contacts SELECT 900 + g, 1 + g % 900, upper('contact' || (g % 900)) || '@Client.example', timestamptz '2026-06-01 00:00+00' + g * interval '1 hour' FROM generate_series(1, 900) AS g WHERE g % 3 = 0;
+CREATE TABLE lane_rates (lane text PRIMARY KEY, rate_eur numeric(10,2) NOT NULL, updated_at timestamptz NOT NULL DEFAULT '2026-11-01 00:00+00');
+INSERT INTO lane_rates (lane, rate_eur) VALUES ('MIL-FRA', 410.00), ('MIL-LYS', 365.00), ('FRA-BCN', 720.00), ('LYS-BCN', 455.00), ('BCN-MIL', 690.00);
+CREATE TABLE rates_staging (lane text NOT NULL, rate_eur numeric(10,2) NOT NULL);
+INSERT INTO rates_staging VALUES ('MIL-FRA', 425.00), ('FRA-BCN', 735.00), ('MIL-VIE', 515.00), ('VIE-PRG', 280.00);
+CREATE TABLE routes (from_hub text NOT NULL, to_hub text NOT NULL, PRIMARY KEY (from_hub, to_hub));
+INSERT INTO routes VALUES ('MIL', 'FRA'), ('MIL', 'LYS'), ('FRA', 'AMS'), ('FRA', 'PRG'), ('LYS', 'BCN'), ('BCN', 'MAD'), ('AMS', 'CPH'), ('VIE', 'PRG'), ('VIE', 'BUD'), ('MAD', 'LIS');
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c7', n: 7, name: 'Incident File: Who changed the prices?', topic: 'Audit triggers and SECURITY DEFINER done safely',
+    intro: 'A customer disputes an invoice: the Milan to Frankfurt lane was billed at 900 euros, but their contract says 410. The rate is 410 again today. Somebody changed it and changed it back, and nothing recorded who.',
+    outro: 'Incident file closed. Every rate change is now recorded by a trigger the pricing team cannot bypass or edit, and support can unlock accounts through one narrow function instead of write access to the customers table. The pattern in both: grant a capability, not a table.',
+    seed: `
+CREATE TABLE lane_rates (lane text PRIMARY KEY, rate_eur numeric(10,2) NOT NULL);
+INSERT INTO lane_rates VALUES ('MIL-FRA', 410.00), ('MIL-LYS', 365.00), ('FRA-BCN', 720.00), ('LYS-BCN', 455.00);
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, locked boolean NOT NULL DEFAULT false, failed_logins integer NOT NULL DEFAULT 0);
+INSERT INTO customers SELECT g, 'Customer ' || g, g % 25 = 0, CASE WHEN g % 25 = 0 THEN 5 ELSE 0 END FROM generate_series(1, 200) AS g;
+CREATE ROLE pricing_team NOLOGIN;
+GRANT SELECT, UPDATE ON lane_rates TO pricing_team;
+CREATE ROLE support NOLOGIN;
+GRANT SELECT ON customers TO support;
+CREATE ROLE halcyon_app NOLOGIN;
+GRANT SELECT ON customers, lane_rates TO halcyon_app;
+`
+  });
+
+  campaign.postgres.push(
+    {
+      id: 'pg-h-partition', engine: 'postgres', level: 5, ch: 'pg-c5',
+      title: 'Retention without the pain',
+      story: 'Policy says scan history is kept for two months. Today the cleanup job runs `DELETE FROM scan_events WHERE scanned_at < ...` every night, which takes hours at peak and leaves the table bloated. October is now outside the window.',
+      objective: "Turn scan_events into a table partitioned by month on scanned_at, keeping the name scan_events, with partitions for November 2026, December 2026 and January 2027. Keep every scan from November and December, and none from October.",
+      ticket: { id: 'HAL-3501', from: 'Priya, CTO', priority: 'P2', symptom: 'The nightly scan cleanup ran until 09:40 and blocked the hub dashboards. There has to be a better way to throw old data away.' },
+      learn: {
+        concept: 'Declarative partitioning splits one logical table into child tables by a key such as a date range. Queries and inserts use the parent; old data leaves by dropping or detaching a whole partition, which is a quick metadata change instead of deleting rows one by one.',
+        example: "CREATE TABLE events (id bigint, at timestamptz NOT NULL) PARTITION BY RANGE (at);\nCREATE TABLE events_2026_11 PARTITION OF events FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nDROP TABLE events_2026_09;   -- retention: instant"
+      },
+      diagnose: {
+        q: 'Why is dropping a monthly partition better than a nightly DELETE for retention?',
+        options: ['It removes a whole month at once as a metadata change, with no row-by-row deletes and no dead rows left for VACUUM', 'DELETE cannot remove more than one month', 'Partitions are compressed automatically'],
+        answer: 0,
+        because: 'A DELETE visits and marks every old row, writes it all to the WAL and leaves dead rows that VACUUM must clean up later. Dropping a partition releases its whole file.'
+      },
+      hints: [
+        'An existing table cannot be switched to partitioned in place. Rename it, create the new partitioned scan_events, then copy the rows you keep.',
+        "Use CREATE TABLE scan_events (LIKE scan_events_old) PARTITION BY RANGE (scanned_at); then one CREATE TABLE ... PARTITION OF ... FOR VALUES FROM ... TO ... per month.",
+        "Run `ALTER TABLE scan_events RENAME TO scan_events_old;` `CREATE TABLE scan_events (LIKE scan_events_old) PARTITION BY RANGE (scanned_at);` three `CREATE TABLE scan_events_2026_11 PARTITION OF scan_events FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');` statements (for 2026-11, 2026-12 and 2027-01), `INSERT INTO scan_events SELECT * FROM scan_events_old WHERE scanned_at >= '2026-11-01';` and `DROP TABLE scan_events_old;`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'scan_events is a partitioned table', sql: "SELECT coalesce((SELECT relkind::text FROM pg_class WHERE relname = 'scan_events' AND relnamespace = 'public'::regnamespace), 'none')", equals: 'p', failReason: 'scan_events is not a partitioned table yet.' },
+        { type: 'scalar_equals', label: 'Every November and December scan is kept', sql: "SELECT count(*) FROM scan_events WHERE scanned_at >= '2026-11-01 00:00+00' AND scanned_at < '2027-01-01 00:00+00'", equals: 19886, failReason: 'Some November or December scans are missing.' },
+        { type: 'scalar_equals', label: 'October is gone', sql: "SELECT count(*) FROM scan_events WHERE scanned_at < '2026-11-01 00:00+00'", equals: 0, failReason: 'Scans from before November are still there.' },
+        { type: 'behaves', label: 'January scans already have a partition to go to', steps: ["INSERT INTO scan_events VALUES (999999, 'HF-1', 'MIL', '2027-01-15 08:00+00')"], sql: "SELECT count(*) FROM scan_events WHERE id = 999999", equals: 1, failReason: 'A scan dated January 2027 cannot be inserted: no partition covers it.' },
+        { type: 'scalar_equals', label: 'The old unpartitioned copy has been removed', sql: "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'scan_events%' AND NOT c.relispartition", equals: 0, failReason: 'An ordinary (unpartitioned) scan_events table is still in public.' }
+      ],
+      solution: [
+        'ALTER TABLE scan_events RENAME TO scan_events_old;',
+        'CREATE TABLE scan_events (LIKE scan_events_old) PARTITION BY RANGE (scanned_at);',
+        "CREATE TABLE scan_events_2026_11 PARTITION OF scan_events FOR VALUES FROM ('2026-11-01 00:00+00') TO ('2026-12-01 00:00+00');",
+        "CREATE TABLE scan_events_2026_12 PARTITION OF scan_events FOR VALUES FROM ('2026-12-01 00:00+00') TO ('2027-01-01 00:00+00');",
+        "CREATE TABLE scan_events_2027_01 PARTITION OF scan_events FOR VALUES FROM ('2027-01-01 00:00+00') TO ('2027-02-01 00:00+00');",
+        "INSERT INTO scan_events SELECT * FROM scan_events_old WHERE scanned_at >= '2026-11-01 00:00+00';",
+        'DROP TABLE scan_events_old;'
+      ],
+      debrief: 'From now on retention is `DROP TABLE scan_events_2026_11;` on 1 January, and a job creates next month\'s partition ahead of time. A row with no matching partition is rejected, so create partitions early or add a DEFAULT partition. On a busy production table you would copy in batches or use logical replication rather than one INSERT.'
+    },
+    {
+      id: 'pg-h-jsonb', engine: 'postgres', level: 5, ch: 'pg-c5',
+      title: 'Dangerous goods, quickly',
+      story: 'Parcel attributes are stored as JSONB: hazmat, temperature class, weight. Customs checks run `SELECT id FROM parcels WHERE attrs @> \'{"hazmat": true}\';` hundreds of times an hour, and each one reads all 80,000 parcels.',
+      objective: 'Make the hazardous-goods containment query use an index.',
+      ticket: { id: 'HAL-3504', from: 'Customs desk', priority: 'P2', symptom: 'The dangerous-goods screen takes several seconds per border crossing during the peak.' },
+      learn: {
+        concept: 'A B-tree index cannot answer JSONB containment (@>). A GIN index stores the keys and values inside each document. The jsonb_path_ops operator class is smaller and faster for @> queries; the default jsonb_ops also supports key-existence operators such as ?.',
+        example: "CREATE INDEX docs_body_gin ON docs USING gin (body jsonb_path_ops);\nEXPLAIN SELECT * FROM docs WHERE body @> '{\"status\": \"open\"}';"
+      },
+      diagnose: {
+        q: 'Why would a normal B-tree index on attrs not help this query?',
+        options: ['B-tree indexes compare whole values; they cannot find documents that contain a key-value pair', 'JSONB columns cannot be indexed at all', 'The planner never uses indexes for JSONB'],
+        answer: 0,
+        because: 'Containment asks "which documents include this fragment", which needs an index over the pieces inside each document. That is what GIN provides.'
+      },
+      hints: [
+        'EXPLAIN the query: Seq Scan with a Filter on attrs @> ...',
+        'The index method is GIN; the jsonb_path_ops operator class suits @> queries.',
+        'Run `CREATE INDEX parcels_attrs_gin ON parcels USING gin (attrs jsonb_path_ops);`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'A GIN index exists on parcels.attrs', sql: "SELECT count(*) > 0 FROM pg_indexes WHERE tablename = 'parcels' AND indexdef ILIKE '%USING gin%attrs%'", equals: 'true', failReason: 'No GIN index on parcels.attrs.' },
+        { type: 'plan_uses_index', label: 'The hazmat query uses an index', query: "SELECT id FROM parcels WHERE attrs @> '{\"hazmat\": true}'" }
+      ],
+      solution: ['CREATE INDEX parcels_attrs_gin ON parcels USING gin (attrs jsonb_path_ops);'],
+      debrief: 'GIN indexes are slower to update than B-trees, which matters on write-heavy tables. If one attribute is queried constantly, an expression index on (attrs->>\'hazmat\') or a real column can be smaller still.'
+    },
+    {
+      id: 'pg-h-matview', engine: 'postgres', level: 5, ch: 'pg-c5',
+      title: 'A dashboard that does not hurt',
+      story: 'The hub dashboard runs `SELECT hub, scanned_at::date AS day, count(*) AS scans FROM scan_events GROUP BY 1, 2;` every 30 seconds for every open browser. Ops managers accept figures up to 15 minutes old.',
+      objective: 'Create a materialized view named hub_daily with the columns hub, day and scans from that query, and make it possible to refresh it with REFRESH MATERIALIZED VIEW CONCURRENTLY so the dashboard never waits on a refresh.',
+      ticket: { id: 'HAL-3508', from: 'Hub operations', priority: 'P3', symptom: 'Every morning when all hubs open the dashboard, the scan database slows down for everyone.' },
+      learn: {
+        concept: 'A materialized view stores a query\'s result as a table you can index. REFRESH MATERIALIZED VIEW rebuilds it while blocking readers; REFRESH ... CONCURRENTLY lets readers continue but requires a unique index on the view.',
+        example: 'CREATE MATERIALIZED VIEW daily_totals AS SELECT day, sum(amount) AS total FROM sales GROUP BY day;\nCREATE UNIQUE INDEX ON daily_totals (day);\nREFRESH MATERIALIZED VIEW CONCURRENTLY daily_totals;'
+      },
+      diagnose: {
+        q: 'You create the view and run REFRESH MATERIALIZED VIEW CONCURRENTLY hub_daily. It fails. Why?',
+        options: ['A concurrent refresh needs a unique index on the materialized view to match old and new rows', 'Materialized views cannot be refreshed while the base table changes', 'CONCURRENTLY only works on partitioned tables'],
+        answer: 0,
+        because: 'A concurrent refresh computes the new result and applies only the differences, so it must identify each row. That takes a unique index covering every row; here (hub, day).'
+      },
+      hints: [
+        'CREATE MATERIALIZED VIEW hub_daily AS followed by the dashboard query.',
+        'Each (hub, day) pair appears once in the result, so a unique index on those two columns is possible.',
+        'Run `CREATE MATERIALIZED VIEW hub_daily AS SELECT hub, scanned_at::date AS day, count(*) AS scans FROM scan_events GROUP BY 1, 2;` then `CREATE UNIQUE INDEX hub_daily_key ON hub_daily (hub, day);`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'hub_daily is a materialized view', sql: "SELECT coalesce((SELECT relkind::text FROM pg_class WHERE relname = 'hub_daily'), 'none')", equals: 'm', failReason: 'There is no materialized view named hub_daily.' },
+        { type: 'scalar_equals', label: 'It holds the same figures as the live query', sql: "SELECT count(*) FROM ((SELECT hub, day, scans FROM hub_daily EXCEPT SELECT hub, scanned_at::date, count(*) FROM scan_events GROUP BY 1, 2) UNION ALL (SELECT hub, scanned_at::date, count(*) FROM scan_events GROUP BY 1, 2 EXCEPT SELECT hub, day, scans FROM hub_daily)) d", equals: 0, failReason: 'hub_daily does not match the dashboard query (check the columns hub, day, scans).' },
+        { type: 'behaves', label: 'It can be refreshed concurrently', steps: ['REFRESH MATERIALIZED VIEW CONCURRENTLY hub_daily'], sql: 'SELECT true', equals: 'true' }
+      ],
+      solution: ['CREATE MATERIALIZED VIEW hub_daily AS SELECT hub, scanned_at::date AS day, count(*) AS scans FROM scan_events GROUP BY 1, 2;', 'CREATE UNIQUE INDEX hub_daily_key ON hub_daily (hub, day);'],
+      debrief: 'Schedule the refresh every few minutes (cron, pg_cron or the app scheduler) and point the dashboard at hub_daily. The trade-off is freshness: the figures are as old as the last refresh, which the business agreed to.'
+    },
+    {
+      id: 'pg-h-invalid-index', engine: 'postgres', level: 5, ch: 'pg-c5',
+      title: 'The index that is there but is not',
+      story: 'Tracking lookups on parcels are slow again, yet \\di clearly lists parcels_tracking_idx. Last night someone ran CREATE INDEX CONCURRENTLY to rebuild it, the session was killed halfway, and nobody checked the result.',
+      objective: 'Find the index PostgreSQL is not using because it is invalid, and repair it without blocking writes to parcels, so tracking lookups use it again.',
+      ticket: { id: 'HAL-3511', from: 'Tomás, developer', priority: 'P2', symptom: '\\di shows parcels_tracking_idx, but EXPLAIN for a tracking lookup says Seq Scan. How can both be true?' },
+      learn: {
+        concept: 'When CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY fails, it leaves an index marked INVALID: it still exists, still costs writes, but the planner ignores it. pg_index.indisvalid shows it. REINDEX INDEX CONCURRENTLY rebuilds it without blocking writes.',
+        example: 'SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;\nREINDEX INDEX CONCURRENTLY some_index;'
+      },
+      diagnose: {
+        q: 'Why does the planner ignore an index that \\di lists?',
+        options: ['It is marked invalid after a failed concurrent build, so it may be incomplete', 'The planner only uses indexes created in the last hour', '\\di lists indexes from other databases'],
+        answer: 0,
+        because: 'A concurrent build that did not finish may be missing rows, so PostgreSQL never trusts it for queries. It keeps maintaining it on writes until it is rebuilt or dropped.'
+      },
+      hints: [
+        'Query pg_index for indexes where indisvalid is false.',
+        'Rebuild that one index with REINDEX, choosing the option that does not block writes.',
+        'Run `REINDEX INDEX CONCURRENTLY parcels_tracking_idx;` and EXPLAIN a tracking lookup again.'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'No invalid indexes remain', sql: 'SELECT count(*) FROM pg_index WHERE NOT indisvalid', equals: 0, failReason: 'An invalid index is still present.' },
+        { type: 'plan_uses_index', label: 'Tracking lookups use an index again', query: "SELECT * FROM parcels WHERE tracking_no = 'HF-342817'" }
+      ],
+      solution: ['REINDEX INDEX CONCURRENTLY parcels_tracking_idx;'],
+      debrief: 'Dropping and recreating the index also works, but plain CREATE INDEX blocks writes while it builds. After any concurrent build or reindex, check pg_index.indisvalid. A monitoring query for invalid indexes is worth adding to the daily checks.'
+    },
+    {
+      id: 'pg-h-timeouts', engine: 'postgres', level: 3, ch: 'pg-c5',
+      title: 'The report that never ends',
+      story: 'Twice this week someone in Finance opened a transaction in their reporting tool, ran a huge query and went home. One query ran for six hours; the open transaction stopped VACUUM cleaning up all night. Both came from the reporting login.',
+      objective: 'For the reporting role only, cancel any statement that runs longer than 30 seconds and end any session that sits idle inside a transaction for more than 5 minutes.',
+      ticket: { id: 'HAL-3514', from: 'Lena, Finance', priority: 'P3', symptom: 'Sorry about last night. Can the database stop us from doing that by accident?' },
+      learn: {
+        concept: 'Settings can be attached to a role with ALTER ROLE ... SET; they apply to every new session of that role. statement_timeout cancels long statements; idle_in_transaction_session_timeout ends sessions left idle inside an open transaction.',
+        example: "ALTER ROLE analyst SET statement_timeout = '60s';\nALTER ROLE analyst SET idle_in_transaction_session_timeout = '10min';\nSELECT setconfig FROM pg_db_role_setting WHERE setrole = 'analyst'::regrole;"
+      },
+      diagnose: {
+        q: 'Why set these on the reporting role rather than for the whole server?',
+        options: ['Other workloads, such as nightly maintenance or migrations, legitimately run long statements', 'Server-wide timeouts are not allowed', 'Role settings apply only to superusers'],
+        answer: 0,
+        because: 'A global 30-second limit would also cancel backups, index builds and data migrations. Scoping it to the role that causes the problem fixes it without side effects.'
+      },
+      hints: [
+        'Two ALTER ROLE reporting SET ... statements.',
+        "The settings are statement_timeout and idle_in_transaction_session_timeout. Check them in pg_db_role_setting.",
+        "Run `ALTER ROLE reporting SET statement_timeout = '30s';` and `ALTER ROLE reporting SET idle_in_transaction_session_timeout = '5min';`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'reporting has a 30-second statement timeout', sql: "SELECT coalesce((SELECT 'statement_timeout=30s' = ANY (setconfig) FROM pg_db_role_setting WHERE setrole = 'reporting'::regrole AND setdatabase = 0), false)", equals: 'true', failReason: "reporting does not have statement_timeout = '30s'." },
+        { type: 'scalar_equals', label: 'reporting sessions idle in a transaction end after 5 minutes', sql: "SELECT coalesce((SELECT 'idle_in_transaction_session_timeout=5min' = ANY (setconfig) FROM pg_db_role_setting WHERE setrole = 'reporting'::regrole AND setdatabase = 0), false)", equals: 'true', failReason: "reporting does not have idle_in_transaction_session_timeout = '5min'." },
+        { type: 'scalar_equals', label: 'No other role or the whole database was changed', sql: "SELECT count(*) FROM pg_db_role_setting WHERE setrole <> 'reporting'::regrole", equals: 0, failReason: 'Settings were added for other roles or the whole database.' }
+      ],
+      solution: ["ALTER ROLE reporting SET statement_timeout = '30s';", "ALTER ROLE reporting SET idle_in_transaction_session_timeout = '5min';"],
+      debrief: 'Role settings apply to new sessions, so the reporting tool must reconnect. A user can still override them with SET in their own session; they are guard rails, not a security control.'
+    },
+    {
+      id: 'pg-h-not-valid', engine: 'postgres', level: 4, ch: 'pg-c6',
+      title: 'Zero-kilogram parcels',
+      story: 'The auditors found packages recorded with a weight of 0 kg, which breaks fuel-surcharge billing. The packages table is written to constantly, and validating a new CHECK constraint against every row takes a lock the warehouse cannot afford. The customs manifest has the declared weight of each bad package.',
+      objective: 'Make the database reject any new package without a positive weight straight away, correct the existing zero weights from manifest.declared_weight_kg, and then mark the constraint as validated for all rows. Name the constraint packages_weight_positive.',
+      ticket: { id: 'HAL-3601', from: 'Lena, Finance', priority: 'P2', symptom: 'Audit point 4: 51 packages with weight 0.00. Fuel surcharge cannot be computed. Please fix and prevent.' },
+      learn: {
+        concept: 'ADD CONSTRAINT ... NOT VALID starts checking new and updated rows immediately but skips existing ones, so it needs only a brief lock. Later, VALIDATE CONSTRAINT scans the old rows with a lighter lock that does not block normal reads and writes.',
+        example: 'ALTER TABLE t ADD CONSTRAINT t_qty_positive CHECK (qty > 0) NOT VALID;\n-- fix old rows\nALTER TABLE t VALIDATE CONSTRAINT t_qty_positive;'
+      },
+      diagnose: {
+        q: 'You run VALIDATE CONSTRAINT before fixing the old rows. What happens?',
+        options: ['It fails because existing rows violate the check, and the constraint stays NOT VALID', 'It succeeds and deletes the violating rows', 'It succeeds and ignores rows inserted before the constraint'],
+        answer: 0,
+        because: 'Validation proves every existing row satisfies the check. Until the zero weights are corrected it fails with "is violated by some row", while still protecting new rows.'
+      },
+      hints: [
+        'Three steps: ADD CONSTRAINT ... CHECK (weight_kg > 0) NOT VALID, an UPDATE from manifest, then VALIDATE CONSTRAINT.',
+        'UPDATE packages p SET weight_kg = m.declared_weight_kg FROM manifest m WHERE m.tracking_no = p.tracking_no AND p.weight_kg = 0',
+        'Run `ALTER TABLE packages ADD CONSTRAINT packages_weight_positive CHECK (weight_kg > 0) NOT VALID;` then the UPDATE above, then `ALTER TABLE packages VALIDATE CONSTRAINT packages_weight_positive;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'packages_weight_positive exists and is validated', sql: "SELECT coalesce((SELECT convalidated FROM pg_constraint WHERE conname = 'packages_weight_positive' AND conrelid = 'packages'::regclass), false)", equals: 'true', failReason: 'packages_weight_positive is missing or still NOT VALID.' },
+        { type: 'behaves', label: 'A new zero-weight package is rejected', steps: ["INSERT INTO packages VALUES (99999, 'HF-TEST', 0)"], expectError: 'packages_weight_positive', failReason: 'A package with weight 0 could still be inserted.' },
+        { type: 'scalar_equals', label: 'The bad weights now match the manifest', sql: 'SELECT count(*) FROM packages p JOIN manifest m USING (tracking_no) WHERE p.weight_kg <> m.declared_weight_kg', equals: 0, failReason: 'Some corrected weights do not match manifest.declared_weight_kg.' },
+        { type: 'scalar_equals', label: 'All 5,000 packages are still there', sql: 'SELECT count(*) FROM packages', equals: 5000, failReason: 'Packages were deleted instead of corrected.' }
+      ],
+      solution: ['ALTER TABLE packages ADD CONSTRAINT packages_weight_positive CHECK (weight_kg > 0) NOT VALID;', 'UPDATE packages p SET weight_kg = m.declared_weight_kg FROM manifest m WHERE m.tracking_no = p.tracking_no AND p.weight_kg = 0;', 'ALTER TABLE packages VALIDATE CONSTRAINT packages_weight_positive;'],
+      debrief: 'NULL weights still pass a CHECK (NULL > 0 is unknown, not false). If a weight is mandatory, add NOT NULL as well; on large tables, a validated CHECK (weight_kg IS NOT NULL) lets SET NOT NULL skip its full-table scan.'
+    },
+    {
+      id: 'pg-h-dedupe', engine: 'postgres', level: 4, ch: 'pg-c6',
+      title: 'The same contact, twice',
+      story: 'A CRM import in June added contacts again with different capitalisation, so 300 customers have two rows for the same address. Invoices go out twice. The newest row is the one to keep (it has the CRM\'s current details).',
+      objective: 'For each customer, keep only the newest row per email address compared case-insensitively, delete the older duplicates, and make the database refuse a duplicate (customer_id, lower(email)) from now on.',
+      ticket: { id: 'HAL-3604', from: 'Lena, Finance', priority: 'P2', symptom: 'Audit point 7: duplicate billing contacts. Client complaints about receiving every invoice twice.' },
+      learn: {
+        concept: 'Window functions number rows within groups without collapsing them. row_number() OVER (PARTITION BY key ORDER BY created_at DESC) gives 1 to the newest row of each group; every row numbered above 1 is a duplicate.',
+        example: "DELETE FROM t WHERE id IN (\n  SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY k ORDER BY created_at DESC) AS rn FROM t) x WHERE rn > 1);"
+      },
+      diagnose: {
+        q: 'Why must the unique index be on lower(email) rather than on email?',
+        options: ['The duplicates differ only in capitalisation, so a plain unique index on email would allow them', 'Unique indexes cannot be created on text', 'lower() makes the index smaller'],
+        answer: 0,
+        because: 'contact12@client.example and CONTACT12@Client.example are different strings, so a unique index on email accepts both. Indexing lower(email) treats them as equal.'
+      },
+      hints: [
+        'Group by customer_id and lower(email); order each group by created_at descending.',
+        'Delete rows whose row_number() is greater than 1, then CREATE UNIQUE INDEX ... ON customer_contacts (customer_id, lower(email)).',
+        'Run `DELETE FROM customer_contacts WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY customer_id, lower(email) ORDER BY created_at DESC) AS rn FROM customer_contacts) x WHERE rn > 1);` then `CREATE UNIQUE INDEX customer_contacts_email_key ON customer_contacts (customer_id, lower(email));`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'No duplicate contacts remain', sql: 'SELECT count(*) FROM (SELECT customer_id, lower(email) FROM customer_contacts GROUP BY 1, 2 HAVING count(*) > 1) d', equals: 0, failReason: 'Duplicate (customer, email) pairs remain.' },
+        { type: 'scalar_equals', label: 'One contact per customer is kept', sql: 'SELECT count(*) FROM customer_contacts', equals: 900, failReason: 'There should be exactly 900 contacts left, one per customer.' },
+        { type: 'scalar_equals', label: 'The newest row of each pair was kept', sql: "SELECT count(*) FROM customer_contacts WHERE id <= 900 AND (id % 900) % 3 = 0", equals: 0, failReason: 'Older rows were kept instead of the newer June imports.' },
+        { type: 'behaves', label: 'A duplicate in different capitalisation is rejected', steps: ["INSERT INTO customer_contacts VALUES (99999, 2, 'CONTACT1@client.EXAMPLE', now())"], expectError: 'duplicate key', failReason: 'A duplicate contact differing only in case could still be inserted.' }
+      ],
+      solution: ['DELETE FROM customer_contacts WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY customer_id, lower(email) ORDER BY created_at DESC) AS rn FROM customer_contacts) x WHERE rn > 1);', 'CREATE UNIQUE INDEX customer_contacts_email_key ON customer_contacts (customer_id, lower(email));'],
+      debrief: 'Run the SELECT part on its own first and check the count before deleting. In production, delete inside a transaction, compare the reported row count with what you expected, and only then COMMIT.'
+    },
+    {
+      id: 'pg-h-upsert', engine: 'postgres', level: 4, ch: 'pg-c6',
+      title: 'The import that fails on Mondays',
+      story: 'Every night the new freight rates land in rates_staging and a job runs `INSERT INTO lane_rates SELECT ...`. Whenever a lane already exists it fails with a duplicate-key error and the whole import is lost. Lanes that are not in the file must keep their current rate.',
+      objective: 'Load rates_staging into lane_rates in one statement: insert new lanes, update the rate (and updated_at) of lanes that already exist, and leave lanes that are not in staging unchanged.',
+      ticket: { id: 'HAL-3607', from: 'Pricing team', priority: 'P2', symptom: 'ERROR: duplicate key value violates unique constraint "lane_rates_pkey" — and then none of the new lanes were loaded either.' },
+      learn: {
+        concept: 'INSERT ... ON CONFLICT (key) DO UPDATE is PostgreSQL\'s upsert. When an inserted row would violate the unique key, it updates the existing row instead. EXCLUDED refers to the row that was proposed for insertion.',
+        example: 'INSERT INTO stock (sku, qty) SELECT sku, qty FROM stock_feed\nON CONFLICT (sku) DO UPDATE SET qty = EXCLUDED.qty;'
+      },
+      diagnose: {
+        q: 'Why is one INSERT ... ON CONFLICT better than "UPDATE existing, then INSERT missing" as two statements?',
+        options: ['It is a single atomic statement, so a row inserted by someone else between two steps cannot make it fail', 'UPDATE cannot read from another table', 'Two statements always lock the whole database'],
+        answer: 0,
+        because: 'With two statements, another session can insert a lane between your UPDATE and INSERT, and the INSERT fails again. ON CONFLICT resolves each row atomically.'
+      },
+      hints: [
+        'INSERT INTO lane_rates (lane, rate_eur, updated_at) SELECT lane, rate_eur, now() FROM rates_staging ...',
+        'Add ON CONFLICT (lane) DO UPDATE SET rate_eur = EXCLUDED.rate_eur, updated_at = EXCLUDED.updated_at',
+        'Run `INSERT INTO lane_rates (lane, rate_eur, updated_at) SELECT lane, rate_eur, now() FROM rates_staging ON CONFLICT (lane) DO UPDATE SET rate_eur = EXCLUDED.rate_eur, updated_at = EXCLUDED.updated_at;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'Every staged lane has its new rate', sql: 'SELECT count(*) FROM rates_staging s LEFT JOIN lane_rates r USING (lane) WHERE r.rate_eur IS DISTINCT FROM s.rate_eur', equals: 0, failReason: 'Some lanes in rates_staging do not have the staged rate in lane_rates.' },
+        { type: 'scalar_equals', label: 'Lanes not in the file keep their rate', sql: "SELECT count(*) FROM lane_rates WHERE (lane, rate_eur) IN (('MIL-LYS', 365.00), ('LYS-BCN', 455.00), ('BCN-MIL', 690.00))", equals: 3, failReason: 'A lane that was not in rates_staging changed or disappeared.' },
+        { type: 'scalar_equals', label: 'There are now 7 lanes', sql: 'SELECT count(*) FROM lane_rates', equals: 7, failReason: 'lane_rates should hold the 5 existing lanes plus the 2 new ones.' },
+        { type: 'scalar_equals', label: 'Updated lanes have a new updated_at', sql: "SELECT count(*) FROM lane_rates WHERE lane IN ('MIL-FRA', 'FRA-BCN') AND updated_at = '2026-11-01 00:00+00'", equals: 0, failReason: 'updated_at was not set on the lanes whose rate changed.' }
+      ],
+      solution: ['INSERT INTO lane_rates (lane, rate_eur, updated_at) SELECT lane, rate_eur, now() FROM rates_staging ON CONFLICT (lane) DO UPDATE SET rate_eur = EXCLUDED.rate_eur, updated_at = EXCLUDED.updated_at;'],
+      debrief: 'ON CONFLICT needs a unique index or constraint matching the conflict target; here the primary key on lane. If the staging file can contain the same lane twice, the statement fails ("cannot affect row a second time"), so de-duplicate staging first.'
+    },
+    {
+      id: 'pg-h-recursive', engine: 'postgres', level: 4, ch: 'pg-c6',
+      title: 'If Milan goes down',
+      story: 'The enterprise customer asks for a continuity plan: if the Milan hub stops, which hubs stop receiving parcels routed through it? routes lists every direct link (from_hub to to_hub). Some hubs are reached only through other hubs.',
+      objective: 'Run one query that returns every hub reachable from MIL through any chain of routes (not MIL itself), one row per hub.',
+      ticket: { id: 'HAL-3610', from: 'Enterprise account manager', priority: 'P3', symptom: 'The customer needs a list of all hubs downstream of Milan by Friday for their risk register.' },
+      learn: {
+        concept: 'WITH RECURSIVE runs a starting query, then repeatedly joins its own results back to the table until no new rows appear. UNION (not UNION ALL) removes repeats, which also stops cycles.',
+        example: "WITH RECURSIVE reach(n) AS (\n  SELECT b FROM edges WHERE a = 'start'\n  UNION\n  SELECT e.b FROM edges e JOIN reach r ON e.a = r.n)\nSELECT n FROM reach;"
+      },
+      diagnose: {
+        q: 'Why is a plain join of routes with itself not enough?',
+        options: ['Each join adds one hop, and the number of hops needed is not known in advance', 'Joins cannot compare text columns', 'A self-join returns hubs that are not downstream'],
+        answer: 0,
+        because: 'MIL → LYS → BCN → MAD → LIS is four hops; another chain could be longer. Recursion keeps following links until there is nothing new to reach.'
+      },
+      hints: [
+        "Start with the direct destinations: SELECT to_hub FROM routes WHERE from_hub = 'MIL'.",
+        'In the recursive part, join routes on from_hub = the hubs found so far, and use UNION.',
+        "Run `WITH RECURSIVE downstream(hub) AS (SELECT to_hub FROM routes WHERE from_hub = 'MIL' UNION SELECT r.to_hub FROM routes r JOIN downstream d ON r.from_hub = d.hub) SELECT hub FROM downstream;`"
+      ],
+      success: [{ type: 'result_matches', label: 'Your last query lists every hub downstream of MIL', reference: "WITH RECURSIVE d(hub) AS (SELECT to_hub FROM routes WHERE from_hub = 'MIL' UNION SELECT r.to_hub FROM routes r JOIN d ON r.from_hub = d.hub) SELECT hub FROM d" }],
+      solution: ["WITH RECURSIVE downstream(hub) AS (SELECT to_hub FROM routes WHERE from_hub = 'MIL' UNION SELECT r.to_hub FROM routes r JOIN downstream d ON r.from_hub = d.hub) SELECT hub FROM downstream;"],
+      debrief: 'Eight hubs depend on Milan: FRA, LYS, AMS, PRG, BCN, CPH, MAD and LIS. Vienna and Budapest do not. Add a path column (array of hubs) to the recursive query to show the route to each hub as well.'
+    },
+    {
+      id: 'pg-h-audit-trigger', engine: 'postgres', level: 5, ch: 'pg-c7',
+      title: 'A record nobody can edit',
+      story: 'The pricing team (role pricing_team) is allowed to change lane rates, but every change must be recorded: old rate, new rate, who, when. The record must be written even though pricing_team has no rights on the audit table, so they cannot insert fake entries or delete real ones.',
+      objective: "Create table rate_audit (lane text, old_rate numeric(10,2), new_rate numeric(10,2), changed_by text, changed_at timestamptz) and a trigger on lane_rates that writes one row there for every rate change. pricing_team must have no privileges on rate_audit, yet its updates must still be audited.",
+      ticket: { id: 'HAL-3701', from: 'Priya, CTO', priority: 'P1', symptom: 'Legal needs to know who set MIL-FRA to 900 euros. From now on, every price change must be traceable and tamper-proof.' },
+      learn: {
+        concept: 'A trigger function runs with the rights of the user who fired it, unless it is SECURITY DEFINER, in which case it runs with its owner\'s rights. That lets it write to a table the caller cannot touch. Inside it, current_user is the owner; session_user is the login that connected.',
+        example: "CREATE FUNCTION log_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$\nBEGIN\n  INSERT INTO change_log VALUES (OLD.id, OLD.v, NEW.v, session_user, now());\n  RETURN NEW;\nEND $$;\nCREATE TRIGGER t_log AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION log_change();"
+      },
+      diagnose: {
+        q: 'Why must the trigger function be SECURITY DEFINER here?',
+        options: ['pricing_team has no INSERT on rate_audit, so a normal trigger running as pricing_team would fail and block every update', 'Triggers only fire for superusers otherwise', 'SECURITY DEFINER makes triggers run faster'],
+        answer: 0,
+        because: 'Granting INSERT on the audit table would let the team forge entries. A SECURITY DEFINER function owned by postgres writes the row with the owner\'s rights, and pinning search_path stops it being hijacked.'
+      },
+      hints: [
+        'Create rate_audit first, then a plpgsql trigger function, then CREATE TRIGGER ... AFTER UPDATE OF rate_eur ON lane_rates FOR EACH ROW.',
+        'Mark the function SECURITY DEFINER and give it SET search_path = pg_catalog, public. Record session_user, not current_user.',
+        "Run `CREATE TABLE rate_audit (lane text, old_rate numeric(10,2), new_rate numeric(10,2), changed_by text, changed_at timestamptz);` then `CREATE FUNCTION audit_rate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ BEGIN INSERT INTO public.rate_audit VALUES (OLD.lane, OLD.rate_eur, NEW.rate_eur, session_user, now()); RETURN NEW; END $$;` and `CREATE TRIGGER lane_rates_audit AFTER UPDATE OF rate_eur ON lane_rates FOR EACH ROW EXECUTE FUNCTION audit_rate();`"
+      ],
+      success: [
+        { type: 'behaves', label: 'A rate change by pricing_team is recorded', role: 'pricing_team', steps: ["UPDATE lane_rates SET rate_eur = 900 WHERE lane = 'MIL-FRA'"], sql: "SELECT count(*) FROM rate_audit WHERE lane = 'MIL-FRA' AND old_rate = 410 AND new_rate = 900 AND changed_at IS NOT NULL AND changed_by IS NOT NULL", equals: 1, failReason: 'An update by pricing_team was not written to rate_audit with the old and new rate.' },
+        { type: 'privilege', label: 'pricing_team cannot insert into rate_audit', role: 'pricing_team', table: 'rate_audit', priv: 'INSERT', expect: false },
+        { type: 'privilege', label: 'pricing_team cannot delete from rate_audit', role: 'pricing_team', table: 'rate_audit', priv: 'DELETE', expect: false },
+        { type: 'scalar_equals', label: 'The trigger function pins its search_path', sql: "SELECT count(*) > 0 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = 'lane_rates'::regclass AND NOT t.tgisinternal AND p.prosecdef AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%')", equals: 'true', failReason: 'The trigger function on lane_rates must be SECURITY DEFINER with a fixed search_path.' }
+      ],
+      solution: [
+        'CREATE TABLE rate_audit (lane text, old_rate numeric(10,2), new_rate numeric(10,2), changed_by text, changed_at timestamptz);',
+        'CREATE FUNCTION audit_rate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ BEGIN INSERT INTO public.rate_audit VALUES (OLD.lane, OLD.rate_eur, NEW.rate_eur, session_user, now()); RETURN NEW; END $$;',
+        'CREATE TRIGGER lane_rates_audit AFTER UPDATE OF rate_eur ON lane_rates FOR EACH ROW EXECUTE FUNCTION audit_rate();'
+      ],
+      debrief: 'Revoke EXECUTE on audit_rate() from PUBLIC as well; trigger functions cannot be called directly, but it is good hygiene. The owner (postgres) can still edit rate_audit, so for strong tamper evidence ship the audit rows to a separate system or log too.'
+    },
+    {
+      id: 'pg-h-definer', engine: 'postgres', level: 5, ch: 'pg-c7',
+      title: 'Support needs one button, not the table',
+      story: 'Locked-out customers call support, and today support asks a DBA to run an UPDATE. Giving support UPDATE on customers would let them change anything. They need exactly one ability: unlock a customer and reset its failed-login counter.',
+      objective: 'Create a function unlock_customer(customer_id integer) that sets locked = false and failed_logins = 0 for that customer. Make it run with its owner\'s rights and a fixed search_path, let support execute it, and make sure nobody else can (including the app). support must still have no UPDATE on customers.',
+      ticket: { id: 'HAL-3704', from: 'Support lead', priority: 'P2', symptom: 'We get 30 unlock requests a day and each one waits for a DBA. Can we do it ourselves safely?' },
+      learn: {
+        concept: 'New functions are executable by PUBLIC, that is every role, by default. For a SECURITY DEFINER function that is dangerous, so revoke EXECUTE from PUBLIC and grant it only to the role that needs it. Pin search_path so the function cannot be tricked into calling objects planted elsewhere.',
+        example: "CREATE FUNCTION do_thing(id int) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ UPDATE public.t SET flag = false WHERE t.id = do_thing.id $$;\nREVOKE EXECUTE ON FUNCTION do_thing(int) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION do_thing(int) TO helpdesk;"
+      },
+      diagnose: {
+        q: 'You create the SECURITY DEFINER function and GRANT EXECUTE to support. Who else can run it?',
+        options: ['Every role, because functions are executable by PUBLIC by default until you revoke it', 'Nobody else; EXECUTE is never granted by default', 'Only superusers'],
+        answer: 0,
+        because: 'PostgreSQL grants EXECUTE on new functions to PUBLIC. Without REVOKE, any role, including the web app, could unlock any account with the owner\'s rights.'
+      },
+      hints: [
+        'Write the function in SQL or plpgsql with SECURITY DEFINER and SET search_path = pg_catalog, public.',
+        'Then REVOKE EXECUTE ON FUNCTION unlock_customer(integer) FROM PUBLIC and GRANT it to support.',
+        "Run `CREATE FUNCTION unlock_customer(customer_id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ UPDATE public.customers SET locked = false, failed_logins = 0 WHERE id = customer_id $$;` `REVOKE EXECUTE ON FUNCTION unlock_customer(integer) FROM PUBLIC;` `GRANT EXECUTE ON FUNCTION unlock_customer(integer) TO support;`"
+      ],
+      success: [
+        { type: 'behaves', label: 'support can unlock customer 50', role: 'support', steps: ['SELECT unlock_customer(50)'], sql: 'SELECT NOT locked AND failed_logins = 0 FROM customers WHERE id = 50', equals: 'true', failReason: 'Calling unlock_customer(50) as support did not unlock customer 50.' },
+        { type: 'behaves', label: 'The web app cannot call it', role: 'halcyon_app', steps: ['SELECT unlock_customer(50)'], expectError: 'permission denied', failReason: 'halcyon_app (and so every role) can still execute unlock_customer.' },
+        { type: 'privilege', label: 'support still has no UPDATE on customers', role: 'support', table: 'customers', priv: 'UPDATE', expect: false },
+        { type: 'scalar_equals', label: 'The function runs as its owner with a fixed search_path', sql: "SELECT coalesce((SELECT prosecdef AND EXISTS (SELECT 1 FROM unnest(proconfig) c WHERE c LIKE 'search_path=%') FROM pg_proc WHERE proname = 'unlock_customer'), false)", equals: 'true', failReason: 'unlock_customer must be SECURITY DEFINER with SET search_path.' }
+      ],
+      solution: [
+        'CREATE FUNCTION unlock_customer(customer_id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ UPDATE public.customers SET locked = false, failed_logins = 0 WHERE id = customer_id $$;',
+        'REVOKE EXECUTE ON FUNCTION unlock_customer(integer) FROM PUBLIC;',
+        'GRANT EXECUTE ON FUNCTION unlock_customer(integer) TO support;'
+      ],
+      debrief: 'Support can now do exactly one thing with the owner\'s rights, and nothing else. To stop the default happening at all, `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;` makes new functions private until granted.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c2', n: 2, name: 'Month-end close', topic: 'Point-in-time restore, differentials, safe copies and ownership',
+    intro: 'Tuesday 8 December, the busiest week of Finance\'s month. At 10:14 an archive job deleted invoices it should have kept. Over the next hours you will undo it, give the developers their copy safely, finish an offboarding the previous DBA left half done, and tidy the test databases.',
+    outro: 'Chapter complete. BillingDB is back to the minute before the bad DELETE without losing a morning of work, the developers have a verified copy that did not disturb the backup chain, no database depends on a departed admin, and the test servers stop filling the disk. Month-end can close.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-06T01:00:00Z');
+      sv.addDatabase('BillingDB', { recovery: 'FULL', rows: { Invoices: 51000 } });
+      sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_full_20261206.bak')}' WITH CHECKSUM;`);
+      at('2026-12-06T14:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 400; });
+      at('2026-12-07T00:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261207_0030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-07T01:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_diff_20261207.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-07T11:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 600; });
+      at('2026-12-07T12:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261207_1200.trn')}' WITH CHECKSUM;`);
+      at('2026-12-07T15:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_copy_tomas.bak')}' WITH COPY_ONLY;`);
+      at('2026-12-07T18:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 300; });
+      at('2026-12-08T00:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_0030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T01:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_diff_20261208.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-08T08:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 250; });
+      at('2026-12-08T09:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_0900.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T09:40:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 120; });
+      at('2026-12-08T10:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_1000.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T10:05:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 35; });
+      at('2026-12-08T10:14:20Z'); sv.changeRows('BillingDB', r => { r.Invoices -= 1200; });   // the archive job's DELETE
+      at('2026-12-08T10:20:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 10; });
+      at('2026-12-08T10:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_1030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T10:35:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 5; });
+      // Offboarding left half done: Dana's login still owns two databases.
+      sv.addLogin('CORP\\dana', { type: 'U', roles: ['sysadmin'] });
+      sv.addDatabase('ReportingDB', { recovery: 'SIMPLE', rows: { InvoiceFacts: 51000 }, ownerSid: sv.login('CORP\\dana').sid });
+      sv.addDatabase('ArchiveDB', { recovery: 'SIMPLE', rows: { OldInvoices: 830000 }, ownerSid: sv.login('CORP\\dana').sid });
+      // Test databases created from production backups, still in FULL recovery with no log backups.
+      for (const [name, used] of [['DevBilling', 96.4], ['QA_Shipments', 91.8], ['Sandbox_Tomas', 88.2]]) {
+        sv.addDatabase(name, { recovery: 'FULL', hasFull: true, logChain: true, rows: { Invoices: 50000 } });
+        const d = sv.db(name); d.logSizeMb = 30720; d.logUsedPct = used; d.logReuseWait = 'LOG_BACKUP';
+      }
+      at('2026-12-08T10:41:00Z');
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-pitr', engine: 'mssql', level: 4, ch: 'ms-c2',
+      title: 'The DELETE at 10:14',
+      story: 'At 10:14:20 the archive job deleted 1,200 invoices from BillingDB that should have stayed. Everything written before 10:14 is good. Finance accepts losing the few invoices entered after 10:14, but nothing before it. The auditors also want a log backup of everything up to now, before anything is overwritten.',
+      objective: "Back up the tail of BillingDB's log, then restore BillingDB to its state at 2026-12-08 10:14:00 and bring it online. Use the fewest backups you can: start from the right full backup and the latest differential that applies.",
+      ticket: { id: 'FIN-0501', from: 'Head of Finance', priority: 'P1', symptom: '1,200 open invoices vanished at 10:14 during month-end. The archive job log says it ran DELETE without its date filter.' },
+      learn: {
+        concept: 'A point-in-time restore replays the log up to a moment. Restore the full backup and the latest differential WITH NORECOVERY, then each log backup in order with STOPAT = the target time; the log that contains the target stops there and, with RECOVERY, brings the database online. A differential only restores on top of the full backup it is based on; copy-only fulls are never a differential base.',
+        example: "BACKUP LOG Sales TO DISK = 'D:\\Backup\\Sales_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE Sales FROM DISK = 'D:\\Backup\\Sales_full.bak' WITH NORECOVERY;\nRESTORE DATABASE Sales FROM DISK = 'D:\\Backup\\Sales_diff.bak' WITH NORECOVERY;\nRESTORE LOG Sales FROM DISK = 'D:\\Backup\\Sales_log1.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG Sales FROM DISK = 'D:\\Backup\\Sales_log2.trn' WITH STOPAT = '2026-12-08 10:14:00', RECOVERY;"
+      },
+      diagnose: {
+        q: "msdb lists Monday 15:00's BillingDB_copy_tomas.bak as the most recent full backup before today's differential. Why not start from it?",
+        options: ['It is COPY_ONLY, so it is not the base of the differentials; restoring today\'s differential on top of it fails with error 3136', 'Copy-only backups cannot be restored at all', 'It is newer, so it would restore past 10:14'],
+        answer: 0,
+        because: 'Differentials record changes since the last full backup that was not copy-only, here Sunday\'s. A copy-only full can be restored on its own, but no differential fits on top of it.'
+      },
+      hints: [
+        "List the history: `SELECT type, backup_finish_date, is_copy_only, first_lsn, last_lsn, media_set_id FROM msdb.dbo.backupset WHERE database_name = 'BillingDB' ORDER BY backup_finish_date;` then match media_set_id in msdb.dbo.backupmediafamily for the file names.",
+        "From master: tail-log backup WITH NORECOVERY; Sunday's full and today's differential WITH NORECOVERY; then the 09:00, 10:00 and 10:30 logs, each WITH STOPAT = '2026-12-08 10:14:00'. Only the 10:30 log contains 10:14, so give that one RECOVERY.",
+        "Run `USE master; BACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_tail.trn' WITH NORECOVERY;` `RESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_full_20261206.bak' WITH NORECOVERY;` `RESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_diff_20261208.bak' WITH NORECOVERY;` then RESTORE LOG for BillingDB_log_20261208_0900.trn and _1000.trn WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY, and _1030.trn WITH STOPAT = '2026-12-08 10:14:00', RECOVERY."
+      ],
+      success: [
+        { type: 'backup_exists', label: 'A tail-log backup preserves everything up to now', db: 'BillingDB', backupType: 'L', after: '2026-12-08T10:41:00Z', failReason: 'Take a log backup of BillingDB before restoring over it, so the work after 10:30 is not lost for the auditors.' },
+        { type: 'db_state', label: 'BillingDB is ONLINE', db: 'BillingDB', equals: 'ONLINE' },
+        { type: 'row_count', label: 'Invoices are as they were at 10:14:00, before the DELETE', db: 'BillingDB', table: 'Invoices', equals: 52705 }
+      ],
+      solution: "USE master;\nBACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_full_20261206.bak' WITH NORECOVERY;\nRESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_diff_20261208.bak' WITH NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_0900.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_1000.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_1030.trn' WITH STOPAT = '2026-12-08 10:14:00', RECOVERY;",
+      debrief: 'BillingDB has 52,705 invoices again: the 1,200 deleted at 10:14:20 are back, and the 15 entered after 10:14 must be re-keyed. The differential let you skip two days of log backups. Take a new full backup now; the restored database has started a new recovery path. In real incidents, restore to a copy first (with MOVE) and compare, or use STANDBY to inspect before recovering.'
+    },
+    {
+      id: 'ms-h-copy-only', engine: 'mssql', level: 4, ch: 'ms-c2',
+      title: 'A copy for the developers',
+      story: 'Tomás needs this morning\'s BillingDB to reproduce a month-end bug. Last month an ad-hoc full backup for the same purpose became the base of the nightly differentials, the file was deleted from his laptop, and the next restore drill failed with error 3136. This time the copy must not disturb the backup chain, and it must be proven readable before it leaves the server.',
+      objective: "Take a full backup of BillingDB to 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' that does not change the differential base, with backup checksums, and verify that file with RESTORE VERIFYONLY using its checksums.",
+      ticket: { id: 'FIN-0507', from: 'Tomás, developer', priority: 'P3', symptom: 'Can I have a copy of BillingDB as of today? I promise not to break the backups this time.' },
+      learn: {
+        concept: 'COPY_ONLY makes a full backup that stands outside the normal sequence: it does not become the differential base and does not affect the log chain. WITH CHECKSUM stores checksums in the backup so RESTORE VERIFYONLY ... WITH CHECKSUM can prove every page is readable without restoring it.',
+        example: "BACKUP DATABASE Sales TO DISK = 'D:\\Backup\\Sales_copy.bak' WITH COPY_ONLY, CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\Backup\\Sales_copy.bak' WITH CHECKSUM;"
+      },
+      diagnose: {
+        q: 'What goes wrong if the developer copy is an ordinary full backup?',
+        options: ['It becomes the base for the following differentials, so restores then need that file, wherever it ends up', 'Ordinary full backups delete the transaction log', 'Nothing, a full backup never affects other backups'],
+        answer: 0,
+        because: 'Every differential is based on the most recent full backup that was not copy-only. If that file leaves the server, the differentials taken after it cannot be restored (error 3136 against the older full).'
+      },
+      hints: [
+        'Two options on the BACKUP: one keeps it out of the chain, the other adds checksums.',
+        'Then RESTORE VERIFYONLY FROM DISK = ... WITH CHECKSUM. Verifying without CHECKSUM checks much less.',
+        "Run `BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH COPY_ONLY, CHECKSUM;` then `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM;`"
+      ],
+      success: [
+        { type: 'backup_exists', label: 'A COPY_ONLY full backup with checksums was taken', db: 'BillingDB', backupType: 'D', copyOnly: true, checksum: true, after: '2026-12-08T10:41:00Z' },
+        { type: 'no_backup', label: 'The differential base was left alone (no ordinary full backup)', db: 'BillingDB', backupType: 'D', copyOnly: false, after: '2026-12-08T10:41:00Z', failReason: 'An ordinary full backup was taken: it is now the base for the next differentials.' },
+        { type: 'verified', label: 'The copy was verified with RESTORE VERIFYONLY ... WITH CHECKSUM', pathIncludes: 'billingdb_dev_20261208.bak', checksum: true }
+      ],
+      solution: "BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH COPY_ONLY, CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM;",
+      debrief: 'VERIFYONLY proves the file is complete and its checksums match; only a real test restore proves the data inside is usable, so schedule restore drills too. If the copy leaves the building, it holds production data: mask it or restrict who gets it.'
+    },
+    {
+      id: 'ms-h-owner', engine: 'mssql', level: 3, ch: 'ms-c2',
+      title: "Dana's login will not go away",
+      story: 'HR closed Dana\'s account a week ago, and the offboarding checklist says "remove SQL logins". The ticket was marked done, but CORP\\dana is still a login on SQLPROD01, with sysadmin. The last attempt to drop it failed.',
+      objective: 'Find every database CORP\\dana owns, make sa their owner, and drop the login CORP\\dana. Keep the databases.',
+      ticket: { id: 'FIN-0511', from: 'Security audit', priority: 'P2', symptom: "Msg 15174: Login 'CORP\\dana' owns one or more database(s). Change the owner of the database(s) before dropping the login." },
+      learn: {
+        concept: 'Every database has an owner login, stored as owner_sid in sys.databases and mapped to the dbo user inside it. A login that owns a database cannot be dropped. ALTER AUTHORIZATION ON DATABASE::name TO login changes the owner.',
+        example: "SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;\nALTER AUTHORIZATION ON DATABASE::Sales TO sa;\nDROP LOGIN [CORP\\someone];"
+      },
+      diagnose: {
+        q: 'Why does SQL Server refuse to drop a login that owns a database?',
+        options: ['The database\'s owner_sid would point to a login that no longer exists', 'Dropping it would delete the databases too', 'Only the owner can drop their own login'],
+        answer: 0,
+        because: 'The owner is recorded by SID. Dropping the login would leave databases owned by nobody that can be resolved, so SQL Server makes you choose a new owner first.'
+      },
+      hints: [
+        "List owners with `SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;`",
+        'ALTER AUTHORIZATION ON DATABASE::<name> TO sa for each database Dana owns, then DROP LOGIN.',
+        'Run `ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa; ALTER AUTHORIZATION ON DATABASE::ArchiveDB TO sa; DROP LOGIN [CORP\\dana];`'
+      ],
+      success: [
+        { type: 'db_owner', label: 'sa owns ReportingDB', db: 'ReportingDB', login: 'sa' },
+        { type: 'db_owner', label: 'sa owns ArchiveDB', db: 'ArchiveDB', login: 'sa' },
+        { type: 'no_login', label: 'The login CORP\\dana is gone', name: 'CORP\\dana' },
+        { type: 'db_state', label: 'ReportingDB is still online', db: 'ReportingDB', equals: 'ONLINE' },
+        { type: 'db_state', label: 'ArchiveDB is still online', db: 'ArchiveDB', equals: 'ONLINE' }
+      ],
+      solution: 'ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa;\nALTER AUTHORIZATION ON DATABASE::ArchiveDB TO sa;\nDROP LOGIN [CORP\\dana];',
+      debrief: 'Many teams make sa (often disabled) or a dedicated, disabled owner login the owner of every database, so ownership never depends on a person. Also check SQL Agent jobs, which have owners too; the simulator does not model them.'
+    },
+    {
+      id: 'ms-h-recovery-drift', engine: 'mssql', level: 3, ch: 'ms-c2',
+      title: 'The test databases are eating the disk',
+      story: 'The test databases were created by restoring production backups, so they kept the FULL recovery model. Nobody backs up their logs, so each log has grown to 30 GB and the log drive is at 94%. Point-in-time recovery is not needed for test copies.',
+      objective: 'Switch every non-production database (DevBilling, QA_Shipments, Sandbox_Tomas) to the SIMPLE recovery model. Production BillingDB must stay in FULL.',
+      ticket: { id: 'FIN-0514', from: 'Monitoring alert', priority: 'P2', symptom: 'Volume L:\\ (SQL logs) at 94% on SQLPROD01. Growing about 2 GB a day.' },
+      learn: {
+        concept: 'Under FULL recovery the log is only reused after a log backup. Under SIMPLE it is reused automatically after checkpoints, but log backups and point-in-time restore are no longer possible. Choose per database by how much data loss it can afford.',
+        example: "SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;\nALTER DATABASE TestDB SET RECOVERY SIMPLE;\nDBCC SQLPERF(LOGSPACE);"
+      },
+      diagnose: {
+        q: 'Why not switch BillingDB to SIMPLE as well to save space?',
+        options: ['It would end its log chain: no more log backups and no point-in-time restore like this morning\'s', 'SIMPLE is not allowed on databases larger than 10 GB', 'SIMPLE makes queries slower'],
+        answer: 0,
+        because: 'This morning\'s restore to 10:14 was only possible because BillingDB is in FULL with regular log backups. Test copies do not need that, production does.'
+      },
+      hints: [
+        "Check `SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;` and `DBCC SQLPERF(LOGSPACE);`",
+        'One ALTER DATABASE ... SET RECOVERY SIMPLE per test database.',
+        'Run `ALTER DATABASE DevBilling SET RECOVERY SIMPLE; ALTER DATABASE QA_Shipments SET RECOVERY SIMPLE; ALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE;`'
+      ],
+      success: [
+        { type: 'recovery_model', label: 'DevBilling is SIMPLE', db: 'DevBilling', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'QA_Shipments is SIMPLE', db: 'QA_Shipments', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'Sandbox_Tomas is SIMPLE', db: 'Sandbox_Tomas', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'BillingDB stays FULL', db: 'BillingDB', equals: 'FULL' },
+        { type: 'log_reuse', label: 'DevBilling\'s log can be reused again', db: 'DevBilling', equals: 'NOTHING' }
+      ],
+      solution: 'ALTER DATABASE DevBilling SET RECOVERY SIMPLE;\nALTER DATABASE QA_Shipments SET RECOVERY SIMPLE;\nALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE;',
+      debrief: 'The space inside each log can now be reused, but the log files stay 30 GB on disk: shrinking a file (DBCC SHRINKFILE) is a separate, one-off step that the simulator does not model. Fix the cause too: set SIMPLE in the script that refreshes test databases.'
+    }
+  );
+
   // Each campaign ticket starts from its chapter's state plus the fixes of the
   // tickets before it, so a chapter reads as one continuous incident.
   for (const engine of ['postgres', 'mssql']) {

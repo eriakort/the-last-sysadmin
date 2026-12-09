@@ -234,6 +234,79 @@ function lastResultOf(results) {
     assert.equal(r.ok, false, 'contractor still owns (and can read) the evidence');
     ok('Halcyon campaign: wrong fixes are rejected, the ticket errors are real, and the story figures match the data');
   }
+  // Advanced chapters (5–7): plausible wrong fixes fail, and behaviour checks never change data.
+  {
+    const attempt = async (id, sqls) => {
+      const m = pg.find(x => x.id === id);
+      await resetDatabase(db); await runSeed(db, m.seed);
+      let last = null;
+      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
+      return runChecks(db, m.success, { lastResult: last });
+    };
+    const P = id => pg.find(x => x.id === id).solution;
+    let r = await attempt('pg-h-partition', P('pg-h-partition').filter(q => !/2027_01/.test(q)));
+    assert.equal(r.ok, false, 'no partition for January: new-month inserts would fail');
+    r = await attempt('pg-h-partition', P('pg-h-partition').map(q => q.replace(" WHERE scanned_at >= '2026-11-01 00:00+00'", '')).map(q => /2026_11 PARTITION/.test(q) ? q.replace("FROM ('2026-11-01 00:00+00')", "FROM ('2026-10-01 00:00+00')") : q));
+    assert.equal(r.ok, false, 'keeping October breaks the retention policy');
+    r = await attempt('pg-h-jsonb', ['CREATE INDEX ON parcels (attrs);']);
+    assert.equal(r.ok, false, 'a B-tree on the whole document does not serve containment');
+    r = await attempt('pg-h-matview', [P('pg-h-matview')[0]]);
+    assert.equal(r.ok, false, 'without a unique index the view cannot be refreshed concurrently');
+    r = await attempt('pg-h-matview', ['CREATE VIEW hub_daily AS SELECT hub, scanned_at::date AS day, count(*) AS scans FROM scan_events GROUP BY 1, 2;']);
+    assert.equal(r.ok, false, 'a plain view recomputes on every dashboard refresh');
+    r = await attempt('pg-h-invalid-index', ['CREATE INDEX parcels_tracking_idx2 ON parcels (tracking_no);']);
+    assert.equal(r.ok, false, 'a second index leaves the invalid one behind, still costing every write');
+    r = await attempt('pg-h-timeouts', ["ALTER ROLE reporting SET statement_timeout = '30s';"]);
+    assert.equal(r.ok, false, 'the idle-in-transaction timeout is missing');
+    r = await attempt('pg-h-timeouts', [...P('pg-h-timeouts'), "CREATE ROLE etl; ALTER ROLE etl SET statement_timeout = '30s';"]);
+    assert.equal(r.ok, false, 'timeouts on other roles are collateral damage');
+
+    r = await attempt('pg-h-not-valid', ['DELETE FROM packages WHERE weight_kg = 0;', 'ALTER TABLE packages ADD CONSTRAINT packages_weight_positive CHECK (weight_kg > 0);']);
+    assert.equal(r.ok, false, 'deleting the packages loses data the auditors need corrected');
+    r = await attempt('pg-h-not-valid', [P('pg-h-not-valid')[0], P('pg-h-not-valid')[1]]);
+    assert.equal(r.ok, false, 'a NOT VALID constraint that is never validated fails');
+    await assert.rejects(attempt('pg-h-not-valid', [P('pg-h-not-valid')[0], P('pg-h-not-valid')[2]]), /violated by some row/, 'VALIDATE before the fix is refused by PostgreSQL, as the diagnose question says');
+
+    r = await attempt('pg-h-dedupe', [P('pg-h-dedupe')[0], 'CREATE UNIQUE INDEX ON customer_contacts (customer_id, email);']);
+    assert.equal(r.ok, false, 'a case-sensitive unique index lets case-variant duplicates back in');
+    r = await attempt('pg-h-dedupe', [P('pg-h-dedupe')[0].replace('created_at DESC', 'created_at ASC'), P('pg-h-dedupe')[1]]);
+    assert.equal(r.ok, false, 'keeping the oldest row loses the CRM\'s current details');
+
+    r = await attempt('pg-h-upsert', ['INSERT INTO lane_rates (lane, rate_eur) SELECT lane, rate_eur FROM rates_staging ON CONFLICT (lane) DO NOTHING;']);
+    assert.equal(r.ok, false, 'DO NOTHING skips the rate changes');
+    await assert.rejects(attempt('pg-h-upsert', ['INSERT INTO lane_rates (lane, rate_eur) SELECT lane, rate_eur FROM rates_staging;']), /duplicate key value violates unique constraint "lane_rates_pkey"/, 'the ticket\'s error is real');
+
+    r = await attempt('pg-h-recursive', ["SELECT to_hub FROM routes WHERE from_hub = 'MIL';"]);
+    assert.equal(r.ok, false, 'direct links only miss the hubs further down');
+
+    r = await attempt('pg-h-audit-trigger', [P('pg-h-audit-trigger')[0], P('pg-h-audit-trigger')[1].replace(' SECURITY DEFINER SET search_path = pg_catalog, public', ''), P('pg-h-audit-trigger')[2]]);
+    assert.equal(r.ok, false, 'an ordinary trigger running as pricing_team cannot write the audit row');
+    r = await attempt('pg-h-audit-trigger', [P('pg-h-audit-trigger')[0], P('pg-h-audit-trigger')[1].replace(' SECURITY DEFINER SET search_path = pg_catalog, public', ''), P('pg-h-audit-trigger')[2], 'GRANT INSERT ON rate_audit TO pricing_team;']);
+    assert.equal(r.ok, false, 'granting INSERT on the audit table lets the team forge entries');
+
+    r = await attempt('pg-h-definer', [P('pg-h-definer')[0], P('pg-h-definer')[2]]);
+    assert.equal(r.ok, false, 'without REVOKE ... FROM PUBLIC every role can unlock accounts');
+    r = await attempt('pg-h-definer', ['GRANT UPDATE ON customers TO support;']);
+    assert.equal(r.ok, false, 'table-wide UPDATE is not one narrow ability');
+
+    // Behaviour checks roll back: the data is unchanged after checking a solved mission.
+    for (const id of ['pg-h-audit-trigger', 'pg-h-definer', 'pg-h-partition', 'pg-h-dedupe']) {
+      const m = pg.find(x => x.id === id);
+      await resetDatabase(db); await runSeed(db, m.seed); for (const q of m.solution) await db.exec(q);
+      const probe = {
+        'pg-h-audit-trigger': "SELECT (SELECT rate_eur FROM lane_rates WHERE lane = 'MIL-FRA')::text || '/' || (SELECT count(*) FROM rate_audit)::text AS v",
+        'pg-h-definer': 'SELECT (SELECT locked FROM customers WHERE id = 50)::text AS v',
+        'pg-h-partition': 'SELECT count(*)::text AS v FROM scan_events',
+        'pg-h-dedupe': 'SELECT count(*)::text AS v FROM customer_contacts'
+      }[id];
+      const before = (await db.query(probe)).rows[0].v;
+      assert.equal((await runChecks(db, m.success, { lastResult: null })).ok, true, id + ' passes');
+      assert.equal((await db.query(probe)).rows[0].v, before, id + ': checking must not change data');
+      assert.equal((await db.query('SELECT current_user AS u')).rows[0].u, 'postgres', id + ': role is reset after checking');
+    }
+    ok('advanced chapters: wrong fixes are rejected, quoted errors are real, and behaviour checks leave the data untouched');
+  }
+
   {
     // Every campaign mission belongs to a chapter, and chapters are numbered in order.
     const { CHAPTERS } = require('./sql-missions');

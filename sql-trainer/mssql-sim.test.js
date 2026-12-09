@@ -274,4 +274,89 @@ ok('restore sequences (4305, 4326, 3117), tail-log backups (3101), contained use
 }
 ok('billing server chapter: 9002 diagnosis (log_reuse_wait_desc, DBCC SQLPERF), unreachable share (3201, OS error 53), RESTORING recovery and sysadmin clean-up');
 
+// ---- Month-end close chapter: point-in-time restore, differentials, copies, ownership, recovery drift ----
+{
+  const m = ms.find(x => x.id === 'ms-h-pitr');
+  const P = f => `'D:\\MSSQL\\Backup\\${f}'`;
+  const TAIL = `USE master; BACKUP LOG BillingDB TO DISK = ${P('BillingDB_tail.trn')} WITH NORECOVERY;`;
+  const STOP = "STOPAT = '2026-12-08 10:14:00'";
+  let sv = new MssqlServer(); m.setup(sv);
+  // The history the learner sees.
+  const hist = sv.run("SELECT type, is_copy_only, has_backup_checksums, differential_base_lsn, checkpoint_lsn FROM msdb.dbo.backupset WHERE database_name = 'BillingDB' ORDER BY backup_finish_date")[0].rows;
+  assert.deepEqual(hist.map(r => r[0] + (r[1] ? 'c' : '')), ['D', 'L', 'I', 'L', 'Dc', 'L', 'I', 'L', 'L', 'L']);
+  assert.equal(hist[2][3], hist[0][4], 'differentials point at Sunday\'s full backup, not the copy-only one');
+  assert.equal(hist[6][3], hist[0][4]);
+  assert.equal(nums(sv.run(`USE master; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH NORECOVERY`))[0], 3159, 'restoring over BillingDB without a tail-log backup is refused');
+  // The copy-only trap: error 3136.
+  sv = new MssqlServer(); m.setup(sv);
+  let out = sv.run(`${TAIL} RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_copy_tomas.bak')} WITH NORECOVERY; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_diff_20261208.bak')} WITH NORECOVERY;`);
+  assert.deepEqual(nums(out), [3136, 3013], 'a differential cannot go on top of a copy-only full');
+  assert.equal(errors(out)[0].text, 'This differential backup cannot be restored because the database has not been restored to the correct earlier state.');
+  // A STOPAT before the restored state: error 4335.
+  sv = new MssqlServer(); m.setup(sv);
+  out = sv.run(`${TAIL} RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH NORECOVERY; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_diff_20261208.bak')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_0900.trn')} WITH STOPAT = '2026-12-07 12:00:00', RECOVERY;`);
+  assert.deepEqual(nums(out), [4335, 3013]);
+  assert.equal(errors(out)[0].text, 'The specified STOPAT time is too early. All or part of the database is already rolled forward beyond that point.');
+  // RECOVERY on a log that ends before the STOPAT time leaves the database restoring.
+  sv = new MssqlServer(); m.setup(sv);
+  out = sv.run(`${TAIL} RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH NORECOVERY; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_diff_20261208.bak')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_0900.trn')} WITH ${STOP}, RECOVERY;`);
+  assert.deepEqual(errors(out), []);
+  assert.equal(sv.db('BillingDB').state, 'RESTORING', 'the target time is not reached yet, so the database stays unrecovered');
+  out = sv.run(`RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1000.trn')} WITH ${STOP}, NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1030.trn')} WITH ${STOP}, RECOVERY;`);
+  assert.deepEqual(errors(out), []);
+  assert.ok(runMssqlChecks(sv, m.success).ok, 'continuing the sequence after that still reaches 10:14');
+  // Without STOPAT the DELETE comes back with the logs.
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run(`${TAIL} RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH NORECOVERY; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_diff_20261208.bak')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_0900.trn')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1000.trn')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1030.trn')} WITH RECOVERY;`);
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'restoring to the end of the logs replays the DELETE');
+  assert.equal(sv.db('BillingDB').rows.Invoices, 51515);
+  // Skipping the tail-log backup with STOPAT on RESTORE DATABASE works technically but loses the auditors' copy.
+  sv = new MssqlServer(); m.setup(sv);
+  out = sv.run(`USE master; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH ${STOP}, NORECOVERY; RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_diff_20261208.bak')} WITH NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_0900.trn')} WITH ${STOP}, NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1000.trn')} WITH ${STOP}, NORECOVERY; RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1030.trn')} WITH ${STOP}, RECOVERY;`);
+  assert.deepEqual(errors(out), [], 'STOPAT on RESTORE DATABASE skips the 3159 tail-log check, as the 3159 message says');
+  const r = runMssqlChecks(sv, m.success);
+  assert.ok(!r.results[0].ok && r.results[2].ok, 'data restored, but no tail-log backup was kept');
+  // The longer but valid path: full backup and every log backup, no differential.
+  sv = new MssqlServer(); m.setup(sv);
+  out = sv.run(`${TAIL} RESTORE DATABASE BillingDB FROM DISK = ${P('BillingDB_full_20261206.bak')} WITH NORECOVERY;` + ['20261207_0030', '20261207_1200', '20261208_0030', '20261208_0900', '20261208_1000'].map(f => ` RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_' + f + '.trn')} WITH ${STOP}, NORECOVERY;`).join('') + ` RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1030.trn')} WITH ${STOP}, RECOVERY;`);
+  assert.deepEqual(errors(out), []);
+  assert.ok(runMssqlChecks(sv, m.success).ok, 'full backup plus all log backups is a valid (slower) answer');
+  assert.equal(nums(sv.run(`RESTORE LOG BillingDB FROM DISK = ${P('BillingDB_log_20261208_1030.trn')} WITH STOPAT = 'yesterday'`))[0], 241, 'an unreadable STOPAT is a conversion error');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-copy-only');
+  let sv = new MssqlServer(); m.setup(sv);
+  let out = sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_copy_tomas.bak' WITH CHECKSUM");
+  assert.deepEqual(nums(out), [3187, 3013], 'Monday\'s copy has no checksums to verify');
+  assert.equal(errors(out)[1].text, 'VERIFY DATABASE is terminating abnormally.');
+  assert.equal(sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_copy_tomas.bak'")[0].text, 'The backup set on file 1 is valid.');
+  sv.run("BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM; RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'an ordinary full backup moves the differential base');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH COPY_ONLY, CHECKSUM; RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak'");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'verifying without CHECKSUM checks much less');
+  assert.deepEqual(nums(sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\nope.bak'")), [3201, 3013]);
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-owner');
+  let sv = new MssqlServer(); m.setup(sv);
+  const owners = sv.run("SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases WHERE name LIKE '%DB'")[0].rows;
+  assert.deepEqual(owners.filter(r => r[1] === 'CORP\\dana').map(r => r[0]).sort(), ['ArchiveDB', 'ReportingDB'], 'SUSER_SNAME(owner_sid) shows who owns each database');
+  let out = sv.run('DROP LOGIN [CORP\\dana]');
+  assert.deepEqual(nums(out), [15174]);
+  assert.equal(errors(out)[0].text, "Login 'CORP\\dana' owns one or more database(s). Change the owner of the database(s) before dropping the login.");
+  sv.run('ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa; DROP LOGIN [CORP\\dana]');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'ArchiveDB still blocks the drop');
+  assert.deepEqual(nums(sv.run('ALTER AUTHORIZATION ON DATABASE::ArchiveDB TO nobody')), [15151]);
+  sv.run('USE ArchiveDB; CREATE USER [CORP\\dba] FOR LOGIN [CORP\\dba]; USE master');
+  assert.deepEqual(nums(sv.run('ALTER AUTHORIZATION ON DATABASE::ArchiveDB TO [CORP\\dba]')), [15110], 'a login that is already a user in the database cannot become its owner');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-recovery-drift');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run('ALTER DATABASE DevBilling SET RECOVERY SIMPLE; ALTER DATABASE QA_Shipments SET RECOVERY SIMPLE; ALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE; ALTER DATABASE BillingDB SET RECOVERY SIMPLE');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'switching production to SIMPLE ends its log chain');
+}
+ok('month-end chapter: point-in-time restore (STOPAT, 4335, unrecovered warning), differential bases (3136), copy-only and VERIFYONLY (3187), ownership (15174, 15110, 15151) and recovery drift');
+
 console.log('SQL Server simulator tests passed.');
