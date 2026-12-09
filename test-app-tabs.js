@@ -25,4 +25,16 @@ for (const [f, active] of [['src/game.html', 'linux'], ['network-trainer/ui.js',
 console.log('  ✓ each page marks its own tab active, with the same order and accessible names');
 for (const track of ['network', 'sql']) assert.match(blocks[0], new RegExp(`data-track="${track}"\\]\\{--tab:#[0-9a-f]{6};--tab-rgb:`), `${track} colour`);
 console.log('  ✓ each track has its own colour');
+
+// Appearance themes: the SQL page carries the Linux page's theme palettes and theme list, and both use one saved key.
+{
+  const themes = src => { const m = src.match(/\/\* themes:start[\s\S]*?\/\* themes:end \*\//); assert.ok(m, 'themes block missing'); return m[0]; };
+  assert.equal(themes(read('sql-trainer/index.html')), themes(read('src/game.html')), 'sql-trainer/index.html themes block differs from src/game.html');
+  const ids = src => { const m = src.match(/const THEMES = \[([\s\S]*?)\];/); assert.ok(m, 'THEMES list missing'); return [...m[1].matchAll(/id: '([^']*)', name: '([^']*)'/g)].map(x => x[1] + '=' + x[2]); };
+  assert.deepEqual(ids(read('sql-trainer/app.js')), ids(read('src/app.js')), 'the SQL theme list differs from the Linux one');
+  const linux = read('src/app.js'), sqlApp = read('sql-trainer/app.js'), sqlHtml = read('sql-trainer/index.html');
+  assert.ok(/localStorage\.getItem\('lsa-theme'\)/.test(linux) && /localStorage\.setItem\('lsa-theme'/.test(linux), 'Linux saves its theme under lsa-theme');
+  assert.ok(/THEME_KEY = 'lsa-theme'/.test(sqlApp) && /localStorage\.getItem\('lsa-theme'\)/.test(sqlHtml), 'SQL uses the same key, applied before first paint');
+  console.log('  ✓ the SQL page shares the Linux themes (palettes, list and saved choice)');
+}
 console.log('App tab tests passed.');

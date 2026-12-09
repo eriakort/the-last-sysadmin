@@ -148,6 +148,64 @@ const app = require('./server');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .chapter-outro');
     ok('closing the last ticket of a chapter shows the chapter outro');
 
+    // Header controls, as in the Linux workspace: XP and rank, speed tracker, dialogs, themes, reset.
+    {
+      const xp0 = Number(await page.textContent('#xp'));
+      if (xp0 > 0 && xp0 % 100 === 0 && (await page.textContent('#rank')).trim().length) ok('XP (100 per solved mission) and rank are shown in the header');
+      else fail('XP/rank wrong: ' + xp0);
+      await page.click('#menuHelp > summary'); await page.click('#btnSettings');
+      await page.waitForSelector('#dlg[open] .tm-row');
+      if (await page.locator('#dlg .tm-row').count() === 12) ok('Settings offers the same 12 themes as the Linux workspace');
+      else fail('theme list size wrong');
+      await page.click('#dlg .tm-row[data-th="latte"]');
+      const stored = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('lsa-theme')]);
+      if (stored[0] === 'latte' && stored[1] === 'latte') ok('choosing a theme applies it and saves it under the Linux workspace\'s key');
+      else fail('theme not applied/saved: ' + stored);
+      await page.click('#dlg [data-close]');
+      // The Linux workspace saves its choice under the same key (test-app-tabs.js checks the source).
+      await page.evaluate(() => localStorage.setItem('lsa-theme', 'dracula'));
+      await page.goto(BASE, { waitUntil: 'load' });
+      if (await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dracula') ok('SQL Sysadmin opens in the theme chosen in the Linux workspace, before first paint');
+      else fail('SQL page did not pick up the Linux theme');
+      await page.evaluate(() => localStorage.removeItem('lsa-theme'));
+      await page.waitForFunction(() => document.getElementById('status').classList.contains('ready'), null, { timeout: 90000 });
+
+      await page.click('#menuHelp > summary'); await page.click('#btnConsoleRef');
+      await page.waitForSelector('#dlg[open]');
+      const ref = await page.textContent('#dlgBody');
+      if (ref.includes('\\dt') && ref.includes('BACKUP') && ref.includes('Shift')) ok('Console reference lists psql meta-commands, the simulated T-SQL and the keys');
+      else fail('console reference incomplete');
+      await page.keyboard.press('Escape');
+      await page.click('#menuHelp > summary'); await page.click('#btnAbout');
+      await page.waitForFunction(() => document.getElementById('dlgBody').textContent.includes('PGlite'));
+      if (/version \d+/.test(await page.textContent('#dlgBody'))) ok('About explains both engines and shows the running PostgreSQL version');
+      else fail('About lacks the PostgreSQL version');
+      await page.keyboard.press('Escape');
+      if (!(await page.isVisible('#dlg'))) ok('Escape closes the dialog');
+      else fail('dialog did not close');
+
+      await page.click('#menuProgress > summary'); await page.click('#btnTimer');
+      if (await page.isVisible('#clockStat') && (await page.textContent('#btnTimer')).includes('on')) ok('the speed tracker shows a Task time clock');
+      else fail('speed tracker did not start');
+      await page.click('#tabMissions'); await page.click('[data-mission="pg-filter-sort"]');
+      await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+      await run('SELECT name, price FROM products WHERE stock > 0 ORDER BY price DESC LIMIT 5;');
+      await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+      if (/Solved in \d+:\d\d/.test(await page.textContent('#debrief'))) ok('a timed mission reports its solve time');
+      else fail('solve time missing: ' + await page.textContent('#debrief'));
+      const xp1 = Number(await page.textContent('#xp'));
+      await page.click('#menuProgress > summary'); await page.click('#btnResetProgress');
+      await page.waitForSelector('#dlg[open] #resetConfirm');
+      await page.click('#dlg [data-close]');
+      if (Number(await page.textContent('#xp')) === xp1) ok('Reset progress asks first, and Cancel keeps everything');
+      else fail('cancel changed progress');
+      await page.click('#menuProgress > summary'); await page.click('#btnResetProgress');
+      await page.click('input[name="resetScope"][value="all"]'); await page.click('#resetConfirm');
+      if (Number(await page.textContent('#xp')) === 0 && (await page.textContent('#rank')).trim() === 'Intern') ok('confirming the reset clears progress on both engines');
+      else fail('reset did not clear progress');
+      await page.click('#menuProgress > summary'); await page.click('#btnTimer');
+    }
+
     // Simulated SQL Server engine.
     await page.selectOption('#engine', 'mssql');
     await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
