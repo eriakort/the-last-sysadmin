@@ -3,6 +3,26 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Halcyon Freight story campaign for SQL Sysadmin
+- **A new story campaign** joins the existing Basics. It follows the Linux track's approach: chapters with an intro and an outro, the same company and characters, and tickets that continue from each other. Each ticket starts from the state the previous ticket's fix left behind.
+- **PostgreSQL, four chapters, 14 tickets:**
+  - *The database nobody owned:* superuser audit, closing a leaver's account, the hourly customer export, and a least-privilege application role (including sequence USAGE).
+  - *Slow shipments:* a unique index for tracking lookups, an index on a foreign key, a partial index for the dispatch board, and stale statistics fixed with ANALYZE.
+  - *Bad data day:* repairing a committed UPDATE from a snapshot without undoing real changes, an out-of-sync sequence, money stored as double precision, and local timestamps converted with daylight saving.
+  - *Incident File, The function that wasn't:* a contractor's `public.lower(varchar)` shadows the built-in `lower(text)` and copies every email (the CVE-2018-1058 class). You find it, close the schema, and keep the evidence.
+- **SQL Server, one chapter, three tickets** on the billing server: a full transaction log (error 9002, `log_reuse_wait_desc`, `DBCC SQLPERF(LOGSPACE)`, a retired NAS share), a database stuck in RESTORING, and a web login that was sysadmin.
+- **Every campaign ticket has a "Learn more" block** with a concept and an example, as in the Linux track. The Missions and Progress views group the Basics by level and the campaign by chapter.
+- **Simulator additions:**
+  - `DBCC SQLPERF(LOGSPACE)` and `log_reuse_wait_desc` in `sys.databases`.
+  - Log space freed by log backups.
+  - Unreachable backup shares (error 3201 with OS error 53).
+- **Tests:**
+  - Every ticket fails at its start and passes with its fix, in chapter order.
+  - Realistic wrong fixes are rejected.
+  - The errors quoted in tickets are reproduced for real.
+  - The story figures are checked against the data.
+  - A browser flow plays a chapter from intro to outro.
+
 ## Unreleased — Workspace tabs, Linux-style SQL mission panel, four SQL Server missions
 - **Workspace tabs** have a new shared design on every page. Each workspace has its own colour (Linux amber, Network cyan, SQL violet) and the same shape and position. On phones the three tabs share one row and the labels shorten to Linux, Network and SQL. One style block is kept identical across the three pages (`test-app-tabs.js` checks it).
 - **SQL Sysadmin layout** now follows the Linux workspace:

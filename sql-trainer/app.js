@@ -4,7 +4,7 @@
 // come from sql-missions.js, sql-checks.js and sql-psql.js.
 import { PGliteWorker } from './vendor/pglite/worker/index.js';
 
-const { LEVELS, ENGINES, missions } = window.SQL_MISSIONS;
+const { LEVELS, ENGINES, CHAPTERS, missions } = window.SQL_MISSIONS;
 const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
@@ -147,6 +147,22 @@ function renderEngines() {
   $('engine').innerHTML = ENGINES.map(e => `<option value="${esc(e.id)}"${e.id === state.engine ? ' selected' : ''}>${esc(e.label)}${e.status === 'live' ? '' : ' — planned'}</option>`).join('');
 }
 
+// Missions are grouped like the Linux track: the Basics by level, then the
+// Halcyon Freight story campaign by chapter.
+const chaptersOf = () => (CHAPTERS && CHAPTERS[state.engine]) || [];
+const chapterOf = m => m && m.ch ? chaptersOf().find(c => c.id === m.ch) : null;
+function missionGroups() {
+  const list = engineMissions();
+  const groups = LEVELS.filter(l => list.some(m => !m.ch && m.level === l.id))
+    .map(l => ({ key: 'level-' + l.id, part: 'basics', title: `Level ${l.id} · ${l.name}`, hint: l.summary, missions: list.filter(m => !m.ch && m.level === l.id) }));
+  for (const c of chaptersOf()) {
+    const ms = list.filter(m => m.ch === c.id);
+    if (ms.length) groups.push({ key: c.id, part: 'campaign', title: `Chapter ${c.n} · ${c.name}`, hint: c.topic, missions: ms });
+  }
+  return groups;
+}
+const PART_TITLE = { basics: 'Basics', campaign: 'Halcyon Freight · story campaign' };
+
 function renderMissionList() {
   const list = engineMissions();
   const eng = ENGINES.find(e => e.id === state.engine);
@@ -156,12 +172,14 @@ function renderMissionList() {
   $('tabMissions').innerHTML = `Missions<span class="count">${done}/${list.length}</span>`;
   renderProgress();
   if (!list.length) { $('missions').innerHTML = '<p class="engine-note">No missions yet for this engine.</p>'; return; }
-  $('missions').innerHTML = LEVELS.filter(l => list.some(m => m.level === l.id)).map(l => {
-    const ms = list.filter(m => m.level === l.id);
-    const d = ms.filter(m => state.solved[m.id]).length;
-    return `<div class="lvl" title="${esc(l.summary)}"><div class="lvl-head"><span class="eyebrow">Level ${l.id} · ${esc(l.name)}</span><span class="count">${d}/${ms.length}</span></div>` +
-      `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * d / ms.length)}%"></i></div></div>` +
-      ms.map(m =>
+  let part = null;
+  $('missions').innerHTML = missionGroups().map(g => {
+    const d = g.missions.filter(m => state.solved[m.id]).length;
+    const head = g.part !== part ? `<h3 class="part part-${g.part}">${esc(PART_TITLE[(part = g.part)])}</h3>` : '';
+    return head + `<div class="lvl" title="${esc(g.hint || '')}"><div class="lvl-head"><span class="eyebrow">${esc(g.title)}</span><span class="count">${d}/${g.missions.length}</span></div>` +
+      (g.part === 'campaign' ? `<div class="lvl-topic">${esc(g.hint)}</div>` : '') +
+      `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * d / g.missions.length)}%"></i></div></div>` +
+      g.missions.map(m =>
         `<button class="mission${current && current.id === m.id ? ' on' : ''}${state.solved[m.id] ? ' done' : ''}" data-mission="${esc(m.id)}" ${current && current.id === m.id ? 'aria-current="true"' : ''}>
         <span class="tick" aria-hidden="true">${state.solved[m.id] ? '✓' : '○'}</span><span>${esc(m.title)}<span class="m-id">${esc(m.ticket.id)} · ${esc(m.ticket.priority)}</span><span class="sr-only">${state.solved[m.id] ? ' (solved)' : ''}</span></span></button>`).join('');
   }).join('');
@@ -179,8 +197,7 @@ function renderProgress() {
   $('progress').innerHTML = `
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
     <p class="big">${done}<small> / ${list.length} missions solved</small></p>
-    <div class="box"><span class="label">By level</span>
-      ${LEVELS.filter(l => list.some(m => m.level === l.id)).map(l => row(`Level ${l.id} · ${l.name}`, list.filter(m => m.level === l.id))).join('')}</div>
+    ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
     <div class="box"><span class="label">Other engines</span>
       ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
     <p class="muted">Progress is saved in this browser only. Clearing site data resets it.</p>`;
@@ -219,13 +236,19 @@ const PRIORITY = p => /^P[1-4]$/.test(p) ? p.toLowerCase() : '';
 
 function renderBrief(m) {
   const level = LEVELS.find(l => l.id === m.level);
+  const chapter = chapterOf(m);
+  const inChapter = chapter ? engineMissions().filter(x => x.ch === chapter.id) : [];
+  const first = chapter && inChapter[0] === m;
   $('brief').innerHTML = `
-    <span class="eyebrow">Level ${level.id} · ${esc(level.name)}</span>
+    <span class="eyebrow">${chapter ? `Chapter ${chapter.n} · ${esc(chapter.name)}` : `Level ${level.id} · ${esc(level.name)}`}</span>
+    ${chapter ? `<span class="chip" title="${esc(level.summary || '')}">Level ${level.id} · ${esc(level.name)}</span><span class="chip">Ticket ${inChapter.indexOf(m) + 1} of ${inChapter.length}</span>` : ''}
     <div class="tk-line"><span>${esc(m.ticket.id)}</span><span class="pri ${PRIORITY(m.ticket.priority)}">${esc(m.ticket.priority)}</span><span>${esc(m.ticket.from)}</span></div>
     <h1>${esc(m.title)}</h1>
+    ${first ? `<div class="chapter-intro"><span class="label">Chapter ${chapter.n} · ${esc(chapter.topic)}</span>${rich(chapter.intro)}</div>` : chapter ? `<p class="continues">Continues from the previous ticket: everything fixed earlier in this chapter is already in place.</p>` : ''}
     <p class="story">${rich(m.story)}</p>
     <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
     <div class="box objective"><span class="label">Objective</span>${rich(m.objective)}</div>
+    ${m.learn ? `<details class="box learn"><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>` : ''}
     <div class="box" id="diagnose"><h2 class="box-title">Diagnose first · prove your understanding</h2><p>${rich(m.diagnose.q)}</p>
       ${m.diagnose.options.map((o, i) => `<button class="opt" data-opt="${i}">${rich(o)}</button>`).join('')}
       <div class="why" id="diagWhy" hidden></div></div>
@@ -275,7 +298,11 @@ function updateNext() {
 }
 
 function showDebrief(m) {
-  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b> ${rich(m.debrief)}</div>`;
+  const chapter = chapterOf(m);
+  const inChapter = chapter ? engineMissions().filter(x => x.ch === chapter.id) : [];
+  const chapterDone = chapter && inChapter.every(x => state.solved[x.id]);
+  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b> ${rich(m.debrief)}</div>` +
+    (chapterDone && inChapter[inChapter.length - 1] === m ? `<div class="chapter-outro"><span class="label">Chapter ${chapter.n} complete</span>${rich(chapter.outro)}</div>` : '');
 }
 
 async function checkMission(m) {

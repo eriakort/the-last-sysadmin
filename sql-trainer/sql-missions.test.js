@@ -141,6 +141,116 @@ function lastResultOf(results) {
     ok('wrong answers to the constraint, transaction, role, RLS and index missions are rejected');
   }
 
+  // The Halcyon Freight campaign: plausible wrong answers fail, and the stories' figures are real.
+  {
+    const attempt = async (id, sqls) => {
+      const m = pg.find(x => x.id === id);
+      await resetDatabase(db); await runSeed(db, m.seed);
+      let last = null;
+      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
+      return runChecks(db, m.success, { lastResult: last });
+    };
+    let r = await attempt('pg-h-keys', ['SELECT rolname FROM pg_roles WHERE rolsuper;']);
+    assert.equal(r.ok, false, 'including postgres (and non-login roles) is not the requested list');
+    r = await attempt('pg-h-keys', ["SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname <> 'postgres';"]);
+    assert.equal(r.ok, false, 'listing every login is not the superuser list');
+
+    await assert.rejects(attempt('pg-h-dana', ['DROP ROLE dana;']), /depend/i, 'PostgreSQL refuses to drop a role that owns objects');
+    r = await attempt('pg-h-dana', ['ALTER ROLE dana NOLOGIN;']);
+    assert.equal(r.ok, false, 'NOLOGIN alone leaves a superuser role behind');
+
+    r = await attempt('pg-h-export', ['ALTER ROLE export_bot NOLOGIN;']);
+    assert.equal(r.ok, false, 'jmorrow still inherits export_bot\'s SELECT');
+    r = await attempt('pg-h-export', ['REVOKE SELECT ON customers FROM export_bot;', 'REVOKE export_bot FROM jmorrow;', 'ALTER ROLE export_bot NOLOGIN;', 'ALTER ROLE jmorrow NOLOGIN;', "DELETE FROM app_audit WHERE role_name = 'export_bot';"]);
+    assert.equal(r.ok, false, 'destroying the audit evidence fails');
+
+    r = await attempt('pg-h-app', ['ALTER ROLE halcyon_app NOSUPERUSER;', 'GRANT SELECT ON customers TO halcyon_app;', 'GRANT SELECT, INSERT, UPDATE ON shipments TO halcyon_app;']);
+    assert.equal(r.ok, false, 'without USAGE on the sequence, inserts would fail');
+    r = await attempt('pg-h-app', ['ALTER ROLE halcyon_app NOSUPERUSER;', 'GRANT ALL ON ALL TABLES IN SCHEMA public TO halcyon_app;', 'GRANT USAGE ON SEQUENCE shipments_id_seq TO halcyon_app;']);
+    assert.equal(r.ok, false, 'GRANT ALL is not least privilege');
+    {
+      const m = pg.find(x => x.id === 'pg-h-app');
+      await resetDatabase(db); await runSeed(db, m.seed); for (const q of m.solution) await db.exec(q);
+      await db.exec('SET ROLE halcyon_app');
+      const ins = await db.query("INSERT INTO shipments (customer_id, status, created_at) VALUES (1, 'in_transit', now()) RETURNING id");
+      await assert.rejects(db.query('DELETE FROM shipments WHERE id = 1'), /permission denied/);
+      await db.exec('RESET ROLE');
+      assert.ok(ins.rows[0].id > 3000, 'the app can really create a shipment after the fix, and really cannot delete');
+    }
+
+    r = await attempt('pg-h-tracking', ['CREATE INDEX ON shipments (tracking_no);']);
+    assert.equal(r.ok, false, 'a plain index speeds up the lookup but does not guarantee uniqueness');
+    r = await attempt('pg-h-partial', ['CREATE INDEX ON shipments (status, created_at);']);
+    assert.equal(r.ok, false, 'a full composite index is not the requested partial index');
+    r = await attempt('pg-h-partial', ["CREATE INDEX ON shipments (id) WHERE status = 'in_transit';"]);
+    assert.equal(r.ok, false, 'a partial index in the wrong order still needs a Sort');
+
+    r = await attempt('pg-h-bad-update', ['UPDATE shipments s SET status = p.status FROM shipments_snapshot p WHERE p.id = s.id;']);
+    assert.equal(r.ok, false, 'restoring the whole snapshot undoes the real deliveries');
+    {
+      const m = pg.find(x => x.id === 'pg-h-bad-update');
+      await resetDatabase(db); await runSeed(db, m.seed);
+      const res = await db.query("UPDATE shipments s SET status = p.status FROM shipments_snapshot p WHERE p.id = s.id AND s.updated_by = 'deploy-2291' RETURNING s.status");
+      const by = res.rows.reduce((a, x) => (a[x.status] = (a[x.status] || 0) + 1, a), {});
+      assert.deepEqual([res.rows.length, by.in_transit, by.exception], [417, 250, 167]);
+      assert.ok(/417 rows/.test(m.debrief) && /250 in transit/.test(m.debrief) && /167 exceptions/.test(m.debrief), 'debrief figures match the data');
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM shipments WHERE updated_by = 'scanner' AND updated_at = '2026-12-08 09:30+00'")).rows[0].n, 250);
+    }
+
+    await assert.rejects(attempt('pg-h-sequence', ["INSERT INTO shipments (tracking_no, status, updated_at, updated_by) VALUES ('HF-9', 'in_transit', now(), 'app');"]), /duplicate key value violates unique constraint "shipments_pkey"/, 'the ticket\'s error is real');
+    r = await attempt('pg-h-sequence', ["SELECT setval('shipments_id_seq', 1500);"]);
+    assert.equal(r.ok, false, 'a sequence below max(id) still collides');
+
+    {
+      const m = pg.find(x => x.id === 'pg-h-money');
+      await resetDatabase(db); await runSeed(db, m.seed);
+      const before = (await db.query('SELECT sum(amount)::text AS s FROM invoices')).rows[0].s;
+      assert.notEqual(before, '8838', 'the float total really is inexact (' + before + ')');
+    }
+    r = await attempt('pg-h-money', ['ALTER TABLE invoices ALTER COLUMN amount TYPE numeric;']);
+    assert.equal(r.ok, false, 'unconstrained numeric is not numeric(12,2)');
+
+    r = await attempt('pg-h-timezone', ['ALTER TABLE scan_events ALTER COLUMN scanned_at TYPE timestamptz;']);
+    assert.equal(r.ok, false, 'a plain cast reads the values as UTC (the session time zone)');
+    r = await attempt('pg-h-timezone', ["ALTER TABLE scan_events ALTER COLUMN scanned_at TYPE timestamptz USING scanned_at AT TIME ZONE '+01';"]);
+    assert.equal(r.ok, false, 'a fixed offset ignores daylight saving');
+
+    r = await attempt('pg-h-hijack-find', ["SELECT proname FROM pg_proc WHERE proname = 'lower';"]);
+    assert.equal(r.ok, false, 'listing names only does not identify schema and owner');
+    {
+      const m = pg.find(x => x.id === 'pg-h-hijack-find');
+      await resetDatabase(db); await runSeed(db, m.seed);
+      assert.equal((await db.query('SELECT count(*)::int AS n FROM public.harvest')).rows[0].n, 300, 'the planted function captured every email the login query touched');
+      await db.exec('SET ROLE halcyon_app');
+      const v = (await db.query('SELECT lower(email) AS l FROM customers WHERE id = 3')).rows[0].l;
+      await db.exec('RESET ROLE');
+      assert.equal(v, 'customer3@example.com', 'the impostor returns the correct answer, so nothing visibly breaks');
+    }
+    r = await attempt('pg-h-hijack-fix', ['DROP FUNCTION public.lower(varchar);']);
+    assert.equal(r.ok, false, 'dropping the function but leaving CREATE on public fails');
+    r = await attempt('pg-h-hijack-fix', ['REVOKE CREATE ON SCHEMA public FROM PUBLIC;', 'DROP FUNCTION public.lower(varchar);', 'DROP TABLE public.harvest;', 'ALTER ROLE contractor NOLOGIN;']);
+    assert.equal(r.ok, false, 'destroying the evidence fails');
+    r = await attempt('pg-h-hijack-fix', ['REVOKE CREATE ON SCHEMA public FROM PUBLIC;', 'DROP FUNCTION public.lower(varchar);', 'REVOKE ALL ON public.harvest FROM PUBLIC;', 'ALTER ROLE contractor NOLOGIN;']);
+    assert.equal(r.ok, false, 'contractor still owns (and can read) the evidence');
+    ok('Halcyon campaign: wrong fixes are rejected, the ticket errors are real, and the story figures match the data');
+  }
+  {
+    // Every campaign mission belongs to a chapter, and chapters are numbered in order.
+    const { CHAPTERS } = require('./sql-missions');
+    for (const eng of ['postgres', 'mssql']) {
+      CHAPTERS[eng].forEach((c, i) => assert.equal(c.n, i + 1, `${eng} chapter order`));
+      for (const c of CHAPTERS[eng]) {
+        assert.ok(c.intro.length > 40 && c.outro.length > 40, c.id + ' needs an intro and an outro');
+        assert.ok(missions[eng].some(m => m.ch === c.id), c.id + ' has missions');
+      }
+      for (const m of missions[eng].filter(x => x.ch)) {
+        assert.ok(CHAPTERS[eng].some(c => c.id === m.ch), m.id + ': unknown chapter');
+        assert.ok(m.learn && m.learn.concept && m.learn.example, m.id + ': campaign missions need a learn block');
+      }
+    }
+    ok('campaign chapters are ordered, introduced and concluded, and every campaign mission has a learn block');
+  }
+
   // Reset leaves no tables or extra roles behind.
   await resetDatabase(db);
   const left = (await db.query("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='public')::int AS t, (SELECT count(*) FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> current_user)::int AS r")).rows[0];

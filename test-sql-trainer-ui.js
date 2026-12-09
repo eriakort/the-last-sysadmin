@@ -126,6 +126,28 @@ const app = require('./server');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     ok('row-level security mission solved through the console');
 
+    // Story campaign: a chapter opens with its intro, tickets continue from each other, the last one closes it.
+    await page.click('#tabMissions');
+    if ((await page.textContent('#missions')).includes('Halcyon Freight · story campaign') && (await page.textContent('#missions')).includes('Chapter 4 · Incident File'))
+      ok('the Missions view lists the Basics and the Halcyon Freight campaign by chapter');
+    else fail('campaign chapters missing from the Missions view');
+    await page.click('[data-mission="pg-h-hijack-find"]');
+    await page.waitForFunction(() => document.querySelector('#brief .chapter-intro') && document.querySelector('#out').textContent.includes('Connected to database'));
+    if ((await page.textContent('#brief .eyebrow')).startsWith('Chapter 4') && await page.locator('#brief details.learn').count() === 1)
+      ok('the first ticket of a chapter shows the chapter intro and a Learn more block');
+    else fail('chapter intro or learn block missing');
+    await run("SELECT n.nspname, r.rolname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'lower' AND n.nspname <> 'pg_catalog';");
+    if ((await page.textContent('#out')).includes('contractor')) ok('the planted function is found in the real database');
+    else fail('impostor function not found');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    await page.click('#nextBtn');
+    await page.waitForFunction(() => document.querySelector('#brief h1').textContent.includes('Close the door') && document.querySelector('#out').textContent.includes('Connected to database'));
+    if (await page.locator('#brief .continues').count() === 1) ok('Next mission continues the chapter from the previous ticket');
+    else fail('continuation note missing');
+    await run('REVOKE CREATE ON SCHEMA public FROM PUBLIC;\nDROP FUNCTION public.lower(varchar);\nALTER TABLE public.harvest OWNER TO postgres;\nREVOKE ALL ON public.harvest FROM PUBLIC;\nALTER ROLE contractor NOLOGIN;');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .chapter-outro');
+    ok('closing the last ticket of a chapter shows the chapter outro');
+
     // Simulated SQL Server engine.
     await page.selectOption('#engine', 'mssql');
     await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));

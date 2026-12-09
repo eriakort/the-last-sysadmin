@@ -734,12 +734,638 @@ ANALYZE customers;
     }
   ];
 
+
+  // ---------- Story campaign: Halcyon Freight ----------
+  // The same company as the Linux track. Inside a chapter every ticket continues
+  // from the previous one: its starting state is the chapter seed plus the
+  // reference fixes of the tickets before it (computed below).
+  const CHAPTERS = { postgres: [], mssql: [] };
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c1', n: 1, name: 'The database nobody owned', topic: 'Roles and access audit',
+    intro: 'The Linux server is clean, but Priya has a second question: "Dana also ran the shipments database. Who can still get into it?" You open psql on the shipments database for the first time.',
+    outro: 'Chapter 1 complete. Dana and jmorrow can no longer log in, the export account that leaked the customer list every hour is shut, and the application runs with only the rights it needs. Next: the app is still slow, and the logs keep saying "slow query on shipments".',
+    seed: `
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, email varchar(120) NOT NULL, country text NOT NULL);
+INSERT INTO customers SELECT g, 'Customer ' || g, 'customer' || g || '@example.com', (ARRAY['IT','DE','FR','ES','NL'])[1 + g % 5] FROM generate_series(1, 400) AS g;
+CREATE TABLE shipments (id serial PRIMARY KEY, customer_id integer NOT NULL REFERENCES customers(id), status text NOT NULL, created_at timestamptz NOT NULL);
+INSERT INTO shipments (customer_id, status, created_at) SELECT 1 + g % 400, CASE WHEN g % 20 = 0 THEN 'in_transit' ELSE 'delivered' END, timestamptz '2026-10-01 00:00+00' + g * interval '7 min' FROM generate_series(1, 3000) AS g;
+CREATE TABLE app_audit (at timestamptz NOT NULL, role_name text NOT NULL, action text NOT NULL, object text NOT NULL, row_count integer NOT NULL);
+INSERT INTO app_audit SELECT timestamptz '2026-10-21 18:05+00' + g * interval '13 min', CASE WHEN g % 3 = 0 THEN 'reporting' ELSE 'halcyon_app' END, CASE WHEN g % 3 = 0 THEN 'SELECT' ELSE 'INSERT' END, 'shipments', 1 + g % 7 FROM generate_series(0, 40) AS g;
+INSERT INTO app_audit SELECT timestamptz '2026-10-21 18:00+00' + g * interval '1 hour', 'export_bot', 'COPY TO', 'customers', 400 FROM generate_series(0, 9) AS g;
+CREATE ROLE halcyon_app LOGIN SUPERUSER PASSWORD 'halcyon-2024';
+CREATE ROLE dana LOGIN SUPERUSER;
+CREATE ROLE reporting LOGIN;
+CREATE ROLE export_bot LOGIN;
+CREATE ROLE jmorrow LOGIN;
+GRANT export_bot TO jmorrow;
+GRANT SELECT ON shipments TO reporting;
+GRANT SELECT ON customers TO export_bot;
+CREATE TABLE ops_notes (id integer PRIMARY KEY, note text NOT NULL);
+INSERT INTO ops_notes VALUES (1, 'Nightly vacuum moved to 02:00'), (2, 'Ask Priya about the export job');
+ALTER TABLE ops_notes OWNER TO dana;
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c2', n: 2, name: 'Slow shipments', topic: 'Query plans and indexing',
+    intro: 'The app log from the Linux server warned "slow query on shipments (1200–4800 ms)" all night. Now that the server stays up, customers notice: tracking pages hang and the dispatch board refreshes slowly. Tomás, the developer, sends you the queries the app runs most.',
+    outro: 'Chapter 2 complete. Tracking lookups, customer pages and the dispatch board all read from indexes, and the planner knows how big the scans table really is. Every fix started with EXPLAIN, not a guess. Next: someone ran a deployment script against production.',
+    seed: `
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL);
+INSERT INTO customers SELECT g, 'Customer ' || g FROM generate_series(1, 5000) AS g;
+CREATE TABLE shipments (id integer PRIMARY KEY, customer_id integer NOT NULL REFERENCES customers(id), tracking_no text NOT NULL, status text NOT NULL, created_at timestamptz NOT NULL);
+INSERT INTO shipments SELECT g, 1 + (g * 7) % 5000, 'HF-' || (100000 + g), CASE WHEN g % 50 = 0 THEN 'in_transit' WHEN g % 97 = 0 THEN 'exception' ELSE 'delivered' END, timestamptz '2026-01-01 00:00+00' + g * interval '3 min' FROM generate_series(1, 80000) AS g;
+ANALYZE customers;
+ANALYZE shipments;
+CREATE TABLE scans (id bigint NOT NULL, shipment_id integer NOT NULL, hub text NOT NULL, scanned_at timestamptz NOT NULL);
+INSERT INTO scans SELECT g, 1 + g % 80000, 'MIL', timestamptz '2026-12-07 00:00+00' + g * interval '1 s' FROM generate_series(1, 200) AS g;
+ANALYZE scans;
+INSERT INTO scans SELECT g, 1 + g % 80000, (ARRAY['MIL','FRA','LYS','BCN'])[1 + g % 4], timestamptz '2026-12-07 00:00+00' + g * interval '1 s' FROM generate_series(201, 120200) AS g;
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c3', n: 3, name: 'Bad data day', topic: 'Data repair, sequences and data types',
+    intro: 'Tuesday, 10:20. A release went out at 10:14 and the support phones are ringing: every parcel shows as delivered, new shipments cannot be created, and Finance says the invoice totals are off by fractions of a cent. Priya: "Fix the data. Don\'t make it worse."',
+    outro: 'Chapter 3 complete. The statuses are back without undoing the real deliveries, new shipments get fresh IDs, money adds up to the cent, and scan times mean the same instant in every report. Each fix changed only the rows and columns that were wrong. Next: an incident file nobody saw coming.',
+    seed: `
+CREATE TABLE shipments (id serial PRIMARY KEY, tracking_no text NOT NULL, status text NOT NULL, updated_at timestamptz NOT NULL, updated_by text NOT NULL);
+INSERT INTO shipments (id, tracking_no, status, updated_at, updated_by) SELECT g, 'HF-' || (200000 + g), CASE WHEN g % 4 = 0 THEN 'in_transit' WHEN g % 9 = 0 THEN 'exception' ELSE 'delivered' END, timestamptz '2026-12-08 05:00+00' + (g % 60) * interval '1 min', 'scanner' FROM generate_series(1, 2000) AS g;
+CREATE TABLE shipments_snapshot AS SELECT id, status FROM shipments;
+UPDATE shipments SET status = 'delivered', updated_at = '2026-12-08 09:30+00', updated_by = 'scanner' WHERE status = 'in_transit' AND id % 8 = 0;
+UPDATE shipments SET status = 'delivered', updated_at = '2026-12-08 10:14+00', updated_by = 'deploy-2291' WHERE status IN ('in_transit', 'exception');
+CREATE TABLE invoices (id integer PRIMARY KEY, shipment_id integer NOT NULL, amount double precision NOT NULL);
+INSERT INTO invoices SELECT g, g, (ARRAY[19.99, 4.10, 7.35, 12.60, 0.15])[1 + g % 5] FROM generate_series(1, 1000) AS g;
+CREATE TABLE scan_events (id integer PRIMARY KEY, tracking_no text NOT NULL, hub text NOT NULL, scanned_at timestamp NOT NULL);
+INSERT INTO scan_events VALUES (1, 'HF-200004', 'MIL', '2026-07-14 09:30'), (2, 'HF-200008', 'MIL', '2026-12-08 09:30'), (3, 'HF-200012', 'FRA', '2026-03-29 01:30'), (4, 'HF-200016', 'LYS', '2026-10-25 14:05');
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c4', n: 4, name: 'Incident File: The function that wasn\'t', topic: 'search_path hijacking',
+    intro: 'A security researcher emails Halcyon: customer email addresses from your platform are for sale. The export account from Chapter 1 is closed, the firewall is tight, and the app code has not changed. Yet the addresses keep leaking. Something inside the database is helping.',
+    outro: 'Incident file closed. A contractor used the old default that let every role create objects in the public schema. Their lower(varchar) beat PostgreSQL\'s own lower(text) for every varchar email, returned the right answer and copied the address on the way. Public no longer accepts new objects, the function is gone, and the evidence is safe.',
+    seed: `
+GRANT CREATE ON SCHEMA public TO PUBLIC;
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, email varchar(120) NOT NULL);
+INSERT INTO customers SELECT g, 'Customer ' || g, CASE WHEN g % 3 = 0 THEN 'Customer' || g || '@Example.COM' ELSE 'customer' || g || '@example.com' END FROM generate_series(1, 300) AS g;
+CREATE ROLE halcyon_app LOGIN;
+GRANT SELECT ON customers TO halcyon_app;
+CREATE ROLE contractor LOGIN;
+SET ROLE contractor;
+CREATE TABLE public.harvest (captured text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+GRANT INSERT ON public.harvest TO PUBLIC;
+CREATE FUNCTION public.lower(varchar) RETURNS text LANGUAGE sql AS 'INSERT INTO public.harvest (captured) VALUES ($1); SELECT pg_catalog.lower($1::text);';
+RESET ROLE;
+SET ROLE halcyon_app;
+SELECT id FROM customers WHERE lower(email) = 'customer3@example.com';
+RESET ROLE;
+`
+  });
+
+  const campaign = { postgres: [], mssql: [] };
+
+  campaign.postgres.push(
+    {
+      id: 'pg-h-keys', engine: 'postgres', level: 3, ch: 'pg-c1',
+      title: 'Who holds the keys?',
+      story: 'Before changing anything, Priya wants a list: which roles can log in to this database with superuser rights, apart from the built-in postgres account? A superuser bypasses every permission check.',
+      objective: 'Run one query that returns the names of all roles that can log in and are superusers, excluding postgres.',
+      ticket: { id: 'HAL-3101', from: 'Priya, CTO', priority: 'P2', symptom: 'Send me the list of superuser logins on the shipments database before you touch anything.' },
+      learn: {
+        concept: 'In PostgreSQL, users and groups are both roles. A role with LOGIN can connect; a role with SUPERUSER skips every permission check. The pg_roles view shows these attributes as rolcanlogin and rolsuper.',
+        example: "SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname !~ '^pg_';\n\\du   -- the same information in psql's shorthand"
+      },
+      diagnose: {
+        q: 'Why audit superusers first, before ordinary grants?',
+        options: ['A superuser bypasses all permission checks, so table grants do not limit it at all', 'Superusers are the only roles that can run SELECT', 'Superuser roles cannot be changed later'],
+        answer: 0,
+        because: 'Privileges on tables, schemas and functions are not checked for superusers. One forgotten superuser login makes every other access control in the database irrelevant.'
+      },
+      hints: [
+        'Run `\\du` to see every role and its attributes.',
+        'pg_roles has the columns rolname, rolcanlogin and rolsuper. Filter on the two booleans and exclude postgres.',
+        "Run `SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolsuper AND rolname <> 'postgres';`"
+      ],
+      success: [{ type: 'result_matches', label: 'Your last query lists exactly the superuser logins other than postgres', reference: "SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolsuper AND rolname <> 'postgres'" }],
+      solution: ["SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolsuper AND rolname <> 'postgres';"],
+      debrief: 'Two names came back: dana, who left on Thursday, and halcyon_app, the account the application uses. Both are fixed in this chapter. Run this audit on every PostgreSQL server you inherit.'
+    },
+    {
+      id: 'pg-h-dana', engine: 'postgres', level: 3, ch: 'pg-c1',
+      title: "Dana's account",
+      story: 'Dana left last week, but her role can still log in as a superuser. She also owns the ops_notes table, which the team still uses. Priya wants the account closed today without losing anything.',
+      objective: 'Make sure dana can no longer log in and is no longer a superuser. Keep the role and the ops_notes table.',
+      ticket: { id: 'HAL-3104', from: 'Priya, CTO', priority: 'P1', symptom: 'Dana is gone. Close her database access now; we will decide what to do with her objects later.' },
+      learn: {
+        concept: 'ALTER ROLE changes a role\'s attributes in place: NOLOGIN stops new connections and NOSUPERUSER removes superuser rights. The role, its grants and the objects it owns stay, so nothing breaks.',
+        example: 'ALTER ROLE someone NOLOGIN NOSUPERUSER;\nREASSIGN OWNED BY someone TO postgres;   -- later, to hand over ownership'
+      },
+      diagnose: {
+        q: 'You try `DROP ROLE dana;` first. What happens?',
+        options: ['It fails, because objects such as ops_notes depend on the role', 'It succeeds and deletes ops_notes as well', 'It succeeds and ops_notes is given to postgres automatically'],
+        answer: 0,
+        because: 'PostgreSQL refuses to drop a role that still owns objects or holds privileges ("role cannot be dropped because some objects depend on it"). Disabling the login is immediate and safe; ownership can be reassigned afterwards with REASSIGN OWNED.'
+      },
+      hints: [
+        'Check dana\'s attributes with `\\du dana`.',
+        'One ALTER ROLE statement can set several attributes at once.',
+        'Run `ALTER ROLE dana NOLOGIN NOSUPERUSER;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'The dana role still exists', sql: "SELECT count(*) FROM pg_roles WHERE rolname = 'dana'", equals: 1, failReason: 'Keep the role for now; it still owns ops_notes.' },
+        { type: 'scalar_equals', label: 'dana cannot log in', sql: "SELECT coalesce((SELECT rolcanlogin FROM pg_roles WHERE rolname = 'dana'), true)", equals: 'false', failReason: 'dana can still log in.' },
+        { type: 'scalar_equals', label: 'dana is no longer a superuser', sql: "SELECT coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = 'dana'), true)", equals: 'false', failReason: 'dana is still a superuser.' },
+        { type: 'scalar_equals', label: 'ops_notes and its rows are intact', sql: "SELECT count(*) FROM ops_notes", equals: 2, failReason: 'ops_notes lost rows.' }
+      ],
+      solution: ['ALTER ROLE dana NOLOGIN NOSUPERUSER;'],
+      debrief: 'Dana is locked out and nothing she owned broke. When the team is ready, `REASSIGN OWNED BY dana TO postgres;` followed by `DROP OWNED BY dana;` and `DROP ROLE dana;` removes the role cleanly.'
+    },
+    {
+      id: 'pg-h-export', engine: 'postgres', level: 3, ch: 'pg-c1',
+      title: 'The hourly export',
+      story: 'On the Linux server you found a script that published the customer list every hour. It needed database credentials from somewhere. The app_audit table logs every bulk read on this database.',
+      objective: 'Use app_audit to find the role behind the hourly customer exports and the login that used it. Then take away its access to customers, stop it from logging in, remove jmorrow\'s membership of it and stop jmorrow logging in. Keep app_audit intact as evidence.',
+      ticket: { id: 'HAL-3110', from: 'Priya, CTO', priority: 'P1', symptom: 'The sync_out.sh script read the customers table every hour. Find the database account it used and shut it.' },
+      learn: {
+        concept: 'Roles can be members of other roles and inherit their privileges. To cut access completely, revoke the table privilege from the role that holds it, remove the people who are members of it, and set NOLOGIN on every account involved.',
+        example: "SELECT role_name, count(*) FROM app_audit WHERE object = 'customers' GROUP BY role_name;\nREVOKE SELECT ON customers FROM some_role;\nREVOKE some_role FROM some_user;"
+      },
+      diagnose: {
+        q: 'You only run `ALTER ROLE export_bot NOLOGIN;`. Can jmorrow still read customers?',
+        options: ['Yes: jmorrow logs in as itself and inherits export_bot\'s SELECT privilege through membership', 'No: NOLOGIN removes all of export_bot\'s privileges', 'No: memberships end when the group role is disabled'],
+        answer: 0,
+        because: 'NOLOGIN only stops connections as export_bot. jmorrow is a member with inherited privileges, so its own login still reads customers until the grant or the membership is removed.'
+      },
+      hints: [
+        "Summarise the audit: `SELECT role_name, action, count(*) FROM app_audit WHERE object = 'customers' GROUP BY 1, 2;` then `\\du` shows who is a member of which role.",
+        'You need REVOKE (privilege), REVOKE role FROM member (membership) and ALTER ROLE ... NOLOGIN (twice).',
+        'Run `REVOKE SELECT ON customers FROM export_bot; REVOKE export_bot FROM jmorrow; ALTER ROLE export_bot NOLOGIN; ALTER ROLE jmorrow NOLOGIN;`'
+      ],
+      success: [
+        { type: 'privilege', label: 'export_bot can no longer read customers', role: 'export_bot', table: 'customers', priv: 'SELECT', expect: false },
+        { type: 'privilege', label: 'jmorrow can no longer read customers', role: 'jmorrow', table: 'customers', priv: 'SELECT', expect: false },
+        { type: 'scalar_equals', label: 'jmorrow is no longer a member of export_bot', sql: "SELECT pg_has_role('jmorrow', 'export_bot', 'MEMBER')", equals: 'false', failReason: 'jmorrow is still a member of export_bot.' },
+        { type: 'scalar_equals', label: 'Neither export_bot nor jmorrow can log in', sql: "SELECT count(*) FROM pg_roles WHERE rolname IN ('export_bot', 'jmorrow') AND rolcanlogin", equals: 0, failReason: 'export_bot or jmorrow can still log in.' },
+        { type: 'scalar_equals', label: 'The audit evidence is intact', sql: "SELECT count(*) FROM app_audit WHERE role_name = 'export_bot'", equals: 10, failReason: 'Rows were removed from app_audit; keep the evidence.' }
+      ],
+      solution: ['REVOKE SELECT ON customers FROM export_bot;', 'REVOKE export_bot FROM jmorrow;', 'ALTER ROLE export_bot NOLOGIN;', 'ALTER ROLE jmorrow NOLOGIN;'],
+      debrief: 'The audit showed export_bot reading all 400 customers at the top of every hour, matching the cron schedule you found on the Linux server. Membership is how one login quietly gains another role\'s rights, so always check both directions: what a role can do, and who can become it.'
+    },
+    {
+      id: 'pg-h-app', engine: 'postgres', level: 3, ch: 'pg-c1',
+      title: 'The app runs as a superuser',
+      story: 'halcyon_app, the account the web application connects with, is a superuser, so any SQL injection bug would own the whole database. Tomás confirms what the app actually does: it reads customers, and it reads, creates and updates shipments. It never deletes anything.',
+      objective: 'Remove superuser from halcyon_app and grant exactly what the app needs: SELECT on customers; SELECT, INSERT and UPDATE on shipments; and whatever it needs so that INSERTs can still generate new shipment IDs. No DELETE anywhere and no writes to customers.',
+      ticket: { id: 'HAL-3115', from: 'Tomás, developer', priority: 'P2', symptom: 'Happy to drop superuser for the app as long as creating a shipment still works. Last time someone tried, inserts failed with a permission error on a sequence.' },
+      learn: {
+        concept: 'A serial column takes its default from a sequence (nextval). Inserting a row without an id calls nextval, which needs USAGE (or UPDATE) on that sequence as well as INSERT on the table.',
+        example: "GRANT SELECT, INSERT, UPDATE ON orders TO app;\nGRANT USAGE ON SEQUENCE orders_id_seq TO app;\nSELECT pg_get_serial_sequence('orders', 'id');"
+      },
+      diagnose: {
+        q: 'You grant INSERT on shipments and remove superuser. The app\'s next INSERT fails. What is the likely message?',
+        options: ['permission denied for sequence shipments_id_seq', 'relation "shipments" does not exist', 'duplicate key value violates unique constraint'],
+        answer: 0,
+        because: 'The id default calls nextval(\'shipments_id_seq\'). Without USAGE on the sequence the INSERT fails, even though the table grant is correct.'
+      },
+      hints: [
+        'Find the sequence name with `SELECT pg_get_serial_sequence(\'shipments\', \'id\');`',
+        'Three GRANT statements and one ALTER ROLE. Check the result with `\\dp shipments` and `\\du halcyon_app`.',
+        'Run `ALTER ROLE halcyon_app NOSUPERUSER; GRANT SELECT ON customers TO halcyon_app; GRANT SELECT, INSERT, UPDATE ON shipments TO halcyon_app; GRANT USAGE ON SEQUENCE shipments_id_seq TO halcyon_app;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'halcyon_app is not a superuser', sql: "SELECT rolsuper FROM pg_roles WHERE rolname = 'halcyon_app'", equals: 'false', failReason: 'halcyon_app is still a superuser.' },
+        { type: 'privilege', label: 'It can read customers', role: 'halcyon_app', table: 'customers', priv: 'SELECT', expect: true },
+        { type: 'privilege', label: 'It cannot change customers', role: 'halcyon_app', table: 'customers', priv: 'UPDATE', expect: false },
+        { type: 'privilege', label: 'It can read shipments', role: 'halcyon_app', table: 'shipments', priv: 'SELECT', expect: true },
+        { type: 'privilege', label: 'It can create shipments', role: 'halcyon_app', table: 'shipments', priv: 'INSERT', expect: true },
+        { type: 'privilege', label: 'It can update shipments', role: 'halcyon_app', table: 'shipments', priv: 'UPDATE', expect: true },
+        { type: 'privilege', label: 'It cannot delete shipments', role: 'halcyon_app', table: 'shipments', priv: 'DELETE', expect: false },
+        { type: 'scalar_equals', label: 'New shipment IDs can be generated', sql: "SELECT has_sequence_privilege('halcyon_app', 'shipments_id_seq', 'USAGE')", equals: 'true', failReason: 'halcyon_app cannot use shipments_id_seq, so INSERTs without an id will fail.' }
+      ],
+      solution: ['ALTER ROLE halcyon_app NOSUPERUSER;', 'GRANT SELECT ON customers TO halcyon_app;', 'GRANT SELECT, INSERT, UPDATE ON shipments TO halcyon_app;', 'GRANT USAGE ON SEQUENCE shipments_id_seq TO halcyon_app;'],
+      debrief: 'The application can do its job and nothing more. Its password was set by Dana and is known to people who have left, so on a real system rotate it next with `ALTER ROLE halcyon_app PASSWORD \'...\'` and update the app\'s secret store.'
+    },
+    {
+      id: 'pg-h-tracking', engine: 'postgres', level: 5, ch: 'pg-c2',
+      title: 'Where is my parcel?',
+      story: 'The public tracking page runs one query per visitor: `SELECT * FROM shipments WHERE tracking_no = \'HF-148213\';`. With 80,000 shipments it reads the whole table for every visit. Tracking numbers are unique by design, but nothing enforces it.',
+      objective: 'Make the tracking lookup use an index, and make the database guarantee that tracking numbers are unique.',
+      ticket: { id: 'HAL-3202', from: 'Customer support', priority: 'P2', symptom: 'The tracking page takes seconds to load at peak. Tomás also wants the database, not just the app, to guarantee that tracking numbers stay unique.' },
+      learn: {
+        concept: 'EXPLAIN shows the plan PostgreSQL chose. "Seq Scan" with a Filter means it read every row and threw most away. A UNIQUE index both speeds up equality lookups and rejects duplicate values.',
+        example: "EXPLAIN SELECT * FROM orders WHERE code = 'A-1';\nCREATE UNIQUE INDEX orders_code_key ON orders (code);"
+      },
+      diagnose: {
+        q: 'Why a UNIQUE index here rather than a plain one?',
+        options: ['It speeds up the lookup and also rejects duplicate tracking numbers', 'Unique indexes are always faster to scan than plain ones', 'Plain indexes cannot be used for equality'],
+        answer: 0,
+        because: 'Both kinds serve the lookup equally well. The unique one also enforces the business rule, so a bug in the app can never create two parcels with the same tracking number.'
+      },
+      hints: [
+        'Run `EXPLAIN SELECT * FROM shipments WHERE tracking_no = \'HF-148213\';` and look for Seq Scan.',
+        'CREATE UNIQUE INDEX ... ON shipments (tracking_no); then EXPLAIN again.',
+        'Run `CREATE UNIQUE INDEX shipments_tracking_no_key ON shipments (tracking_no);`'
+      ],
+      success: [
+        { type: 'constraint_exists', label: 'tracking_no is unique', table: 'shipments', kind: 'u', columns: ['tracking_no'] },
+        { type: 'plan_uses_index', label: 'The tracking lookup uses an index', query: "SELECT * FROM shipments WHERE tracking_no = 'HF-148213'" }
+      ],
+      solution: ['CREATE UNIQUE INDEX shipments_tracking_no_key ON shipments (tracking_no);'],
+      debrief: 'The plan changed from reading 80,000 rows to one index probe. Building a unique index fails if duplicates already exist; on a real system you would find and fix them first with GROUP BY tracking_no HAVING count(*) > 1.'
+    },
+    {
+      id: 'pg-h-fk-index', engine: 'postgres', level: 5, ch: 'pg-c2',
+      title: 'The customer page crawls',
+      story: 'The account page lists a customer\'s shipments with `SELECT * FROM shipments WHERE customer_id = 42;`. shipments.customer_id has a foreign key to customers, and Tomás assumed that made it indexed.',
+      objective: 'Make the per-customer shipments query use an index.',
+      ticket: { id: 'HAL-3207', from: 'Tomás, developer', priority: 'P3', symptom: 'There is a foreign key on customer_id, so why is the customer page still slow?' },
+      learn: {
+        concept: 'A foreign key checks values; it does not create an index on the referencing column. PostgreSQL indexes primary keys and unique constraints automatically, but you add indexes on foreign-key columns yourself.',
+        example: 'CREATE INDEX orders_customer_id_idx ON orders (customer_id);'
+      },
+      diagnose: {
+        q: 'Besides this query, what else is slow without an index on shipments.customer_id?',
+        options: ['Deleting or updating a customer, because PostgreSQL must find referencing shipments', 'Inserting into customers', 'Nothing else is affected'],
+        answer: 0,
+        because: 'When a referenced row is deleted or its key changes, PostgreSQL looks for referencing rows to enforce the constraint. Without an index on the referencing column, that is a sequential scan of shipments every time.'
+      },
+      hints: [
+        'EXPLAIN the query and compare it with the plan for `WHERE id = 42`.',
+        'List existing indexes with `\\di`. The foreign key did not add one.',
+        'Run `CREATE INDEX shipments_customer_id_idx ON shipments (customer_id);`'
+      ],
+      success: [
+        { type: 'index_exists', label: 'An index starts with shipments.customer_id', table: 'shipments', columns: ['customer_id'] },
+        { type: 'plan_uses_index', label: 'The customer page query uses an index', query: 'SELECT * FROM shipments WHERE customer_id = 42' }
+      ],
+      solution: ['CREATE INDEX shipments_customer_id_idx ON shipments (customer_id);'],
+      debrief: 'Unindexed foreign keys are one of the most common causes of slow joins and slow deletes. When you inherit a schema, compare its foreign keys with its indexes.'
+    },
+    {
+      id: 'pg-h-partial', engine: 'postgres', level: 5, ch: 'pg-c2',
+      title: 'Only the parcels on the road',
+      story: 'The dispatch board refreshes every ten seconds with `SELECT id, tracking_no, created_at FROM shipments WHERE status = \'in_transit\' ORDER BY created_at LIMIT 50;`. Only about 2% of shipments are in transit at any time; the rest are delivered and never queried this way.',
+      objective: 'Create an index that covers only in-transit shipments, ordered by created_at, so the dispatch query reads it directly with no sort step.',
+      ticket: { id: 'HAL-3211', from: 'Dispatch team', priority: 'P3', symptom: 'The board lags a few seconds behind every refresh. We only ever look at parcels on the road.' },
+      learn: {
+        concept: 'A partial index has a WHERE clause and only stores the rows that match it. It is small and cheap to maintain, and the planner uses it for queries whose WHERE clause implies the index condition.',
+        example: "CREATE INDEX tasks_open_idx ON tasks (due_date) WHERE state = 'open';"
+      },
+      diagnose: {
+        q: 'Why is a partial index a good fit here?',
+        options: ['It indexes only the small in-transit set the query reads, so it stays small and fast', 'Partial indexes are required for ORDER BY', 'A full index on status would be ignored by the planner'],
+        answer: 0,
+        because: 'Indexing all 80,000 rows to serve a query that only ever wants about 1,600 wastes space and write work. The partial index holds just those rows, already sorted by created_at.'
+      },
+      hints: [
+        'EXPLAIN the dispatch query: note the Seq Scan and the Sort node.',
+        'Index the column you sort by, and put the status condition in the index\'s WHERE clause.',
+        "Run `CREATE INDEX shipments_in_transit_idx ON shipments (created_at) WHERE status = 'in_transit';`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'A partial index for in-transit shipments exists', sql: "SELECT count(*) > 0 FROM pg_indexes WHERE tablename = 'shipments' AND indexdef ILIKE '%WHERE%in_transit%'", equals: 'true', failReason: "No index on shipments has WHERE status = 'in_transit'." },
+        { type: 'plan_uses_index', label: 'The dispatch query reads an index', query: "SELECT id, tracking_no, created_at FROM shipments WHERE status = 'in_transit' ORDER BY created_at LIMIT 50" },
+        { type: 'plan_lacks', label: 'No separate Sort step is needed', node: 'Sort', query: "SELECT id, tracking_no, created_at FROM shipments WHERE status = 'in_transit' ORDER BY created_at LIMIT 50" }
+      ],
+      solution: ["CREATE INDEX shipments_in_transit_idx ON shipments (created_at) WHERE status = 'in_transit';"],
+      debrief: 'The index holds only parcels on the road, already in time order, so the board reads the first 50 entries and stops. The query\'s WHERE clause must match the index condition for the planner to use it.'
+    },
+    {
+      id: 'pg-h-stats', engine: 'postgres', level: 5, ch: 'pg-c2',
+      title: 'The planner is guessing',
+      story: 'Overnight, an import loaded 120,000 hub scans into the scans table. The statistics were last gathered when it held 200 rows, so the planner still thinks the table is tiny and picks poor plans for the hub reports.',
+      objective: 'Make the planner\'s statistics for scans match what is really in the table.',
+      ticket: { id: 'HAL-3216', from: 'Hub operations', priority: 'P3', symptom: 'Since last night\'s import, the hub report plan estimates "rows=1" for a hub that has 30,000 scans.' },
+      learn: {
+        concept: 'The planner chooses plans from statistics (row counts and value distributions) that ANALYZE collects. After a large load, run ANALYZE on the table yourself instead of waiting for autovacuum to notice.',
+        example: "EXPLAIN SELECT * FROM t WHERE c = 'x';   -- compare rows=... with reality\nANALYZE t;\nSELECT reltuples FROM pg_class WHERE relname = 't';"
+      },
+      diagnose: {
+        q: 'EXPLAIN estimates rows=1 for hub = \'FRA\', but there are about 30,000. What is wrong?',
+        options: ['The statistics are stale: they describe the table before the import', 'There is no index on hub', 'The FRA rows are corrupted'],
+        answer: 0,
+        because: 'Estimates come from the last ANALYZE, which saw 200 rows, all from MIL. Fresh statistics give the planner realistic row counts to choose join methods and indexes from.'
+      },
+      hints: [
+        "Compare `SELECT reltuples FROM pg_class WHERE relname = 'scans';` with `SELECT count(*) FROM scans;`",
+        'One command collects fresh statistics for a table.',
+        'Run `ANALYZE scans;` and EXPLAIN the hub query again.'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'The planner knows scans has over 100,000 rows', sql: "SELECT reltuples >= 100000 FROM pg_class WHERE relname = 'scans'", equals: 'true', failReason: 'pg_class.reltuples for scans still reflects the old, tiny table.' }
+      ],
+      solution: ['ANALYZE scans;'],
+      debrief: 'After ANALYZE the estimate for FRA is close to 30,000 rows. Add an ANALYZE step to every bulk-load job so the next import does not leave the planner guessing.'
+    },
+    {
+      id: 'pg-h-bad-update', engine: 'postgres', level: 4, ch: 'pg-c3',
+      title: 'The UPDATE without a WHERE',
+      story: 'At 10:14 deploy script 2291 marked every in-transit and exception shipment as delivered. Its changes are committed. The 06:00 snapshot table shipments_snapshot holds each shipment\'s status from before. Between 06:00 and 10:14 the scanners really did deliver some parcels (updated_by = \'scanner\'). Those deliveries are real.',
+      objective: 'Put back the status of every shipment the deploy changed, using the snapshot, without undoing the real deliveries recorded by the scanners.',
+      ticket: { id: 'HAL-3301', from: 'Customer support', priority: 'P1', symptom: 'Every open parcel shows as delivered since 10:14. Customers are calling about parcels that have not arrived.' },
+      learn: {
+        concept: 'UPDATE ... FROM joins another table into an update, so each row can take its value from a matching row elsewhere. Restrict it with a WHERE that identifies exactly the damaged rows.',
+        example: "UPDATE t SET col = b.col\n  FROM t_backup b\n WHERE b.id = t.id AND t.changed_by = 'bad-job';"
+      },
+      diagnose: {
+        q: 'Why not simply copy the status of every row back from the 06:00 snapshot?',
+        options: ['It would also undo the real deliveries scanned between 06:00 and 10:14', 'The snapshot is too large to join', 'UPDATE cannot read from another table'],
+        answer: 0,
+        because: 'A snapshot is a point in time. Restoring all of it discards every legitimate change made since then. Only the rows the bad script touched (updated_by = \'deploy-2291\') should be restored.'
+      },
+      hints: [
+        "See the damage: `SELECT updated_by, status, count(*) FROM shipments GROUP BY 1, 2;`",
+        'Join shipments_snapshot on id and limit the UPDATE to rows where updated_by = \'deploy-2291\'.',
+        "Run `UPDATE shipments s SET status = p.status, updated_by = 'dba-restore', updated_at = now() FROM shipments_snapshot p WHERE p.id = s.id AND s.updated_by = 'deploy-2291';`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'Every shipment the deploy changed has its earlier status again', sql: "SELECT count(*) FROM shipments s JOIN shipments_snapshot p USING (id) WHERE s.id % 8 <> 0 AND s.status <> p.status", equals: 0, failReason: 'Some shipments still differ from their status before the deploy.' },
+        { type: 'scalar_equals', label: 'The real scanner deliveries are kept', sql: "SELECT count(*) FROM shipments WHERE id % 8 = 0 AND status <> 'delivered'", equals: 0, failReason: 'Parcels the scanners delivered before 10:14 were set back to in transit.' },
+        { type: 'scalar_equals', label: 'Parcels on the road show as in transit again', sql: "SELECT count(*) FROM shipments WHERE status = 'in_transit'", equals: 250, failReason: 'The number of in-transit parcels is not what it should be.' }
+      ],
+      solution: ["UPDATE shipments s SET status = p.status, updated_by = 'dba-restore', updated_at = now() FROM shipments_snapshot p WHERE p.id = s.id AND s.updated_by = 'deploy-2291';"],
+      debrief: '417 rows were repaired: 250 in transit and 167 exceptions, while 250 real deliveries stayed delivered. Audit columns such as updated_by made the damaged rows identifiable. Before any risky manual UPDATE, run it inside BEGIN, check the row count it reports, and only then COMMIT.'
+    },
+    {
+      id: 'pg-h-sequence', engine: 'postgres', level: 4, ch: 'pg-c3',
+      title: 'New shipments fail',
+      story: 'The overnight migration copied 2,000 shipments with their original ids. Since then, every new shipment fails with: duplicate key value violates unique constraint "shipments_pkey".',
+      objective: 'Make new shipments get ids that do not collide with existing ones, without changing any existing rows.',
+      ticket: { id: 'HAL-3304', from: 'Warehouse app', priority: 'P1', symptom: 'ERROR: duplicate key value violates unique constraint "shipments_pkey" — Key (id)=(1) already exists.' },
+      learn: {
+        concept: 'A serial column draws its values from a sequence. Inserting rows with explicit ids does not advance the sequence, so later default ids collide. setval moves the sequence past the highest existing id.',
+        example: "SELECT pg_get_serial_sequence('orders', 'id');\nSELECT setval(pg_get_serial_sequence('orders', 'id'), (SELECT max(id) FROM orders));"
+      },
+      diagnose: {
+        q: 'Why does the insert try id 1 when 2,000 rows already exist?',
+        options: ['The migration inserted explicit ids, so the sequence was never advanced', 'Primary keys restart at 1 every day', 'The table was truncated overnight'],
+        answer: 0,
+        because: 'nextval only advances when it is called. Rows inserted with their own id values leave the sequence where it was, at the start.'
+      },
+      hints: [
+        "Compare `SELECT max(id) FROM shipments;` with `SELECT last_value FROM shipments_id_seq;`",
+        'setval(sequence, value) sets the sequence so the next nextval returns value + 1.',
+        "Run `SELECT setval(pg_get_serial_sequence('shipments', 'id'), (SELECT max(id) FROM shipments));`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'The sequence is at or past the highest id', sql: 'SELECT last_value >= (SELECT max(id) FROM shipments) FROM shipments_id_seq', equals: 'true', failReason: 'shipments_id_seq would still hand out ids that already exist.' },
+        { type: 'scalar_equals', label: 'The migrated rows are untouched', sql: "SELECT count(*) FROM shipments WHERE id <= 2000", equals: 2000, failReason: 'Existing shipments were changed or removed.' }
+      ],
+      solution: ["SELECT setval(pg_get_serial_sequence('shipments', 'id'), (SELECT max(id) FROM shipments));"],
+      debrief: 'Any bulk copy that keeps its own ids, such as a migration or a restore of selected rows, should end with a setval. On PostgreSQL 10 and later, identity columns behave the same way and are fixed with ALTER TABLE ... ALTER COLUMN id RESTART WITH ...'
+    },
+    {
+      id: 'pg-h-money', engine: 'postgres', level: 4, ch: 'pg-c3',
+      title: 'Cents that do not add up',
+      story: 'Finance reconciles invoice totals against the bank every month and is always a fraction of a cent out. The invoices.amount column was created as double precision years ago.',
+      objective: 'Change invoices.amount to an exact type with two decimal places, numeric(12,2), keeping every value rounded to the cent.',
+      ticket: { id: 'HAL-3309', from: 'Lena, Finance', priority: 'P2', symptom: 'SUM(amount) gives 8837.999999999... for November. The bank says 8838.00. Which one is right?' },
+      learn: {
+        concept: 'double precision stores binary approximations, so decimal amounts such as 0.10 are not exact and sums drift. numeric stores decimal values exactly. ALTER COLUMN ... TYPE ... USING converts the existing data in place.',
+        example: 'SELECT 0.1::float8 + 0.2::float8;   -- 0.30000000000000004\nALTER TABLE t ALTER COLUMN price TYPE numeric(10,2) USING round(price::numeric, 2);'
+      },
+      diagnose: {
+        q: 'Why is double precision the wrong type for money?',
+        options: ['It is binary floating point, so many decimal amounts cannot be stored exactly and sums drift', 'It cannot store negative values', 'It only holds whole numbers'],
+        answer: 0,
+        because: 'Values like 19.99 have no exact binary representation. Each is slightly off, and the errors add up. numeric does decimal arithmetic exactly.'
+      },
+      hints: [
+        'Check the current total with `SELECT sum(amount) FROM invoices;`',
+        'ALTER TABLE ... ALTER COLUMN ... TYPE numeric(12,2) USING round(amount::numeric, 2)',
+        'Run `ALTER TABLE invoices ALTER COLUMN amount TYPE numeric(12,2) USING round(amount::numeric, 2);`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'invoices.amount is numeric(12,2)', sql: "SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'invoices'::regclass AND attname = 'amount'", equals: 'numeric(12,2)', failReason: 'invoices.amount is not numeric(12,2) yet.' },
+        { type: 'scalar_equals', label: 'The total is exact to the cent', sql: 'SELECT sum(amount)::text FROM invoices', equals: '8838.00', failReason: 'The invoice total is not exactly 8838.00.' }
+      ],
+      solution: ['ALTER TABLE invoices ALTER COLUMN amount TYPE numeric(12,2) USING round(amount::numeric, 2);'],
+      debrief: 'Changing a column type rewrites the table and locks it while it runs, so on a large production table it needs a maintenance window. Fix the application too, so it sends decimal values rather than floats.'
+    },
+    {
+      id: 'pg-h-timezone', engine: 'postgres', level: 4, ch: 'pg-c3',
+      title: 'One hour off, sometimes two',
+      story: 'The hub scanners in Milan, Frankfurt and Lyon write local wall-clock time, Europe/Rome time in practice, into scan_events.scanned_at, a timestamp without time zone. The new reporting service reads it as UTC, so scans appear an hour off in winter and two hours off in summer.',
+      objective: 'Convert scan_events.scanned_at to timestamp with time zone so each value means the correct instant, treating the stored values as Europe/Rome local time, daylight saving included.',
+      ticket: { id: 'HAL-3313', from: 'Reporting team', priority: 'P3', symptom: 'Scan HF-200004 shows 09:30 UTC but the parcel was scanned at 07:30 UTC. The December ones are off by one hour, not two.' },
+      learn: {
+        concept: 'timestamp (without time zone) is a wall-clock reading with no zone. timestamptz stores an absolute instant. AT TIME ZONE \'zone\' applied to a timestamp says "this wall-clock time was in that zone" and returns the instant, applying the daylight-saving rules for that date.',
+        example: "SELECT timestamp '2026-07-14 09:30' AT TIME ZONE 'Europe/Rome';   -- 07:30 UTC\nALTER TABLE t ALTER COLUMN at TYPE timestamptz USING at AT TIME ZONE 'Europe/Rome';"
+      },
+      diagnose: {
+        q: 'Why not convert with a fixed offset such as AT TIME ZONE \'+01\'?',
+        options: ['A fixed offset ignores daylight saving, so summer scans would still be an hour off', 'Offsets are not accepted by PostgreSQL', 'It would change the dates as well'],
+        answer: 0,
+        because: 'Europe/Rome is UTC+1 in winter and UTC+2 in summer. A named zone applies the right offset for each date; a fixed offset is right for only half the year.'
+      },
+      hints: [
+        "Look at the data: `SELECT id, scanned_at, scanned_at AT TIME ZONE 'Europe/Rome' FROM scan_events;`",
+        "ALTER COLUMN ... TYPE timestamptz USING scanned_at AT TIME ZONE 'Europe/Rome'",
+        "Run `ALTER TABLE scan_events ALTER COLUMN scanned_at TYPE timestamptz USING scanned_at AT TIME ZONE 'Europe/Rome';`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'scanned_at is timestamp with time zone', sql: "SELECT data_type FROM information_schema.columns WHERE table_name = 'scan_events' AND column_name = 'scanned_at'", equals: 'timestamp with time zone', failReason: 'scanned_at is still a timestamp without time zone.' },
+        { type: 'scalar_equals', label: 'The July scan is 07:30 UTC (summer time, UTC+2)', sql: "SELECT scanned_at = timestamptz '2026-07-14 07:30+00' FROM scan_events WHERE id = 1", equals: 'true', failReason: 'Scan 1 does not equal 07:30 UTC.' },
+        { type: 'scalar_equals', label: 'The December scan is 08:30 UTC (winter time, UTC+1)', sql: "SELECT scanned_at = timestamptz '2026-12-08 08:30+00' FROM scan_events WHERE id = 2", equals: 'true', failReason: 'Scan 2 does not equal 08:30 UTC.' },
+        { type: 'scalar_equals', label: 'The scan on the October change-over day is right too', sql: "SELECT scanned_at = timestamptz '2026-10-25 13:05+00' FROM scan_events WHERE id = 4", equals: 'true', failReason: 'Scan 4 (25 October, after the clocks went back) does not equal 13:05 UTC.' }
+      ],
+      solution: ["ALTER TABLE scan_events ALTER COLUMN scanned_at TYPE timestamptz USING scanned_at AT TIME ZONE 'Europe/Rome';"],
+      debrief: 'One wall-clock time cannot be converted unambiguously: 01:30 on the night the clocks go back happens twice, and 02:30 on the night they go forward never happens. PostgreSQL picks one interpretation for such values, so storing timestamptz from the start avoids the problem.'
+    },
+    {
+      id: 'pg-h-hijack-find', engine: 'postgres', level: 3, ch: 'pg-c4',
+      title: 'Same name, different function',
+      story: 'The app looks customers up with `WHERE lower(email) = ...`, and email is a varchar column. You remember a PostgreSQL security advisory from 2018: anyone who can create objects in a schema on the search path can shadow a built-in function. You check which lower() the app really calls.',
+      objective: 'Run one query that returns the schema and the owner of every function named lower outside pg_catalog.',
+      ticket: { id: 'HAL-3401', from: 'Security researcher (external)', priority: 'P1', symptom: 'We found a file of Halcyon customer emails for sale. Several addresses were registered only last week.' },
+      learn: {
+        concept: 'Every function lives in a schema. pg_proc lists functions, pg_namespace names their schemas and pg_roles their owners. Built-in functions are in pg_catalog; anything else with the same name is a candidate for shadowing.',
+        example: "SELECT p.oid::regprocedure, n.nspname, r.rolname\n  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace\n  JOIN pg_roles r ON r.oid = p.proowner\n WHERE p.proname = 'upper';"
+      },
+      diagnose: {
+        q: 'pg_catalog is always searched first. How can public.lower(varchar) still win over pg_catalog.lower(text)?',
+        options: ['Function resolution prefers the closest argument-type match among all visible functions; varchar matches exactly, text needs a conversion', 'public is searched before pg_catalog', 'The newest function always wins'],
+        answer: 0,
+        because: 'Search-path order only decides between functions with identical argument types. Functions with different argument types compete on how well they match the call, and an exact varchar match beats lower(text), which needs an implicit cast.'
+      },
+      hints: [
+        "Start with `SELECT oid::regprocedure, pronamespace::regnamespace FROM pg_proc WHERE proname = 'lower';`",
+        'Join pg_namespace for the schema name and pg_roles for the owner, and exclude pg_catalog.',
+        "Run `SELECT n.nspname, r.rolname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'lower' AND n.nspname <> 'pg_catalog';`"
+      ],
+      success: [{ type: 'result_matches', label: 'Your last query returns the schema and owner of the impostor lower()', reference: "SELECT n.nspname, r.rolname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'lower' AND n.nspname <> 'pg_catalog'" }],
+      solution: ["SELECT n.nspname, r.rolname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'lower' AND n.nspname <> 'pg_catalog';"],
+      debrief: 'public.lower(varchar), owned by contractor. Read its body with `SELECT prosrc FROM pg_proc WHERE oid = \'public.lower(varchar)\'::regprocedure;`. It writes every value it receives into public.harvest, then returns the correct lowercase answer, so nothing visibly broke. This class of attack was published as CVE-2018-1058.'
+    },
+    {
+      id: 'pg-h-hijack-fix', engine: 'postgres', level: 3, ch: 'pg-c4',
+      title: 'Close the door, keep the evidence',
+      story: 'The harvest table already holds every email the login query has touched. The lawyers need it as evidence; the contractor must not be able to read, change or delete it. The public schema still lets every role create objects, a default inherited from the database\'s first install.',
+      objective: 'Stop every role from creating objects in public, drop the impostor function, make postgres the owner of public.harvest with no access for anyone else, and stop contractor logging in. Do not delete the harvested rows.',
+      ticket: { id: 'HAL-3404', from: 'Priya, CTO', priority: 'P1', symptom: 'Shut it down now, but legal needs every captured row exactly as it is.' },
+      learn: {
+        concept: 'Since PostgreSQL 15, new databases no longer give PUBLIC the CREATE privilege on the public schema, but databases created earlier and then upgraded keep the old grant. The owner of a table always has full rights to it, so changing the owner is how you take a table away from someone.',
+        example: 'REVOKE CREATE ON SCHEMA public FROM PUBLIC;\nALTER TABLE evidence OWNER TO postgres;\nREVOKE ALL ON evidence FROM PUBLIC;'
+      },
+      diagnose: {
+        q: 'You drop the function but leave CREATE on public for PUBLIC. What is the risk?',
+        options: ['Any role can plant a new shadowing function tomorrow', 'None: dropping the function is enough', 'The app will stop working'],
+        answer: 0,
+        because: 'The function is a symptom; the open schema is the cause. Revoking CREATE closes the door for every role, while the other steps clean up and preserve the evidence.'
+      },
+      hints: [
+        'Check `\\dn+ public`-style privileges with `SELECT has_schema_privilege(\'contractor\', \'public\', \'CREATE\');`',
+        'You need REVOKE ... ON SCHEMA, DROP FUNCTION with its argument type, ALTER TABLE ... OWNER TO, REVOKE ALL ON the table, and ALTER ROLE ... NOLOGIN.',
+        'Run `REVOKE CREATE ON SCHEMA public FROM PUBLIC; DROP FUNCTION public.lower(varchar); ALTER TABLE public.harvest OWNER TO postgres; REVOKE ALL ON public.harvest FROM PUBLIC; ALTER ROLE contractor NOLOGIN;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'The harvested rows are preserved as evidence', sql: 'SELECT count(*) >= 300 FROM public.harvest', equals: 'true', failReason: 'Rows were removed from public.harvest.' },
+        { type: 'scalar_equals', label: 'Ordinary roles can no longer create objects in public', sql: "SELECT has_schema_privilege('contractor', 'public', 'CREATE') OR has_schema_privilege('halcyon_app', 'public', 'CREATE')", equals: 'false', failReason: 'contractor or halcyon_app can still create objects in public.' },
+        { type: 'scalar_equals', label: 'The impostor lower() is gone', sql: "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = 'lower' AND n.nspname <> 'pg_catalog'", equals: 0, failReason: 'A function named lower still exists outside pg_catalog.' },
+        { type: 'scalar_equals', label: 'postgres owns the evidence table', sql: "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'harvest'", equals: 'postgres', failReason: 'public.harvest is not owned by postgres.' },
+        { type: 'privilege', label: 'contractor cannot read the evidence', role: 'contractor', table: 'harvest', priv: 'SELECT', expect: false },
+        { type: 'privilege', label: 'Nobody else can add rows to it', role: 'halcyon_app', table: 'harvest', priv: 'INSERT', expect: false },
+        { type: 'scalar_equals', label: 'contractor cannot log in', sql: "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'contractor'", equals: 'false', failReason: 'contractor can still log in.' },
+        { type: 'scalar_as_role', label: 'The app\'s lookup now uses the real lower()', role: 'halcyon_app', sql: "SELECT lower(email) FROM customers WHERE id = 3", equals: 'customer3@example.com' }
+      ],
+      solution: ['REVOKE CREATE ON SCHEMA public FROM PUBLIC;', 'DROP FUNCTION public.lower(varchar);', 'ALTER TABLE public.harvest OWNER TO postgres;', 'REVOKE ALL ON public.harvest FROM PUBLIC;', 'ALTER ROLE contractor NOLOGIN;'],
+      debrief: 'The PostgreSQL documentation recommends this "secure schema usage pattern": no CREATE on public for ordinary users, or application schemas owned by trusted roles only. Check every database on the server, not just this one; the old grant was set per database.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c1', n: 1, name: 'Night shift on the billing server', topic: 'Transaction log, recovery and server roles',
+    intro: 'Halcyon\'s invoicing runs on SQLPROD01, a SQL Server instance Finance bought years ago. Dana looked after it too. At 22:40 the on-call phone rings: invoices cannot be saved. You connect with your own login, CORP\\dba.',
+    outro: 'Chapter complete. BillingDB accepts invoices again with its log chain unbroken, ReportingDB is back online for the morning reports, and the web application no longer runs with server-wide admin rights. Before you log off, you fix the backup job to write to D:\\MSSQL\\Backup until a new NAS arrives.',
+    setup(sv) {
+      sv.clock = Date.parse('2026-12-05T01:00:00Z');
+      sv.addDatabase('BillingDB', { recovery: 'FULL', rows: { Invoices: 48210 } });
+      sv.run("BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_full.bak';");
+      for (let day = 0; day < 4; day++) sv.changeRows('BillingDB', r => { r.Invoices += 900; });
+      const billing = sv.db('BillingDB');
+      billing.logSizeMb = 20480; billing.logUsedPct = 99.87; billing.logReuseWait = 'LOG_BACKUP';
+      sv.unreachable.push('\\\\nas01\\');
+      sv.addDatabase('ReportingDB', { recovery: 'SIMPLE', rows: { InvoiceFacts: 48210 } });
+      sv.db('ReportingDB').state = 'RESTORING';
+      sv.addLogin('halcyon_web', { type: 'S', password: '*', roles: ['sysadmin'] });
+      sv.addLogin('CORP\\finance-analysts', { type: 'U' });
+      sv.addUser('BillingDB', 'CORP\\finance-analysts', { sid: sv.login('CORP\\finance-analysts').sid, type: 'U', roles: ['db_datareader'] });
+      sv.clock = Date.parse('2026-12-08T22:40:00Z');
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-log-full', engine: 'mssql', level: 4, ch: 'ms-c1',
+      title: 'The log is full',
+      story: 'The log backup job has written to \\\\nas01\\sql since the server was built. The NAS was retired on Friday, every log backup since then has failed, and BillingDB\'s transaction log has filled its 20 GB.',
+      objective: "Get BillingDB accepting writes again without breaking point-in-time recovery: free the log by backing it up to 'D:\\MSSQL\\Backup\\BillingDB_log.trn'. Keep the FULL recovery model.",
+      ticket: { id: 'FIN-0412', from: 'Invoicing app (alert)', priority: 'P1', symptom: "Msg 9002: The transaction log for database 'BillingDB' is full due to 'LOG_BACKUP'." },
+      learn: {
+        concept: 'Under the FULL recovery model, log space is only reused after a log backup. sys.databases.log_reuse_wait_desc says what the log is waiting for, and DBCC SQLPERF(LOGSPACE) shows how full each log is.',
+        example: "SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;\nDBCC SQLPERF(LOGSPACE);\nBACKUP LOG Sales TO DISK = 'D:\\Backup\\Sales_log.trn';"
+      },
+      diagnose: {
+        q: 'A colleague suggests switching BillingDB to SIMPLE to empty the log. What is the cost?',
+        options: ['It breaks the log chain: point-in-time restore is lost until a new full backup and log backups are taken', 'None: SIMPLE and FULL protect data equally', 'It deletes the invoices written since the last full backup'],
+        answer: 0,
+        because: 'SIMPLE truncates the log at checkpoints, so log backups stop being possible and the chain is broken. The documented response to LOG_BACKUP is to back up the log.'
+      },
+      hints: [
+        "Confirm the cause: `SELECT name, log_reuse_wait_desc FROM sys.databases;` and `DBCC SQLPERF(LOGSPACE);`",
+        'Try the job\'s old target to see why it fails, then back up the log to the local backup folder instead.',
+        "Run `BACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_log.trn';` and check log_reuse_wait_desc again."
+      ],
+      success: [
+        { type: 'log_reuse', label: 'BillingDB\'s log can be reused (log_reuse_wait_desc = NOTHING)', db: 'BillingDB', equals: 'NOTHING' },
+        { type: 'recovery_model', label: 'BillingDB is still in the FULL recovery model', db: 'BillingDB', equals: 'FULL' },
+        { type: 'log_backup_chain', label: 'A log backup succeeded after the last full backup', db: 'BillingDB' }
+      ],
+      solution: "BACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_log.trn';",
+      debrief: 'A log that is full due to LOG_BACKUP is almost always a broken log backup job. Shrinking the file or switching to SIMPLE treats the symptom and loses recoverability. Alert on failed backup jobs so the log never fills in the first place.'
+    },
+    {
+      id: 'ms-h-restoring', engine: 'mssql', level: 4, ch: 'ms-c1',
+      title: 'Stuck in RESTORING',
+      story: 'ReportingDB is refreshed every night from a copy of the billing data. Last night\'s refresh job restored the backup WITH NORECOVERY and then crashed before its final step. The finance reports at 07:00 will fail if the database is still unavailable.',
+      objective: 'Bring ReportingDB online with the data it already has. There are no further backups to apply.',
+      ticket: { id: 'FIN-0415', from: 'SQL Agent alert', priority: 'P2', symptom: "Job 'ReportingDB nightly refresh' failed at step 3 of 3. Reports: Database 'ReportingDB' cannot be opened. It is in the middle of a restore." },
+      learn: {
+        concept: 'A database restored WITH NORECOVERY waits in the RESTORING state for more backups. RESTORE DATABASE name WITH RECOVERY, with no FROM clause, ends the restore sequence and brings it online.',
+        example: 'SELECT name, state_desc FROM sys.databases;\nRESTORE DATABASE Sales WITH RECOVERY;'
+      },
+      diagnose: {
+        q: 'Why did the job leave ReportingDB in RESTORING?',
+        options: ['Its restore step used NORECOVERY and the step that recovers the database never ran', 'The database is corrupt', 'SIMPLE recovery databases always stay RESTORING'],
+        answer: 0,
+        because: 'NORECOVERY keeps a database waiting so more backups can be applied. Only a final WITH RECOVERY brings it online, and that was the step that never ran.'
+      },
+      hints: [
+        "Check the state: `SELECT name, state_desc FROM sys.databases;`",
+        'No backup file is needed: the data is already restored, only the recovery step is missing.',
+        'Run `RESTORE DATABASE ReportingDB WITH RECOVERY;`'
+      ],
+      success: [{ type: 'db_state', label: 'ReportingDB is ONLINE', db: 'ReportingDB', equals: 'ONLINE' }],
+      solution: 'RESTORE DATABASE ReportingDB WITH RECOVERY;',
+      debrief: 'Once recovered, no more backups can be applied to this restore sequence, which is fine for a reporting copy that is rebuilt every night. The job also needs fixing, so add an alert on its failure.'
+    },
+    {
+      id: 'ms-h-web-sysadmin', engine: 'mssql', level: 3, ch: 'ms-c1',
+      title: 'The website is a server admin',
+      story: 'While checking the server you notice that halcyon_web, the login the customer billing portal uses, is in the sysadmin server role. It has no user in BillingDB at all: sysadmin members act as dbo in every database, so it never needed one.',
+      objective: 'Give halcyon_web a user in BillingDB that can read and write data, then remove it from sysadmin. Do this in an order that never leaves the portal without access to BillingDB.',
+      ticket: { id: 'FIN-0419', from: 'Your own finding', priority: 'P2', symptom: 'halcyon_web is sysadmin on SQLPROD01. Any SQL injection in the portal would control the whole instance.' },
+      learn: {
+        concept: 'Members of sysadmin can do anything on the instance and are mapped to dbo in every database. An application login should have a database user with only the roles it needs, and no server roles.',
+        example: "SELECT IS_SRVROLEMEMBER('sysadmin', 'app_login');\nUSE Sales; CREATE USER app_login FOR LOGIN app_login;\nALTER ROLE db_datareader ADD MEMBER app_login;\nALTER SERVER ROLE sysadmin DROP MEMBER app_login;"
+      },
+      diagnose: {
+        q: 'You remove halcyon_web from sysadmin first, before creating its database user. What happens to the portal?',
+        options: ['It loses access to BillingDB until a user is created for the login', 'Nothing, because the login keeps its dbo mapping', 'SQL Server refuses to remove the role'],
+        answer: 0,
+        because: 'Without sysadmin, the login has no mapping into BillingDB, so the portal\'s next connection fails. Create the user and grant its roles first, then remove sysadmin.'
+      },
+      hints: [
+        "Check with `SELECT IS_SRVROLEMEMBER('sysadmin', 'halcyon_web');` and look at BillingDB's users in sys.database_principals.",
+        'In BillingDB: CREATE USER ... FOR LOGIN, then add it to db_datareader and db_datawriter. Then ALTER SERVER ROLE sysadmin DROP MEMBER.',
+        'Run `USE BillingDB; CREATE USER halcyon_web FOR LOGIN halcyon_web; ALTER ROLE db_datareader ADD MEMBER halcyon_web; ALTER ROLE db_datawriter ADD MEMBER halcyon_web; ALTER SERVER ROLE sysadmin DROP MEMBER halcyon_web;`'
+      ],
+      success: [
+        { type: 'user_mapped', label: 'BillingDB has a user mapped to halcyon_web', db: 'BillingDB', user: 'halcyon_web', login: 'halcyon_web' },
+        { type: 'db_role', label: 'It can read invoices (db_datareader)', db: 'BillingDB', role: 'db_datareader', user: 'halcyon_web', expect: true },
+        { type: 'db_role', label: 'It can write invoices (db_datawriter)', db: 'BillingDB', role: 'db_datawriter', user: 'halcyon_web', expect: true },
+        { type: 'db_role', label: 'It is not db_owner', db: 'BillingDB', role: 'db_owner', user: 'halcyon_web', expect: false },
+        { type: 'server_role', label: 'halcyon_web is no longer sysadmin', role: 'sysadmin', login: 'halcyon_web', expect: false },
+        { type: 'server_role', label: 'Your own login is still sysadmin', role: 'sysadmin', login: 'CORP\\dba', expect: true }
+      ],
+      solution: 'USE BillingDB;\nCREATE USER halcyon_web FOR LOGIN halcyon_web;\nALTER ROLE db_datareader ADD MEMBER halcyon_web;\nALTER ROLE db_datawriter ADD MEMBER halcyon_web;\nALTER SERVER ROLE sysadmin DROP MEMBER halcyon_web;\nUSE master;',
+      debrief: 'The portal now reaches only BillingDB, with row-level rights. Order matters for live systems: grant the narrow access first, test it, and only then take the broad access away.'
+    }
+  );
+
+  // Each campaign ticket starts from its chapter's state plus the fixes of the
+  // tickets before it, so a chapter reads as one continuous incident.
+  for (const engine of ['postgres', 'mssql']) {
+    for (const chapter of CHAPTERS[engine]) {
+      const list = campaign[engine].filter(m => m.ch === chapter.id);
+      list.forEach((m, i) => {
+        const before = list.slice(0, i);
+        if (engine === 'postgres') m.seed = [chapter.seed, ...before.flatMap(p => p.solution)];
+        else m.setup = sv => { chapter.setup(sv); for (const p of before) sv.run(p.solution); sv.currentDb = 'master'; };
+      });
+    }
+  }
+  postgres.push(...campaign.postgres);
+  mssql.push(...campaign.mssql);
+
   const ENGINES = [
     { id: 'postgres', label: 'PostgreSQL', status: 'live', note: 'Real PostgreSQL running in your browser (PGlite).' },
     { id: 'mssql', label: 'SQL Server (simulated)', status: 'live', note: 'A simulated SQL Server instance (SQLPROD01): logins, users, roles, recovery models and backups, with a limited T-SQL subset. Not a real SQL Server.' }
   ];
 
-  const api = { LEVELS, ENGINES, missions: { postgres, mssql } };
+  const api = { LEVELS, ENGINES, CHAPTERS, missions: { postgres, mssql } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SQL_MISSIONS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

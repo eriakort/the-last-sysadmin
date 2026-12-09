@@ -37,6 +37,7 @@
     '  BACKUP LOG <db> TO DISK = \'path\' [WITH NORECOVERY]   (NORECOVERY: tail-log backup, leaves <db> RESTORING)',
     '  RESTORE DATABASE <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY } [, REPLACE]',
     '  RESTORE LOG <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY }',
+    '  DBCC SQLPERF(LOGSPACE)                   (transaction log size and percent used per database)',
     '  EXEC sp_helprolemember \'<role>\'          EXEC sp_change_users_login \'Report\'',
     'Type HELP to see this list again.'
   ].join('\n');
@@ -83,6 +84,8 @@
       // Log sequence numbers: one counter for the instance, shown in SQL Server's decimal style.
       this.lsnCounter = 1000;
       this.nextMediaSet = 1;
+      // Backup targets that cannot be reached (for example a retired NAS share).
+      this.unreachable = [];
       this.config = { 'contained database authentication': { value: 0, run: 0, min: 0, max: 1 } };
       for (const name of SYSTEM_DBS) this.addDatabase(name, { recovery: name === 'model' ? 'FULL' : 'SIMPLE', system: true });
       this.addLogin('sa', { type: 'S', sid: '0x01', principalId: 1, password: '*', roles: ['sysadmin'] });
@@ -109,6 +112,8 @@
         // A log backup needs a full backup taken while in FULL/BULK_LOGGED (the log chain).
         logChain: !!o.logChain, hasFull: !!o.hasFull, containment: o.containment || 'NONE',
         lsn: this.nextLsn(), logFrom: null,
+        // Transaction log space (simplified): size, percent used, and why it cannot be reused.
+        logSizeMb: o.logSizeMb || 512, logUsedPct: o.logUsedPct != null ? o.logUsedPct : 6.25, logReuseWait: o.logReuseWait || 'NOTHING',
         users: new Map(), roleMembers: new Map(Object.keys(DB_ROLES).map(r => [r, new Set()])), nextUser: 5,
         rows: o.rows || {}
       };
@@ -202,6 +207,13 @@
       if (/^SELECT\b/i.test(s)) return this.select(s);
       if (/^(EXEC|EXECUTE)\b/i.test(s)) return this.execProc(s);
       if (/^sp_configure\b/i.test(s)) return this.execProc('EXEC ' + s);
+      if (/^DBCC SQLPERF ?\( ?'?LOGSPACE'? ?\)(?: WITH NO_INFOMSGS)?$/i.test(s)) {
+        const rows = [...this.databases.values()].filter(d => d.state === 'ONLINE').map(d => [d.name, d.logSizeMb.toFixed(5), d.logUsedPct.toFixed(5), 0]);
+        const out = [{ kind: 'table', columns: ['Database Name', 'Log Size (MB)', 'Log Space Used (%)', 'Status'], rows }];
+        if (!/NO_INFOMSGS/i.test(s)) out.push({ kind: 'message', text: 'DBCC execution completed. If DBCC printed error messages, contact your system administrator.' });
+        return out;
+      }
+      if (/^DBCC\b/i.test(s)) throw err(0, 'The simulator models DBCC SQLPERF(LOGSPACE) only.', 0, 0);
       if (/^RECONFIGURE(?: WITH OVERRIDE)?$/i.test(s)) { for (const o of Object.values(this.config)) o.run = o.value; return null; }
       if ((m = s.match(new RegExp('^ALTER DATABASE ' + IDENT + ' SET CONTAINMENT ?= ?(\\w+)$', 'i')))) return this.setContainment(ident(m[1]), m[2].toUpperCase());
       if (/^CREATE LOGIN\b/i.test(s)) return this.createLogin(s);
@@ -353,7 +365,7 @@
       if (lc(name) === 'tempdb') throw err(5058, `Option 'RECOVERY' cannot be set in database 'tempdb'.`);
       // Switching to SIMPLE breaks the log chain; a full (or differential) backup is
       // needed after moving back to FULL/BULK_LOGGED before log backups work.
-      if (model === 'SIMPLE') { db.logChain = false; db.logFrom = null; }
+      if (model === 'SIMPLE') { db.logChain = false; db.logFrom = null; db.logReuseWait = 'NOTHING'; db.logUsedPct = Math.min(db.logUsedPct, 4.2); }
       db.recovery = model;
       return null;
     }
@@ -374,6 +386,7 @@
       // A bare file name goes to the instance's default backup folder.
       if (!/^([A-Za-z]:\\|\\\\|\/)/.test(path)) path = 'D:\\MSSQL\\Backup\\' + path;
       const label = isLog ? 'BACKUP LOG' : 'BACKUP DATABASE';
+      if (this.unreachable.some(prefix => lc(path).startsWith(lc(prefix)))) { const e = err(3201, `Cannot open backup device '${path}'. Operating system error 53(The network path was not found.).`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (lc(db.name) === 'tempdb') { const e = err(3147, 'Backup and restore operations are not allowed on database tempdb.'); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (db.state !== 'ONLINE') { const e = err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (/\b(NO_TRUNCATE|CONTINUE_AFTER_ERROR)\b/i.test(s)) throw err(0, 'The simulator does not model NO_TRUNCATE or CONTINUE_AFTER_ERROR (tail-log backups of damaged databases).', 0, 0);
@@ -402,6 +415,7 @@
       if (type === 'I' && db.recovery !== 'SIMPLE' && db.hasFull) db.logChain = true;
       if (startsChain && db.logChain) db.logFrom = firstLsn;
       if (tail) db.state = 'RESTORING';
+      if (isLog && !copyOnly) { db.logReuseWait = 'NOTHING'; db.logUsedPct = 3.1; }
       const pages = isLog ? 9 : 472;
       return { kind: 'message', text: `Processed ${pages} pages for database '${db.name}' (simulated).\n${label} successfully processed ${pages} pages (simulated timing).${tail ? `\nThe database '${db.name}' is now RESTORING (tail-log backup WITH NORECOVERY).` : ''}` };
     }
@@ -504,8 +518,8 @@
       const fmtDate = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}.000`;
       switch (viewName) {
         case 'sys.databases':
-          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc', 'containment_desc'],
-            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER', d.containment]) };
+          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc', 'containment_desc', 'log_reuse_wait_desc'],
+            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER', d.containment, d.logReuseWait]) };
         case 'sys.configurations':
           return { columns: ['name', 'value', 'minimum', 'maximum', 'value_in_use', 'is_advanced'],
             rows: Object.entries(this.config).map(([n, o]) => [n, o.value, o.min, o.max, o.run, 0]) };
@@ -723,6 +737,10 @@
     },
     no_login(sv, c) {
       return sv.login(c.name) ? { ok: false, reason: `A server login named ${c.name} exists; a contained user needs no login.` } : { ok: true };
+    },
+    log_reuse(sv, c) {
+      const db = sv.db(c.db);
+      return db && db.logReuseWait === c.equals ? { ok: true } : { ok: false, reason: db ? `${c.db} log_reuse_wait_desc is ${db.logReuseWait}.` : `${c.db} does not exist.` };
     },
     db_state(sv, c) {
       const db = sv.db(c.db);
