@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f141c">
 <title>SQL Sysadmin · The Last Sysadmin</title>
+<script>try{var t=localStorage.getItem('lsa-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -160,6 +161,109 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
    fixed height so its input row is still always visible inside it. */
 @media(max-width:900px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:minmax(0,1fr);overflow:visible}.panel{border-right:0;border-bottom:1px solid var(--line);grid-template-rows:auto auto auto}.view{overflow:visible}.actionbar{position:sticky;bottom:0;z-index:2}.console{height:78vh;height:78dvh}}
 @media(max-width:480px){.seg{margin:12px 12px 0}.seg button{font-size:11.5px;letter-spacing:.08em}.view{padding:14px 12px 18px}.actionbar{padding:10px 12px}.brief h1{font-size:23px}}
+/* themes:start — appearance themes. Keep this block identical in src/game.html and sql-trainer/index.html (test-app-tabs.js checks). */
+:root[data-theme="amber"]{
+  --bg:#120d02;--panel:#1a1304;--raise:#221903;--line:#3a2c0a;--ink:#f5d79a;--muted:#b08f4e;
+  --term:#0b0800;--term-bar:#0f0b01;--term-ink:#ffcf7a;
+  --amber:#ffb224;--on-amber:#1d1508;--blue:#ffd27a;--green:#ffc24d;--red:#ff7a3c;--violet:#ffe0ad;--led-off:#2a2008;color-scheme:dark;
+}
+:root[data-theme="green"]{
+  --bg:#02100a;--panel:#04160e;--raise:#061d13;--line:#0c3a24;--ink:#8af0b0;--muted:#4e9e73;
+  --term:#010b06;--term-bar:#020f09;--term-ink:#7affa8;
+  --amber:#7dff9e;--on-amber:#06150c;--blue:#6fe0a0;--green:#7dff9e;--red:#ff8a6a;--violet:#a7ffc4;--led-off:#0c2a1b;color-scheme:dark;
+}
+:root[data-theme="nord"]{
+  --bg:#2e3440;--panel:#333b4a;--raise:#3b4252;--line:#444c5e;--ink:#eceff4;--muted:#9aa5b8;
+  --term:#242933;--term-bar:#2b313d;--term-ink:#d8dee9;
+  --amber:#ebcb8b;--on-amber:#2e3440;--blue:#88c0d0;--green:#a3be8c;--red:#bf616a;--violet:#b48ead;--led-off:#3b4252;color-scheme:dark;
+}
+:root[data-theme="tokyo-night"]{
+  --bg:#1a1b26;--panel:#1f2335;--raise:#24283b;--line:#2f334d;--ink:#c0caf5;--muted:#7982a9;
+  --term:#16161e;--term-bar:#1a1b26;--term-ink:#a9b1d6;
+  --amber:#7aa2f7;--on-amber:#16161e;--blue:#7aa2f7;--green:#9ece6a;--red:#f7768e;--violet:#bb9af7;--led-off:#2f334d;color-scheme:dark;
+}
+:root[data-theme="dracula"]{
+  --bg:#282a36;--panel:#2d2f3b;--raise:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#8b93c4;
+  --term:#21222c;--term-bar:#282a36;--term-ink:#f8f8f2;
+  --amber:#bd93f9;--on-amber:#21222c;--blue:#8be9fd;--green:#50fa7b;--red:#ff5555;--violet:#ff79c6;--led-off:#44475a;color-scheme:dark;
+}
+:root[data-theme="catppuccin"]{
+  --bg:#181825;--panel:#1e1e2e;--raise:#313244;--line:#45475a;--ink:#cdd6f4;--muted:#9399b2;
+  --term:#11111b;--term-bar:#181825;--term-ink:#cdd6f4;
+  --amber:#cba6f7;--on-amber:#11111b;--blue:#89b4fa;--green:#a6e3a1;--red:#f38ba8;--violet:#f5c2e7;--led-off:#45475a;color-scheme:dark;
+}
+:root[data-theme="gruvbox"]{
+  --bg:#282828;--panel:#32302f;--raise:#3c3836;--line:#504945;--ink:#ebdbb2;--muted:#a89984;
+  --term:#1d2021;--term-bar:#282828;--term-ink:#ebdbb2;
+  --amber:#fabd2f;--on-amber:#1d2021;--blue:#83a598;--green:#b8bb26;--red:#fb4934;--violet:#d3869b;--led-off:#504945;color-scheme:dark;
+}
+:root[data-theme="solarized"]{
+  --bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#839496; /* Solarized base0; #6d8086 was below 3:1 on --raise */
+  --term:#00212b;--term-bar:#002b36;--term-ink:#93a1a1;
+  --amber:#b58900;--on-amber:#002b36;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#0e4a56;color-scheme:dark;
+}
+:root[data-theme="rose-pine"]{
+  --bg:#191724;--panel:#1f1d2e;--raise:#26233a;--line:#403d52;--ink:#e0def4;--muted:#908caa;
+  --term:#16141f;--term-bar:#191724;--term-ink:#e0def4;
+  --amber:#ebbcba;--on-amber:#16141f;--blue:#9ccfd8;--green:#31748f;--red:#eb6f92;--violet:#c4a7e7;--led-off:#403d52;color-scheme:dark;
+}
+:root[data-theme="latte"]{
+  --bg:#eff1f5;--panel:#ffffff;--raise:#e6e9ef;--line:#ccd0da;--ink:#4c4f69;--muted:#6c6f85;
+  --term:#1e1e2e;--term-bar:#181825;--term-ink:#cdd6f4;
+  --amber:#8839ef;--on-amber:#ffffff;--blue:#1e66f5;--green:#40a02b;--red:#d20f39;--violet:#ea76cb;--led-off:#ccd0da;color-scheme:light;
+}
+:root[data-theme="solarized-light"]{
+  --bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#657b83;
+  --term:#002b36;--term-bar:#00212b;--term-ink:#93a1a1;
+  /* Solarized yellow darkened from #b58900 and muted from #839496: the originals are below 3:1 on the light backgrounds. */
+  --amber:#8a6800;--on-amber:#fdf6e3;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#d9d2bd;color-scheme:light;
+}
+/* themes:end */
+
+/* SQL Sysadmin's violet accent, tuned for the light themes' surfaces. */
+:root[data-theme="latte"]{--accent:#8839ef;--on-accent:#ffffff;--accent-rgb:136,57,239}
+:root[data-theme="solarized-light"]{--accent:#6c71c4;--on-accent:#fdf6e3;--accent-rgb:108,113,196}
+/* Header stats and menus, as in the Linux workspace. */
+.hud .stat{display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;border-right:1px solid var(--line)}
+.hud .stat .k{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.hud .stat .v{font-family:var(--f-display);font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;line-height:1.25;color:var(--ink)}
+.hud .stat .v.live{color:var(--accent)}
+.top-menu{position:relative;min-width:0}
+.top-menu>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;white-space:nowrap}
+.top-menu>summary::-webkit-details-marker{display:none}
+.top-menu>summary::after{content:"▾";font-size:10px;color:var(--muted)}
+.top-menu[open]>summary{border-color:var(--accent)}
+.top-menu-list{position:absolute;top:calc(100% + 7px);right:0;z-index:1300;display:grid;gap:5px;min-width:230px;padding:7px;border:1px solid var(--line);border-radius:9px;background:var(--panel);box-shadow:0 18px 45px rgba(0,0,0,.45)}
+.top-menu-list .btn{width:100%;text-align:left;white-space:normal}
+.top-menu>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* One dialog for Settings, Console reference, About and Reset. */
+dialog#dlg{width:min(620px,94vw);max-height:86vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 24px 70px rgba(0,0,0,.55)}
+dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dlg-head h2{margin:0;font-family:var(--f-display);font-size:18px;letter-spacing:.04em}
+.dlg-body{padding:16px 18px;overflow:auto;max-height:calc(86vh - 120px)}
+.dlg-body p{margin:0 0 10px;line-height:1.55}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.ref{margin:0 0 12px;padding:10px 12px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 6px;font-size:14px}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:6px 0 12px}
+.tm-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font:inherit;font-size:13.5px;text-align:left}
+.tm-row:hover{border-color:var(--muted)}
+.tm-row.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
+.tm-sw{width:30px;height:20px;border-radius:5px;flex:none;border:1px solid rgba(127,127,127,.35);position:relative}
+.tm-sw i{position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%}
+.choice{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}
+.btn.danger{background:var(--red);border-color:var(--red);color:#1a0705}
+@media(max-width:760px){
+  .hud{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
+  .hud label[for="engine"]{display:none}
+  .hud select{grid-column:1/-1}
+  .hud .stat{grid-column:span 2;align-items:flex-start;border-right:0;padding:0}
+  .hud #clockStat{grid-column:1/-1}
+  .hud .top-menu{grid-column:span 3}
+  .hud .top-menu>summary{justify-content:center;width:100%}
+  #menuProgress .top-menu-list{left:0;right:auto}
+}
 </style>
 </head>
 <body>
@@ -173,11 +277,29 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
         <a class="apptab on" data-track="sql" href="./" aria-current="page" title="Current SQL Sysadmin workspace" aria-label="SQL Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></span><span class="apptab-txt">SQL<span class="apptab-long"> Sysadmin</span></span></a>
       </nav>
     </div>
-    <div class="hud">
+    <div class="hud" aria-label="Learning progress and tools">
       <label for="engine">Engine</label>
-      <select id="engine" title="Choose the database engine to study"></select>
-      <span>Solved <b id="solved">0/0</b></span>
-      <span class="sub">Prototype</span>
+      <select id="engine" aria-label="Database engine" title="Choose the database engine to study"></select>
+      <div class="stat" title="Missions solved with the selected engine"><span class="k">Solved</span><span class="v" id="solved">0/0</span></div>
+      <div class="stat" title="Experience earned by solving SQL missions: 100 XP each, across both engines"><span class="k">XP</span><span class="v" id="xp">0</span></div>
+      <div class="stat" title="Your database administration rank"><span class="k">Rank</span><span class="v" id="rank">Intern</span></div>
+      <div class="stat" id="clockStat" hidden title="Time spent on the current mission (speed tracker)"><span class="k">Task time</span><span class="v live" id="clock">0:00</span></div>
+      <details class="top-menu" id="menuProgress">
+        <summary class="btn" title="Review progress, time your missions or start over">Progress &amp; tools</summary>
+        <div class="top-menu-list" aria-label="Progress and tools">
+          <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
+          <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
+          <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions and times. You will be asked to confirm.">Reset progress…</button>
+        </div>
+      </details>
+      <details class="top-menu" id="menuHelp">
+        <summary class="btn" title="Console reference, appearance settings and information about this workspace">Help &amp; settings</summary>
+        <div class="top-menu-list" aria-label="Help and settings">
+          <button class="btn" id="btnConsoleRef" type="button" title="Commands and shortcuts this console supports">Console reference</button>
+          <button class="btn" id="btnSettings" type="button" title="Change the theme (shared with the Linux workspace)">⚙ Settings</button>
+          <button class="btn" id="btnAbout" type="button" title="What this workspace is and what it simulates">About this workspace</button>
+        </div>
+      </details>
     </div>
   </header>
   <main>
@@ -218,6 +340,11 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
     </section>
   </main>
 </div>
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <div class="dlg-head"><h2 id="dlgTitle"></h2><button class="btn" type="button" id="dlgClose" aria-label="Close">✕</button></div>
+  <div class="dlg-body" id="dlgBody"></div>
+  <div class="dlg-foot" id="dlgFoot"></div>
+</dialog>
 <script src="sql-missions.js"></script>
 <script src="sql-checks.js"></script>
 <script src="sql-psql.js"></script>

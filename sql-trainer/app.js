@@ -27,7 +27,7 @@ const history = [];
 let histPos = 0;
 
 const state = (() => {
-  try { return Object.assign({ engine: 'postgres', solved: {}, current: null }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
+  try { return Object.assign({ engine: 'postgres', solved: {}, current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
   catch (_) { return { engine: 'postgres', solved: {}, current: null }; }
 })();
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ } };
@@ -169,6 +169,7 @@ function renderMissionList() {
   const done = list.filter(m => state.solved[m.id]).length;
   $('engineNote').textContent = eng ? eng.note : '';
   $('solved').textContent = `${done}/${list.length}`;
+  updateStats();
   $('tabMissions').innerHTML = `Missions<span class="count">${done}/${list.length}</span>`;
   renderProgress();
   if (!list.length) { $('missions').innerHTML = '<p class="engine-note">No missions yet for this engine.</p>'; return; }
@@ -297,11 +298,13 @@ function updateNext() {
   if (n) $('nextBtn').title = 'Next: ' + n.title;
 }
 
-function showDebrief(m) {
+function showDebrief(m, took) {
   const chapter = chapterOf(m);
   const inChapter = chapter ? engineMissions().filter(x => x.ch === chapter.id) : [];
   const chapterDone = chapter && inChapter.every(x => state.solved[x.id]);
-  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b> ${rich(m.debrief)}</div>` +
+  const best = state.times && state.times[m.id];
+  const timing = took != null ? ` <span class="muted">Solved in ${fmtTime(took)}${best != null && best < took ? ` · your best ${fmtTime(best)}` : best === took ? ' · a new best' : ''}.</span>` : '';
+  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b>${timing} ${rich(m.debrief)}</div>` +
     (chapterDone && inChapter[inChapter.length - 1] === m ? `<div class="chapter-outro"><span class="label">Chapter ${chapter.n} complete</span>${rich(chapter.outro)}</div>` : '');
 }
 
@@ -314,8 +317,9 @@ async function checkMission(m) {
       `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.ok || !r.reason ? '' : `<small>${esc(r.reason)}</small>`}</li>`).join('');
     showView('mission');
     if (res.ok) {
+      const took = stopClock(m);
       state.solved[m.id] = true; save();
-      showDebrief(m);
+      showDebrief(m, took);
       renderMissionList();
       updateNext();
     }
@@ -358,6 +362,7 @@ function openMission(id) {
   renderBrief(m);
   showView('mission');
   $('viewMission').scrollTop = 0;
+  startClock(m);
   serial(() => seedMission(m, false));
 }
 
@@ -408,6 +413,160 @@ function openStartMission() {
   const start = engineMissions().find(m => m.id === state.current) || engineMissions().find(m => !state.solved[m.id]) || engineMissions()[0];
   openMission(start.id);
 }
+
+// ---------- Header controls, as in the Linux workspace ----------
+// XP and rank across both engines.
+const RANKS = [[0, 'Intern'], [300, 'Junior DBA'], [800, 'DBA'], [1500, 'Senior DBA'], [2500, 'Principal DBA'], [3800, 'Data Architect']];
+const XP_PER_MISSION = 100;
+function totalXp() {
+  const ids = new Set(Object.values(missions).flat().map(m => m.id));
+  return Object.keys(state.solved).filter(id => state.solved[id] && ids.has(id)).length * XP_PER_MISSION;
+}
+function updateStats() {
+  const xp = totalXp();
+  $('xp').textContent = xp;
+  $('rank').textContent = RANKS.filter(r => xp >= r[0]).pop()[1];
+  $('btnTimer').textContent = `Speed tracker: ${state.timer ? 'on' : 'off'}`;
+  $('clockStat').hidden = !state.timer;
+}
+
+// Speed tracker: times each mission from opening to solving and keeps the best.
+const fmtTime = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+let clock = { id: null, start: 0, timer: null };
+function startClock(m) {
+  clearInterval(clock.timer);
+  clock = { id: m.id, start: Date.now(), timer: null };
+  const tick = () => { $('clock').textContent = fmtTime(Date.now() - clock.start); };
+  tick();
+  if (state.timer && !state.solved[m.id]) clock.timer = setInterval(tick, 1000);
+}
+function stopClock(m) {
+  clearInterval(clock.timer); clock.timer = null;
+  if (!state.timer || clock.id !== m.id || state.solved[m.id]) return null;
+  const took = Date.now() - clock.start;
+  state.times = state.times || {};
+  if (state.times[m.id] == null || took < state.times[m.id]) state.times[m.id] = took;
+  return took;
+}
+$('btnTimer').addEventListener('click', () => {
+  state.timer = !state.timer; save(); updateStats();
+  if (current) startClock(current);
+  closeMenus();
+});
+$('btnShowProgress').addEventListener('click', () => { closeMenus(); showView('progress', true); });
+
+// Header dropdowns close on outside click, Escape, or after choosing an item.
+const closeMenus = () => document.querySelectorAll('details.top-menu[open]').forEach(d => { d.open = false; });
+document.addEventListener('click', ev => { document.querySelectorAll('details.top-menu[open]').forEach(d => { if (!d.contains(ev.target)) d.open = false; }); });
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape') return;
+  const open = document.querySelector('details.top-menu[open]');
+  if (open) { open.open = false; open.querySelector('summary').focus(); }
+});
+document.querySelectorAll('details.top-menu').forEach(d => d.addEventListener('toggle', () => {
+  if (d.open) document.querySelectorAll('details.top-menu[open]').forEach(o => { if (o !== d) o.open = false; });
+}));
+
+// One dialog for Settings, Console reference, About and Reset.
+let dialogReturn = null;
+function openDialog(title, body, foot) {
+  closeMenus();
+  dialogReturn = document.activeElement;
+  $('dlgTitle').textContent = title;
+  $('dlgBody').innerHTML = body;
+  $('dlgFoot').innerHTML = foot || '<button class="btn primary" type="button" data-close>Done</button>';
+  if (!$('dlg').open) $('dlg').showModal();
+}
+function closeDialog() { if ($('dlg').open) $('dlg').close(); }
+$('dlg').addEventListener('close', () => { if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') || ev.target.closest('[data-close]')) closeDialog(); });
+$('dlgClose').addEventListener('click', closeDialog);
+
+// Themes: the same list and the same saved choice as the Linux workspace.
+const THEMES = [
+  { id: '', name: 'Halcyon Dark', bg: '#0f141c', dot: '#f2b04b' },
+  { id: 'amber', name: 'Amber CRT', bg: '#120d02', dot: '#ffb224' },
+  { id: 'green', name: 'Green Phosphor', bg: '#02100a', dot: '#7dff9e' },
+  { id: 'nord', name: 'Nord Night', bg: '#2e3440', dot: '#88c0d0' },
+  { id: 'tokyo-night', name: 'Tokyo Night', bg: '#1a1b26', dot: '#7aa2f7' },
+  { id: 'dracula', name: 'Dracula', bg: '#282a36', dot: '#bd93f9' },
+  { id: 'catppuccin', name: 'Catppuccin Mocha', bg: '#181825', dot: '#cba6f7' },
+  { id: 'gruvbox', name: 'Gruvbox', bg: '#282828', dot: '#fabd2f' },
+  { id: 'solarized', name: 'Solarized Dark', bg: '#002b36', dot: '#b58900' },
+  { id: 'rose-pine', name: 'Rosé Pine', bg: '#191724', dot: '#ebbcba' },
+  { id: 'latte', name: 'Catppuccin Latte', bg: '#eff1f5', dot: '#8839ef' },
+  { id: 'solarized-light', name: 'Solarized Light', bg: '#fdf6e3', dot: '#b58900' }
+];
+const THEME_KEY = 'lsa-theme';
+const currentTheme = () => { try { return localStorage.getItem(THEME_KEY) || ''; } catch (_) { return ''; } };
+function applyTheme(id) {
+  if (id) document.documentElement.setAttribute('data-theme', id); else document.documentElement.removeAttribute('data-theme');
+  try { localStorage.setItem(THEME_KEY, id); } catch (_) { /* storage may be unavailable */ }
+}
+function settingsBody() {
+  const cur = currentTheme();
+  return `<p><b>Theme</b> <span class="muted">· shared with the Linux workspace</span></p>
+    <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t =>
+      `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
+    <p><b>Speed tracker</b></p>
+    <label class="choice"><input type="checkbox" id="setTimer" ${state.timer ? 'checked' : ''}> Time each mission and keep my best solve times</label>
+    <p class="muted">Settings and progress are saved in this browser only.</p>`;
+}
+$('btnSettings').addEventListener('click', () => openDialog('Settings', settingsBody()));
+$('dlgBody').addEventListener('click', ev => {
+  const row = ev.target.closest('[data-th]');
+  if (!row) return;
+  applyTheme(row.dataset.th);
+  document.querySelectorAll('#dlgBody .tm-row').forEach(r => { const on = r === row; r.classList.toggle('sel', on); r.setAttribute('aria-checked', String(on)); });
+});
+$('dlgBody').addEventListener('change', ev => {
+  if (ev.target.id !== 'setTimer') return;
+  state.timer = ev.target.checked; save(); updateStats();
+  if (current) startClock(current);
+});
+// Another tab (for example the Linux workspace) changed the theme.
+window.addEventListener('storage', ev => { if (ev.key === THEME_KEY) applyTheme(ev.newValue || ''); });
+
+// Console reference: the help each engine's console prints, plus the keys.
+$('btnConsoleRef').addEventListener('click', () => {
+  const pgHelp = translate('\\?').text;
+  const msHelp = new MssqlServer().run('HELP')[0].text;
+  const first = isMs() ? ['SQL Server (simulated)', msHelp, 'PostgreSQL (psql)', pgHelp] : ['PostgreSQL (psql)', pgHelp, 'SQL Server (simulated)', msHelp];
+  openDialog('Console reference', `
+    <p><b>Keys</b></p>
+    <div class="keys"><kbd>Enter</kbd><span>Run what you typed</span><kbd>Shift</kbd><span>+ <kbd>Enter</kbd> adds a new line</span><kbd>↑</kbd> <kbd>↓</kbd><span>Recall earlier commands (on a single-line input)</span></div>
+    <p><b>${first[0]}</b> <span class="muted">· the engine selected now</span></p><pre class="ref">${esc(first[1])}</pre>
+    <p><b>${first[2]}</b></p><pre class="ref">${esc(first[3])}</pre>`);
+});
+
+// About this workspace.
+$('btnAbout').addEventListener('click', async () => {
+  let version = '';
+  try { if (db && ready) version = (await db.query('SHOW server_version')).rows[0].server_version; } catch (_) { /* engine not ready */ }
+  openDialog('About SQL Sysadmin', `
+    <p>SQL Sysadmin is the database administration workspace of The Last Sysadmin. You learn by working tickets: Basics missions by level, then the Halcyon Freight story campaign, where each ticket continues from the one before.</p>
+    <p><b>PostgreSQL</b> is a real PostgreSQL engine${version ? ` (version ${esc(version)})` : ''} running inside your browser through PGlite (Apache-2.0). It is a single, in-memory connection, so server-level tools, replication and multi-session locking are not available.</p>
+    <p><b>SQL Server</b> is a simulation. It models databases, recovery models, backups and restores, logins, users and roles, and returns SQL Server's error numbers and messages for the situations it models. Anything it does not model is refused with a clear message instead of being guessed.</p>
+    <p>Nothing you type leaves your browser. Progress, solve times and settings are stored locally in this browser.</p>`);
+});
+
+// Reset progress, with confirmation.
+$('btnResetProgress').addEventListener('click', () => {
+  const eng = ENGINES.find(e => e.id === state.engine);
+  openDialog('Reset progress', `
+    <p>This erases solved missions and best times. It cannot be undone.</p>
+    <label class="choice"><input type="radio" name="resetScope" value="engine" checked> Only ${esc(eng ? eng.label : state.engine)}</label>
+    <label class="choice"><input type="radio" name="resetScope" value="all"> Both engines</label>`,
+    '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetConfirm">Reset progress</button>');
+  $('resetConfirm').addEventListener('click', () => {
+    const all = document.querySelector('input[name="resetScope"]:checked').value === 'all';
+    const ids = (all ? Object.values(missions).flat() : engineMissions()).map(m => m.id);
+    for (const id of ids) { delete state.solved[id]; if (state.times) delete state.times[id]; }
+    save(); closeDialog();
+    renderMissionList();
+    if (current) { renderBrief(current); startClock(current); }
+  });
+});
 
 (async function boot() {
   renderEngines();

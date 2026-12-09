@@ -420,7 +420,7 @@ body.practicing{padding-top:40px}
 .leds.collapsed .grp.current{display:flex}
 .leds.expanded{max-height:50vh;overflow:auto}
 
-/* ---- Appearance themes ---- */
+/* themes:start — appearance themes. Keep this block identical in src/game.html and sql-trainer/index.html (test-app-tabs.js checks). */
 :root[data-theme="amber"]{
   --bg:#120d02;--panel:#1a1304;--raise:#221903;--line:#3a2c0a;--ink:#f5d79a;--muted:#b08f4e;
   --term:#0b0800;--term-bar:#0f0b01;--term-ink:#ffcf7a;
@@ -477,6 +477,7 @@ body.practicing{padding-top:40px}
   /* Solarized yellow darkened from #b58900 and muted from #839496: the originals are below 3:1 on the light backgrounds. */
   --amber:#8a6800;--on-amber:#fdf6e3;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#d9d2bd;color-scheme:light;
 }
+/* themes:end */
 /* ---- Settings: theme swatch rows + avatar grid ---- */
 .tm-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font-size:13.5px;text-align:left}
 .tm-row:hover{border-color:var(--muted)}
