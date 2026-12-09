@@ -442,7 +442,7 @@ body.practicing{padding-top:40px}
   --amber:#fabd2f;--on-amber:#1d2021;--blue:#83a598;--green:#b8bb26;--red:#fb4934;--violet:#d3869b;--led-off:#504945;color-scheme:dark;
 }
 :root[data-theme="solarized"]{
-  --bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#6d8086;
+  --bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#839496; /* Solarized base0; #6d8086 was below 3:1 on --raise */
   --term:#00212b;--term-bar:#002b36;--term-ink:#93a1a1;
   --amber:#b58900;--on-amber:#002b36;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#0e4a56;color-scheme:dark;
 }
@@ -457,9 +457,10 @@ body.practicing{padding-top:40px}
   --amber:#8839ef;--on-amber:#ffffff;--blue:#1e66f5;--green:#40a02b;--red:#d20f39;--violet:#ea76cb;--led-off:#ccd0da;color-scheme:light;
 }
 :root[data-theme="solarized-light"]{
-  --bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#839496;
+  --bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#657b83;
   --term:#002b36;--term-bar:#00212b;--term-ink:#93a1a1;
-  --amber:#b58900;--on-amber:#fdf6e3;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#d9d2bd;color-scheme:light;
+  /* Solarized yellow darkened from #b58900 and muted from #839496: the originals are below 3:1 on the light backgrounds. */
+  --amber:#8a6800;--on-amber:#fdf6e3;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#d9d2bd;color-scheme:light;
 }
 /* ---- Settings: theme swatch rows + avatar grid ---- */
 .tm-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font-size:13.5px;text-align:left}
