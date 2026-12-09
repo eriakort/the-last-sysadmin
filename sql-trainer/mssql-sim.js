@@ -37,6 +37,9 @@
     '  BACKUP LOG <db> TO DISK = \'path\' [WITH NORECOVERY]   (NORECOVERY: tail-log backup, leaves <db> RESTORING)',
     '  RESTORE DATABASE <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY } [, REPLACE]',
     '  RESTORE LOG <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY }',
+    '  RESTORE LOG <db> FROM DISK = \'path\' WITH STOPAT = \'yyyy-mm-dd hh:mm:ss\', { RECOVERY | NORECOVERY }   (point-in-time)',
+    '  BACKUP DATABASE <db> ... WITH DIFFERENTIAL | COPY_ONLY | CHECKSUM      RESTORE VERIFYONLY FROM DISK = \'path\' [WITH CHECKSUM]',
+    '  ALTER AUTHORIZATION ON DATABASE::<db> TO <login>      SELECT name, SUSER_SNAME(owner_sid) FROM sys.databases',
     '  DBCC SQLPERF(LOGSPACE)                   (transaction log size and percent used per database)',
     '  EXEC sp_helprolemember \'<role>\'          EXEC sp_change_users_login \'Report\'',
     'Type HELP to see this list again.'
@@ -86,6 +89,7 @@
       this.nextMediaSet = 1;
       // Backup targets that cannot be reached (for example a retired NAS share).
       this.unreachable = [];
+      this.verifications = [];
       this.config = { 'contained database authentication': { value: 0, run: 0, min: 0, max: 1 } };
       for (const name of SYSTEM_DBS) this.addDatabase(name, { recovery: name === 'model' ? 'FULL' : 'SIMPLE', system: true });
       this.addLogin('sa', { type: 'S', sid: '0x01', principalId: 1, password: '*', roles: ['sysadmin'] });
@@ -101,6 +105,7 @@
       const db = this.requireDb(dbName);
       fn(db.rows);
       db.lsn = this.nextLsn();
+      db.history.push({ lsn: db.lsn, time: this.clock, rows: JSON.parse(JSON.stringify(db.rows)) });
       this.tick(5 * 60000);
       return db;
     }
@@ -111,13 +116,16 @@
         name, id: this.databases.size + 1, recovery: o.recovery || 'FULL', state: 'ONLINE', system: !!o.system,
         // A log backup needs a full backup taken while in FULL/BULK_LOGGED (the log chain).
         logChain: !!o.logChain, hasFull: !!o.hasFull, containment: o.containment || 'NONE',
-        lsn: this.nextLsn(), logFrom: null,
+        lsn: this.nextLsn(), logFrom: null, logFromTime: null,
+        // Point-in-time restore needs the timeline of changes inside each log backup.
+        history: [], diffBase: null, restoredBase: null, restoredTime: null, stoppedAt: null,
+        ownerSid: o.ownerSid || '0x01',
         // Transaction log space (simplified): size, percent used, and why it cannot be reused.
         logSizeMb: o.logSizeMb || 512, logUsedPct: o.logUsedPct != null ? o.logUsedPct : 6.25, logReuseWait: o.logReuseWait || 'NOTHING',
         users: new Map(), roleMembers: new Map(Object.keys(DB_ROLES).map(r => [r, new Set()])), nextUser: 5,
         rows: o.rows || {}
       };
-      if (db.logChain) db.logFrom = db.lsn;
+      if (db.logChain) { db.logFrom = db.lsn; db.logFromTime = this.clock; }
       db.users.set('dbo', { name: 'dbo', principalId: 1, sid: '0x01', type: 'S', login: 'sa' });
       this.databases.set(lc(name), db);
       return db;
@@ -207,6 +215,8 @@
       if (/^SELECT\b/i.test(s)) return this.select(s);
       if (/^(EXEC|EXECUTE)\b/i.test(s)) return this.execProc(s);
       if (/^sp_configure\b/i.test(s)) return this.execProc('EXEC ' + s);
+      if (/^RESTORE VERIFYONLY\b/i.test(s)) return this.verifyOnly(s);
+      if ((m = s.match(new RegExp('^ALTER AUTHORIZATION ON DATABASE ?:: ?' + IDENT + ' TO ' + IDENT + '$', 'i')))) return this.alterAuthorization(ident(m[1]), ident(m[2]));
       if (/^DBCC SQLPERF ?\( ?'?LOGSPACE'? ?\)(?: WITH NO_INFOMSGS)?$/i.test(s)) {
         const rows = [...this.databases.values()].filter(d => d.state === 'ONLINE').map(d => [d.name, d.logSizeMb.toFixed(5), d.logUsedPct.toFixed(5), 0]);
         const out = [{ kind: 'table', columns: ['Database Name', 'Log Size (MB)', 'Log Space Used (%)', 'Status'], rows }];
@@ -279,6 +289,7 @@
       const l = this.login(name);
       if (!l) throw err(15151, `Cannot drop the login '${name}', because it does not exist or you do not have permission.`);
       if (lc(name) === lc(this.currentLogin)) throw err(15434, `Could not drop login '${name}' as the user is currently logged in.`);
+      if ([...this.databases.values()].some(d => l.sid && lc(d.ownerSid || '') === lc(l.sid))) throw err(15174, `Login '${l.name}' owns one or more database(s). Change the owner of the database(s) before dropping the login.`);
       this.logins.delete(lc(name));
       return null;
     }
@@ -405,15 +416,22 @@
       // LSN ranges: a log backup covers everything since the previous log backup (or the
       // start of the chain); a database backup covers the point at which it was taken.
       let firstLsn, lastLsn;
-      if (isLog) { firstLsn = db.logFrom; lastLsn = this.nextLsn(); db.lsn = lastLsn; if (!copyOnly) db.logFrom = lastLsn; }
+      const startTime = isLog ? (db.logFromTime != null ? db.logFromTime : start.getTime()) : start.getTime();
+      if (isLog) { firstLsn = db.logFrom; lastLsn = this.nextLsn(); db.lsn = lastLsn; if (!copyOnly) { db.logFrom = lastLsn; db.logFromTime = finish.getTime(); } }
       else { firstLsn = db.lsn; lastLsn = this.nextLsn(); db.lsn = lastLsn; }
-      const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, media_set_id: this.nextMediaSet++, first_lsn: firstLsn, last_lsn: lastLsn, rows: JSON.parse(JSON.stringify(db.rows)) };
+      const checksum = /\bWITH\b.*\bCHECKSUM\b/i.test(s) && !/\bNO_CHECKSUM\b/i.test(s);
+      const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, media_set_id: this.nextMediaSet++, first_lsn: firstLsn, last_lsn: lastLsn, rows: JSON.parse(JSON.stringify(db.rows)),
+        has_backup_checksums: checksum ? 1 : 0, start_time: startTime,
+        checkpoint_lsn: type === 'D' ? firstLsn : null, differential_base_lsn: type === 'I' ? db.diffBase : null,
+        changes: isLog ? db.history.filter(h => h.lsn > firstLsn && h.lsn <= lastLsn).map(h => ({ time: h.time, rows: h.rows })) : [] };
       this.backupset.push(entry);
       this.disk.set(lc(path), entry);
       const startsChain = !db.logChain;
       if (type === 'D' && !copyOnly) { db.hasFull = true; if (db.recovery !== 'SIMPLE') db.logChain = true; }
       if (type === 'I' && db.recovery !== 'SIMPLE' && db.hasFull) db.logChain = true;
-      if (startsChain && db.logChain) db.logFrom = firstLsn;
+      if (startsChain && db.logChain) { db.logFrom = firstLsn; db.logFromTime = start.getTime(); }
+      // A full backup that is not copy-only becomes the base for later differentials.
+      if (type === 'D' && !copyOnly) db.diffBase = firstLsn;
       if (tail) db.state = 'RESTORING';
       if (isLog && !copyOnly) { db.logReuseWait = 'NOTHING'; db.logUsedPct = 3.1; }
       const pages = isLog ? 9 : 472;
@@ -429,41 +447,112 @@
       const norecovery = /\bNORECOVERY\b/.test(opts);
       const label = isLog ? 'RESTORE LOG' : 'RESTORE DATABASE';
       const fail = (num, text) => { const e = err(num, text); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; };
+      const stopRaw = (m[4] || '').match(/\bSTOPAT\s*=\s*'([^']*)'/i);
+      let stopAt = null;
+      if (stopRaw) {
+        stopAt = Date.parse(stopRaw[1].trim().replace(' ', 'T') + 'Z');
+        if (isNaN(stopAt)) throw err(241, 'Conversion failed when converting date and/or time from character string.');
+      }
       if (!m[3]) {
         // RESTORE DATABASE x WITH RECOVERY — bring a restoring database online.
         const db = this.requireDb(name);
         if (isLog || !/\bRECOVERY\b/.test(opts)) throw err(102, "Incorrect syntax near 'RESTORE'.", 1, 15);
         if (db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
-        db.state = 'ONLINE';
+        this.recovered(db);
         return { kind: 'message', text: 'RESTORE DATABASE successfully recovered the database (simulated).' };
       }
       const file = this.disk.get(lc(unq(m[3])));
       if (!file) fail(3201, `Cannot open backup device '${unq(m[3])}'. Operating system error 2(The system cannot find the file specified.).`);
       let db = this.db(name);
       if (lc(this.currentDb) === lc(name)) fail(3102, `RESTORE cannot process database '${name}' because it is in use by this session. It is recommended that the master database be used when performing this operation.`);
+      if (!isLog && file.type === 'I') {
+        // Differential: only onto its own base full backup, restored WITH NORECOVERY.
+        if (!db || db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
+        if (db.stoppedAt != null) throw err(0, `The simulator does not model restoring more backups after a STOPAT was reached. Run RESTORE DATABASE ${db.name} WITH RECOVERY.`, 0, 0);
+        if (file.differential_base_lsn !== db.restoredBase) fail(3136, 'This differential backup cannot be restored because the database has not been restored to the correct earlier state.');
+        db.rows = JSON.parse(JSON.stringify(file.rows));
+        db.lsn = file.last_lsn; db.restoredTime = file.backup_finish_date.getTime();
+        if (norecovery) db.state = 'RESTORING'; else this.recovered(db);
+        return { kind: 'message', text: `${label} successfully processed (simulated).${norecovery ? ` Database '${name}' is RESTORING.` : ''}` };
+      }
       if (!isLog) {
         if (file.type === 'L') fail(3154, `The backup set holds a backup of a database other than the existing '${name}' database.`);
-        if (db && db.state === 'ONLINE' && !/\bREPLACE\b/.test(opts) && db.recovery !== 'SIMPLE' && db.logChain)
+        if (stopAt != null && file.backup_finish_date.getTime() > stopAt)
+          throw err(0, `This full backup finished after the STOPAT time, so it cannot be used to reach it. SQL Server raises an error here; the simulator does not reproduce its exact text. Restore an older full backup.`, 0, 0);
+        if (db && db.state === 'ONLINE' && !/\bREPLACE\b/.test(opts) && stopAt == null && db.recovery !== 'SIMPLE' && db.logChain)
           fail(3159, `The tail of the log for the database "${db.name}" has not been backed up. Use BACKUP LOG WITH NORECOVERY to backup the log if it contains work you do not want to lose. Use the WITH REPLACE or WITH STOPAT clause of the RESTORE statement to just overwrite the contents of the log.`);
-        if (!db) db = this.addDatabase(name, { recovery: file.recovery_model });
+        // A database created by a restore is owned by the login that restored it.
+        if (!db) db = this.addDatabase(name, { recovery: file.recovery_model, ownerSid: (this.login(this.currentLogin) || {}).sid });
         db.rows = JSON.parse(JSON.stringify(file.rows));
         db.recovery = file.recovery_model;
-        db.state = norecovery ? 'RESTORING' : 'ONLINE';
         db.hasFull = true; db.logChain = db.recovery !== 'SIMPLE';
+        db.history = []; db.stoppedAt = null;
+        db.restoredBase = file.first_lsn != null ? file.first_lsn : null;
+        db.restoredTime = file.backup_finish_date.getTime();
         if (file.last_lsn != null) { db.lsn = file.last_lsn; db.logFrom = db.logChain ? file.last_lsn : null; }
+        if (norecovery) db.state = 'RESTORING'; else this.recovered(db);
       } else {
         if (!db || db.state !== 'RESTORING') fail(3117, 'The log or differential backup cannot be restored because no files are ready to rollforward.');
         if (file.type !== 'L') fail(3241, 'The media family on device is incorrectly formed. SQL Server cannot process this media family.');
+        if (db.stoppedAt != null) throw err(0, `The simulator does not model restoring more log backups after a STOPAT was reached. Run RESTORE DATABASE ${db.name} WITH RECOVERY.`, 0, 0);
         const F = MssqlServer.fmtLsn;
         if (file.first_lsn != null && db.lsn != null) {
           if (file.first_lsn > db.lsn) fail(4305, `The log in this backup set begins at LSN ${F(file.first_lsn)}, which is too recent to apply to the database. An earlier log backup that includes LSN ${F(db.lsn)} can be restored.`);
           if (file.last_lsn <= db.lsn) fail(4326, `The log in this backup set terminates at LSN ${F(file.last_lsn)}, which is too early to apply to the database. A more recent log backup that includes LSN ${F(db.lsn)} can be restored.`);
-          db.lsn = file.last_lsn; db.logFrom = file.last_lsn;
+        }
+        const end = file.backup_finish_date.getTime();
+        if (stopAt != null && db.restoredTime != null && stopAt < db.restoredTime)
+          fail(4335, 'The specified STOPAT time is too early. All or part of the database is already rolled forward beyond that point.');
+        if (file.first_lsn != null) { db.lsn = file.last_lsn; db.logFrom = file.last_lsn; }
+        if (stopAt != null && stopAt < end) {
+          // The target time is inside this log backup: roll forward only to it.
+          const upto = (file.changes || []).filter(c => c.time <= stopAt);
+          if (upto.length) db.rows = JSON.parse(JSON.stringify(upto[upto.length - 1].rows));
+          db.restoredTime = stopAt;
+          if (norecovery) { db.stoppedAt = stopAt; db.state = 'RESTORING'; }
+          else this.recovered(db);
+          return { kind: 'message', text: `${label} successfully processed (simulated). Stopped at ${new Date(stopAt).toISOString().slice(0, 19).replace('T', ' ')}.${norecovery ? ` Database '${name}' is RESTORING.` : ''}` };
         }
         db.rows = JSON.parse(JSON.stringify(file.rows));
-        db.state = norecovery ? 'RESTORING' : 'ONLINE';
+        db.restoredTime = end;
+        if (stopAt != null && !norecovery) {
+          // SQL Server: the log does not reach the STOPAT time, so it is applied and the database is left unrecovered.
+          db.state = 'RESTORING';
+          return { kind: 'message', text: `${label} successfully processed (simulated). This log backup ends before the STOPAT time, so it was applied in full and '${name}' was left RESTORING. Restore the next log backup with the same STOPAT. (SQL Server reports this as a warning; this wording is the simulator's.)` };
+        }
+        if (norecovery) db.state = 'RESTORING'; else this.recovered(db);
       }
       return { kind: 'message', text: `${label} successfully processed (simulated).${norecovery ? ` Database '${name}' is RESTORING.` : ''}` };
+    }
+
+    // Bringing a database online after a restore sequence starts a new log chain point.
+    recovered(db) {
+      db.state = 'ONLINE'; db.stoppedAt = null; db.history = [];
+      if (db.logChain) { db.logFrom = db.lsn = this.nextLsn(); db.logFromTime = this.clock; }
+    }
+
+    verifyOnly(s) {
+      const m = s.match(new RegExp('^RESTORE VERIFYONLY FROM DISK ?= ?' + STR + '(?: WITH (.+))?$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'VERIFYONLY'.", 1, 15);
+      const path = unq(m[1]);
+      const fail = (num, text) => { const e = err(num, text); e.follow = { num: 3013, text: 'VERIFY DATABASE is terminating abnormally.' }; throw e; };
+      const file = this.disk.get(lc(path));
+      if (!file) fail(3201, `Cannot open backup device '${path}'. Operating system error 2(The system cannot find the file specified.).`);
+      const checksum = /\bCHECKSUM\b/i.test(m[2] || '') && !/\bNO_CHECKSUM\b/i.test(m[2] || '');
+      if (checksum && !file.has_backup_checksums) fail(3187, 'RESTORE WITH CHECKSUM cannot be specified because the backup set does not contain checksum information.');
+      this.verifications.push({ path: lc(path), checksum });
+      return { kind: 'message', text: 'The backup set on file 1 is valid.' };
+    }
+
+    alterAuthorization(dbName, principal) {
+      const db = this.db(dbName);
+      if (!db) throw err(15151, `Cannot find the database '${dbName}', because it does not exist or you do not have permission.`);
+      const l = this.login(principal);
+      if (!l) throw err(15151, `Cannot find the principal '${principal}', because it does not exist or you do not have permission.`);
+      if ([...db.users.values()].some(u => u.name !== 'dbo' && u.sid && l.sid && lc(u.sid) === lc(l.sid)))
+        throw err(15110, 'The proposed new database owner is already a user or aliased in the database.');
+      db.ownerSid = l.sid;
+      return null;
     }
 
     // ---------- procedures ----------
@@ -518,8 +607,8 @@
       const fmtDate = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}.000`;
       switch (viewName) {
         case 'sys.databases':
-          return { columns: ['name', 'database_id', 'state_desc', 'recovery_model_desc', 'user_access_desc', 'containment_desc', 'log_reuse_wait_desc'],
-            rows: [...this.databases.values()].map(d => [d.name, d.id, d.state, d.recovery, 'MULTI_USER', d.containment, d.logReuseWait]) };
+          return { columns: ['name', 'database_id', 'owner_sid', 'state_desc', 'recovery_model_desc', 'user_access_desc', 'containment_desc', 'log_reuse_wait_desc'],
+            rows: [...this.databases.values()].map(d => [d.name, d.id, d.ownerSid, d.state, d.recovery, 'MULTI_USER', d.containment, d.logReuseWait]) };
         case 'sys.configurations':
           return { columns: ['name', 'value', 'minimum', 'maximum', 'value_in_use', 'is_advanced'],
             rows: Object.entries(this.config).map(([n, o]) => [n, o.value, o.min, o.max, o.run, 0]) };
@@ -544,8 +633,8 @@
         }
         case 'dbo.backupset':
           if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
-          return { columns: ['database_name', 'type', 'backup_start_date', 'backup_finish_date', 'recovery_model', 'is_copy_only', 'media_set_id', 'first_lsn', 'last_lsn'],
-            rows: this.backupset.map(b => [b.database_name, b.type, fmtDate(b.backup_start_date), fmtDate(b.backup_finish_date), b.recovery_model, b.is_copy_only, b.media_set_id == null ? null : b.media_set_id, MssqlServer.fmtLsn(b.first_lsn), MssqlServer.fmtLsn(b.last_lsn)]) };
+          return { columns: ['database_name', 'type', 'backup_start_date', 'backup_finish_date', 'recovery_model', 'is_copy_only', 'media_set_id', 'first_lsn', 'last_lsn', 'checkpoint_lsn', 'differential_base_lsn', 'has_backup_checksums'],
+            rows: this.backupset.map(b => [b.database_name, b.type, fmtDate(b.backup_start_date), fmtDate(b.backup_finish_date), b.recovery_model, b.is_copy_only, b.media_set_id == null ? null : b.media_set_id, MssqlServer.fmtLsn(b.first_lsn), MssqlServer.fmtLsn(b.last_lsn), MssqlServer.fmtLsn(b.checkpoint_lsn), MssqlServer.fmtLsn(b.differential_base_lsn), b.has_backup_checksums || 0]) };
         case 'dbo.backupmediafamily':
           if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
           return { columns: ['media_set_id', 'family_sequence_number', 'physical_device_name'],
@@ -633,8 +722,14 @@
       }
       if (top) rows = rows.slice(0, Number(top));
       if (colExprs.length === 1 && colExprs[0] === '*') return { kind: 'table', columns: v.columns.slice(), rows };
-      const picks = colExprs.map(c => { const a = c.match(/^(.+?)\s+AS\s+(\[[^\]]+\]|\w+)$/i); const expr = a ? a[1] : c; return { i: colIndex(expr), name: a ? ident(a[2]) : v.columns[colIndex(expr)] }; });
-      return { kind: 'table', columns: picks.map(p => p.name), rows: rows.map(r => picks.map(p => r[p.i])) };
+      const picks = colExprs.map(c => {
+        const a = c.match(/^(.+?)\s+AS\s+(\[[^\]]+\]|\w+)$/i); const expr = a ? a[1] : c;
+        // SUSER_SNAME(sid_column): the login name for a SID, NULL when no login has it.
+        const fn = expr.match(/^SUSER_SNAME\(\s*([\w.\[\]]+)\s*\)$/i);
+        if (fn) { const i = colIndex(fn[1]); return { i, name: a ? ident(a[2]) : '(No column name)', map: sid => { const l = sid == null ? null : this.loginBySid(sid); return l ? l.name : null; } }; }
+        return { i: colIndex(expr), name: a ? ident(a[2]) : v.columns[colIndex(expr)] };
+      });
+      return { kind: 'table', columns: picks.map(p => p.name), rows: rows.map(r => picks.map(p => p.map ? p.map(r[p.i]) : r[p.i])) };
     }
 
     // ---------- state inspection for mission checks ----------
@@ -737,6 +832,27 @@
     },
     no_login(sv, c) {
       return sv.login(c.name) ? { ok: false, reason: `A server login named ${c.name} exists; a contained user needs no login.` } : { ok: true };
+    },
+    db_owner(sv, c) {
+      const db = sv.db(c.db), l = sv.login(c.login);
+      if (!db) return { ok: false, reason: `${c.db} does not exist.` };
+      const owner = sv.loginBySid(db.ownerSid);
+      return l && lc(db.ownerSid) === lc(l.sid) ? { ok: true } : { ok: false, reason: `${c.db} is owned by ${owner ? owner.name : 'an unknown login (' + db.ownerSid + ')'}.` };
+    },
+    backup_exists(sv, c) {
+      const after = c.after ? Date.parse(c.after) : -Infinity;
+      const hit = sv.backupset.some(b => lc(b.database_name) === lc(c.db) && b.type === c.backupType && b.backup_start_date.getTime() >= after &&
+        (c.copyOnly == null || !!b.is_copy_only === c.copyOnly) && (!c.checksum || b.has_backup_checksums));
+      return hit ? { ok: true } : { ok: false, reason: c.failReason || `No matching ${c.backupType === 'L' ? 'log' : c.backupType === 'I' ? 'differential' : 'full'} backup of ${c.db}${c.copyOnly ? ' (COPY_ONLY)' : ''}${c.checksum ? ' with CHECKSUM' : ''} was taken.` };
+    },
+    no_backup(sv, c) {
+      const after = c.after ? Date.parse(c.after) : -Infinity;
+      const hit = sv.backupset.some(b => lc(b.database_name) === lc(c.db) && b.type === c.backupType && b.backup_start_date.getTime() >= after && (c.copyOnly == null || !!b.is_copy_only === c.copyOnly));
+      return hit ? { ok: false, reason: c.failReason } : { ok: true };
+    },
+    verified(sv, c) {
+      const hit = sv.verifications.some(v => (!c.pathIncludes || v.path.includes(lc(c.pathIncludes))) && (!c.checksum || v.checksum));
+      return hit ? { ok: true } : { ok: false, reason: c.failReason || 'The backup has not been verified with RESTORE VERIFYONLY yet.' };
     },
     log_reuse(sv, c) {
       const db = sv.db(c.db);

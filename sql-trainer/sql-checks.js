@@ -93,6 +93,32 @@
       return norm(v) === norm(c.equals) ? { ok: true } : { ok: false, reason: c.failReason || `As ${c.role}, expected ${c.equals} but got ${norm(v)}.` };
     },
 
+    // Proves behaviour without changing data: runs `steps` (optionally as `role`),
+    // then a scalar `sql`, and rolls everything back. With `expectError`, a step
+    // must fail with a message matching it (for example a permission denial).
+    async behaves(db, c) {
+      let inTxn = true;
+      try { await db.exec('SAVEPOINT sqlsysadmin_check'); } catch (_) { inTxn = false; await db.exec('BEGIN'); }
+      try {
+        if (c.role) await db.exec('SET ROLE ' + qi(c.role));
+        for (const step of c.steps || []) {
+          try { await db.exec(step); } catch (e) {
+            if (c.expectError && new RegExp(c.expectError, 'i').test(e.message)) return { ok: true };
+            return { ok: false, reason: c.failReason || `${c.role ? 'As ' + c.role + ': ' : ''}${e.message}` };
+          }
+        }
+        if (c.expectError) return { ok: false, reason: c.failReason || `${c.role ? c.role + ' was' : 'It was'} allowed to run: ${c.steps.join(' ')}` };
+        if (c.role) await db.exec('RESET ROLE');
+        const r = await db.query(c.sql);
+        const row = r.rows[0] || {};
+        const v = row[Object.keys(row)[0]];
+        return norm(v) === norm(c.equals) ? { ok: true } : { ok: false, reason: c.failReason || `Expected ${c.equals} but got ${norm(v)}.` };
+      } finally {
+        if (inTxn) { await db.exec('ROLLBACK TO SAVEPOINT sqlsysadmin_check; RELEASE SAVEPOINT sqlsysadmin_check'); } else await db.exec('ROLLBACK');
+        await db.exec('RESET ROLE');
+      }
+    },
+
     // The plan for a query must not contain a given node type (for example Sort or Seq Scan).
     async plan_lacks(db, c) {
       const r = await db.query('EXPLAIN (FORMAT JSON) ' + c.query);

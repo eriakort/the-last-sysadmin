@@ -10,7 +10,8 @@ const targets = [
     label: 'Linux platform',
     file: 'index.html',
     // Keep the platform transfer-size ceiling bounded for the editor additions.
-    gzipBudget: 242 * 1024,
+    // HUD update animations (c649469): +0.7 KiB gzip; budget +1 KiB.
+    gzipBudget: 243 * 1024,
     brotliBudget: 200 * 1024
   },
   {
@@ -88,7 +89,8 @@ const targets = [
     gzipBudget: 360 * 1024,
     // The batch 4 quiz-asset fingerprint shifts page Brotli output by 118 bytes
     // locally; keep the existing 256-byte toolchain cushion above that variance.
-    brotliBudget: 285 * 1024 + 512
+    // HUD update animations (c649469): +0.2 KiB Brotli; budget +0.5 KiB.
+    brotliBudget: 286 * 1024
   }
 ];
 

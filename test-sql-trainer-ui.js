@@ -148,6 +148,15 @@ const app = require('./server');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .chapter-outro');
     ok('closing the last ticket of a chapter shows the chapter outro');
 
+    // Advanced PostgreSQL: the audit trigger mission, verified by a rolled-back behaviour check.
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-h-audit-trigger"]');
+    await page.waitForFunction(() => document.querySelector('#brief h1').textContent.includes('A record nobody can edit') && document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('CREATE TABLE rate_audit (lane text, old_rate numeric(10,2), new_rate numeric(10,2), changed_by text, changed_at timestamptz);\nCREATE FUNCTION audit_rate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$ BEGIN INSERT INTO public.rate_audit VALUES (OLD.lane, OLD.rate_eur, NEW.rate_eur, session_user, now()); RETURN NEW; END $$;\nCREATE TRIGGER lane_rates_audit AFTER UPDATE OF rate_eur ON lane_rates FOR EACH ROW EXECUTE FUNCTION audit_rate();');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    await run("SELECT count(*) AS audit_rows, (SELECT rate_eur FROM lane_rates WHERE lane = 'MIL-FRA') AS mil_fra FROM rate_audit;");
+    if (/audit_rows\s*mil_fra\s*0\s*410\.00/.test(await page.textContent('#out'))) ok('the audit-trigger mission is solved, and checking it left no audit rows or rate changes behind');
+    else fail('behaviour check changed data: ' + (await page.textContent('#out')).slice(-200));
+
     // Header controls, as in the Linux workspace: XP and rank, speed tracker, dialogs, themes, reset.
     {
       const xp0 = Number(await page.textContent('#xp'));
@@ -240,6 +249,18 @@ const app = require('./server');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     ok('the restore-sequence mission is solved through the simulated console');
     await run('USE master');
+    // Month-end chapter: Dana's login cannot be dropped until her databases change owner.
+    await page.click('#tabMissions'); await page.click('[data-mission="ms-h-owner"]');
+    await page.waitForFunction(() => document.querySelector('#brief h1') && document.querySelector('#brief h1').textContent.includes("Dana's login"));
+    await run('DROP LOGIN [CORP\\dana];');
+    if ((await page.textContent('#out')).includes('Msg 15174, Level 16')) ok('dropping a login that owns databases shows Msg 15174');
+    else fail('Msg 15174 not shown');
+    await run("SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;");
+    if ((await page.textContent('#out')).includes('CORP\\dana')) ok('SUSER_SNAME(owner_sid) reveals the database owners');
+    else fail('owners not shown');
+    await run('ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa;\nALTER AUTHORIZATION ON DATABASE::ArchiveDB TO sa;\nDROP LOGIN [CORP\\dana];');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('the ownership mission is solved through the simulated console');
     await page.selectOption('#engine', 'postgres');
     await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
     ok('switching back to PostgreSQL restores the psql console');

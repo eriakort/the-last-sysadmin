@@ -3,6 +3,31 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Advanced real-world SQL missions (15 new)
+- **PostgreSQL, three new Halcyon Freight chapters (11 missions):**
+  - *Peak season:* convert a table to monthly range partitions for retention; a GIN index for JSONB containment; a materialized view with a unique index so it can refresh concurrently; repair an index left INVALID by a failed concurrent build (REINDEX CONCURRENTLY); per-role statement and idle-in-transaction timeouts.
+  - *Data you can trust:* CHECK ... NOT VALID, fix the data, then VALIDATE; remove duplicates with row_number() and add a case-insensitive unique index; an upsert import with INSERT ... ON CONFLICT DO UPDATE; a recursive CTE for "everything downstream of a hub".
+  - *Incident File, Who changed the prices?:* a tamper-proof audit trigger (SECURITY DEFINER, pinned search_path, no privileges for the audited role); a narrow SECURITY DEFINER function for support, with EXECUTE revoked from PUBLIC.
+- **SQL Server, new chapter "Month-end close" (4 missions):**
+  - Point-in-time restore after a bad DELETE: tail-log backup, then full + latest differential + logs with STOPAT.
+  - A COPY_ONLY developer copy with CHECKSUM, verified with RESTORE VERIFYONLY.
+  - Offboarding a login that still owns databases, with ALTER AUTHORIZATION.
+  - Switching test databases that drifted into FULL recovery to SIMPLE.
+- **SQL Server simulator additions:**
+  - STOPAT on RESTORE LOG, using a change timeline inside each log backup: error 4335 when the time is too early, and the database left unrecovered when a log ends before the target time. STOPAT on RESTORE DATABASE also skips the 3159 tail-log check, as SQL Server's own message describes.
+  - Differential bases: copy-only fulls never become a base, and error 3136 on a mismatched base.
+  - `WITH CHECKSUM`, and `RESTORE VERIFYONLY` (3187, 3201).
+  - `ALTER AUTHORIZATION ON DATABASE::` (15110, 15151), and DROP LOGIN blocked by database ownership (15174).
+  - `sys.databases.owner_sid`, `SUSER_SNAME(owner_sid)`, and the `checkpoint_lsn`, `differential_base_lsn` and `has_backup_checksums` columns in `msdb.dbo.backupset`.
+  - Every new error text was checked against Microsoft documentation or widely reproduced SQL Server output. Where the exact wording could not be confirmed, the simulator says its wording is its own.
+- **New PostgreSQL check `behaves`:** runs statements, optionally as another role, inside a savepoint and rolls them back, so missions can prove behaviour without changing the learner's data.
+- **Tests:**
+  - Every mission fails at its start and passes with its fix.
+  - Wrong fixes are rejected.
+  - Alternative valid answers pass, such as a full backup plus every log backup instead of the differential.
+  - Behaviour checks are proven not to change data.
+  - Browser flows cover two of the new missions.
+
 ## Unreleased — SQL Sysadmin header controls and themes, as in the Linux workspace
 - **Themes:** all 12 Linux themes are available on the SQL page under Help & settings → Settings. The choice is shared with the Linux workspace (same saved setting) and is applied before the page first paints. The palettes are an exact copy of the Linux block, and `test-app-tabs.js` keeps them in sync. SQL Sysadmin keeps its violet accent, tuned for the two light themes.
 - **Header stats:** Solved, XP (100 per solved mission, both engines), Rank (Intern → Data Architect), and a Task time clock when the speed tracker is on.
