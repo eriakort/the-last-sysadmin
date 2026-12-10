@@ -55,10 +55,34 @@
           'SQL Server cannot restore or take an exclusive tail-log backup while your current session context is inside that database.',
           'Run USE master; first, then repeat your BACKUP LOG ... WITH NORECOVERY or RESTORE statement.');
       }
+      if (num === 926) {
+        return tip('state', 'Database is marked SUSPECT (Msg 926)',
+          'SQL Server detected damage during crash recovery and refuses normal connections or backups against the SUSPECT database.',
+          "Inspect backups with RESTORE VERIFYONLY FROM DISK = '...' WITH CHECKSUM, then restore a verified chain with WITH REPLACE, NORECOVERY followed by logs ending WITH RECOVERY.");
+      }
       if (num === 927 || num === 3117) {
         return tip('state', 'Database is in RESTORING state (Msg ' + num + ')',
           'A database restored WITH NORECOVERY stays offline waiting for further backups until recovery finishes.',
           'If more diffs/logs remain, apply them in order; otherwise run RESTORE DATABASE <db> WITH RECOVERY; to bring it online.');
+      }
+      if (num === 3241) {
+        return tip('storage', 'Corrupt or incompatible backup media (Msg 3241)',
+          'Either the backup file header/pages failed media verification or a full/diff file was passed where RESTORE LOG expects a .trn.',
+          'Query msdb.dbo.backupset and restore from an earlier clean base backup verified with RESTORE VERIFYONLY ... WITH CHECKSUM.');
+      }
+      if (num === 33111) {
+        return tip('security', 'Missing TDE server certificate (Msg 33111)',
+          'Encrypted backups require the matching TDE server certificate and private key to be loaded into SQL Server before RESTORE can decrypt them.',
+          "Run CREATE CERTIFICATE <name> FROM FILE = '...' WITH PRIVATE KEY ( FILE = '...', DECRYPTION BY PASSWORD = '...' ); then retry RESTORE DATABASE.");
+      }
+      if (num === 15208 || num === 15466 || num === 15232) {
+        return tip('security', 'Certificate file or private key error (Msg ' + num + ')',
+          num === 15466
+            ? 'The decryption password supplied for the certificate private key (.pvk) did not match.'
+            : num === 15232
+              ? 'A certificate with that name already exists in the current instance.'
+              : 'SQL Server could not locate both the certificate (.cer) and private key (.pvk) files at those paths.',
+          'Check the exact .cer / .pvk paths and password, and inspect loaded certificates with SELECT * FROM sys.certificates;.');
       }
       if (num === 33233 || num === 12824) {
         return tip('config', 'Containment prerequisite missing (Msg ' + num + ')',
@@ -200,9 +224,11 @@
     'UPDATE', 'SET', 'DELETE FROM', 'RETURNING',
     'CREATE TABLE', 'CREATE INDEX', 'CREATE UNIQUE INDEX', 'CREATE ROLE', 'CREATE POLICY', 'CREATE FUNCTION',
     'CREATE MATERIALIZED VIEW', 'REFRESH MATERIALIZED VIEW CONCURRENTLY',
-    'ALTER TABLE', 'ALTER COLUMN', 'ADD CONSTRAINT', 'DROP CONSTRAINT', 'ALTER ROLE', 'ALTER DEFAULT PRIVILEGES IN SCHEMA public',
+    'ALTER TABLE', 'ALTER COLUMN', 'ADD CONSTRAINT', 'DROP CONSTRAINT', 'ALTER ROLE', 'ALTER VIEW', 'ALTER FUNCTION', 'ALTER DEFAULT PRIVILEGES IN SCHEMA public',
     'GRANT', 'REVOKE', 'DROP TABLE', 'DROP INDEX', 'DROP FUNCTION', 'DROP ROLE',
-    'EXPLAIN', 'ANALYZE', 'BEGIN;', 'COMMIT;', 'ROLLBACK;', 'SET ROLE', 'RESET ROLE;',
+    'EXPLAIN', 'ANALYZE', 'VACUUM', 'VACUUM (ANALYZE)', 'BEGIN;', 'COMMIT;', 'ROLLBACK;', 'SET ROLE', 'RESET ROLE;',
+    'security_invoker = true', 'USING gin', 'to_tsvector', 'to_tsquery', 'pg_stat_user_tables',
+    'statement_timeout', 'idle_in_transaction_session_timeout', 'fillfactor', 'autovacuum_vacuum_scale_factor',
     'IS NULL', 'IS NOT NULL', 'IS DISTINCT FROM', 'COALESCE', 'NULLIF', 'EXISTS', 'NOT EXISTS',
     'UNION', 'INTERSECT', 'EXCEPT', 'WITH', 'WITH RECURSIVE', 'OVER', 'PARTITION BY', 'ROW_NUMBER()'
   ];
@@ -214,11 +240,12 @@
     'ALTER ROLE', 'ALTER SERVER ROLE', 'ADD MEMBER', 'DROP MEMBER',
     'ALTER DATABASE', 'SET RECOVERY', 'FULL', 'SIMPLE', 'BULK_LOGGED', 'SET CONTAINMENT = PARTIAL',
     'ALTER AUTHORIZATION ON DATABASE::',
-    'BACKUP DATABASE', 'BACKUP LOG', 'TO DISK =', 'WITH DIFFERENTIAL', 'WITH NORECOVERY', 'WITH RECOVERY', 'WITH COPY_ONLY, CHECKSUM',
-    'RESTORE DATABASE', 'RESTORE LOG', 'RESTORE VERIFYONLY', 'FROM DISK =', 'WITH STOPAT =', 'WITH REPLACE',
+    'BACKUP CERTIFICATE', 'CREATE CERTIFICATE', 'FROM FILE =', 'TO FILE =', 'WITH PRIVATE KEY', 'ENCRYPTION BY PASSWORD =', 'DECRYPTION BY PASSWORD =',
+    'BACKUP DATABASE', 'BACKUP LOG', 'TO DISK =', 'WITH DIFFERENTIAL', 'WITH NORECOVERY', 'WITH RECOVERY', 'WITH CHECKSUM', 'WITH COPY_ONLY, CHECKSUM', 'WITH REPLACE', 'WITH NO_CHECKSUM',
+    'RESTORE DATABASE', 'RESTORE LOG', 'RESTORE VERIFYONLY', 'FROM DISK =', 'WITH STOPAT =',
     'DBCC SQLPERF(LOGSPACE)', 'EXEC sp_configure', 'RECONFIGURE', 'EXEC sp_helprolemember', "EXEC sp_change_users_login 'Report'",
     'sys.databases', 'sys.server_principals', 'sys.sql_logins', 'sys.database_principals',
-    'sys.database_role_members', 'sys.configurations', 'msdb.dbo.backupset', 'msdb.dbo.backupmediafamily',
+    'sys.database_role_members', 'sys.configurations', 'sys.certificates', 'msdb.dbo.backupset', 'msdb.dbo.backupmediafamily',
     'DB_NAME()', 'SUSER_SNAME()', 'IS_ROLEMEMBER', 'IS_SRVROLEMEMBER', 'HELP'
   ];
 
@@ -359,11 +386,15 @@
     { id: 'pg-upsert', engine: 'postgres', category: 'Schema & Integrity', title: 'Idempotent UPSERT import', sql: 'INSERT INTO catalog (sku, price) SELECT sku, price FROM staging ON CONFLICT (sku) DO UPDATE SET price = EXCLUDED.price;', note: 'Inserts new keys or updates conflicting rows atomically.' },
     { id: 'pg-schema-priv', engine: 'postgres', category: 'Security & Roles', title: 'Least-privilege schema + read-only grants', sql: 'GRANT USAGE ON SCHEMA analytics TO bi_reader;\nGRANT SELECT ON ALL TABLES IN SCHEMA analytics TO bi_reader;\nALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT SELECT ON TABLES TO bi_reader;', note: 'USAGE opens schema traversal; ALTER DEFAULT PRIVILEGES covers future tables.' },
     { id: 'pg-rls', engine: 'postgres', category: 'Security & Roles', title: 'Row-level security isolation', sql: 'ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_only ON sales USING (branch = current_user);', note: 'Restricts visible and modifiable rows based on the connected role.' },
+    { id: 'pg-view-invoker', engine: 'postgres', category: 'Security & Roles', title: 'Make views honor caller RLS', sql: 'ALTER VIEW v_client_orders SET (security_invoker = true);', note: 'Forces PostgreSQL 15+ views to evaluate Row-Level Security using the caller, not view owner.' },
     { id: 'pg-savepoint', engine: 'postgres', category: 'Transactions & Recovery', title: 'Partial rollback with SAVEPOINT', sql: 'SAVEPOINT before_step;\n-- risky statement\nROLLBACK TO SAVEPOINT before_step;\nCOMMIT;', note: 'Undoes a mistaken step inside BEGIN without losing earlier updates.' },
+    { id: 'pg-role-timeouts', engine: 'postgres', category: 'Transactions & Recovery', title: 'Protect pools with role timeouts', sql: "ALTER ROLE bi_worker SET statement_timeout = '5s';\nALTER ROLE bi_worker SET idle_in_transaction_session_timeout = '30s';", note: 'Stops runaway queries and abandoned idle transactions per account.' },
     { id: 'pg-partial-cov-idx', engine: 'postgres', category: 'Performance', title: 'Partial & covering INCLUDE index', sql: "CREATE INDEX idx_open_cov ON orders (customer_id) INCLUDE (amount) WHERE status = 'open';\nANALYZE orders;", note: 'Indexes only hot rows and stores payload columns at the leaf for fast scans.' },
+    { id: 'pg-fts-gin', engine: 'postgres', category: 'Performance', title: 'Full-text GIN index for document search', sql: "CREATE INDEX idx_tickets_fts ON support_tickets USING gin (to_tsvector('english', body));\nANALYZE support_tickets;", note: 'Eliminates sequential scans for full-text @@ to_tsquery() searches.' },
     { id: 'pg-explain-json', engine: 'postgres', category: 'Performance', title: 'Inspect query execution plan', sql: 'EXPLAIN SELECT id, amount FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10;', note: 'Shows Seq Scan vs Index Scan and Sort costs without changing data.' },
     { id: 'ms-tail-restore', engine: 'mssql', category: 'SQL Server Admin', title: 'Tail-log backup & NORECOVERY chain', sql: "USE master;\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH RECOVERY;", note: 'Always leave all intermediate restores WITH NORECOVERY; finish only the last WITH RECOVERY.' },
     { id: 'ms-verify-checksum', engine: 'mssql', category: 'SQL Server Admin', title: 'Checksummed backup + verification', sql: "BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB.bak' WITH CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB.bak' WITH CHECKSUM;", note: 'Writes checksums and validates backup media readability without restoring.' },
+    { id: 'ms-tde-cert', engine: 'mssql', category: 'SQL Server Admin', title: 'Load & back up a TDE certificate', sql: "CREATE CERTIFICATE TDE_ArchiveCert FROM FILE = 'D:\\MSSQL\\Certs\\cert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\cert.pvk', DECRYPTION BY PASSWORD = 'Str0ng!Password' );\nBACKUP CERTIFICATE TDE_ActiveCert TO FILE = 'D:\\MSSQL\\Certs\\active.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\active.pvk', ENCRYPTION BY PASSWORD = 'Str0ng!Password' );", note: 'Resolves Msg 33111 during encrypted restores and backs up active encryption keys.' },
     { id: 'ms-contained', engine: 'mssql', category: 'SQL Server Admin', title: 'Contained database user setup', sql: "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE;\nALTER DATABASE PartnerDB SET CONTAINMENT = PARTIAL;\nUSE PartnerDB; CREATE USER svc WITH PASSWORD = 'Str0ng!Pass-2026';", note: 'Eliminates master-login dependency across failovers.' },
     { id: 'ms-owner-drop', engine: 'mssql', category: 'SQL Server Admin', title: 'Reassign DB owner before DROP LOGIN', sql: "SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;\nALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa;\nDROP LOGIN [CORP\\dana];", note: 'Resolves Msg 15174 when decommissioning logins that own databases.' }
   ];

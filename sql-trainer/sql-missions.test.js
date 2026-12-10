@@ -24,7 +24,7 @@ function lastResultOf(results) {
   assert.deepEqual(ENGINES.map(e => e.id), ['postgres', 'mssql']);
   assert.equal(ENGINES.find(e => e.id === 'postgres').status, 'live');
   const pg = missions.postgres;
-  assert.ok(pg.length >= 56, 'at least 56 PostgreSQL missions');
+  assert.ok(pg.length >= 63, 'at least 63 PostgreSQL missions');
   assert.equal(new Set(pg.map(m => m.id)).size, pg.length, 'mission ids are unique');
   assert.equal(new Set(pg.map(m => m.ticket.id)).size, pg.length, 'ticket ids are unique');
 
@@ -368,6 +368,40 @@ function lastResultOf(results) {
       assert.equal((await db.query('SELECT current_user AS u')).rows[0].u, 'postgres', id + ': role is reset after checking');
     }
     ok('advanced chapters: wrong fixes are rejected, quoted errors are real, and behaviour checks leave the data untouched');
+  }
+
+  // Batch 4 chapters (8–9): timeouts, fillfactor, index cleanup, expression index, security_invoker, FTS GIN, lockdown function.
+  {
+    const attempt = async (id, sqls) => {
+      const m = pg.find(x => x.id === id);
+      await resetDatabase(db); await runSeed(db, m.seed);
+      let last = null;
+      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
+      return runChecks(db, m.success, { lastResult: last });
+    };
+    let r = await attempt('pg-h-role-timeouts', ["ALTER ROLE bi_worker SET statement_timeout = '5s';"]);
+    assert.equal(r.ok, false, 'omitting idle_in_transaction_session_timeout fails');
+
+    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);']);
+    assert.equal(r.ok, false, 'omitting VACUUM fails');
+
+    r = await attempt('pg-h-unused-indexes', ['DROP INDEX idx_ship_dup_status;']);
+    assert.equal(r.ok, false, 'leaving idx_ship_dup_cust fails');
+    r = await attempt('pg-h-unused-indexes', ['DROP INDEX idx_ship_dup_status;', 'DROP INDEX idx_ship_dup_cust;', 'DROP INDEX idx_ship_customer_created;']);
+    assert.equal(r.ok, false, 'dropping required composite index fails');
+
+    r = await attempt('pg-h-expr-index', ['CREATE INDEX idx_portal_users_upper ON portal_users (upper(email));', 'ANALYZE portal_users;']);
+    assert.equal(r.ok, false, 'expression index on upper(email) does not accelerate lower(email)');
+
+    r = await attempt('pg-h-view-invoker', ['GRANT SELECT ON v_client_orders TO extern_ro;']);
+    assert.equal(r.ok, false, 'view without security_invoker still bypasses RLS');
+
+    r = await attempt('pg-h-fts-gin', ['CREATE INDEX idx_tickets_btree ON support_tickets (body);', 'ANALYZE support_tickets;']);
+    assert.equal(r.ok, false, 'btree on body does not accelerate to_tsvector @@ to_tsquery');
+
+    r = await attempt('pg-h-lockdown-func', ['GRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;']);
+    assert.equal(r.ok, false, 'missing REVOKE FROM PUBLIC and search_path pin fails');
+    ok('Batch 4 chapters (8–9): wrong fixes rejected for timeouts, fillfactor, indexes, security_invoker, GIN, and function lockdown');
   }
 
   {

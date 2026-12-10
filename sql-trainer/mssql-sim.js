@@ -20,8 +20,8 @@
     '  USE <database>',
     '  SELECT ... FROM <catalog view> [WHERE ... AND ...] [ORDER BY ...]   (one view, no joins)',
     '    views: sys.databases, sys.server_principals, sys.sql_logins, sys.database_principals,',
-    '           sys.database_role_members, sys.configurations, msdb.dbo.backupset,',
-    '           msdb.dbo.backupmediafamily',
+    '           sys.database_role_members, sys.configurations, sys.certificates,',
+    '           msdb.dbo.backupset, msdb.dbo.backupmediafamily',
     '  SELECT COUNT(*) FROM <table>            (row count of a user table in the current database)',
     '  SELECT DB_NAME(), SUSER_SNAME(), @@SERVERNAME, @@VERSION, IS_ROLEMEMBER(...), IS_SRVROLEMEMBER(...)',
     '  CREATE LOGIN <name> WITH PASSWORD = \'...\' [, CHECK_POLICY = ON|OFF] [, DEFAULT_DATABASE = <db>]',
@@ -32,7 +32,9 @@
     '  ALTER SERVER ROLE <server role> { ADD | DROP } MEMBER <login>',
     '  ALTER DATABASE <db> SET RECOVERY { FULL | SIMPLE | BULK_LOGGED }',
     '  ALTER DATABASE <db> SET CONTAINMENT = { PARTIAL | NONE }',
-    '  EXEC sp_configure \'contained database authentication\' [, 0 | 1]      RECONFIGURE [WITH OVERRIDE]',
+    '  EXEC sp_configure \'<option>\' [, <value>]      RECONFIGURE [WITH OVERRIDE]',
+    '  BACKUP CERTIFICATE <cert> TO FILE = \'path\' WITH PRIVATE KEY ( FILE = \'path\', ENCRYPTION BY PASSWORD = \'...\' )',
+    '  CREATE CERTIFICATE <cert> FROM FILE = \'path\' WITH PRIVATE KEY ( FILE = \'path\', DECRYPTION BY PASSWORD = \'...\' )',
     '  BACKUP DATABASE <db> TO DISK = \'path\' [WITH DIFFERENTIAL, INIT, COMPRESSION, ...]',
     '  BACKUP LOG <db> TO DISK = \'path\' [WITH NORECOVERY]   (NORECOVERY: tail-log backup, leaves <db> RESTORING)',
     '  RESTORE DATABASE <db> FROM DISK = \'path\' WITH { RECOVERY | NORECOVERY } [, REPLACE]',
@@ -90,7 +92,15 @@
       // Backup targets that cannot be reached (for example a retired NAS share).
       this.unreachable = [];
       this.verifications = [];
-      this.config = { 'contained database authentication': { value: 0, run: 0, min: 0, max: 1 } };
+      this.certificates = new Map();
+      this.certFiles = new Map();
+      this.nextCertId = 256;
+      this.config = {
+        'contained database authentication': { value: 0, run: 0, min: 0, max: 1 },
+        'max server memory (MB)': { value: 2147483647, run: 2147483647, min: 128, max: 2147483647 },
+        'cost threshold for parallelism': { value: 5, run: 5, min: 0, max: 32767 },
+        'backup checksum default': { value: 0, run: 0, min: 0, max: 1 }
+      };
       for (const name of SYSTEM_DBS) this.addDatabase(name, { recovery: name === 'model' ? 'FULL' : 'SIMPLE', system: true });
       this.addLogin('sa', { type: 'S', sid: '0x01', principalId: 1, password: '*', roles: ['sysadmin'] });
       this.addLogin(this.currentLogin, { type: 'U', roles: ['sysadmin'] });
@@ -113,9 +123,10 @@
 
     addDatabase(name, o = {}) {
       const db = {
-        name, id: this.databases.size + 1, recovery: o.recovery || 'FULL', state: 'ONLINE', system: !!o.system,
+        name, id: this.databases.size + 1, recovery: o.recovery || 'FULL', state: o.state || 'ONLINE', system: !!o.system,
         // A log backup needs a full backup taken while in FULL/BULK_LOGGED (the log chain).
         logChain: !!o.logChain, hasFull: !!o.hasFull, containment: o.containment || 'NONE',
+        encrypted: !!o.encrypted, encryptCert: o.encryptCert || null,
         lsn: this.nextLsn(), logFrom: null, logFromTime: null,
         // Point-in-time restore needs the timeline of changes inside each log backup.
         history: [], diffBase: null, restoredBase: null, restoredTime: null, stoppedAt: null,
@@ -129,6 +140,31 @@
       db.users.set('dbo', { name: 'dbo', principalId: 1, sid: '0x01', type: 'S', login: 'sa' });
       this.databases.set(lc(name), db);
       return db;
+    }
+
+    addCertificate(name, o = {}) {
+      const cert = {
+        name,
+        certificateId: o.certificateId || this.nextCertId++,
+        subject: o.subject || `${name} TDE Certificate`,
+        startDate: this.now(),
+        pvtKeyEncryption: o.pvtKeyEncryption || 'ENCRYPTED_BY_MASTER_KEY',
+        pvtKeyLastBackupDate: o.pvtKeyLastBackupDate || null,
+        backupPath: o.backupPath || null,
+        privateKeyPath: o.privateKeyPath || null
+      };
+      this.certificates.set(lc(name), cert);
+      return cert;
+    }
+
+    addCertFiles(certName, certPath, keyPath, password) {
+      this.certFiles.set(lc(certPath), { name: certName, certPath: lc(certPath), keyPath: lc(keyPath), password });
+    }
+
+    markBackupCorrupt(path) {
+      const entry = this.disk.get(lc(path));
+      if (entry) { entry.corrupt = true; entry.has_backup_checksums = 0; }
+      return entry;
     }
 
     addLogin(name, o = {}) {
@@ -235,6 +271,8 @@
       if ((m = s.match(new RegExp('^ALTER SERVER ROLE ' + IDENT + ' (ADD|DROP) MEMBER ' + IDENT + '$', 'i')))) return this.serverRole(ident(m[1]), /ADD/i.test(m[2]), ident(m[3]));
       if ((m = s.match(new RegExp('^ALTER ROLE ' + IDENT + ' (ADD|DROP) MEMBER ' + IDENT + '$', 'i')))) return this.dbRole(ident(m[1]), /ADD/i.test(m[2]), ident(m[3]));
       if ((m = s.match(new RegExp('^ALTER DATABASE ' + IDENT + ' SET RECOVERY (\\w+)$', 'i')))) return this.setRecovery(ident(m[1]), m[2].toUpperCase());
+      if (/^BACKUP CERTIFICATE\b/i.test(s)) return this.backupCertificate(s);
+      if (/^CREATE CERTIFICATE\b/i.test(s)) return this.createCertificate(s);
       if (/^BACKUP (DATABASE|LOG)\b/i.test(s)) return this.backup(s);
       if (/^RESTORE (DATABASE|LOG)\b/i.test(s)) return this.restore(s);
       const kw = (s.match(/^\w+(?: \w+)?/) || [''])[0].toUpperCase();
@@ -249,6 +287,7 @@
 
     use(name) {
       const db = this.requireDb(name);
+      if (db.state === 'SUSPECT') throw err(926, `Database '${db.name}' cannot be opened. It has been marked SUSPECT by recovery. See the SQL Server errorlog for more information.`);
       if (db.state === 'RESTORING') throw err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`);
       this.currentDb = db.name;
       return { kind: 'message', text: `Changed database context to '${db.name}'.` };
@@ -386,6 +425,46 @@
       return m ? unq(m[1]) : null;
     }
 
+    backupCertificate(s) {
+      const m = s.match(new RegExp('^BACKUP CERTIFICATE ' + IDENT + ' TO FILE ?= ?' + STR + ' WITH PRIVATE KEY ?\\((.+)\\)$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'CERTIFICATE'. Expected: BACKUP CERTIFICATE name TO FILE = 'cert_path' WITH PRIVATE KEY ( FILE = 'key_path', ENCRYPTION BY PASSWORD = '...' ).", 1, 15);
+      const name = ident(m[1]);
+      const cert = this.certificates.get(lc(name));
+      if (!cert) throw err(15151, `Cannot find the certificate '${name}', because it does not exist or you do not have permission.`);
+      const certPath = unq(m[2]);
+      const inner = m[3];
+      const kf = inner.match(new RegExp('FILE ?= ?' + STR, 'i'));
+      const pw = inner.match(new RegExp('ENCRYPTION BY PASSWORD ?= ?' + STR, 'i'));
+      if (!kf || !pw) throw err(102, "Incorrect syntax near 'PRIVATE KEY'. Specify both FILE = '...' and ENCRYPTION BY PASSWORD = '...'.", 1, 15);
+      const keyPath = unq(kf[1]);
+      const password = unq(pw[1]);
+      if (!complexEnough(password, name)) throw err(15118, 'Password validation failed. The certificate private key password is not complex enough.');
+      cert.pvtKeyLastBackupDate = this.now();
+      cert.backupPath = certPath;
+      cert.privateKeyPath = keyPath;
+      this.addCertFiles(cert.name, certPath, keyPath, password);
+      return { kind: 'message', text: `Backed up certificate '${cert.name}' and its encrypted private key.` };
+    }
+
+    createCertificate(s) {
+      const m = s.match(new RegExp('^CREATE CERTIFICATE ' + IDENT + ' FROM FILE ?= ?' + STR + ' WITH PRIVATE KEY ?\\((.+)\\)$', 'i'));
+      if (!m) throw err(102, "Incorrect syntax near 'CERTIFICATE'. Expected: CREATE CERTIFICATE name FROM FILE = 'cert_path' WITH PRIVATE KEY ( FILE = 'key_path', DECRYPTION BY PASSWORD = '...' ).", 1, 15);
+      const name = ident(m[1]);
+      if (this.certificates.has(lc(name))) throw err(15232, `A certificate with name '${name}' already exists or conflicts.`);
+      const certPath = unq(m[2]);
+      const inner = m[3];
+      const kf = inner.match(new RegExp('FILE ?= ?' + STR, 'i'));
+      const pw = inner.match(new RegExp('DECRYPTION BY PASSWORD ?= ?' + STR, 'i'));
+      if (!kf || !pw) throw err(102, "Incorrect syntax near 'PRIVATE KEY'. Specify FILE = '...' and DECRYPTION BY PASSWORD = '...'.", 1, 15);
+      const keyPath = unq(kf[1]);
+      const password = unq(pw[1]);
+      const rec = this.certFiles.get(lc(certPath));
+      if (!rec || lc(rec.keyPath) !== lc(keyPath)) throw err(15208, `The certificate or private key file '${certPath}' could not be found.`);
+      if (rec.password !== password) throw err(15466, 'An error occurred during decryption. The password for the certificate private key is incorrect.');
+      this.addCertificate(name, { subject: `${rec.name} Restored TDE Certificate`, pvtKeyLastBackupDate: this.now(), backupPath: certPath, privateKeyPath: keyPath });
+      return { kind: 'message', text: `Loaded certificate '${name}' from '${certPath}'.` };
+    }
+
     backup(s) {
       const m = s.match(new RegExp('^BACKUP (DATABASE|LOG) ' + IDENT + ' TO (DISK|URL|TAPE)', 'i'));
       if (!m) throw err(102, "Incorrect syntax near 'BACKUP'. Expected: BACKUP DATABASE name TO DISK = 'path'.", 1, 15);
@@ -399,6 +478,7 @@
       const label = isLog ? 'BACKUP LOG' : 'BACKUP DATABASE';
       if (this.unreachable.some(prefix => lc(path).startsWith(lc(prefix)))) { const e = err(3201, `Cannot open backup device '${path}'. Operating system error 53(The network path was not found.).`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (lc(db.name) === 'tempdb') { const e = err(3147, 'Backup and restore operations are not allowed on database tempdb.'); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
+      if (db.state === 'SUSPECT') { const e = err(926, `Database '${db.name}' cannot be opened. It has been marked SUSPECT by recovery.`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (db.state !== 'ONLINE') { const e = err(927, `Database '${db.name}' cannot be opened. It is in the middle of a restore.`); e.follow = { num: 3013, text: `${label} is terminating abnormally.` }; throw e; }
       if (/\b(NO_TRUNCATE|CONTINUE_AFTER_ERROR)\b/i.test(s)) throw err(0, 'The simulator does not model NO_TRUNCATE or CONTINUE_AFTER_ERROR (tail-log backups of damaged databases).', 0, 0);
       const tail = isLog && /\bWITH\b.*\bNORECOVERY\b/i.test(s);
@@ -419,9 +499,9 @@
       const startTime = isLog ? (db.logFromTime != null ? db.logFromTime : start.getTime()) : start.getTime();
       if (isLog) { firstLsn = db.logFrom; lastLsn = this.nextLsn(); db.lsn = lastLsn; if (!copyOnly) { db.logFrom = lastLsn; db.logFromTime = finish.getTime(); } }
       else { firstLsn = db.lsn; lastLsn = this.nextLsn(); db.lsn = lastLsn; }
-      const checksum = /\bWITH\b.*\bCHECKSUM\b/i.test(s) && !/\bNO_CHECKSUM\b/i.test(s);
+      const checksum = !/\bNO_CHECKSUM\b/i.test(s) && (/\bWITH\b.*\bCHECKSUM\b/i.test(s) || this.config['backup checksum default'].run === 1);
       const entry = { database_name: db.name, type, backup_start_date: start, backup_finish_date: finish, recovery_model: db.recovery, is_copy_only: copyOnly ? 1 : 0, physical_device_name: path, media_set_id: this.nextMediaSet++, first_lsn: firstLsn, last_lsn: lastLsn, rows: JSON.parse(JSON.stringify(db.rows)),
-        has_backup_checksums: checksum ? 1 : 0, start_time: startTime,
+        has_backup_checksums: checksum ? 1 : 0, start_time: startTime, encrypt_cert: db.encrypted ? db.encryptCert : null,
         checkpoint_lsn: type === 'D' ? firstLsn : null, differential_base_lsn: type === 'I' ? db.diffBase : null,
         changes: isLog ? db.history.filter(h => h.lsn > firstLsn && h.lsn <= lastLsn).map(h => ({ time: h.time, rows: h.rows })) : [] };
       this.backupset.push(entry);
@@ -463,6 +543,8 @@
       }
       const file = this.disk.get(lc(unq(m[3])));
       if (!file) fail(3201, `Cannot open backup device '${unq(m[3])}'. Operating system error 2(The system cannot find the file specified.).`);
+      if (file.corrupt) fail(3241, `The media family on device '${unq(m[3])}' is incorrectly formed (page/header corruption detected). SQL Server cannot process this media family.`);
+      if (file.encrypt_cert && !this.certificates.has(lc(file.encrypt_cert))) fail(33111, `Cannot find server certificate '${file.encrypt_cert}'. Load the certificate and private key (CREATE CERTIFICATE ... FROM FILE ... WITH PRIVATE KEY) before restoring this encrypted backup.`);
       let db = this.db(name);
       if (lc(this.currentDb) === lc(name)) fail(3102, `RESTORE cannot process database '${name}' because it is in use by this session. It is recommended that the master database be used when performing this operation.`);
       if (!isLog && file.type === 'I') {
@@ -479,6 +561,8 @@
         if (file.type === 'L') fail(3154, `The backup set holds a backup of a database other than the existing '${name}' database.`);
         if (stopAt != null && file.backup_finish_date.getTime() > stopAt)
           throw err(0, `This full backup finished after the STOPAT time, so it cannot be used to reach it. SQL Server raises an error here; the simulator does not reproduce its exact text. Restore an older full backup.`, 0, 0);
+        if (db && db.state === 'SUSPECT' && !/\bREPLACE\b/.test(opts))
+          fail(3159, `Database '${db.name}' is marked SUSPECT. Specify WITH REPLACE to overwrite the damaged database from a verified backup.`);
         if (db && db.state === 'ONLINE' && !/\bREPLACE\b/.test(opts) && stopAt == null && db.recovery !== 'SIMPLE' && db.logChain)
           fail(3159, `The tail of the log for the database "${db.name}" has not been backed up. Use BACKUP LOG WITH NORECOVERY to backup the log if it contains work you do not want to lose. Use the WITH REPLACE or WITH STOPAT clause of the RESTORE statement to just overwrite the contents of the log.`);
         // A database created by a restore is owned by the login that restored it.
@@ -538,6 +622,7 @@
       const fail = (num, text) => { const e = err(num, text); e.follow = { num: 3013, text: 'VERIFY DATABASE is terminating abnormally.' }; throw e; };
       const file = this.disk.get(lc(path));
       if (!file) fail(3201, `Cannot open backup device '${path}'. Operating system error 2(The system cannot find the file specified.).`);
+      if (file.corrupt) fail(3241, `The media family on device '${path}' is incorrectly formed (page/header corruption detected). SQL Server cannot process this media family.`);
       const checksum = /\bCHECKSUM\b/i.test(m[2] || '') && !/\bNO_CHECKSUM\b/i.test(m[2] || '');
       if (checksum && !file.has_backup_checksums) fail(3187, 'RESTORE WITH CHECKSUM cannot be specified because the backup set does not contain checksum information.');
       this.verifications.push({ path: lc(path), checksum });
@@ -579,10 +664,10 @@
         const cols = ['name', 'minimum', 'maximum', 'config_value', 'run_value'];
         if (name === null) return [{ kind: 'table', columns: cols, rows: known.map(row) }, { kind: 'message', text: '(The simulator lists only the configuration options it models.)' }];
         const key = known.find(n => lc(n) === lc(name));
-        if (!key) throw err(0, `The simulator only models the configuration option 'contained database authentication'. '${name}' is not modelled.`, 0, 0);
+        if (!key) throw err(0, `The simulator models configuration options: ${known.map(n => "'" + n + "'").join(', ')}. '${name}' is not modelled.`, 0, 0);
         if (value === null) return { kind: 'table', columns: cols, rows: [row(key)] };
         const o = this.config[key];
-        if (!Number.isInteger(value) || value < o.min || value > o.max) throw err(0, `The simulator accepts ${o.min} or ${o.max} for '${key}'.`, 0, 0);
+        if (!Number.isInteger(value) || value < o.min || value > o.max) throw err(0, `The simulator accepts integer values from ${o.min} to ${o.max} for '${key}'.`, 0, 0);
         const old = o.value; o.value = value;
         return { kind: 'message', text: `Configuration option '${key}' changed from ${old} to ${value}. Run the RECONFIGURE statement to install.` };
       }
@@ -639,6 +724,9 @@
           if (lc(db.name) !== 'msdb') throw err(208, `Invalid object name '${name}'.`);
           return { columns: ['media_set_id', 'family_sequence_number', 'physical_device_name'],
             rows: this.backupset.filter(b => b.media_set_id != null).map(b => [b.media_set_id, 1, b.physical_device_name]) };
+        case 'sys.certificates':
+          return { columns: ['name', 'certificate_id', 'subject', 'pvt_key_encryption_type_desc', 'pvt_key_last_backup_date'],
+            rows: [...this.certificates.values()].map(c => [c.name, c.certificateId, c.subject, c.pvtKeyEncryption, c.pvtKeyLastBackupDate ? fmtDate(c.pvtKeyLastBackupDate) : null]) };
         default:
           throw err(208, `Invalid object name '${name}'.`);
       }
@@ -889,6 +977,15 @@
       if (fullIdx < 0) return { ok: false, reason: `No full backup of ${c.db} has been taken under the FULL recovery model yet.` };
       if (!sets.slice(fullIdx + 1).some(b => b.type === 'L')) return { ok: false, reason: `No transaction log backup of ${c.db} has succeeded after that full backup.` };
       return { ok: true };
+    },
+    cert_exists(sv, c) {
+      const cert = sv.certificates.get(lc(c.name));
+      return cert ? { ok: true } : { ok: false, reason: `Certificate ${c.name} has not been loaded into SQL Server yet.` };
+    },
+    cert_backed_up(sv, c) {
+      const cert = sv.certificates.get(lc(c.name));
+      if (!cert) return { ok: false, reason: `Certificate ${c.name} does not exist.` };
+      return cert.pvtKeyLastBackupDate ? { ok: true } : { ok: false, reason: `Certificate ${c.name} has no private key backup recorded yet.` };
     }
   };
 

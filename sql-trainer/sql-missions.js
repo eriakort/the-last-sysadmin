@@ -2570,6 +2570,309 @@ GRANT SELECT ON customers, lane_rates TO halcyon_app;
     }
   );
 
+  CHAPTERS.postgres.push({
+    id: 'pg-c8', n: 8, name: 'The night the queries parked', topic: 'Timeouts, fillfactor, index hygiene and expression indexes',
+    intro: 'During a Friday traffic surge, ad-hoc queries from `bi_worker` sat idle inside open transactions while high-churn telemetry bloated and login lookups stalled on sequential scans. Priya: "Set database guardrails so one slow job cannot freeze everyone else."',
+    outro: 'Chapter 8 complete. `bi_worker` now times out runaway queries and idle transactions automatically, `parcel_telemetry` leaves room for HOT updates and cleans dead tuples, duplicate unused indexes are gone, and case-insensitive logins hit an expression index.',
+    seed: `
+CREATE ROLE bi_worker LOGIN;
+CREATE TABLE parcel_telemetry (
+  parcel_id integer PRIMARY KEY,
+  hub text NOT NULL,
+  battery_pct integer NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO parcel_telemetry SELECT g, (ARRAY['MIL','FRA','LYS','BCN'])[1 + g % 4], 90 - (g % 50), timestamptz '2026-12-09 00:00+00' + g * interval '1 second' FROM generate_series(1, 2000) AS g;
+UPDATE parcel_telemetry SET battery_pct = battery_pct - 5 WHERE parcel_id <= 900;
+ANALYZE parcel_telemetry;
+CREATE TABLE shipments (
+  id integer PRIMARY KEY,
+  tracking_no text NOT NULL,
+  customer_id integer NOT NULL,
+  status text NOT NULL,
+  created_at timestamptz NOT NULL
+);
+INSERT INTO shipments SELECT g, 'HF-' || (500000 + g), 1 + (g % 300), CASE WHEN g % 10 = 0 THEN 'in_transit' ELSE 'delivered' END, timestamptz '2026-11-01 00:00+00' + g * interval '1 min' FROM generate_series(1, 3000) AS g;
+CREATE UNIQUE INDEX idx_ship_tracking_uq ON shipments (tracking_no);
+CREATE INDEX idx_ship_customer_created ON shipments (customer_id, created_at);
+CREATE INDEX idx_ship_dup_status ON shipments (status);
+CREATE INDEX idx_ship_dup_cust ON shipments (customer_id);
+CREATE TABLE portal_users (
+  id integer PRIMARY KEY,
+  email text NOT NULL,
+  full_name text NOT NULL
+);
+INSERT INTO portal_users SELECT g, 'User' || g || '@Halcyon.example', 'Portal User ' || g FROM generate_series(1, 5000) AS g;
+INSERT INTO portal_users VALUES (99999, 'Ada@Halcyon.example', 'Ada Lovelace');
+CREATE INDEX idx_portal_users_email ON portal_users (email);
+ANALYZE portal_users;
+`
+  });
+
+  CHAPTERS.postgres.push({
+    id: 'pg-c9', n: 9, name: 'Incident File: The view that bypassed RLS', topic: 'security_invoker views, full-text GIN and safe functions',
+    intro: 'Regional support leads noticed `v_client_orders` shows orders belonging to other regions even though Row-Level Security is turned on for `client_orders`. At the same time, full-text ticket searches are slamming CPU, and a legacy helper function lets read-only roles reset quotas.',
+    outro: 'Incident file closed. Views run under the caller\'s RLS policy (`security_invoker = true`), full-text ticket queries ride a GIN index instead of scanning every body, and `reset_api_quota` is restricted to `ops_admin` with a pinned `search_path`.',
+    seed: `
+CREATE ROLE region_north NOLOGIN;
+CREATE ROLE region_south NOLOGIN;
+CREATE ROLE extern_ro NOLOGIN;
+CREATE ROLE ops_admin NOLOGIN;
+CREATE TABLE client_orders (
+  id integer PRIMARY KEY,
+  branch text NOT NULL,
+  total_eur numeric(10,2) NOT NULL
+);
+INSERT INTO client_orders VALUES
+  (1, 'region_north', 410.00),
+  (2, 'region_north', 820.00),
+  (3, 'region_south', 190.00),
+  (4, 'region_south', 530.00),
+  (5, 'region_south', 95.00);
+ALTER TABLE client_orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY branch_isolation ON client_orders USING (branch = current_user);
+GRANT SELECT ON client_orders TO region_north, region_south;
+CREATE VIEW v_client_orders AS SELECT id, branch, total_eur FROM client_orders;
+GRANT SELECT ON v_client_orders TO region_north, region_south;
+CREATE TABLE support_tickets (
+  id integer PRIMARY KEY,
+  subject text NOT NULL,
+  body text NOT NULL
+);
+INSERT INTO support_tickets SELECT g, 'Ticket #' || g, CASE WHEN g % 300 = 0 THEN 'customs clearance delay at Milan hub' ELSE 'standard parcel delivery confirmed at depot' END FROM generate_series(1, 15000) AS g;
+ANALYZE support_tickets;
+CREATE TABLE api_tenants (
+  tenant_name text PRIMARY KEY,
+  quota integer NOT NULL
+);
+INSERT INTO api_tenants VALUES ('acme', 5000), ('globex', 12000);
+CREATE FUNCTION reset_api_quota(t_name text) RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ UPDATE public.api_tenants SET quota = 1000 WHERE tenant_name = t_name RETURNING quota $$;
+`
+  });
+
+  campaign.postgres.push(
+    {
+      id: 'pg-h-role-timeouts', engine: 'postgres', level: 3, ch: 'pg-c8',
+      title: 'Stop idle transactions from stalling the pool',
+      story: 'During the traffic surge, `bi_worker` opened transactions, ran heavy queries, and paused while downstream HTTP calls stalled—blocking vacuum cleanup across the whole database.',
+      objective: 'Configure role `bi_worker` directly with `statement_timeout = \'5s\'` and `idle_in_transaction_session_timeout = \'30s\'` using `ALTER ROLE`.',
+      ticket: { id: 'HAL-3801', from: 'Priya, CTO', priority: 'P1', symptom: 'pg_stat_activity showed 40 bi_worker sessions "idle in transaction" for 25 minutes during the outage.' },
+      learn: {
+        concept: 'Role-level settings (ALTER ROLE name SET param = ...) attach guardrails to a specific database account whenever it logs in, without forcing application restarts or slowing admin maintenance roles.',
+        example: "ALTER ROLE bi_worker SET statement_timeout = '5s';\nALTER ROLE bi_worker SET idle_in_transaction_session_timeout = '30s';\nSELECT rolname, rolconfig FROM pg_roles WHERE rolname = 'bi_worker';"
+      },
+      diagnose: {
+        q: 'Why does `idle_in_transaction_session_timeout` protect database performance better than `statement_timeout` alone?',
+        options: ['A connection sitting idle after BEGIN without running any SQL still holds locks and blocks vacuum; statement_timeout only times running queries', 'idle_in_transaction_session_timeout compresses WAL logs automatically', 'statement_timeout only applies to INSERT statements'],
+        answer: 0,
+        because: 'If an app pauses inside BEGIN while waiting on an external API, no SQL is running so statement_timeout never fires—idle_in_transaction_session_timeout closes abandoned transactions.'
+      },
+      hints: [
+        'Inspect `SELECT rolname, rolconfig FROM pg_roles WHERE rolname = \'bi_worker\';`.',
+        'Run two `ALTER ROLE bi_worker SET ...` statements—one for `statement_timeout` and one for `idle_in_transaction_session_timeout`.',
+        "Run `ALTER ROLE bi_worker SET statement_timeout = '5s'; ALTER ROLE bi_worker SET idle_in_transaction_session_timeout = '30s';`"
+      ],
+      success: [
+        { type: 'scalar_equals', label: "bi_worker has statement_timeout = '5s'", sql: "SELECT EXISTS (SELECT 1 FROM pg_roles, LATERAL unnest(rolconfig) c WHERE rolname = 'bi_worker' AND c IN ('statement_timeout=5s','statement_timeout=5000ms'))", equals: 'true', failReason: 'Set statement_timeout = \'5s\' on bi_worker via ALTER ROLE.' },
+        { type: 'scalar_equals', label: "bi_worker has idle_in_transaction_session_timeout = '30s'", sql: "SELECT EXISTS (SELECT 1 FROM pg_roles, LATERAL unnest(rolconfig) c WHERE rolname = 'bi_worker' AND c IN ('idle_in_transaction_session_timeout=30s','idle_in_transaction_session_timeout=30000ms'))", equals: 'true', failReason: 'Set idle_in_transaction_session_timeout = \'30s\' on bi_worker via ALTER ROLE.' }
+      ],
+      solution: [
+        "ALTER ROLE bi_worker SET statement_timeout = '5s';",
+        "ALTER ROLE bi_worker SET idle_in_transaction_session_timeout = '30s';"
+      ],
+      debrief: 'Role-level defaults apply cleanly on new sessions: dashboards get 5s max per query and 30s max idle inside an open transaction, while migrations and DBAs stay unaffected.'
+    },
+    {
+      id: 'pg-h-fillfactor', engine: 'postgres', level: 5, ch: 'pg-c8',
+      title: 'Leave room for HOT updates and reclaim dead tuples',
+      story: '`parcel_telemetry` receives frequent `UPDATE`s on `battery_pct`. At default `fillfactor = 100`, every update spills onto a new heap page, forcing extra index writes and dead-tuple bloat.',
+      objective: 'Set `fillfactor = 80` and `autovacuum_vacuum_scale_factor = 0.05` on `parcel_telemetry`, then run `VACUUM (ANALYZE) parcel_telemetry;` to reclaim the existing dead rows without an exclusive `VACUUM FULL` table lock.',
+      ticket: { id: 'HAL-3804', from: 'Platform SRE', priority: 'P2', symptom: 'n_dead_tup on parcel_telemetry keeps growing because updates spill off-page and autovacuum waits for 20% churn.' },
+      learn: {
+        concept: 'Lowering fillfactor (e.g. 80) reserves 20% free space on each page for faster Heap-Only Tuple (HOT) updates when non-indexed columns change. Tuning autovacuum_vacuum_scale_factor = 0.05 cleans high-churn tables four times sooner, and plain VACUUM (ANALYZE) reclaims space online without blocking reads/writes.',
+        example: "ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);\nVACUUM (ANALYZE) parcel_telemetry;"
+      },
+      diagnose: {
+        q: 'Why avoid `VACUUM FULL parcel_telemetry;` on a busy production table when plain `VACUUM` + lower `autovacuum_vacuum_scale_factor` will solve the churn?',
+        options: ['VACUUM FULL takes an ACCESS EXCLUSIVE lock that blocks all reads and writes while rewriting the table', 'VACUUM FULL deletes 20% of old rows automatically', 'VACUUM FULL disables all primary keys'],
+        answer: 0,
+        because: 'Plain VACUUM marks dead tuples reusable in place without blocking queries, whereas VACUUM FULL locks out the entire table until finished.'
+      },
+      hints: [
+        'Run `ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);`.',
+        'Run `VACUUM (ANALYZE) parcel_telemetry;` as a standalone command (not inside `BEGIN`).',
+        'Inspect `SELECT reloptions FROM pg_class WHERE relname = \'parcel_telemetry\';` and `pg_stat_user_tables`.'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'parcel_telemetry reserves 20% space (fillfactor=80)', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'fillfactor=80')", equals: 'true', failReason: 'Set fillfactor = 80 on parcel_telemetry.' },
+        { type: 'scalar_equals', label: 'autovacuum_vacuum_scale_factor is tuned to 0.05', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'autovacuum_vacuum_scale_factor=0.05')", equals: 'true', failReason: 'Set autovacuum_vacuum_scale_factor = 0.05 on parcel_telemetry.' },
+        { type: 'scalar_equals', label: 'VACUUM has run on parcel_telemetry', sql: "SELECT coalesce((SELECT last_vacuum IS NOT NULL AND n_dead_tup = 0 FROM pg_stat_user_tables WHERE relname = 'parcel_telemetry'), false)", equals: 'true', failReason: 'Run VACUUM (ANALYZE) parcel_telemetry; to clean dead tuples.' }
+      ],
+      solution: [
+        'ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);',
+        'VACUUM (ANALYZE) parcel_telemetry;'
+      ],
+      debrief: 'Note that changing `fillfactor` applies to newly written and updated pages immediately, while existing packed pages gradually adopt the 20% slack as rows are rewritten or re-organized.'
+    },
+    {
+      id: 'pg-h-unused-indexes', engine: 'postgres', level: 5, ch: 'pg-c8',
+      title: 'Trim redundant indexes hurting write speed',
+      story: 'Inspecting `shipments` shows 4 extra indexes alongside the primary key. Two of them—`idx_ship_dup_status` and `idx_ship_dup_cust`—are low-value / redundant (every lookup on `customer_id` is already served by the composite index `(customer_id, created_at)`).',
+      objective: 'Drop the two redundant indexes `idx_ship_dup_status` and `idx_ship_dup_cust`, while keeping `shipments_pkey`, `idx_ship_tracking_uq`, and `idx_ship_customer_created` intact.',
+      ticket: { id: 'HAL-3807', from: 'Backend team', priority: 'P3', symptom: 'Bulk shipment inserts slow down every hour—our table has extra single-column indexes nobody queries.' },
+      learn: {
+        concept: 'Every extra index must be updated on every INSERT and non-HOT UPDATE. Because a composite B-tree index on (customer_id, created_at) already accelerates equality filters on its leading column customer_id, a separate single-column index on (customer_id) is redundant.',
+        example: "\\di shipments*\nDROP INDEX idx_ship_dup_cust;"
+      },
+      diagnose: {
+        q: 'Why can `idx_ship_dup_cust` on `(customer_id)` usually be dropped safely when `idx_ship_customer_created` on `(customer_id, created_at)` exists?',
+        options: ['A composite B-tree index on (a, b) already covers lookups filtering only on its leading column a', 'PostgreSQL deletes duplicate indexes automatically at vacuum', 'Composite indexes take zero disk space'],
+        answer: 0,
+        because: 'B-tree entries are ordered by the leading column first, so (customer_id, created_at) serves customer_id = ? predicates directly.'
+      },
+      hints: [
+        'List all indexes with `\\di` or query `pg_indexes WHERE tablename = \'shipments\'`.',
+        'Drop only `idx_ship_dup_status` and `idx_ship_dup_cust` — keep `shipments_pkey`, `idx_ship_tracking_uq`, and `idx_ship_customer_created`.',
+        'Run `DROP INDEX idx_ship_dup_status; DROP INDEX idx_ship_dup_cust;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'Redundant index idx_ship_dup_status removed', sql: "SELECT NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname = 'idx_ship_dup_status')", equals: 'true', failReason: 'idx_ship_dup_status is still present.' },
+        { type: 'scalar_equals', label: 'Redundant index idx_ship_dup_cust removed', sql: "SELECT NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname = 'idx_ship_dup_cust')", equals: 'true', failReason: 'idx_ship_dup_cust is still present.' },
+        { type: 'scalar_equals', label: 'Required primary, unique, and composite indexes stay intact', sql: "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname IN ('shipments_pkey','idx_ship_tracking_uq','idx_ship_customer_created')", equals: 3, failReason: 'One of the three required indexes on shipments was dropped.' }
+      ],
+      solution: [
+        'DROP INDEX idx_ship_dup_status;',
+        'DROP INDEX idx_ship_dup_cust;'
+      ],
+      debrief: 'In production, check `pg_stat_user_indexes` (`idx_scan = 0` over several business cycles) before dropping unused indexes, and use `DROP INDEX CONCURRENTLY` to avoid write locks.'
+    },
+    {
+      id: 'pg-h-expr-index', engine: 'postgres', level: 5, ch: 'pg-c8',
+      title: 'Why the email index is ignored at login',
+      story: 'Portal logins query `SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\';`. Even though `idx_portal_users_email` exists on `(email)`, `EXPLAIN` still shows a full `Seq Scan` across `portal_users`.',
+      objective: 'Add an expression index on `lower(email)` for `portal_users` and refresh statistics so `EXPLAIN SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\'` stops doing a `Seq Scan` and uses an index.',
+      ticket: { id: 'HAL-3811', from: 'Auth service', priority: 'P2', symptom: 'Case-insensitive email logins run a Seq Scan on portal_users despite an index on email.' },
+      learn: {
+        concept: 'Wrapping an indexed column in a function like lower(email) prevents a plain B-tree index on (email) from being used, because the index stores raw mixed-case strings. Creating an expression index ON table (lower(email)) indexes the exact transformed value the WHERE clause searches.',
+        example: "CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email));\nANALYZE portal_users;"
+      },
+      diagnose: {
+        q: 'Why does `WHERE lower(email) = \'ada@halcyon.example\'` ignore a normal B-tree index on `(email)`?',
+        options: ['The index stores original mixed-case keys, so it cannot directly locate rows by lower(email) without scanning', 'B-tree indexes do not support text columns', 'lower() disables all indexes in the database'],
+        answer: 0,
+        because: 'Unless the index key matches the expression (lower(email)), or the column uses a case-insensitive collation / citext, PostgreSQL cannot probe the B-tree directly.'
+      },
+      hints: [
+        'Test `EXPLAIN SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\';`.',
+        'Create an expression index: `CREATE INDEX ... ON portal_users (lower(email));` and run `ANALYZE portal_users;`.',
+        'Run `CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email)); ANALYZE portal_users;`'
+      ],
+      success: [
+        { type: 'plan_uses_index', label: 'Case-insensitive login query uses an index', query: "SELECT id, full_name FROM portal_users WHERE lower(email) = 'ada@halcyon.example'" },
+        { type: 'plan_lacks', label: 'No Seq Scan on portal_users', query: "SELECT id, full_name FROM portal_users WHERE lower(email) = 'ada@halcyon.example'", node: 'Seq Scan' }
+      ],
+      solution: [
+        'CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email));',
+        'ANALYZE portal_users;'
+      ],
+      debrief: 'Notice the expression in `CREATE INDEX` must match the query’s expression (`lower(email)`); with `ANALYZE`, `EXPLAIN` immediately switches from `Seq Scan` to `Index Scan`.'
+    },
+    {
+      id: 'pg-h-view-invoker', engine: 'postgres', level: 3, ch: 'pg-c9',
+      title: 'The view leaking every branch’s orders',
+      story: '`client_orders` has Row-Level Security enabled so `region_north` sees only 2 orders and `region_south` sees 3. However, the support view `v_client_orders` is owned by `postgres` and returns all 5 rows to both roles!',
+      objective: 'Update `v_client_orders` with `security_invoker = true` so queries through the view enforce Row-Level Security for the calling role (`region_north` sees 2 rows, `region_south` sees 3 rows).',
+      ticket: { id: 'HAL-3901', from: 'Security audit', priority: 'P1', symptom: 'SET ROLE region_north; SELECT count(*) FROM v_client_orders; returns 5 instead of 2!' },
+      learn: {
+        concept: 'By default in PostgreSQL, views check table privileges and Row-Level Security policies using the view owner’s permissions—so a superuser-owned view silently bypasses RLS. Setting ALTER VIEW v WITH (security_invoker = true) checks permissions and RLS using the caller’s role.',
+        example: "ALTER VIEW v_client_orders SET (security_invoker = true);\nSET ROLE region_north; SELECT count(*) FROM v_client_orders; RESET ROLE;"
+      },
+      diagnose: {
+        q: 'Why did `v_client_orders` return all 5 rows to `region_north` even though RLS is enabled on `client_orders`?',
+        options: ['Views default to security_invoker = false, executing base-table access with the view owner (postgres, a superuser who bypasses RLS)', 'Views cannot read tables that have RLS enabled', 'GRANT SELECT on a view disables RLS globally'],
+        answer: 0,
+        because: 'Superusers bypass RLS by default; setting `security_invoker = true` forces RLS evaluation against `current_user` (the caller).'
+      },
+      hints: [
+        'Verify the leak with `SET ROLE region_north; SELECT * FROM v_client_orders; RESET ROLE;`.',
+        'Use `ALTER VIEW v_client_orders SET (security_invoker = true);` (PostgreSQL 15+).',
+        'Run `ALTER VIEW v_client_orders SET (security_invoker = true);`'
+      ],
+      success: [
+        { type: 'scalar_as_role', label: 'region_north sees only its 2 orders via v_client_orders', role: 'region_north', sql: 'SELECT count(*) FROM v_client_orders', equals: 2, failReason: 'region_north still sees the wrong number of rows through v_client_orders.' },
+        { type: 'scalar_as_role', label: 'region_south sees only its 3 orders via v_client_orders', role: 'region_south', sql: 'SELECT count(*) FROM v_client_orders', equals: 3, failReason: 'region_south still sees the wrong number of rows through v_client_orders.' }
+      ],
+      solution: [
+        'ALTER VIEW v_client_orders SET (security_invoker = true);'
+      ],
+      debrief: 'Always audit views built over RLS-protected tables: in PostgreSQL 15+, `WITH (security_invoker = true)` ensures views never escalate privileges or bypass row isolation.'
+    },
+    {
+      id: 'pg-h-fts-gin', engine: 'postgres', level: 5, ch: 'pg-c9',
+      title: 'Accelerate full-text ticket search with GIN',
+      story: 'Agents search `support_tickets` using `to_tsvector(\'english\', body) @@ to_tsquery(\'english\', \'customs & delay\')`. With 15,000 tickets, every keyword search triggers a `Seq Scan`.',
+      objective: 'Create a GIN index on `to_tsvector(\'english\', body)` for `support_tickets` and run `ANALYZE support_tickets;` so full-text search uses an index scan without a `Seq Scan`.',
+      ticket: { id: 'HAL-3904', from: 'Support tooling', priority: 'P2', symptom: 'Full-text searches for "customs & delay" on support_tickets are running full sequential scans.' },
+      learn: {
+        concept: 'Generalized Inverted Indexes (GIN) map individual lexemes inside tsvector expressions directly to matching row pointers. Unlike B-tree, a GIN index accelerates full-text @@ queries across long text columns.',
+        example: "CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body));\nANALYZE support_tickets;"
+      },
+      diagnose: {
+        q: 'Why does a plain B-tree index on `(body)` fail to speed up `to_tsvector(\'english\', body) @@ to_tsquery(...)`?',
+        options: ['B-tree sorts whole strings from start to finish; full-text search looks up tokenized lexemes anywhere in the body, requiring a GIN index on to_tsvector(...)', 'B-tree cannot index columns longer than 10 characters', 'to_tsquery forces sequential scans by design'],
+        answer: 0,
+        because: 'GIN indexes store an inverted list of lexemes produced by `to_tsvector(\'english\', body)` so multi-word `@@` queries intersect matching row sets quickly.'
+      },
+      hints: [
+        'Check the current plan with `EXPLAIN SELECT id, subject FROM support_tickets WHERE to_tsvector(\'english\', body) @@ to_tsquery(\'english\', \'customs & delay\');`.',
+        'Use `USING gin (to_tsvector(\'english\', body))` on `support_tickets`, then `ANALYZE support_tickets;`.',
+        "Run `CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body)); ANALYZE support_tickets;`"
+      ],
+      success: [
+        { type: 'plan_uses_index', label: 'Full-text query uses a GIN index', query: "SELECT id, subject FROM support_tickets WHERE to_tsvector('english', body) @@ to_tsquery('english', 'customs & delay')" },
+        { type: 'plan_lacks', label: 'No Seq Scan on support_tickets', query: "SELECT id, subject FROM support_tickets WHERE to_tsvector('english', body) @@ to_tsquery('english', 'customs & delay')", node: 'Seq Scan' }
+      ],
+      solution: [
+        "CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body));",
+        'ANALYZE support_tickets;'
+      ],
+      debrief: 'Notice the text-search configuration (`\'english\'`) in the index expression must match the query (`to_tsvector(\'english\', body)`); storing a generated `tsvector` column avoids recomputing vectors at query time.'
+    },
+    {
+      id: 'pg-h-lockdown-func', engine: 'postgres', level: 3, ch: 'pg-c9',
+      title: 'Lock down an exposed SECURITY DEFINER function',
+      story: 'The legacy helper function `reset_api_quota(t_name text)` runs with `SECURITY DEFINER`, has no `search_path` pinned, and inherits PostgreSQL’s default `EXECUTE` grant to `PUBLIC`—meaning `extern_ro` can wipe any tenant’s API quota!',
+      objective: 'Pin `search_path = pg_catalog, public` on `reset_api_quota(text)`, revoke `EXECUTE` from `PUBLIC`, and grant `EXECUTE` only to `ops_admin`.',
+      ticket: { id: 'HAL-3908', from: 'Security audit', priority: 'P1', symptom: 'Read-only account extern_ro was able to execute reset_api_quota(\'acme\') and overwrite api_tenants.' },
+      learn: {
+        concept: 'Newly created functions in PostgreSQL grant EXECUTE to PUBLIC by default. Whenever a function uses SECURITY DEFINER, you must both pin SET search_path = pg_catalog, public AND explicitly REVOKE ALL ON FUNCTION ... FROM PUBLIC before granting EXECUTE only to trusted roles.',
+        example: "ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;\nREVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;"
+      },
+      diagnose: {
+        q: 'Why can `extern_ro` reset `api_tenants.quota` via `reset_api_quota(\'acme\')` even though `extern_ro` has zero privileges on `api_tenants`?',
+        options: ['Functions grant EXECUTE to PUBLIC by default, and SECURITY DEFINER executes with the owner (postgres) privileges', 'Read-only roles automatically gain UPDATE on tables whose names start with api_', 'SQL functions ignore all table grants'],
+        answer: 0,
+        because: 'Because `SECURITY DEFINER` runs as the elevated owner and `PUBLIC` starts with `EXECUTE` rights, every role in the database can invoke it unless revoked.'
+      },
+      hints: [
+        'Use `ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;`.',
+        'Revoke from `PUBLIC`: `REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;`.',
+        'Run `ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public; REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;`'
+      ],
+      success: [
+        { type: 'behaves', label: 'extern_ro is denied executing reset_api_quota', role: 'extern_ro', steps: ["SELECT reset_api_quota('acme')"], expectError: 'permission denied', failReason: 'extern_ro can still execute reset_api_quota.' },
+        { type: 'behaves', label: 'ops_admin can execute reset_api_quota cleanly', role: 'ops_admin', steps: ["SELECT reset_api_quota('acme')"], sql: "SELECT quota FROM api_tenants WHERE tenant_name = 'acme'", equals: 1000, failReason: 'ops_admin could not call reset_api_quota.' },
+        { type: 'scalar_equals', label: 'reset_api_quota has search_path pinned', sql: "SELECT coalesce((SELECT EXISTS (SELECT 1 FROM unnest(proconfig) c WHERE c LIKE 'search_path=%') FROM pg_proc WHERE proname = 'reset_api_quota'), false)", equals: 'true', failReason: 'Pin search_path on reset_api_quota.' }
+      ],
+      solution: [
+        'ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;',
+        'REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;',
+        'GRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;'
+      ],
+      debrief: 'Every `SECURITY DEFINER` function needs two locks: a pinned `search_path` so callers cannot shadow system functions, and explicit `REVOKE ... FROM PUBLIC` so only intended roles can invoke it.'
+    }
+  );
+
   CHAPTERS.mssql.push({
     id: 'ms-c2', n: 2, name: 'Month-end close', topic: 'Point-in-time restore, differentials, safe copies and ownership',
     intro: 'Tuesday 8 December, the busiest week of Finance\'s month. At 10:14 an archive job deleted invoices it should have kept. Over the next hours you will undo it, give the developers their copy safely, finish an offboarding the previous DBA left half done, and tidy the test databases.',
@@ -2851,6 +3154,160 @@ GRANT SELECT ON customers, lane_rates TO halcyon_app;
       ],
       solution: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY;\nRESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;",
       debrief: 'Every real SQL Server backup strategy should pair automated `WITH CHECKSUM` + `VERIFYONLY` checks with periodic restore drills into an isolated database so corrupt files or broken chains are never discovered mid-outage.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c4', n: 4, name: 'Dawn outage: corruption, TDE & drift', topic: 'SUSPECT recovery, TDE certificates, DENY precedence and server tuning',
+    intro: '05:30 AM after a violent storm and UPS drop: `PayrollDB` booted as `SUSPECT`, an archived encrypted backup (`TreasuryDB_Archive.bak`) needs its TDE certificate restored onto this node, BI reports hit unexpected `DENY` errors on `AnalyticsDB`, and instance settings drifted back to defaults.',
+    outro: 'Outage resolved. `PayrollDB` is restored cleanly from its verified backup chain (skipping the damaged file), TDE certificates are loaded and backed up, `report_bi` is freed from `db_denydatareader`, and `SQLPROD01` runs with tuned memory, parallelism, and default backup checksums.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const C = f => `D:\\MSSQL\\Certs\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-10T00:00:00Z');
+      sv.addDatabase('PayrollDB', { recovery: 'FULL', rows: { Employees: 820 } });
+      sv.run(`BACKUP DATABASE PayrollDB TO DISK = '${B('PayrollDB_full_0000.bak')}' WITH CHECKSUM;`);
+      at('2026-12-10T02:00:00Z'); sv.changeRows('PayrollDB', r => { r.Employees += 20; });
+      sv.run(`BACKUP LOG PayrollDB TO DISK = '${B('PayrollDB_log_0200.trn')}' WITH CHECKSUM;`);
+      at('2026-12-10T04:00:00Z');
+      sv.run(`BACKUP DATABASE PayrollDB TO DISK = '${B('PayrollDB_bad_0400.bak')}';`);
+      sv.markBackupCorrupt(B('PayrollDB_bad_0400.bak'));
+      sv.db('PayrollDB').state = 'SUSPECT';
+
+      // TDE setup: TreasuryDB_Archive.bak encrypted with TDE_ArchiveCert_2025 (on disk, not yet loaded on SQLPROD01);
+      // TreasuryDB active with TDE_TreasuryCert (loaded on SQLPROD01, never backed up!).
+      sv.addCertificate('TDE_TreasuryCert', { subject: 'TreasuryDB Active TDE Certificate' });
+      sv.addDatabase('TreasuryDB', { recovery: 'FULL', encrypted: true, encryptCert: 'TDE_TreasuryCert', rows: { Transfers: 510 } });
+      sv.addDatabase('TreasuryDB_Archive', { recovery: 'FULL', encrypted: true, encryptCert: 'TDE_ArchiveCert_2025', rows: { HistoricalLedger: 2400 } });
+      sv.run(`BACKUP DATABASE TreasuryDB_Archive TO DISK = '${B('TreasuryDB_Archive.bak')}' WITH CHECKSUM;`);
+      sv.databases.delete('treasuryDB_archive'.toLowerCase());
+      sv.addCertFiles('TDE_ArchiveCert_2025', C('TDE_ArchiveCert_2025.cer'), C('TDE_ArchiveCert_2025.pvk'), 'Vault!Key-2025');
+
+      // AnalyticsDB DENY precedence trap.
+      sv.addDatabase('AnalyticsDB', { recovery: 'SIMPLE', rows: { FactSales: 14000 } });
+      sv.addLogin('report_bi', { type: 'S', password: '*' });
+      sv.addUser('AnalyticsDB', 'report_bi', { sid: sv.login('report_bi').sid, roles: ['db_datareader', 'db_denydatareader'] });
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-corrupt-suspect', engine: 'mssql', level: 4, ch: 'ms-c4',
+      title: 'Recover SUSPECT PayrollDB past corrupt media',
+      story: 'After the power cut, `PayrollDB` shows `SUSPECT` in `sys.databases`. Three backups appear in `msdb.dbo.backupset`: `PayrollDB_full_0000.bak`, `PayrollDB_log_0200.trn`, and a 04:00 full backup `PayrollDB_bad_0400.bak` taken right before the crash without checksums.',
+      objective: 'Run `RESTORE VERIFYONLY` on the media (you will see `PayrollDB_bad_0400.bak` fail with `Msg 3241`), verify `PayrollDB_full_0000.bak` `WITH CHECKSUM`, and restore `PayrollDB` cleanly using `PayrollDB_full_0000.bak` (`WITH REPLACE, NORECOVERY`) + `PayrollDB_log_0200.trn` (`WITH RECOVERY`) so `PayrollDB` is `ONLINE` with all 840 `Employees`.',
+      ticket: { id: 'MSQ-4001', from: 'NOC & Payroll', priority: 'P1', symptom: 'Msg 926: PayrollDB marked SUSPECT after power event. Verify backups and restore clean state!' },
+      learn: {
+        concept: 'Never blindly restore the newest backup onto a damaged SUSPECT database—verify backups with RESTORE VERIFYONLY first. When overwriting a SUSPECT database from a clean full + log chain, pass WITH REPLACE, NORECOVERY on the base full restore, then roll forward logs ending WITH RECOVERY.',
+        example: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM;\nRESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY;\nRESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;"
+      },
+      diagnose: {
+        q: 'Why does `RESTORE DATABASE PayrollDB ...` require `WITH REPLACE` when `PayrollDB` is marked `SUSPECT`?',
+        options: ['SQL Server refuses to overwrite existing database metadata and tail state on a SUSPECT database unless WITH REPLACE is explicitly confirmed', 'WITH REPLACE turns SIMPLE recovery into FULL automatically', 'WITH REPLACE bypasses corrupted media errors'],
+        answer: 0,
+        because: 'Because `PayrollDB` still exists in `sys.databases`, `WITH REPLACE` explicitly instructs SQL Server to overwrite the damaged database from the verified backup chain.'
+      },
+      hints: [
+        "Inspect `sys.databases` and `msdb.dbo.backupset` + `msdb.dbo.backupmediafamily` (`WHERE database_name = 'PayrollDB'`).",
+        "Try `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_bad_0400.bak'`—it fails checksum/media checks (`Msg 3241`). Verify `PayrollDB_full_0000.bak` `WITH CHECKSUM;` instead.",
+        "Run `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM; RESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY; RESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;`"
+      ],
+      success: [
+        { type: 'verified', label: 'Clean base PayrollDB_full_0000.bak verified WITH CHECKSUM', pathIncludes: 'payrolldb_full_0000.bak', checksum: true },
+        { type: 'db_state', label: 'PayrollDB is back ONLINE', db: 'PayrollDB', equals: 'ONLINE' },
+        { type: 'row_count', label: 'PayrollDB Employees restored to 840', db: 'PayrollDB', table: 'Employees', equals: 840 }
+      ],
+      solution: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM;\nRESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY;\nRESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;",
+      debrief: '`CHECKSUM` and `RESTORE VERIFYONLY` caught the silent media corruption before it could overwrite the good chain, and `WITH REPLACE` cleanly recovered `PayrollDB` from the verified full + log sequence.'
+    },
+    {
+      id: 'ms-h-tde-cert', engine: 'mssql', level: 4, ch: 'ms-c4',
+      title: 'Restore TDE certificate and archive active keys',
+      story: 'Auditors need `D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak` restored as `TreasuryDB_DR`. It was encrypted with `TDE_ArchiveCert_2025` (exported files sit in `D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer` and `.pvk`, password `Vault!Key-2025`). Meanwhile, `sys.certificates` shows the active `TDE_TreasuryCert` has **never** been backed up (`pvt_key_last_backup_date` is `NULL`)!',
+      objective: 'Load `TDE_ArchiveCert_2025` from `D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer` and `.pvk` (`Vault!Key-2025`), restore `TreasuryDB_Archive.bak` into `TreasuryDB_DR` `ONLINE` (`2,400` rows), and back up `TDE_TreasuryCert` with its private key to `D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer` and `.pvk` (using any complex password).',
+      ticket: { id: 'MSQ-4002', from: 'Treasury & Risk', priority: 'P1', symptom: 'Msg 33111 restoring TreasuryDB_Archive.bak, plus TDE_TreasuryCert has no private key backup!' },
+      learn: {
+        concept: 'Transparent Data Encryption (TDE) protects backups using a server certificate. If that certificate is missing on the restore target, RESTORE fails with Msg 33111 until CREATE CERTIFICATE ... FROM FILE ... WITH PRIVATE KEY loads it—which only succeeds if you ran BACKUP CERTIFICATE beforehand!',
+        example: "CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' );\nRESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY;\nBACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );"
+      },
+      diagnose: {
+        q: 'Why can a valid TDE-encrypted `.bak` file be completely unrecoverable after a server failure?',
+        options: ['The database encryption key inside the backup cannot be decrypted without the server TDE certificate and its private key backup', 'TDE prevents backups from storing table rows', 'CHECKSUM automatically deletes encrypted headers'],
+        answer: 0,
+        because: 'A TDE `.bak` file stays encrypted on disk; without the matching certificate + private key (stored separately with a strong password), SQL Server raises Msg 33111 and cannot restore it.'
+      },
+      hints: [
+        'Inspect `SELECT * FROM sys.certificates;`—notice `TDE_ArchiveCert_2025` is missing and `TDE_TreasuryCert` has `NULL` in `pvt_key_last_backup_date`.',
+        'Load `TDE_ArchiveCert_2025` via `CREATE CERTIFICATE ... FROM FILE = ... WITH PRIVATE KEY ( FILE = ..., DECRYPTION BY PASSWORD = \'Vault!Key-2025\' );`, then restore `TreasuryDB_DR`.',
+        "Run `CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' ); RESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY; BACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );`"
+      ],
+      success: [
+        { type: 'cert_exists', label: 'TDE_ArchiveCert_2025 loaded into instance', name: 'TDE_ArchiveCert_2025' },
+        { type: 'db_state', label: 'TreasuryDB_DR restored and ONLINE', db: 'TreasuryDB_DR', equals: 'ONLINE' },
+        { type: 'row_count', label: 'TreasuryDB_DR HistoricalLedger holds 2,400 rows', db: 'TreasuryDB_DR', table: 'HistoricalLedger', equals: 2400 },
+        { type: 'cert_backed_up', label: 'Active TDE_TreasuryCert + private key backed up', name: 'TDE_TreasuryCert' }
+      ],
+      solution: "CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' );\nRESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY;\nBACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );",
+      debrief: 'Certificate backups are step zero of TDE: store `.cer`, `.pvk`, and the encryption password in your offline secret vault immediately after creating any encryption certificate.'
+    },
+    {
+      id: 'ms-h-deny-precedence', engine: 'mssql', level: 3, ch: 'ms-c4',
+      title: 'Fix the hidden db_denydatareader trap',
+      story: 'The BI service `report_bi` in `AnalyticsDB` is already a member of `db_datareader`, yet queries fail with `SELECT permission denied`. An old offboarding script added `report_bi` to `db_denydatareader`.',
+      objective: 'Inspect fixed role memberships inside `AnalyticsDB`, remove `report_bi` from `db_denydatareader`, and verify `report_bi` keeps `db_datareader` without `db_owner` or `db_datawriter`.',
+      ticket: { id: 'MSQ-4003', from: 'BI Analytics', priority: 'P2', symptom: 'report_bi is already in db_datareader on AnalyticsDB, yet still receives permission denied.' },
+      learn: {
+        concept: 'In SQL Server, an explicit DENY (including membership in db_denydatareader or db_denydatawriter) always overrides GRANT/db_datareader—except for sysadmin/dbo. Check EXEC sp_helprolemember inside the database whenever reads fail despite db_datareader.',
+        example: "USE AnalyticsDB;\nEXEC sp_helprolemember;\nALTER ROLE db_denydatareader DROP MEMBER report_bi;"
+      },
+      diagnose: {
+        q: 'Why does `report_bi` fail to read tables in `AnalyticsDB` while holding BOTH `db_datareader` and `db_denydatareader`?',
+        options: ['DENY always takes precedence over GRANT/db_datareader for normal database users', 'db_datareader grants write access only', 'SQL Server averages role permissions alphabetically'],
+        answer: 0,
+        because: 'Fixed deny roles (`db_denydatareader`, `db_denydatawriter`) act as explicit `DENY` rules on all user tables, overriding `db_datareader`.'
+      },
+      hints: [
+        'Run `USE AnalyticsDB; EXEC sp_helprolemember;` to see every fixed role membership.',
+        'Drop `report_bi` from `db_denydatareader` using `ALTER ROLE ... DROP MEMBER ...`.',
+        'Run `USE AnalyticsDB; ALTER ROLE db_denydatareader DROP MEMBER report_bi; USE master;`'
+      ],
+      success: [
+        { type: 'db_role', label: 'report_bi removed from db_denydatareader', db: 'AnalyticsDB', role: 'db_denydatareader', user: 'report_bi', expect: false },
+        { type: 'db_role', label: 'report_bi retains db_datareader', db: 'AnalyticsDB', role: 'db_datareader', user: 'report_bi', expect: true },
+        { type: 'db_role', label: 'report_bi does not hold db_owner or db_datawriter', db: 'AnalyticsDB', role: 'db_datawriter', user: 'report_bi', expect: false }
+      ],
+      solution: 'USE AnalyticsDB;\nALTER ROLE db_denydatareader DROP MEMBER report_bi;\nUSE master;',
+      debrief: 'Never stack `db_denydatareader` blindly during temporary freezes without auditing `sp_helprolemember`—removing `db_datareader` directly is far cleaner than leaving hidden `DENY` memberships behind.'
+    },
+    {
+      id: 'ms-h-instance-tuning', engine: 'mssql', level: 5, ch: 'ms-c4',
+      title: 'Fix SQLPROD01 configuration drift after reboot',
+      story: 'Checking `sys.configurations` on the 16 GB host reveals three drifted defaults: `max server memory (MB)` is unlimited (`2147483647`), `cost threshold for parallelism` is still `5`, and `backup checksum default` is `0`.',
+      objective: 'Set `max server memory (MB)` to `12288` (leaving 4 GB for the OS), `cost threshold for parallelism` to `50`, and `backup checksum default` to `1`, then run `RECONFIGURE;` so all three show in `value_in_use`.',
+      ticket: { id: 'MSQ-4004', from: 'DBA baseline audit', priority: 'P2', symptom: 'sys.configurations shows unlimited max server memory (2147483647), CTFP=5, and backup checksum default=0.' },
+      learn: {
+        concept: 'Left at 2147483647, SQL Server can starve Windows for RAM. Raising cost threshold for parallelism from 5 to 50 stops tiny queries from going parallel, and backup checksum default = 1 automatically adds integrity checksums to every BACKUP without needing WITH CHECKSUM every time.',
+        example: "EXEC sp_configure 'max server memory (MB)', 12288;\nEXEC sp_configure 'cost threshold for parallelism', 50;\nEXEC sp_configure 'backup checksum default', 1;\nRECONFIGURE;"
+      },
+      diagnose: {
+        q: 'What happens if you run `EXEC sp_configure \'max server memory (MB)\', 12288;` without running `RECONFIGURE;` afterward?',
+        options: ['config_value updates, but value_in_use (the live runtime limit) stays at the old value until RECONFIGURE runs', 'SQL Server immediately shuts down', 'RECONFIGURE runs automatically after 10 seconds'],
+        answer: 0,
+        because: '`sp_configure` stages changes in `value` (`config_value`); `RECONFIGURE` applies them to the running engine (`value_in_use`).'
+      },
+      hints: [
+        'Inspect `SELECT name, value, value_in_use FROM sys.configurations;` first.',
+        'Call `EXEC sp_configure` for `max server memory (MB)`, `cost threshold for parallelism`, and `backup checksum default`, then finish with `RECONFIGURE;`.',
+        "Run `EXEC sp_configure 'max server memory (MB)', 12288; EXEC sp_configure 'cost threshold for parallelism', 50; EXEC sp_configure 'backup checksum default', 1; RECONFIGURE;`"
+      ],
+      success: [
+        { type: 'config_in_use', label: 'max server memory (MB) in use = 12288', name: 'max server memory (MB)', equals: 12288 },
+        { type: 'config_in_use', label: 'cost threshold for parallelism in use = 50', name: 'cost threshold for parallelism', equals: 50 },
+        { type: 'config_in_use', label: 'backup checksum default in use = 1', name: 'backup checksum default', equals: 1 }
+      ],
+      solution: "EXEC sp_configure 'max server memory (MB)', 12288;\nEXEC sp_configure 'cost threshold for parallelism', 50;\nEXEC sp_configure 'backup checksum default', 1;\nRECONFIGURE;",
+      debrief: 'Every new `BACKUP DATABASE` or `BACKUP LOG` on `SQLPROD01` now writes page checksums automatically—preventing unverified silent corruption like the `PayrollDB` incident.'
     }
   );
 

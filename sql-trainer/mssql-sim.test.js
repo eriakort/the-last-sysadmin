@@ -98,7 +98,7 @@ const fresh = () => { const s = new MssqlServer(); s.addDatabase('SalesDB', { re
 
 // ---- missions ----
 const ms = missions.mssql;
-assert.ok(ms.length >= 22, 'at least 22 SQL Server missions');
+assert.ok(ms.length >= 26, 'at least 26 SQL Server missions');
 assert.equal(new Set(ms.map(m => m.id)).size, ms.length);
 for (const m of ms) {
   assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level`);
@@ -218,7 +218,7 @@ ok('partial or unsafe fixes are rejected; equivalent valid fixes pass');
   assert.deepEqual(out[out.length - 1].rows, [['invoice_svc', 'DATABASE']]);
   assert.ok(runMssqlChecks(sv, [{ type: 'no_orphans', db: 'InvoiceDB' }]).ok, 'contained users are not orphans');
   assert.deepEqual(sv.run("EXEC sp_change_users_login 'Report'")[0].rows, [], 'nor reported as orphans');
-  assert.equal(nums(sv.run("EXEC sp_configure 'max server memory (MB)', 4096"))[0], 0, 'unmodelled options are refused clearly');
+  assert.equal(nums(sv.run("EXEC sp_configure 'xp_cmdshell', 1"))[0], 0, 'unmodelled options are refused clearly');
   // The traditional login-plus-user answer is not what the ticket asked for.
   sv = new MssqlServer(); m.setup(sv);
   sv.run("CREATE LOGIN invoice_svc WITH PASSWORD = 'Inv0ice!Svc-2026'; USE InvoiceDB; CREATE USER invoice_svc FOR LOGIN invoice_svc; ALTER ROLE db_datareader ADD MEMBER invoice_svc; ALTER ROLE db_datawriter ADD MEMBER invoice_svc");
@@ -410,5 +410,48 @@ ok('month-end chapter: point-in-time restore (STOPAT, 4335, unrecovered warning)
   assert.equal(runMssqlChecks(sv, m.success).ok, false, 'skipping ALTER USER WITH LOGIN leaves bi_export unmapped');
 }
 ok('Batch 2 and Batch 3 MSSQL Basics and Chapter 3 negative checks pass');
+
+// ---- Batch 4: SUSPECT / corrupt media, TDE certificates, DENY precedence, and tuning ----
+{
+  // SUSPECT DB + corrupt backup
+  const m = ms.find(x => x.id === 'ms-h-corrupt-suspect');
+  let sv = new MssqlServer(); m.setup(sv);
+  assert.deepEqual(nums(sv.run('USE PayrollDB')), [926], 'SUSPECT database refuses USE with Msg 926');
+  assert.deepEqual(nums(sv.run("BACKUP DATABASE PayrollDB TO DISK = 'D:\\MSSQL\\Backup\\p.bak'")), [926, 3013], 'SUSPECT database refuses BACKUP with Msg 926');
+  assert.deepEqual(nums(sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_bad_0400.bak'")), [3241, 3013], 'corrupt backup raises Msg 3241');
+  assert.deepEqual(nums(sv.run("RESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_bad_0400.bak' WITH REPLACE")), [3241, 3013], 'corrupt backup cannot be restored');
+  assert.deepEqual(nums(sv.run("RESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH NORECOVERY")), [3159, 3013], 'overwriting SUSPECT DB requires WITH REPLACE');
+  sv.run("RESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, RECOVERY;");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'skipping VERIFYONLY and 02:00 log fails');
+
+  // TDE certificate errors and validation
+  const m2 = ms.find(x => x.id === 'ms-h-tde-cert');
+  sv = new MssqlServer(); m2.setup(sv);
+  assert.deepEqual(nums(sv.run("RESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY")), [33111, 3013], 'missing TDE cert triggers Msg 33111');
+  assert.deepEqual(nums(sv.run("CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\missing.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' )")), [15208], 'missing cert file triggers Msg 15208');
+  assert.deepEqual(nums(sv.run("CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'WrongPassword1!' )")), [15466], 'wrong pvk password triggers Msg 15466');
+  assert.deepEqual(nums(sv.run("CREATE CERTIFICATE TDE_TreasuryCert FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' )")), [15232], 'duplicate cert name triggers Msg 15232');
+  sv.run("CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' ); RESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY;");
+  assert.equal(runMssqlChecks(sv, m2.success).ok, false, 'omitting BACKUP CERTIFICATE for TDE_TreasuryCert fails');
+
+  // DENY role precedence
+  const m3 = ms.find(x => x.id === 'ms-h-deny-precedence');
+  sv = new MssqlServer(); m3.setup(sv);
+  sv.run('USE AnalyticsDB; ALTER ROLE db_denydatareader DROP MEMBER report_bi; ALTER ROLE db_datawriter ADD MEMBER report_bi;');
+  assert.equal(runMssqlChecks(sv, m3.success).ok, false, 'adding db_datawriter violates least privilege');
+
+  // Instance tuning + backup checksum default behavior
+  const m4 = ms.find(x => x.id === 'ms-h-instance-tuning');
+  sv = new MssqlServer(); m4.setup(sv);
+  sv.run("EXEC sp_configure 'max server memory (MB)', 12288; EXEC sp_configure 'cost threshold for parallelism', 50; EXEC sp_configure 'backup checksum default', 1;");
+  assert.equal(runMssqlChecks(sv, m4.success).ok, false, 'sp_configure without RECONFIGURE must not pass value_in_use');
+  sv.run('RECONFIGURE;');
+  assert.ok(runMssqlChecks(sv, m4.success).ok);
+  sv.run("BACKUP DATABASE AnalyticsDB TO DISK = 'D:\\MSSQL\\Backup\\Analytics_auto.bak';");
+  assert.equal(sv.backupset[sv.backupset.length - 1].has_backup_checksums, 1, 'backup checksum default = 1 automatically writes checksums');
+  sv.run("BACKUP DATABASE AnalyticsDB TO DISK = 'D:\\MSSQL\\Backup\\Analytics_nocheck.bak' WITH NO_CHECKSUM;");
+  assert.equal(sv.backupset[sv.backupset.length - 1].has_backup_checksums, 0, 'WITH NO_CHECKSUM overrides backup checksum default');
+}
+ok('Batch 4 MSSQL simulator features and Chapter 4 negative checks pass');
 
 console.log('SQL Server simulator tests passed.');

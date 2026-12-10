@@ -386,12 +386,34 @@ const app = require('./server');
     const totalPgMissions = await page.locator('#missions .mission').count();
     await page.fill('#missionSearch', 'SAVEPOINT');
     const filteredPgCount = await page.locator('#missions .mission').count();
-    if (totalPgMissions >= 56 && filteredPgCount >= 1 && filteredPgCount < totalPgMissions && (await page.isVisible('#btnClearFilter')))
+    if (totalPgMissions >= 63 && filteredPgCount >= 1 && filteredPgCount < totalPgMissions && (await page.isVisible('#btnClearFilter')))
       ok('Mission search narrows list cleanly across ' + totalPgMissions + ' PG missions (found ' + filteredPgCount + ')');
     else fail('Mission search failed: total=' + totalPgMissions + ' filtered=' + filteredPgCount);
     await page.click('#btnClearFilter');
     if ((await page.locator('#missions .mission').count()) === totalPgMissions) ok('Clear filter restores full mission list');
     else fail('Clear filter did not restore mission list');
+
+    // Batch 4 PG mission: Chapter 9 security_invoker view fix in browser.
+    await page.click('[data-mission="pg-h-view-invoker"]');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('ALTER VIEW v_client_orders SET (security_invoker = true);');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('Batch 4 Chapter 9 PG mission (security_invoker) solves cleanly in browser');
+
+    // Batch 4 MSSQL mission: Chapter 4 SUSPECT + corrupt backup (Msg 3241 + Mistake Coach + clean restore).
+    await page.selectOption('#engine', 'mssql');
+    await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
+    await page.click('#tabMissions'); await page.click('[data-mission="ms-h-corrupt-suspect"]');
+    await page.waitForFunction(() => document.querySelector('#brief h1') && document.querySelector('#brief h1').textContent.includes('PayrollDB'));
+    await run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_bad_0400.bak';");
+    if ((await page.textContent('#out')).includes('Msg 3241') && await page.isVisible('#mistakeCoach'))
+      ok('Batch 4 MSSQL corrupt backup triggers Msg 3241 and Mistake Coach');
+    else fail('Msg 3241 or Mistake Coach not shown on corrupt backup');
+    await run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM;\nRESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY;\nRESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;");
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('Batch 4 Chapter 4 MSSQL mission (SUSPECT recovery) solves in browser');
+    await page.selectOption('#engine', 'postgres');
+    await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
 
     // Interactive searchable SQL cheatsheet inside Console reference.
     await page.click('#menuHelp > summary'); await page.click('#btnConsoleRef');

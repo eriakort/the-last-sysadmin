@@ -36,6 +36,10 @@ const ok = m => console.log('  ✓ ' + m);
   assert.equal(diagnoseSqlError('mssql', 'Msg 3159: The tail of the log for the database has not been backed up.').category, 'recovery');
   assert.equal(diagnoseSqlError('mssql', 'Msg 3101: Exclusive access could not be obtained because the database is in use.').category, 'context');
   assert.equal(diagnoseSqlError('mssql', 'Msg 15174: Login owns one or more databases.').category, 'security');
+  assert.equal(diagnoseSqlError('mssql', "Msg 926: Database 'PayrollDB' cannot be opened. It has been marked SUSPECT.").category, 'state');
+  assert.equal(diagnoseSqlError('mssql', 'Msg 3241: The media family on device is incorrectly formed.').category, 'storage');
+  assert.equal(diagnoseSqlError('mssql', "Msg 33111: Cannot find server certificate 'TDE_ArchiveCert_2025'.").category, 'security');
+  assert.equal(diagnoseSqlError('mssql', 'Msg 15466: An error occurred during decryption.').category, 'security');
   assert.equal(diagnoseSqlError('mssql', 'This simulated instance does not support this statement.').category, 'scope');
   ok('SQL Server error diagnostics handle simulated Msg codes and scope refusals');
 }
@@ -79,6 +83,14 @@ const ok = m => console.log('  ✓ ' + m);
   const ms2 = completeSqlInput('USE Sal', 7, msCtx);
   assert.equal(ms2.changed, true);
   assert.equal(ms2.text, 'USE SalesDB ');
+
+  const msCert = completeSqlInput('SELECT * FROM sys.cert', 22, msCtx);
+  assert.equal(msCert.changed, true);
+  assert.equal(msCert.text, 'SELECT * FROM sys.certificates ');
+
+  const pgView = completeSqlInput('ALTER VIEW v SET (security_inv', 30, pgCtx);
+  assert.equal(pgView.changed, true);
+  assert.equal(pgView.text, 'ALTER VIEW v SET (security_invoker = true ');
 
   ok('Tab completion resolves unique identifiers, mid-cursor edits, meta-commands and MSSQL context');
 }
@@ -131,7 +143,7 @@ const ok = m => console.log('  ✓ ' + m);
 
 // SQL_PATTERNS & SANDBOX_PRESETS validation
 {
-  assert.ok(Array.isArray(SQL_PATTERNS) && SQL_PATTERNS.length >= 12);
+  assert.ok(Array.isArray(SQL_PATTERNS) && SQL_PATTERNS.length >= 16);
   for (const p of SQL_PATTERNS) {
     assert.ok(p.id && p.engine && p.category && p.title && p.sql && p.note, 'complete pattern: ' + p.id);
   }
