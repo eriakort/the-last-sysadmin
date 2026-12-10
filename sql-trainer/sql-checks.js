@@ -198,9 +198,11 @@
     // A mission may leave a transaction open (or aborted) on the single connection.
     await db.exec('ROLLBACK; RESET ROLE;');
     const roles = await db.query("SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> current_user AND rolname <> 'postgres'");
+    const schemas = await db.query("SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public', 'information_schema')");
     // Recreate public with the PostgreSQL 15+ defaults: owned by pg_database_owner,
     // USAGE for everyone, and no CREATE for PUBLIC.
     await db.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;');
+    for (const s of schemas.rows) await db.exec(`DROP SCHEMA IF EXISTS ${qi(s.nspname)} CASCADE;`);
     for (const r of roles.rows) await db.exec(`DROP OWNED BY ${qi(r.rolname)}; DROP ROLE ${qi(r.rolname)};`);
   }
 

@@ -8,7 +8,8 @@ const { LEVELS, ENGINES, CHAPTERS, missions } = window.SQL_MISSIONS;
 const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
-const { diagnoseSqlError, completeSqlInput } = window.SQLCoach;
+const { diagnoseSqlError, completeSqlInput, summarizePlan } = window.SQLCoach;
+const { QUIZ_TOPICS, defaultSchedule, syncSolvedToSchedule, dueCards, recordReview, buildQuizDeck } = window.SQLRecall;
 
 const STORE_KEY = 'lastSysadmin.sql.v1';
 const $ = id => document.getElementById(id);
@@ -30,10 +31,11 @@ let schemaCache = { tables: [], columns: [], roles: [] };
 
 const state = (() => {
   try {
-    const raw = Object.assign({ engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    const raw = Object.assign({ engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
     if (!raw.diagnosed || typeof raw.diagnosed !== 'object') raw.diagnosed = {};
+    if (!raw.recall || typeof raw.recall !== 'object' || !raw.recall.cards) raw.recall = defaultSchedule();
     return raw;
-  } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, current: null, timer: false, times: {} }; }
+  } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), current: null, timer: false, times: {} }; }
 })();
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ } };
 
@@ -319,14 +321,22 @@ function renderProgress() {
   const eng = ENGINES.find(e => e.id === state.engine);
   const done = list.filter(m => state.solved[m.id]).length;
   const diagDone = list.filter(m => state.diagnosed[m.id] === 'right').length;
+  const dueCount = dueCards(state.recall, state.solved, missions, Date.now(), 'all').length;
   const others = ENGINES.filter(e => e.id !== state.engine);
   $('progress').innerHTML = `
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
     <p class="big">${done}<small> / ${list.length} missions solved · ${diagDone}/${list.length} diagnosed</small></p>
+    <div class="box">
+      <div class="label-row"><span class="label">Spaced recall &amp; topic quiz</span><span class="count">${dueCount} due</span></div>
+      <p class="muted" style="margin:0 0 8px">Solved mission diagnose cards enter spaced review automatically (1d → 3d → 7d → 14d → 30d).</p>
+      <button class="btn" id="btnProgressRecall" type="button">${dueCount ? `Review ${dueCount} due card${dueCount === 1 ? '' : 's'} / topic quiz` : 'Practice topic quiz'}</button>
+    </div>
     ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
     <div class="box"><span class="label">Other engines</span>
       ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
     <p class="muted">Progress is saved in this browser only. Clearing site data resets it.</p>`;
+  const prBtn = $('btnProgressRecall');
+  if (prBtn) prBtn.onclick = () => openRecallDialog(dueCount ? 'due' : 'quiz');
 }
 
 $('missions').addEventListener('click', ev => {
@@ -476,7 +486,9 @@ async function checkMission(m) {
     showView('mission');
     if (res.ok) {
       const took = stopClock(m);
-      state.solved[m.id] = true; save();
+      state.solved[m.id] = true;
+      state.recall = syncSolvedToSchedule(state.recall, state.solved, Date.now());
+      save();
       showDebrief(m, took);
       renderMissionList();
       updateNext();
@@ -583,12 +595,23 @@ function totalXp() {
   const ids = new Set(Object.values(missions).flat().map(m => m.id));
   return Object.keys(state.solved).filter(id => state.solved[id] && ids.has(id)).length * XP_PER_MISSION;
 }
+function updateRecallBadge() {
+  state.recall = syncSolvedToSchedule(state.recall, state.solved, Date.now());
+  const due = dueCards(state.recall, state.solved, missions, Date.now(), 'all').length;
+  for (const id of ['recallBadge', 'menuDueBadge']) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = due === 0;
+    el.textContent = String(due);
+  }
+}
 function updateStats() {
   const xp = totalXp();
   $('xp').textContent = xp;
   $('rank').textContent = RANKS.filter(r => xp >= r[0]).pop()[1];
   $('btnTimer').textContent = `Speed tracker: ${state.timer ? 'on' : 'off'}`;
   $('clockStat').hidden = !state.timer;
+  updateRecallBadge();
 }
 
 // Speed tracker: times each mission from opening to solving and keeps the best.
@@ -718,6 +741,356 @@ $('btnAbout').addEventListener('click', async () => {
     <p>Nothing you type leaves your browser. Progress, solve times and settings are stored locally in this browser.</p>`);
 });
 
+// ---------- Recall & Quiz + Schema & Plan Inspector ----------
+let recallUi = { mode: 'due', topic: 'all', engine: 'all', deck: [], idx: 0, score: 0, answered: false };
+
+function stageLabel(entry) {
+  if (!entry || !entry.stage) return 'New review';
+  const days = [1, 3, 7, 14, 30][Math.min(entry.stage - 1, 4)];
+  return `Stage ${entry.stage} · ${days}d interval`;
+}
+
+function renderRecallDialog() {
+  const dueList = dueCards(state.recall, state.solved, missions, Date.now(), 'all');
+  const tabsHtml = `
+    <div class="dlg-tabs" role="tablist" aria-label="Recall modes">
+      <button class="btn sm" id="tabRecallDue" type="button" aria-pressed="${recallUi.mode === 'due'}">Due recall (${dueList.length})</button>
+      <button class="btn sm" id="tabRecallQuiz" type="button" aria-pressed="${recallUi.mode === 'quiz'}">Topic quiz</button>
+    </div>`;
+
+  let inner = '';
+  if (recallUi.mode === 'due') {
+    if (!dueList.length) {
+      inner = `
+        <p>No solved-mission cards are due for spaced review right now.</p>
+        <p class="muted">As you solve missions, their concept checks join your review queue on a 1d → 3d → 7d → 14d → 30d schedule. You can also drill anytime in Topic quiz.</p>
+        <button class="btn primary" id="switchQuizBtn" type="button">Open Topic quiz</button>`;
+    } else {
+      const card = dueList[0];
+      const entry = (state.recall && state.recall.cards && state.recall.cards[card.id]) || { stage: 0, lapses: 0 };
+      inner = `
+        <div class="recall-meta">
+          <span><span class="recall-pill">${card.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL'}</span> <span class="recall-pill">${esc(card.ticketId)}</span> <span class="recall-pill">${esc(stageLabel(entry))}</span>${entry.lapses ? ` <span class="recall-pill">Lapses: ${entry.lapses}</span>` : ''}</span>
+          <span>${dueList.length} due</span>
+        </div>
+        <p><b>${esc(card.title)}</b></p>
+        <p>${rich(card.q)}</p>
+        <div id="recallOpts">${card.options.map((o, i) => `<button class="opt" type="button" data-recall-opt="${i}">${rich(o)}</button>`).join('')}</div>
+        <div class="why" id="recallWhy" hidden></div>
+        <div class="actions" id="recallNextWrap" hidden><button class="btn primary" id="recallNextBtn" type="button">Next due card →</button></div>`;
+    }
+  } else {
+    if (!recallUi.deck.length && !recallUi.answered && recallUi.idx === 0) {
+      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
+    }
+    const controls = `
+      <div class="quiz-bar">
+        <select id="quizTopic" aria-label="Quiz topic">${QUIZ_TOPICS.map(t => `<option value="${esc(t.id)}"${t.id === recallUi.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+        <select id="quizEngine" aria-label="Quiz engine">
+          <option value="all"${recallUi.engine === 'all' ? ' selected' : ''}>Both engines</option>
+          <option value="postgres"${recallUi.engine === 'postgres' ? ' selected' : ''}>PostgreSQL</option>
+          <option value="mssql"${recallUi.engine === 'mssql' ? ' selected' : ''}>SQL Server</option>
+        </select>
+        <button class="btn" id="quizNewBtn" type="button">New deck</button>
+      </div>`;
+    if (!recallUi.deck.length) {
+      inner = controls + `<p class="muted">No quiz questions match that filter yet. Pick "Both engines" or "All DBA topics".</p>`;
+    } else if (recallUi.idx >= recallUi.deck.length) {
+      inner = controls + `
+        <div class="solved"><b>Quiz complete.</b> You answered <b>${recallUi.score} of ${recallUi.deck.length}</b> correctly.</div>
+        <button class="btn primary" id="quizNewBtnDone" type="button">Start another deck</button>`;
+    } else {
+      const card = recallUi.deck[recallUi.idx];
+      inner = controls + `
+        <div class="recall-meta">
+          <span><span class="recall-pill">${card.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL'}</span> <span class="recall-pill">${esc(card.title)}</span></span>
+          <span>Card ${recallUi.idx + 1} of ${recallUi.deck.length} · Score ${recallUi.score}</span>
+        </div>
+        <p>${rich(card.q)}</p>
+        <div id="quizOpts">${card.options.map((o, i) => `<button class="opt" type="button" data-quiz-opt="${i}">${rich(o)}</button>`).join('')}</div>
+        <div class="why" id="quizWhy" hidden></div>
+        <div class="actions" id="quizNextWrap" hidden><button class="btn primary" id="quizNextBtn" type="button">${recallUi.idx + 1 >= recallUi.deck.length ? 'Finish quiz' : 'Next question →'}</button></div>`;
+    }
+  }
+
+  openDialog('Recall & quiz', tabsHtml + inner);
+  $('tabRecallDue').onclick = () => { recallUi.mode = 'due'; renderRecallDialog(); };
+  $('tabRecallQuiz').onclick = () => {
+    recallUi.mode = 'quiz';
+    if (!recallUi.deck.length) {
+      recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
+      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
+    }
+    renderRecallDialog();
+  };
+  if ($('switchQuizBtn')) $('switchQuizBtn').onclick = () => { $('tabRecallQuiz').click(); };
+
+  if (recallUi.mode === 'due' && dueList.length) {
+    const card = dueList[0];
+    let locked = false;
+    $('recallOpts').addEventListener('click', ev => {
+      const btn = ev.target.closest('[data-recall-opt]');
+      if (!btn || locked) return;
+      locked = true;
+      const pick = Number(btn.dataset.recallOpt);
+      const ok = pick === card.answer;
+      document.querySelectorAll('#recallOpts .opt').forEach((o, i) => {
+        o.classList.toggle('right', i === card.answer);
+        o.classList.toggle('wrong', i === pick && !ok);
+      });
+      state.recall = recordReview(state.recall, card.id, ok, Date.now());
+      save();
+      updateRecallBadge();
+      renderProgress();
+      const updated = state.recall.cards[card.id];
+      const nextDays = ok ? [1, 3, 7, 14, 30][Math.min(Math.max(0, updated.stage - 1), 4)] : 1;
+      $('recallWhy').hidden = false;
+      $('recallWhy').innerHTML = `${ok ? '<b>Correct.</b> ' : '<b>Missed — interval reset to 1 day.</b> '}${rich(card.because)} <span class="muted">(Next review in ${nextDays} day${nextDays === 1 ? '' : 's'}.)</span>`;
+      $('recallNextWrap').hidden = false;
+    });
+    $('recallNextBtn').onclick = () => renderRecallDialog();
+  } else if (recallUi.mode === 'quiz') {
+    const restart = () => {
+      recallUi.topic = $('quizTopic') ? $('quizTopic').value : recallUi.topic;
+      recallUi.engine = $('quizEngine') ? $('quizEngine').value : recallUi.engine;
+      recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
+      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
+      renderRecallDialog();
+    };
+    if ($('quizTopic')) $('quizTopic').onchange = restart;
+    if ($('quizEngine')) $('quizEngine').onchange = restart;
+    if ($('quizNewBtn')) $('quizNewBtn').onclick = restart;
+    if ($('quizNewBtnDone')) $('quizNewBtnDone').onclick = restart;
+    if (recallUi.deck.length && recallUi.idx < recallUi.deck.length) {
+      const card = recallUi.deck[recallUi.idx];
+      let locked = false;
+      $('quizOpts').addEventListener('click', ev => {
+        const btn = ev.target.closest('[data-quiz-opt]');
+        if (!btn || locked) return;
+        locked = true;
+        recallUi.answered = true;
+        const pick = Number(btn.dataset.quizOpt);
+        const ok = pick === card.answer;
+        if (ok) recallUi.score += 1;
+        document.querySelectorAll('#quizOpts .opt').forEach((o, i) => {
+          o.classList.toggle('right', i === card.answer);
+          o.classList.toggle('wrong', i === pick && !ok);
+        });
+        if (state.recall && state.recall.cards && state.recall.cards[card.id]) {
+          state.recall = recordReview(state.recall, card.id, ok, Date.now());
+          save();
+          updateRecallBadge();
+        }
+        $('quizWhy').hidden = false;
+        $('quizWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(card.because);
+        $('quizNextWrap').hidden = false;
+      });
+      $('quizNextBtn').onclick = () => { recallUi.idx += 1; recallUi.answered = false; renderRecallDialog(); };
+    }
+  }
+}
+
+function openRecallDialog(mode) {
+  recallUi.mode = mode || 'due';
+  if (recallUi.mode === 'quiz' && !recallUi.deck.length) {
+    recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
+    recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
+  }
+  renderRecallDialog();
+}
+
+$('btnRecallReview').addEventListener('click', () => openRecallDialog('due'));
+
+function defaultPlanQuery(tables) {
+  const fromHist = [...history].reverse().find(h => /^\s*(?:with\s+[\s\S]+?\bselect\b|select\b)/i.test(String(h || '').trim()));
+  if (fromHist) return fromHist.trim();
+  if (current && current.success) {
+    const p = current.success.find(c => c.query || c.reference);
+    if (p) return (p.query || p.reference).trim() + ';';
+  }
+  return tables && tables.length ? `SELECT * FROM ${tables[0]} LIMIT 20;` : 'SELECT 1;';
+}
+
+function sanitizeExplainTarget(raw) {
+  let q = String(raw || '').trim();
+  q = q.replace(/^\s*explain\s*(?:\([^)]*\))?\s*/i, '').replace(/;\s*$/, '').trim();
+  if (!q) return { error: 'Enter a SELECT query to analyze.' };
+  if (/;/.test(q)) return { error: 'Analyze one SELECT statement at a time (no multiple semicolons).' };
+  if (/^\s*(insert|update|delete|drop|alter|create|truncate|grant|revoke|begin|commit|rollback|vacuum)\b/i.test(q)) {
+    return { error: 'EXPLAIN analyzer only inspects read-only SELECT / WITH queries so live tables are not altered.' };
+  }
+  if (!/^\s*(select|with)\b/i.test(q)) {
+    return { error: 'Query must start with SELECT or WITH.' };
+  }
+  return { sql: q };
+}
+
+function renderPlanResultHtml(summary) {
+  if (!summary || !summary.nodes.length) return '<p class="muted">No plan nodes returned.</p>';
+  const head = `<div class="recall-meta"><span><b>Estimated total cost:</b> ${summary.totalCost != null ? summary.totalCost : 'n/a'}${summary.executionMs != null ? ` · <b>Exec:</b> ${summary.executionMs} ms` : ''}</span><span>${summary.nodes.length} plan step${summary.nodes.length === 1 ? '' : 's'}</span></div>`;
+  const nodes = summary.nodes.map(n => {
+    const pad = n.depth * 14;
+    const cls = ['seq', 'index', 'sort'].includes(n.kind) ? ' ' + n.kind : '';
+    const detail = [n.relation ? `on ${n.relation}` : '', n.indexName ? `via ${n.indexName}` : '', n.filter ? `filter ${n.filter}` : ''].filter(Boolean).join(' · ');
+    return `<div class="plan-node${cls}" style="margin-left:${pad}px"><span><b>${esc(n.type)}</b>${detail ? ' · ' + esc(detail) : ''}</span><span>${n.planRows != null ? `~${n.planRows} rows` : ''}${n.totalCost != null ? ` · cost ${n.totalCost}` : ''}</span></div>`;
+  }).join('');
+  const warns = summary.warnings.map(w => `<div class="plan-warn">${esc(w)}</div>`).join('');
+  return `<div class="plan-box">${head}${nodes}${warns}</div>`;
+}
+
+function bindPrepButtons(container) {
+  container.querySelectorAll('[data-prep-sql]').forEach(btn => {
+    btn.onclick = () => {
+      $('sql').value = btn.dataset.prepSql;
+      closeDialog();
+      $('sql').focus();
+    };
+  });
+}
+
+async function openSchemaDialog() {
+  if (!engineReady()) {
+    openDialog('Schema & plan', '<p class="muted">PostgreSQL is still starting up in this browser. Try again once the console shows ready.</p>');
+    return;
+  }
+  if (isMs()) {
+    if (!sim) return;
+    const dbs = [...sim.databases.values()];
+    const logins = [...sim.logins.values()];
+    const curDb = sim.db(sim.currentDb);
+    const dbHtml = dbs.map(d => {
+      const owner = (sim.loginBySid(d.ownerSid) || {}).name || 'sa';
+      const rowsDesc = d.rows && Object.keys(d.rows).length ? Object.entries(d.rows).map(([t, n]) => `${t}: ${n} rows`).join(', ') : '';
+      return `<div class="schema-card">
+        <div class="schema-card-head"><strong>${esc(d.name)}</strong><span class="recall-pill">${esc(d.state)} · ${esc(d.recovery)}${d.containment && d.containment !== 'NONE' ? ' · ' + esc(d.containment) : ''}</span></div>
+        <div class="muted">Owner: <code>${esc(owner)}</code> · Log reuse wait: <code>${esc(d.logReuseWait || 'NOTHING')}</code>${rowsDesc ? ` · Tables: ${esc(rowsDesc)}` : ''}</div>
+        <div class="prep-row"><button class="btn sm" type="button" data-prep-sql="${esc(`USE ${d.name};`)}">Stage USE ${esc(d.name)}</button></div>
+      </div>`;
+    }).join('');
+    const loginHtml = logins.map(l => {
+      const roles = l.roles ? [...l.roles] : [];
+      return `<li><span class="col-name">${esc(l.name)} ${l.disabled ? '(DISABLED)' : ''}</span><span>${roles.length ? roles.join(', ') : 'public'}</span></li>`;
+    }).join('');
+    const usersHtml = curDb ? [...curDb.users.values()].map(u => {
+      const uRoles = curDb.roleMembers ? [...curDb.roleMembers.entries()].filter(([, m]) => m.has(u.name.toLowerCase())).map(([r]) => r) : [];
+      const auth = u.contained ? 'DATABASE' : u.withoutLogin ? 'NONE' : 'INSTANCE';
+      return `<li><span class="col-name">${esc(u.name)} (${esc(auth)})</span><span>${uRoles.length ? uRoles.join(', ') : 'no fixed role'}</span></li>`;
+    }).join('') : '';
+    const backups = sim.backupset.slice(-8).reverse().map(b =>
+      `<li><span class="col-name">${esc(b.database_name)} [${esc(b.type)}]${b.is_copy_only ? ' COPY_ONLY' : ''}${b.has_backup_checksums ? ' CHECKSUM' : ''}</span><span>${esc(b.physical_device_name || '')}</span></li>`
+    ).join('');
+    openDialog('SQL Server instance & backup inspector', `
+      <p class="muted">Live state of <code>${esc(sim.serverName)}</code> (current database: <code>${esc(sim.currentDb)}</code>). Staging buttons copy T-SQL into the input without running it.</p>
+      <div class="box"><span class="label">Databases (${dbs.length})</span><div class="schema-grid">${dbHtml}</div>
+        <div class="prep-row"><button class="btn sm" type="button" data-prep-sql="SELECT name, state_desc, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;">Stage sys.databases query</button></div>
+      </div>
+      <div class="box"><span class="label">Instance logins</span><ul class="schema-cols">${loginHtml}</ul>
+        ${usersHtml ? `<span class="label" style="margin-top:10px">Users in ${esc(curDb.name)}</span><ul class="schema-cols">${usersHtml}</ul>` : ''}
+      </div>
+      <div class="box"><span class="label">Recent msdb.dbo.backupset entries (${sim.backupset.length} total)</span>
+        ${backups ? `<ul class="schema-cols">${backups}</ul>` : '<p class="muted" style="margin:0">No backups recorded yet.</p>'}
+        <div class="prep-row"><button class="btn sm" type="button" data-prep-sql="SELECT database_name, type, is_copy_only, has_backup_checksums, backup_finish_date FROM msdb.dbo.backupset ORDER BY backup_finish_date;">Stage backupset query</button></div>
+      </div>`);
+    bindPrepButtons($('dlgBody'));
+    return;
+  }
+
+  await serial(async () => {
+    let colsRes, idxRes, rolesRes;
+    try {
+      colsRes = await db.query("SELECT table_schema, table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY table_schema, table_name, ordinal_position");
+      idxRes = await db.query("SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY schemaname, tablename, indexname");
+      rolesRes = await db.query("SELECT rolname, rolsuper, rolcanlogin FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY rolname");
+    } catch (e) {
+      const aborted = /current transaction is aborted/i.test(String(e.message || e));
+      openDialog('PostgreSQL schema & plan inspector', `
+        <p class="err">Could not inspect live catalog: ${esc(e.message || e)}</p>
+        ${aborted ? '<p>Your current transaction is in aborted state. Run <code>ROLLBACK;</code> in the console first (or stage it below).</p><button class="btn primary" type="button" data-prep-sql="ROLLBACK;">Stage ROLLBACK;</button>' : ''}`);
+      bindPrepButtons($('dlgBody'));
+      return;
+    }
+
+    const byTable = new Map();
+    for (const r of colsRes.rows) {
+      const fq = r.table_schema === 'public' ? r.table_name : `${r.table_schema}.${r.table_name}`;
+      if (!byTable.has(fq)) byTable.set(fq, []);
+      byTable.get(fq).push(r);
+    }
+    const tablesHtml = [...byTable.entries()].map(([fq, cols]) => `
+      <div class="schema-card">
+        <div class="schema-card-head"><strong>${esc(fq)}</strong>
+          <div class="prep-row" style="margin:0">
+            <button class="btn sm" type="button" data-prep-sql="${esc(`SELECT * FROM ${fq} LIMIT 10;`)}">SELECT *</button>
+            <button class="btn sm" type="button" data-prep-sql="${esc(`\\d ${fq}`)}">\\d</button>
+          </div>
+        </div>
+        <ul class="schema-cols">${cols.map(c => `<li><span class="col-name">${esc(c.column_name)}</span><span>${esc(c.data_type)}${c.is_nullable === 'NO' ? ' · NOT NULL' : ''}</span></li>`).join('')}</ul>
+      </div>`).join('') || '<p class="muted">No user tables in this mission yet.</p>';
+
+    const idxHtml = idxRes.rows.map(ix =>
+      `<li><span class="col-name">${esc(ix.schemaname === 'public' ? ix.tablename : ix.schemaname + '.' + ix.tablename)}.${esc(ix.indexname)}</span><span>${esc(ix.indexdef)}</span></li>`
+    ).join('') || '<li><span class="muted">No indexes found.</span><span></span></li>';
+
+    const rolesHtml = rolesRes.rows.map(rl =>
+      `<li><span class="col-name">${esc(rl.rolname)}</span><span>${[rl.rolsuper ? 'SUPERUSER' : 'non-super', rl.rolcanlogin ? 'LOGIN' : 'NOLOGIN'].join(' · ')}</span></li>`
+    ).join('') || '<li><span class="muted">Only built-in roles.</span><span></span></li>';
+
+    const sampleSql = defaultPlanQuery([...byTable.keys()]);
+    openDialog('Schema & query plan inspector', `
+      <div class="dlg-tabs" role="tablist" aria-label="Inspector sections">
+        <button class="btn sm" id="tabSchemaCatalog" type="button" aria-pressed="true">Tables &amp; roles (${byTable.size})</button>
+        <button class="btn sm" id="tabSchemaExplain" type="button" aria-pressed="false">EXPLAIN plan analyzer</button>
+      </div>
+      <div id="secSchemaCatalog">
+        <div class="schema-grid">${tablesHtml}</div>
+        <div class="box"><span class="label">Indexes (${idxRes.rows.length})</span><ul class="schema-cols">${idxHtml}</ul></div>
+        <div class="box"><span class="label">Roles (${rolesRes.rows.length})</span><ul class="schema-cols">${rolesHtml}</ul></div>
+      </div>
+      <div id="secSchemaExplain" hidden>
+        <p class="muted" style="margin:0 0 6px">Inspect how PostgreSQL scans, joins, or sorts a read-only <code>SELECT</code> query using <code>EXPLAIN (FORMAT JSON)</code> without modifying data.</p>
+        <div class="plan-input-row">
+          <textarea id="planSqlInput" spellcheck="false" aria-label="SELECT query to explain">${esc(sampleSql)}</textarea>
+          <button class="btn primary" id="runExplainBtn" type="button">Analyze plan</button>
+        </div>
+        <div id="planResultArea"></div>
+      </div>`);
+    bindPrepButtons($('dlgBody'));
+
+    $('tabSchemaCatalog').onclick = () => {
+      $('tabSchemaCatalog').setAttribute('aria-pressed', 'true');
+      $('tabSchemaExplain').setAttribute('aria-pressed', 'false');
+      $('secSchemaCatalog').hidden = false;
+      $('secSchemaExplain').hidden = true;
+    };
+    $('tabSchemaExplain').onclick = () => {
+      $('tabSchemaCatalog').setAttribute('aria-pressed', 'false');
+      $('tabSchemaExplain').setAttribute('aria-pressed', 'true');
+      $('secSchemaCatalog').hidden = true;
+      $('secSchemaExplain').hidden = false;
+    };
+    $('runExplainBtn').onclick = () => serial(async () => {
+      const check = sanitizeExplainTarget($('planSqlInput').value);
+      if (check.error) {
+        $('planResultArea').innerHTML = `<div class="err">${esc(check.error)}</div>`;
+        return;
+      }
+      $('runExplainBtn').disabled = true;
+      try {
+        const res = await db.query(`EXPLAIN (FORMAT JSON) ${check.sql}`);
+        const planJson = res.rows && res.rows[0] && res.rows[0]['QUERY PLAN'];
+        const summary = summarizePlan(planJson);
+        $('planResultArea').innerHTML = renderPlanResultHtml(summary);
+      } catch (e) {
+        $('planResultArea').innerHTML = `<div class="err">EXPLAIN failed: ${esc(e.message || e)}</div>`;
+      } finally {
+        $('runExplainBtn').disabled = false;
+      }
+    });
+  });
+}
+
+$('btnSchema').addEventListener('click', openSchemaDialog);
+
 // Reset progress, with confirmation.
 $('btnResetProgress').addEventListener('click', () => {
   const eng = ENGINES.find(e => e.id === state.engine);
@@ -729,7 +1102,13 @@ $('btnResetProgress').addEventListener('click', () => {
   $('resetConfirm').addEventListener('click', () => {
     const all = document.querySelector('input[name="resetScope"]:checked').value === 'all';
     const ids = (all ? Object.values(missions).flat() : engineMissions()).map(m => m.id);
-    for (const id of ids) { delete state.solved[id]; if (state.diagnosed) delete state.diagnosed[id]; if (state.times) delete state.times[id]; }
+    for (const id of ids) {
+      delete state.solved[id];
+      if (state.diagnosed) delete state.diagnosed[id];
+      if (state.times) delete state.times[id];
+      if (state.recall && state.recall.cards) delete state.recall.cards['m:' + id];
+    }
+    if (all && state.recall) state.recall = defaultSchedule();
     save(); closeDialog();
     renderMissionList();
     if (current) { renderBrief(current); startClock(current); }

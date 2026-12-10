@@ -82,6 +82,40 @@ INSERT INTO products VALUES
       debrief: 'count(*) counts rows. Meta-commands such as \\dt and \\d are features of the psql client, not of SQL itself, which is why other tools use different commands.'
     },
     {
+      id: 'pg-inspect-schema', engine: 'postgres', level: 0,
+      title: 'Inspecting columns cleanly',
+      story: 'Before running queries on a new table, DBAs inspect its schema so they request only the columns they need instead of dumping wide blobs with SELECT *.',
+      objective: "Inspect the products table, then return `sku`, `name`, and `price` for every product whose `category` is `'cables'`, ordered by `price` from cheapest to most expensive.",
+      ticket: { id: 'DBA-1006', from: 'Noor · Sales operations', priority: 'P4', symptom: 'Can you send me just the SKU, name, and price of all cables from cheapest to priciest?' },
+      learn: {
+        concept: 'Run \\d table_name in psql to view column names, data types, and NOT NULL constraints without scanning table data. List explicit columns in SELECT, filter text values with single quotes in WHERE, and sort explicitly with ORDER BY ... ASC.',
+        example: "\\d products\nSELECT sku, name, price\n  FROM products\n WHERE category = 'cables'\n ORDER BY price ASC;"
+      },
+      diagnose: {
+        q: 'Which command displays column names, data types, and constraints for `products` in psql?',
+        options: ['\\d products', 'EXPLAIN products;', 'SHOW COLUMNS products;'],
+        answer: 0,
+        because: '\\d <table> describes a table’s structure cleanly. SHOW COLUMNS is MySQL syntax, and EXPLAIN inspects query plans, not schema.'
+      },
+      hints: [
+        'Run `\\d products` first to check exact column names and types.',
+        'Pick `sku, name, price`, filter `WHERE category = \'cables\'`, and sort by `price ASC`.',
+        "Run `SELECT sku, name, price FROM products WHERE category = 'cables' ORDER BY price ASC;`"
+      ],
+      seed: `
+CREATE TABLE products (id integer PRIMARY KEY, sku text NOT NULL UNIQUE, name text NOT NULL, category text NOT NULL, price numeric(10,2) NOT NULL, notes text);
+INSERT INTO products VALUES
+  (1,'CAB-101','Cat6 Patch 1m','cables',6.50,'blue'),
+  (2,'CAB-102','USB-C 2m Braided','cables',14.00,'100W'),
+  (3,'MON-201','27-inch IPS Display','displays',329.00,NULL),
+  (4,'CAB-103','DisplayPort 1.4 3m','cables',19.50,'8K'),
+  (5,'DOC-301','Thunderbolt Dock','docks',219.00,NULL);
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'SKU, name, and price of cables ordered cheapest first', reference: "SELECT sku, name, price FROM products WHERE category = 'cables' ORDER BY price ASC" }],
+      solution: ["SELECT sku, name, price FROM products WHERE category = 'cables' ORDER BY price ASC;"],
+      debrief: 'Inspecting schemas with `\\d` first avoids guesswork and keeps queries resilient if new internal columns are added later—one reason production code selects named columns rather than `SELECT *`.'
+    },
+    {
       id: 'pg-filter-sort', engine: 'postgres', level: 1,
       title: 'The price list',
       story: 'The purchasing team wants a short list of the most expensive products that can actually be shipped today.',
@@ -803,6 +837,153 @@ ANALYZE customers;
       ],
       solution: ['CREATE INDEX customers_email_lower_idx ON customers (lower(email));'],
       debrief: 'Expression indexes must match the query’s expression exactly. An alternative is the citext extension, a case-insensitive text type; a UNIQUE index on lower(email) also stops duplicate accounts that differ only in case.'
+    },
+    {
+      id: 'pg-schema-privilege', engine: 'postgres', level: 3,
+      title: 'Cross-schema analytics access',
+      story: 'Reporting tables were moved out of public into a separate `analytics` schema alongside a private `hr` schema. The BI service account `bi_reader` fails with "permission denied for schema analytics".',
+      objective: 'Allow `bi_reader` to open the `analytics` schema and read `analytics.daily_kpis` (read-only). Keep `hr` and `hr.payroll` completely off-limits to `bi_reader`.',
+      ticket: { id: 'DBA-1132', from: 'BI team', priority: 'P2', symptom: 'After the schema split, SELECT * FROM analytics.daily_kpis AS bi_reader fails with permission denied for schema analytics.' },
+      learn: {
+        concept: 'PostgreSQL checks privileges at two levels: schema namespace access (USAGE ON SCHEMA) and object access (SELECT ON TABLE). Without USAGE on the schema, a role cannot reach any table inside it—even if granted SELECT on the table.',
+        example: 'GRANT USAGE ON SCHEMA analytics TO bi_reader;\nGRANT SELECT ON ALL TABLES IN SCHEMA analytics TO bi_reader;'
+      },
+      diagnose: {
+        q: 'You grant `SELECT ON analytics.daily_kpis TO bi_reader;`. Why can `bi_reader` still not query the table?',
+        options: ['The role also needs GRANT USAGE ON SCHEMA analytics to resolve objects inside that schema', 'Schemas are only visible to superusers', 'USAGE is granted automatically by GRANT SELECT'],
+        answer: 0,
+        because: 'PostgreSQL separates schema traversal (`USAGE ON SCHEMA`) from object privileges. Revoking `USAGE` on sensitive schemas like `hr` is an effective clean boundary.'
+      },
+      hints: [
+        'Grant `USAGE` on schema `analytics` to `bi_reader`, plus `SELECT` on `analytics.daily_kpis`.',
+        'Test as the role: `SET ROLE bi_reader; SELECT count(*) FROM analytics.daily_kpis; RESET ROLE;`',
+        'Run `GRANT USAGE ON SCHEMA analytics TO bi_reader; GRANT SELECT ON analytics.daily_kpis TO bi_reader;`'
+      ],
+      seed: `
+CREATE SCHEMA analytics;
+CREATE TABLE analytics.daily_kpis (day date PRIMARY KEY, orders integer NOT NULL, revenue numeric(12,2) NOT NULL);
+INSERT INTO analytics.daily_kpis VALUES ('2026-12-06', 142, 18420.00), ('2026-12-07', 168, 22190.50);
+CREATE SCHEMA hr;
+CREATE TABLE hr.payroll (employee_id integer PRIMARY KEY, full_name text NOT NULL, salary numeric(10,2) NOT NULL);
+INSERT INTO hr.payroll VALUES (1, 'Ada Lovelace', 98000.00), (2, 'Grace Hopper', 112000.00);
+CREATE ROLE bi_reader NOLOGIN;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'bi_reader has USAGE on schema analytics', sql: "SELECT has_schema_privilege('bi_reader', 'analytics', 'USAGE')", equals: 'true', failReason: 'bi_reader still lacks USAGE on schema analytics.' },
+        { type: 'behaves', label: 'bi_reader can read analytics.daily_kpis', role: 'bi_reader', steps: ['SELECT count(*) FROM analytics.daily_kpis'], sql: 'SELECT 1', equals: 1, failReason: 'bi_reader cannot query analytics.daily_kpis.' },
+        { type: 'privilege', label: 'bi_reader cannot insert into analytics.daily_kpis', role: 'bi_reader', table: 'analytics.daily_kpis', priv: 'INSERT', expect: false },
+        { type: 'scalar_equals', label: 'hr schema stays off-limits to bi_reader', sql: "SELECT has_schema_privilege('bi_reader', 'hr', 'USAGE')", equals: 'false', failReason: 'bi_reader gained access to schema hr.' },
+        { type: 'behaves', label: 'bi_reader cannot read hr.payroll', role: 'bi_reader', steps: ['SELECT count(*) FROM hr.payroll'], expectError: 'permission denied', failReason: 'bi_reader was able to read hr.payroll.' }
+      ],
+      solution: ['GRANT USAGE ON SCHEMA analytics TO bi_reader;', 'GRANT SELECT ON analytics.daily_kpis TO bi_reader;'],
+      debrief: 'Using separate schemas for public vs internal domains makes least-privilege grants clear and auditable. Remember `\\dn` lists schemas and `GRANT ... ON ALL TABLES IN SCHEMA ...` only covers existing tables unless paired with `ALTER DEFAULT PRIVILEGES`.'
+    },
+    {
+      id: 'pg-savepoint-repair', engine: 'postgres', level: 4,
+      title: 'Save half a migration with SAVEPOINT',
+      story: 'During a release window, a colleague updated all production hosts to tier `v2` inside `BEGIN`, created `SAVEPOINT before_cleanup`, and then mistakenly ran `DELETE FROM hosts WHERE env = \'staging\';`. The transaction is still open.',
+      objective: 'Roll back only the accidental `DELETE` using the savepoint `before_cleanup`, keep the `v2` upgrade on production hosts, and commit the transaction.',
+      ticket: { id: 'DBA-1135', from: 'Release engineer', priority: 'P1', symptom: 'Oops—right after setting SAVEPOINT before_cleanup I deleted staging hosts by mistake. Please don’t lose the prod tier update above it!' },
+      learn: {
+        concept: 'SAVEPOINT name places a checkpoint inside an open transaction. ROLLBACK TO SAVEPOINT name undoes only what ran after that checkpoint, leaving earlier work intact so you can verify and COMMIT.',
+        example: "BEGIN;\nUPDATE hosts SET tier = 'v2' WHERE env = 'prod';\nSAVEPOINT step1;\nDELETE FROM hosts WHERE env = 'staging';  -- mistake\nROLLBACK TO SAVEPOINT step1;\nCOMMIT;"
+      },
+      diagnose: {
+        q: 'Why would running a plain `ROLLBACK;` right now be the wrong fix?',
+        options: ['Plain ROLLBACK ends and discards the whole transaction, wiping out the valid tier updates made before the savepoint', 'Plain ROLLBACK refuses to work after a SAVEPOINT', 'ROLLBACK commits changes made before the savepoint'],
+        answer: 0,
+        because: 'A full ROLLBACK reverses every statement since BEGIN. `ROLLBACK TO SAVEPOINT before_cleanup;` reverses only statements executed after that savepoint, keeping the transaction open to finish and COMMIT.'
+      },
+      hints: [
+        'Inspect the current rows inside the open transaction with `SELECT * FROM hosts ORDER BY id;`',
+        'Use `ROLLBACK TO SAVEPOINT before_cleanup;` (not plain `ROLLBACK;`), verify staging rows returned and prod is `v2`, then `COMMIT;`.',
+        'Run `ROLLBACK TO SAVEPOINT before_cleanup;` then `COMMIT;`'
+      ],
+      seed: [
+        "CREATE TABLE hosts (id integer PRIMARY KEY, hostname text NOT NULL, env text NOT NULL, tier text NOT NULL); INSERT INTO hosts VALUES (1,'api-1','prod','v1'),(2,'api-2','prod','v1'),(3,'web-1','prod','v1'),(4,'worker-1','prod','v1'),(5,'stage-1','staging','v1'),(6,'stage-2','staging','v1');",
+        "BEGIN; UPDATE hosts SET tier = 'v2' WHERE env = 'prod'; SAVEPOINT before_cleanup; DELETE FROM hosts WHERE env = 'staging';"
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'All six hosts (including staging) are present', sql: 'SELECT count(*) FROM hosts', equals: 6, failReason: 'Staging hosts are still missing.' },
+        { type: 'scalar_equals', label: 'Production hosts kept their v2 upgrade', sql: "SELECT count(*) FROM hosts WHERE env = 'prod' AND tier = 'v2'", equals: 4, failReason: 'The prod v2 tier update was lost.' },
+        { type: 'scalar_equals', label: 'The transaction is committed cleanly', sql: 'SELECT pg_current_xact_id_if_assigned() IS NULL', equals: 'true', failReason: 'The transaction is still open (run COMMIT;).' }
+      ],
+      solution: ['ROLLBACK TO SAVEPOINT before_cleanup;', 'COMMIT;'],
+      debrief: 'Savepoints are ideal in multi-step migration scripts or interactive maintenance sessions: you can test risky steps inside a transaction and jump cleanly back to a known point before committing.'
+    },
+    {
+      id: 'pg-bulk-safe-delete', engine: 'postgres', level: 4,
+      title: 'Archive and purge old tickets safely',
+      story: 'The `support_tickets` table has 2025 closed tickets cluttering live queries. Compliance rules forbid deleting any closed 2025 ticket without archiving an exact copy in `support_tickets_archive` first.',
+      objective: "Move every row with `status = 'closed'` and `closed_on < date '2026-01-01'` from `support_tickets` into `support_tickets_archive`, leaving open tickets and 2026 closed tickets untouched.",
+      ticket: { id: 'DBA-1138', from: 'Compliance & Ops', priority: 'P3', symptom: 'Please archive pre-2026 closed tickets into support_tickets_archive and remove them from support_tickets cleanly in one unit.' },
+      learn: {
+        concept: 'A data-modifying CTE (WITH moved AS (DELETE FROM t WHERE ... RETURNING *) INSERT INTO archive SELECT * FROM moved) atomically deletes rows and inserts the exact deleted rows into the archive—guaranteed all-or-nothing in a single statement.',
+        example: "WITH moved AS (\n  DELETE FROM support_tickets\n   WHERE status = 'closed' AND closed_on < date '2026-01-01'\n  RETURNING *\n)\nINSERT INTO support_tickets_archive SELECT * FROM moved;"
+      },
+      diagnose: {
+        q: 'Why is `WITH moved AS (DELETE ... RETURNING *) INSERT INTO archive SELECT * FROM moved` safer than separate DELETE and INSERT commands?',
+        options: ['The deleted rows and archived rows are guaranteed to be identical in one atomic operation', 'DELETE RETURNING skips foreign key checks', 'Separate INSERT and DELETE automatically deduplicate rows'],
+        answer: 0,
+        because: 'If you archive and delete in separate non-transactional queries, rows modified in between can cause archived rows and deleted rows to drift. RETURNING * guarantees exact parity.'
+      },
+      hints: [
+        'Preview which rows qualify first: `SELECT * FROM support_tickets WHERE status = \'closed\' AND closed_on < date \'2026-01-01\';`',
+        'You can either wrap `INSERT INTO ... SELECT` + `DELETE` in `BEGIN; ... COMMIT;` or combine them with `WITH moved AS (DELETE ... RETURNING *) INSERT INTO ... SELECT * FROM moved;`.',
+        "Run `WITH moved AS (DELETE FROM support_tickets WHERE status = 'closed' AND closed_on < date '2026-01-01' RETURNING *) INSERT INTO support_tickets_archive SELECT * FROM moved;`"
+      ],
+      seed: `
+CREATE TABLE support_tickets (id integer PRIMARY KEY, status text NOT NULL, closed_on date, subject text NOT NULL);
+INSERT INTO support_tickets VALUES
+  (1,'closed','2025-09-14','Reset VPN password'),
+  (2,'closed','2025-12-20','Disk quota alert'),
+  (3,'open',NULL,'Slow billing report'),
+  (4,'closed','2026-01-12','Rotate TLS cert'),
+  (5,'closed','2025-11-03','Printer queue stuck'),
+  (6,'open',NULL,'New analyst account');
+CREATE TABLE support_tickets_archive (LIKE support_tickets);
+`,
+      success: [
+        { type: 'scalar_equals', label: 'All three 2025 closed tickets are in support_tickets_archive', sql: 'SELECT count(*) FROM support_tickets_archive WHERE id IN (1,2,5)', equals: 3, failReason: 'Tickets 1, 2, and 5 should be in support_tickets_archive.' },
+        { type: 'scalar_equals', label: 'No extra tickets were archived', sql: 'SELECT count(*) FROM support_tickets_archive', equals: 3, failReason: 'Only the 3 pre-2026 closed tickets belong in support_tickets_archive.' },
+        { type: 'scalar_equals', label: 'No pre-2026 closed tickets remain in support_tickets', sql: "SELECT count(*) FROM support_tickets WHERE status = 'closed' AND closed_on < date '2026-01-01'", equals: 0, failReason: 'Old closed tickets are still in support_tickets.' },
+        { type: 'scalar_equals', label: 'Open and 2026 tickets remain in support_tickets', sql: 'SELECT count(*) FROM support_tickets WHERE id IN (3,4,6)', equals: 3, failReason: 'Open or 2026 tickets were removed.' }
+      ],
+      solution: ["WITH moved AS (DELETE FROM support_tickets WHERE status = 'closed' AND closed_on < date '2026-01-01' RETURNING *) INSERT INTO support_tickets_archive SELECT * FROM moved;"],
+      debrief: 'Writable CTEs shine for purge-and-archive workflows because `RETURNING *` feeds only the rows actually removed by the DELETE. For very large tables (millions of rows), archive in batched LIMIT chunks so locks stay short.'
+    },
+    {
+      id: 'pg-covering-index', engine: 'postgres', level: 5,
+      title: 'Covering index with INCLUDE',
+      story: 'The billing widget fetches only `total_cents` for a customer (`SELECT total_cents FROM ledger WHERE customer_id = 42`). Adding `total_cents` into the B-tree sort key itself bloats index updates, yet a plain index on `customer_id` forces extra heap lookups.',
+      objective: 'Create an index on `ledger` keyed only on `(customer_id)` that carries `total_cents` as an included payload column (`INCLUDE (total_cents)`), then refresh planner stats with `ANALYZE ledger;`.',
+      ticket: { id: 'DBA-1142', from: 'Checkout platform', priority: 'P3', symptom: 'Customer balance lookups run thousands of times a minute. Can the index carry total_cents directly without keying on it?' },
+      learn: {
+        concept: 'INCLUDE (col) attaches non-key columns only to B-tree leaf pages. The tree still searches and enforces uniqueness solely on the key columns, while queries referencing just the key and included columns can use the index directly.',
+        example: 'CREATE INDEX ledger_customer_cov_idx ON ledger (customer_id) INCLUDE (total_cents);\nANALYZE ledger;'
+      },
+      diagnose: {
+        q: 'How does `CREATE INDEX ... ON ledger (customer_id) INCLUDE (total_cents)` differ from `ON ledger (customer_id, total_cents)`?',
+        options: ['INCLUDE stores total_cents only at the leaf level without adding it to the search/sort key', 'INCLUDE compresses the table rows instead of creating an index', 'There is no difference in structure or semantics'],
+        answer: 0,
+        because: 'Columns in `INCLUDE` do not participate in internal B-tree comparisons or uniqueness—making unique covering indexes like `UNIQUE (order_no) INCLUDE (status)` possible while covering payload reads.'
+      },
+      hints: [
+        'Check the existing schema with `\\d ledger` and the current plan with `EXPLAIN SELECT total_cents FROM ledger WHERE customer_id = 42;`',
+        'Use PostgreSQL’s `INCLUDE` clause after `(customer_id)`.',
+        'Run `CREATE INDEX ledger_customer_cov_idx ON ledger (customer_id) INCLUDE (total_cents); ANALYZE ledger;`'
+      ],
+      seed: `
+CREATE TABLE ledger (id integer PRIMARY KEY, customer_id integer NOT NULL, total_cents bigint NOT NULL, note text);
+INSERT INTO ledger SELECT g, 1 + (g % 4000), (g * 17) % 90000, 'entry ' || g FROM generate_series(1, 25000) AS g;
+ANALYZE ledger;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'A covering index keyed on customer_id with INCLUDE (total_cents) exists', sql: "SELECT count(*) FROM pg_index ix JOIN pg_class c ON c.oid = ix.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a1 ON a1.attrelid = c.oid AND a1.attnum = ix.indkey[0] JOIN pg_attribute a2 ON a2.attrelid = c.oid AND a2.attnum = ix.indkey[1] WHERE n.nspname = 'public' AND c.relname = 'ledger' AND ix.indnkeyatts = 1 AND ix.indnatts = 2 AND a1.attname = 'customer_id' AND a2.attname = 'total_cents'", equals: 1, failReason: 'Create an index keyed only on customer_id with INCLUDE (total_cents).' },
+        { type: 'plan_uses_index', label: 'The balance lookup query uses an index', query: 'SELECT total_cents FROM ledger WHERE customer_id = 42' }
+      ],
+      solution: ['CREATE INDEX ledger_customer_cov_idx ON ledger (customer_id) INCLUDE (total_cents);', 'ANALYZE ledger;'],
+      debrief: 'Once VACUUM updates the table visibility map on a real server, PostgreSQL turns `SELECT total_cents FROM ledger WHERE customer_id = 42` into an Index Only Scan—answering the query with zero heap table reads.'
     }
   ];
 
@@ -1104,6 +1285,73 @@ ANALYZE customers;
       ],
       solution: "RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full_0600.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0700.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0800.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_log_0900.trn' WITH RECOVERY;",
       debrief: 'The 40 orders written between 09:00 and 09:20 are gone: with the database dropped there was no log left for a tail-log backup, so the log backup interval set the data loss. Check the result with `USE SalesDB; SELECT COUNT(*) FROM Orders;`. On a real server, also check the application logins still map to their users after a restore.'
+    },
+    {
+      id: 'ms-server-roles', engine: 'mssql', level: 3,
+      title: 'Too many sysadmins',
+      story: 'An instance security scan flagged two unnecessary `sysadmin` accounts on SQLPROD01: `backup_svc` (which only restores/creates databases in staging) and `contractor_lee` (whose contract ended yesterday).',
+      objective: 'Remove both `backup_svc` and `contractor_lee` from `sysadmin`. Give `backup_svc` only `dbcreator` at the server level, disable `contractor_lee`, and keep `CORP\\dba` enabled in `sysadmin`.',
+      ticket: { id: 'MSQ-2045', from: 'Security audit', priority: 'P2', symptom: 'Audit item SEC-09: backup_svc and contractor_lee hold sysadmin on SQLPROD01. Contractor left yesterday.' },
+      learn: {
+        concept: 'Fixed server roles like dbcreator or setupadmin replace blanket sysadmin privileges when an account only performs specific instance duties. Inspect logins in sys.server_principals and modify membership with ALTER SERVER ROLE ... ADD/DROP MEMBER.',
+        example: "ALTER SERVER ROLE sysadmin DROP MEMBER backup_svc;\nALTER SERVER ROLE dbcreator ADD MEMBER backup_svc;\nALTER LOGIN contractor_lee DISABLE;"
+      },
+      diagnose: {
+        q: 'Why is replacing `sysadmin` with `dbcreator` safer for `backup_svc`?',
+        options: ['dbcreator allows creating/restoring databases without bypassing security or reading every table in production', 'dbcreator runs backups faster than sysadmin', 'dbcreator automatically disables logins on idle sessions'],
+        answer: 0,
+        because: 'sysadmin grants unrestricted control over the entire SQL Server instance and its databases. Narrow fixed server roles restrict the blast radius if service credentials leak.'
+      },
+      hints: [
+        'Check who holds sysadmin with `SELECT IS_SRVROLEMEMBER(\'sysadmin\', \'backup_svc\');` and list logins in `sys.server_principals`.',
+        'Use `ALTER SERVER ROLE sysadmin DROP MEMBER ...` and `ALTER SERVER ROLE dbcreator ADD MEMBER ...`, plus `ALTER LOGIN contractor_lee DISABLE;`.',
+        'Run `ALTER SERVER ROLE sysadmin DROP MEMBER backup_svc; ALTER SERVER ROLE dbcreator ADD MEMBER backup_svc; ALTER SERVER ROLE sysadmin DROP MEMBER contractor_lee; ALTER LOGIN contractor_lee DISABLE;`'
+      ],
+      setup(sv) {
+        sv.addDatabase('SalesDB', { recovery: 'FULL', hasFull: true, logChain: true });
+        sv.addLogin('backup_svc', { type: 'S', password: '*', roles: ['sysadmin'] });
+        sv.addLogin('contractor_lee', { type: 'S', password: '*', roles: ['sysadmin'] });
+      },
+      success: [
+        { type: 'server_role', label: 'backup_svc is no longer sysadmin', role: 'sysadmin', login: 'backup_svc', expect: false },
+        { type: 'server_role', label: 'backup_svc is a member of dbcreator', role: 'dbcreator', login: 'backup_svc', expect: true },
+        { type: 'server_role', label: 'contractor_lee is no longer sysadmin', role: 'sysadmin', login: 'contractor_lee', expect: false },
+        { type: 'login_disabled', label: 'contractor_lee is disabled', name: 'contractor_lee', expect: true },
+        { type: 'server_role', label: 'CORP\\dba remains sysadmin', role: 'sysadmin', login: 'CORP\\dba', expect: true }
+      ],
+      solution: 'ALTER SERVER ROLE sysadmin DROP MEMBER backup_svc;\nALTER SERVER ROLE dbcreator ADD MEMBER backup_svc;\nALTER SERVER ROLE sysadmin DROP MEMBER contractor_lee;\nALTER LOGIN contractor_lee DISABLE;',
+      debrief: 'Separating operational server duties (`dbcreator`, `processadmin`, `securityadmin`) avoids handing `sysadmin` keys to every automation job. Remember to revoke database-level access or drop departed logins after confirming nothing depends on their SID.'
+    },
+    {
+      id: 'ms-backup-checksum', engine: 'mssql', level: 4,
+      title: 'Trustworthy backups with CHECKSUM',
+      story: 'Last quarter an un-checksummed backup file suffered silent bit-rot on NAS storage, and nobody found out until restore day. The backup standard now requires `WITH CHECKSUM` and immediate verification.',
+      objective: "Back up `AuditDB` to `'D:\\MSSQL\\Backup\\AuditDB_full.bak'` with backup checksums (`WITH CHECKSUM`), then verify the backup file using `RESTORE VERIFYONLY ... WITH CHECKSUM`.",
+      ticket: { id: 'MSQ-2049', from: 'Compliance & DR', priority: 'P3', symptom: 'Please demonstrate an end-to-end checksummed full backup and verification for AuditDB before archiving.' },
+      learn: {
+        concept: 'BACKUP DATABASE ... WITH CHECKSUM computes page and whole-backup checksums as it writes. RESTORE VERIFYONLY FROM DISK = ... WITH CHECKSUM reads the entire backup file and validates those checksums—without checksums, VERIFYONLY skips integrity checking of the data payload (raising Msg 3187 if forced WITH CHECKSUM).',
+        example: "BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;"
+      },
+      diagnose: {
+        q: 'You run `RESTORE VERIFYONLY FROM DISK = ... WITH CHECKSUM` on an older backup taken without `WITH CHECKSUM`. What happens?',
+        options: ['It fails with Msg 3187 because the backup set has no checksum information', 'It repairs and adds checksums automatically', 'It drops the backup file'],
+        answer: 0,
+        because: 'Checksums must be written when the backup runs; VERIFYONLY ... WITH CHECKSUM rejects un-checksummed files cleanly with error 3187.'
+      },
+      hints: [
+        'Take the full backup adding `WITH CHECKSUM` after `TO DISK = \'D:\\MSSQL\\Backup\\AuditDB_full.bak\'`.',
+        'Check `has_backup_checksums` in `msdb.dbo.backupset`, then run `RESTORE VERIFYONLY FROM DISK = ... WITH CHECKSUM;`.',
+        "Run `BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM; RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;`"
+      ],
+      setup(sv) {
+        sv.addDatabase('AuditDB', { recovery: 'FULL', rows: { Events: 9420 } });
+      },
+      success: [
+        { type: 'backup_exists', label: 'A full backup of AuditDB with CHECKSUM was taken', db: 'AuditDB', backupType: 'D', checksum: true },
+        { type: 'verified', label: 'AuditDB_full.bak passed RESTORE VERIFYONLY WITH CHECKSUM', pathIncludes: 'auditdb_full.bak', checksum: true }
+      ],
+      solution: "BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;",
+      debrief: 'Checksums detect storage corruption immediately rather than months later during an outage, while automated test-restore drills confirm the database comes online cleanly.'
     }
   ];
 
@@ -2274,6 +2522,126 @@ GRANT SELECT ON customers, lane_rates TO halcyon_app;
       ],
       solution: 'ALTER DATABASE DevBilling SET RECOVERY SIMPLE;\nALTER DATABASE QA_Shipments SET RECOVERY SIMPLE;\nALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE;',
       debrief: 'The space inside each log can now be reused, but the log files stay 30 GB on disk: shrinking a file (DBCC SHRINKFILE) is a separate, one-off step that the simulator does not model. Fix the cause too: set SIMPLE in the script that refreshes test databases.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c3', n: 3, name: 'Security & continuity audit', topic: 'Database roles, contained migration and DR drill',
+    intro: 'Quarter-end external auditors arrived on SQLPROD01 with three findings across HR and Partner services: over-privileged web accounts, an uncontained portal migration, and an untested DR restore chain.',
+    outro: 'Audit complete. HRDB runs under least-privilege data roles, PartnerPortal carries its own contained credential without cluttering instance logins, and your verified HRDB_DR restore drill proved the full + differential + log chain comes online cleanly.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-09T02:00:00Z');
+      sv.addDatabase('HRDB', { recovery: 'FULL', rows: { Employees: 1240 } });
+      sv.run(`BACKUP DATABASE HRDB TO DISK = '${B('HRDB_full_0200.bak')}' WITH CHECKSUM;`);
+      at('2026-12-09T05:00:00Z'); sv.changeRows('HRDB', r => { r.Employees += 30; });
+      at('2026-12-09T06:00:00Z'); sv.run(`BACKUP DATABASE HRDB TO DISK = '${B('HRDB_diff_0600.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-09T06:30:00Z'); sv.changeRows('HRDB', r => { r.Employees += 15; });
+      at('2026-12-09T07:00:00Z'); sv.run(`BACKUP LOG HRDB TO DISK = '${B('HRDB_log_0700.trn')}' WITH CHECKSUM;`);
+      sv.addLogin('hr_web', { type: 'S', password: '*' });
+      sv.addLogin('temp_intern', { type: 'S', password: '*' });
+      sv.addUser('HRDB', 'hr_web', { sid: sv.login('hr_web').sid, roles: ['db_owner'] });
+      sv.addUser('HRDB', 'temp_intern', { sid: sv.login('temp_intern').sid, roles: ['db_datareader'] });
+      sv.addDatabase('PartnerPortal', { recovery: 'SIMPLE' });
+      sv.addLogin('partner_sync', { type: 'S', password: '*' });
+      sv.addUser('PartnerPortal', 'partner_sync', { sid: sv.login('partner_sync').sid, roles: ['db_datareader', 'db_datawriter'] });
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-app-roles', engine: 'mssql', level: 3, ch: 'ms-c3',
+      title: 'Harden HRDB permissions',
+      story: 'Inspecting HRDB reveals `hr_web` inside `db_owner` and a stale summer account `temp_intern` still enabled with a database user and server login.',
+      objective: 'Leave `db_owner` in `HRDB` empty. Give `hr_web` only `db_datareader` and `db_datawriter` in `HRDB`, and drop `temp_intern` from both `HRDB` and the instance.',
+      ticket: { id: 'MSQ-3001', from: 'External audit', priority: 'P2', symptom: 'Audit HR-01: web service runs as db_owner in HRDB and temp_intern still exists.' },
+      learn: {
+        concept: 'Always add the narrower database roles (db_datareader, db_datawriter) before dropping the broad role (db_owner) so the live application suffers zero downtime, and clean up departed users at both database and server levels.',
+        example: "USE HRDB;\nALTER ROLE db_datareader ADD MEMBER hr_web;\nALTER ROLE db_datawriter ADD MEMBER hr_web;\nALTER ROLE db_owner DROP MEMBER hr_web;\nDROP USER temp_intern;\nUSE master;\nDROP LOGIN temp_intern;"
+      },
+      diagnose: {
+        q: 'If you run `DROP LOGIN temp_intern` in master without `DROP USER temp_intern` in HRDB first, what remains behind?',
+        options: ['An orphaned user temp_intern inside HRDB still holding its old SID and role memberships', 'The database HRDB refuses to open', 'temp_intern is dropped from HRDB automatically'],
+        answer: 0,
+        because: 'Server logins and database users live in separate catalogs; dropping only the login leaves an orphaned database user in HRDB.'
+      },
+      hints: [
+        'Switch to `HRDB`, check `EXEC sp_helprolemember \'db_owner\';` and `sys.database_principals`.',
+        'Add `db_datareader` and `db_datawriter` to `hr_web` first, then drop `hr_web` from `db_owner`, then drop user + login `temp_intern`.',
+        'Run `USE HRDB; ALTER ROLE db_datareader ADD MEMBER hr_web; ALTER ROLE db_datawriter ADD MEMBER hr_web; ALTER ROLE db_owner DROP MEMBER hr_web; DROP USER temp_intern; USE master; DROP LOGIN temp_intern;`'
+      ],
+      success: [
+        { type: 'db_role_members', label: 'HRDB db_owner has no members', db: 'HRDB', role: 'db_owner', equals: [] },
+        { type: 'db_role', label: 'hr_web can read (db_datareader)', db: 'HRDB', role: 'db_datareader', user: 'hr_web', expect: true },
+        { type: 'db_role', label: 'hr_web can write (db_datawriter)', db: 'HRDB', role: 'db_datawriter', user: 'hr_web', expect: true },
+        { type: 'user_absent', label: 'temp_intern user removed from HRDB', db: 'HRDB', user: 'temp_intern' },
+        { type: 'no_login', label: 'temp_intern login removed from instance', name: 'temp_intern' }
+      ],
+      solution: 'USE HRDB;\nALTER ROLE db_datareader ADD MEMBER hr_web;\nALTER ROLE db_datawriter ADD MEMBER hr_web;\nALTER ROLE db_owner DROP MEMBER hr_web;\nDROP USER temp_intern;\nUSE master;\nDROP LOGIN temp_intern;',
+      debrief: 'HRDB is locked down cleanly: `hr_web` can read and write application tables but can no longer alter schemas or grant permissions, and `temp_intern` has been cleaned out of both catalogs.'
+    },
+    {
+      id: 'ms-h-contained-clean', engine: 'mssql', level: 3, ch: 'ms-c3',
+      title: 'Migrate PartnerPortal to a contained user',
+      story: '`PartnerPortal` is about to fail over between instances frequently, and its old mapped user `partner_sync` keeps breaking. Ops wants `partner_sync` converted into a self-contained database user.',
+      objective: 'Enable `contained database authentication` on the instance (`RECONFIGURE`), set `PartnerPortal` to `CONTAINMENT = PARTIAL`, replace `partner_sync` in `PartnerPortal` with a contained user `WITH PASSWORD` holding `db_datareader` + `db_datawriter`, and drop the old server login `partner_sync`.',
+      ticket: { id: 'MSQ-3004', from: 'Partner integrations', priority: 'P2', symptom: 'Please make partner_sync self-contained inside PartnerPortal so failovers stop breaking auth.' },
+      learn: {
+        concept: 'Replacing a login-mapped user with a contained user requires turning on instance containment, setting CONTAINMENT = PARTIAL, recreating the database user WITH PASSWORD = ... (plus re-applying roles), and removing the obsolete instance login.',
+        example: "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE;\nALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;\nUSE PartnerPortal;\nDROP USER partner_sync;\nCREATE USER partner_sync WITH PASSWORD = 'Strong!Partner-2026';"
+      },
+      diagnose: {
+        q: 'Why must you drop the existing login-mapped `partner_sync` user in `PartnerPortal` before running `CREATE USER partner_sync WITH PASSWORD = ...`?',
+        options: ['The database user name partner_sync already exists, causing Msg 15023', 'SQL Server forbids contained users in databases with existing logins', 'Passwords cannot be set after USE master'],
+        answer: 0,
+        because: 'User names inside a database must be unique (Msg 15023). Re-creating it WITH PASSWORD cleanly replaces the login-mapped SID with a database-contained credential.'
+      },
+      hints: [
+        'Run `sp_configure \'contained database authentication\', 1; RECONFIGURE;` and `ALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;`.',
+        'In `PartnerPortal`, `DROP USER partner_sync;`, create it `WITH PASSWORD = ...`, grant `db_datareader` and `db_datawriter`, then `USE master; DROP LOGIN partner_sync;`.',
+        "Run `EXEC sp_configure 'contained database authentication', 1; RECONFIGURE; ALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL; USE PartnerPortal; DROP USER partner_sync; CREATE USER partner_sync WITH PASSWORD = 'Partn3r!Sync-2026'; ALTER ROLE db_datareader ADD MEMBER partner_sync; ALTER ROLE db_datawriter ADD MEMBER partner_sync; USE master; DROP LOGIN partner_sync;`"
+      ],
+      success: [
+        { type: 'config_in_use', label: 'contained database authentication is enabled in use', name: 'contained database authentication', equals: 1 },
+        { type: 'containment', label: 'PartnerPortal uses PARTIAL containment', db: 'PartnerPortal', equals: 'PARTIAL' },
+        { type: 'contained_user', label: 'partner_sync authenticates at PartnerPortal (contained user)', db: 'PartnerPortal', user: 'partner_sync' },
+        { type: 'no_login', label: 'Old server login partner_sync was removed', name: 'partner_sync' },
+        { type: 'db_role', label: 'partner_sync keeps db_datareader', db: 'PartnerPortal', role: 'db_datareader', user: 'partner_sync', expect: true },
+        { type: 'db_role', label: 'partner_sync keeps db_datawriter', db: 'PartnerPortal', role: 'db_datawriter', user: 'partner_sync', expect: true }
+      ],
+      solution: "EXEC sp_configure 'contained database authentication', 1;\nRECONFIGURE;\nALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;\nUSE PartnerPortal;\nDROP USER partner_sync;\nCREATE USER partner_sync WITH PASSWORD = 'Partn3r!Sync-2026';\nALTER ROLE db_datareader ADD MEMBER partner_sync;\nALTER ROLE db_datawriter ADD MEMBER partner_sync;\nUSE master;\nDROP LOGIN partner_sync;",
+      debrief: 'Notice the warning: when dropping and re-creating a database user, always record its roles (`sp_helprolemember` / `sys.database_role_members`) first so permissions are restored right away.'
+    },
+    {
+      id: 'ms-h-drill-restore', engine: 'mssql', level: 4, ch: 'ms-c3',
+      title: 'Disaster-recovery restore drill',
+      story: 'The final audit item requires proof that HRDB’s backup chain actually restores cleanly. This morning’s backups (`HRDB_full_0200.bak`, `HRDB_diff_0600.bak`, and `HRDB_log_0700.trn`) are recorded in `msdb.dbo.backupset`.',
+      objective: 'Verify `HRDB_diff_0600.bak` with `RESTORE VERIFYONLY ... WITH CHECKSUM`, then restore HRDB’s chain into a test database named `HRDB_DR` (`full` + `diff` + `log`) and bring `HRDB_DR` `ONLINE` with all 1,285 rows—without disturbing live `HRDB`.',
+      ticket: { id: 'MSQ-3009', from: 'Audit & DR team', priority: 'P2', symptom: 'Audit item DR-03: show a verified restore of HRDB into a separate database HRDB_DR using full + differential + log backups.' },
+      learn: {
+        concept: 'A restore drill validates backups by restoring them under a new database name (such as HRDB_DR): apply the full base WITH NORECOVERY, skip intermediate logs by applying the latest differential WITH NORECOVERY, then apply logs after that differential finishing WITH RECOVERY.',
+        example: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY;\nRESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;"
+      },
+      diagnose: {
+        q: 'Why can you restore into `HRDB_DR` on the same server without overwriting `HRDB`?',
+        options: ['Restoring under a distinct target database name leaves the source database online and untouched', 'Differential backups automatically target _DR databases', 'RESTORE DATABASE only copies metadata'],
+        answer: 0,
+        because: 'Restoring to a side-by-side database name (`WITH MOVE` for physical files on real SQL Server) lets DBAs test full recovery chains regularly without downtime on production.'
+      },
+      hints: [
+        'Query `SELECT database_name, type, media_set_id, backup_finish_date FROM msdb.dbo.backupset WHERE database_name = \'HRDB\' ORDER BY backup_finish_date;` and `msdb.dbo.backupmediafamily`.',
+        'Verify `HRDB_diff_0600.bak` with `RESTORE VERIFYONLY ... WITH CHECKSUM;`, then restore `HRDB_full_0200.bak` (`NORECOVERY`), `HRDB_diff_0600.bak` (`NORECOVERY`), and `HRDB_log_0700.trn` (`RECOVERY`) into `HRDB_DR`.',
+        "Run `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY; RESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;`"
+      ],
+      success: [
+        { type: 'verified', label: 'HRDB_diff_0600.bak verified with CHECKSUM', pathIncludes: 'hrdb_diff_0600.bak', checksum: true },
+        { type: 'db_state', label: 'HRDB_DR is restored and ONLINE', db: 'HRDB_DR', equals: 'ONLINE' },
+        { type: 'row_count', label: 'HRDB_DR contains all 1,285 Employees through the 07:00 log', db: 'HRDB_DR', table: 'Employees', equals: 1285 },
+        { type: 'db_state', label: 'Live HRDB remained ONLINE throughout', db: 'HRDB', equals: 'ONLINE' }
+      ],
+      solution: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY;\nRESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;",
+      debrief: 'Every real SQL Server backup strategy should pair automated `WITH CHECKSUM` + `VERIFYONLY` checks with periodic restore drills into an isolated database so corrupt files or broken chains are never discovered mid-outage.'
     }
   );
 

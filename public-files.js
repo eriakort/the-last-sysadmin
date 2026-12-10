@@ -63,6 +63,7 @@ const PUBLIC_FILES = [
   'sql-trainer/sql-checks.js',
   'sql-trainer/sql-psql.js',
   'sql-trainer/sql-coach.js',
+  'sql-trainer/sql-recall.js',
   'sql-trainer/mssql-sim.js',
   // The PostgreSQL (PGlite) runtime, copied from node_modules on install by
   // tools/vendor-pglite.js. Its file names change with each PGlite release.

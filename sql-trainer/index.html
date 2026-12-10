@@ -146,7 +146,9 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
 .console{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;height:100%;overflow:hidden;background:var(--term)}
 .console h2{display:flex;align-items:center;gap:8px;margin:0;font-family:var(--f-mono);font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
 .console h2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(120,211,159,.6)}
-.console header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.console header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+.con-head-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.btn.sm{padding:3px 9px;font-size:12px}
 .status{font-size:12.5px;color:var(--muted)}
 .status.ready{color:var(--green)}
 .status.error{color:var(--red)}
@@ -276,6 +278,31 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .tm-sw i{position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%}
 .choice{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}
 .btn.danger{background:var(--red);border-color:var(--red);color:#1a0705}
+.menu-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-family:var(--f-mono);font-size:11px;line-height:1.45;background:var(--accent);color:var(--on-accent);font-weight:700}
+.dlg-tabs{display:flex;gap:6px;margin:0 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px;flex-wrap:wrap}
+.dlg-tabs .btn[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.recall-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.recall-pill{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-family:var(--f-mono);font-size:11px;color:var(--ink);background:var(--raise)}
+.quiz-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.quiz-bar select{max-width:100%}
+.schema-grid{display:grid;gap:10px;margin:0 0 12px}
+.schema-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--raise)}
+.schema-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.schema-card-head strong{font-family:var(--f-mono);font-size:13.5px;color:var(--ink)}
+.schema-cols{margin:4px 0 0;padding:0;list-style:none;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.schema-cols li{padding:2px 0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid rgba(127,127,127,.12)}
+.schema-cols li:first-child{border-top:0}
+.schema-cols .col-name{color:var(--ink)}
+.plan-input-row{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin:8px 0}
+.plan-input-row textarea{flex:1 1 260px;min-height:54px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font-family:var(--f-mono);font-size:12.5px}
+.plan-box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--panel);margin:10px 0}
+.plan-node{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:6px 9px;margin:5px 0;border-left:3px solid var(--blue);background:var(--raise);border-radius:0 6px 6px 0;font-family:var(--f-mono);font-size:12px}
+.plan-node.seq{border-left-color:var(--amber)}
+.plan-node.index{border-left-color:var(--green)}
+.plan-node.sort{border-left-color:var(--violet)}
+.plan-node small{grid-column:1/-1;color:var(--muted)}
+.plan-warn{margin:8px 0 0;padding:7px 10px;border-left:3px solid var(--amber);background:rgba(242,176,75,.08);border-radius:0 6px 6px 0;font-size:13px}
+.prep-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 @media(max-width:760px){
   .hud{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
   .hud label[for="engine"]{display:none}
@@ -307,8 +334,9 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
       <div class="stat" title="Your database administration rank"><span class="k">Rank</span><span class="v" id="rank">Intern</span></div>
       <div class="stat" id="clockStat" hidden title="Time spent on the current mission (speed tracker)"><span class="k">Task time</span><span class="v live" id="clock">0:00</span></div>
       <details class="top-menu" id="menuProgress">
-        <summary class="btn" title="Review progress, time your missions or start over">Progress &amp; tools</summary>
+        <summary class="btn" title="Review progress, spaced recall, time your missions or start over">Progress &amp; tools<span class="menu-badge" id="menuDueBadge" hidden>0</span></summary>
         <div class="top-menu-list" aria-label="Progress and tools">
+          <button class="btn" id="btnRecallReview" type="button" title="Review due concepts and practice SQL/DBA topic quizzes">Recall &amp; quiz<span class="menu-badge" id="recallBadge" hidden>0</span></button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions and times. You will be asked to confirm.">Reset progress…</button>
@@ -351,7 +379,10 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
     <section class="console" aria-label="SQL console">
       <header>
         <h2 id="consoleTitle">psql console</h2>
-        <span class="status" id="status" role="status" aria-live="polite">Starting PostgreSQL…</span>
+        <div class="con-head-right">
+          <button class="btn sm" id="btnSchema" type="button" title="Inspect live tables, columns, indexes, roles or backups, and analyze query plans">Schema &amp; plan</button>
+          <span class="status" id="status" role="status" aria-live="polite">Starting PostgreSQL…</span>
+        </div>
       </header>
       <div id="out" aria-live="polite" aria-label="Console output"></div>
       <div class="console-foot">
@@ -383,6 +414,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="sql-checks.js"></script>
 <script src="sql-psql.js"></script>
 <script src="sql-coach.js"></script>
+<script src="sql-recall.js"></script>
 <script src="mssql-sim.js"></script>
 <script type="module" src="app.js"></script>
 </body>

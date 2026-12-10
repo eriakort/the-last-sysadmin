@@ -315,6 +315,68 @@ const app = require('./server');
     await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
     ok('switching back to PostgreSQL restores the psql console');
 
+    // Batch 2 mission (savepoint), Schema & plan inspector (PG + MSSQL), and Recall & quiz flow.
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-savepoint-repair"]');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('ROLLBACK TO SAVEPOINT before_cleanup; COMMIT;');
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('Batch 2 savepoint recovery mission solved through the console');
+
+    await page.click('#btnSchema');
+    await page.waitForSelector('#dlg[open] #secSchemaCatalog');
+    if ((await page.textContent('#secSchemaCatalog')).includes('hosts')) ok('PG Schema inspector displays live mission tables and columns');
+    else fail('PG Schema inspector missing hosts table');
+    await page.click('#secSchemaCatalog button[data-prep-sql^="SELECT * FROM hosts"]');
+    if (!(await page.isVisible('#dlg')) && (await page.inputValue('#sql')).startsWith('SELECT * FROM hosts'))
+      ok('Staging button in Schema inspector populates SQL input without executing');
+    else fail('Schema staging button failed: ' + (await page.inputValue('#sql')));
+    await page.fill('#sql', '');
+    await page.click('#btnSchema');
+    await page.waitForSelector('#dlg[open] #tabSchemaExplain');
+    await page.click('#tabSchemaExplain');
+    await page.fill('#planSqlInput', "SELECT * FROM hosts WHERE env = 'prod';");
+    await page.click('#runExplainBtn');
+    await page.waitForSelector('#planResultArea .plan-box .plan-node');
+    if ((await page.textContent('#planResultArea')).includes('Seq Scan')) ok('EXPLAIN plan analyzer renders structured PostgreSQL plan nodes and warnings');
+    else fail('EXPLAIN plan analyzer output missing Seq Scan: ' + (await page.textContent('#planResultArea')));
+    await page.keyboard.press('Escape');
+
+    // Recall & quiz modal: check badge -> wrong answer (lapse) -> topic quiz -> ensure XP stays 100 * solved.
+    const xpBeforeRecall = Number(await page.textContent('#xp'));
+    const dueText = (await page.textContent('#menuDueBadge')).trim();
+    if (Number(dueText) >= 1) ok('Solved mission appears in Recall due badge (' + dueText + ' due)');
+    else fail('Expected >= 1 due recall card after solving pg-savepoint-repair, got: ' + dueText);
+    await page.click('#menuProgress > summary'); await page.click('#btnRecallReview');
+    await page.waitForSelector('#dlg[open] #recallOpts .opt');
+    // Pick the wrong answer first (index 1 on pg-savepoint-repair diagnose)
+    await page.locator('#recallOpts .opt').nth(1).click();
+    if ((await page.textContent('#recallWhy')).includes('interval reset to 1 day')) ok('Recall lapse explains answer and resets interval to 1 day');
+    else fail('Recall lapse feedback missing: ' + (await page.textContent('#recallWhy')));
+    await page.click('#tabRecallQuiz');
+    await page.waitForSelector('#quizOpts .opt');
+    await page.selectOption('#quizTopic', 'recovery');
+    await page.locator('#quizOpts .opt').nth(0).click();
+    if ((await page.textContent('#quizWhy')).length > 10 && Number(await page.textContent('#xp')) === xpBeforeRecall)
+      ok('Topic quiz grades immediately and leaves mission XP invariant');
+    else fail('Topic quiz feedback missing or altered XP');
+    await page.keyboard.press('Escape');
+
+    // MSSQL Schema & backup inspector check.
+    await page.selectOption('#engine', 'mssql');
+    await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
+    await page.click('#tabMissions'); await page.click('[data-mission="ms-h-drill-restore"]');
+    await page.click('#btnSchema');
+    await page.waitForSelector('#dlg[open]');
+    const msSchemaTxt = await page.textContent('#dlgBody');
+    if (msSchemaTxt.includes('HRDB') && msSchemaTxt.includes('backupset')) ok('MSSQL Schema inspector shows live databases and backupset history');
+    else fail('MSSQL Schema inspector missing databases or backupsets');
+    await page.click('#dlgBody button[data-prep-sql^="SELECT database_name"]');
+    if ((await page.inputValue('#sql')).includes('msdb.dbo.backupset')) ok('MSSQL staging button fills SQL input without executing');
+    else fail('MSSQL staging button failed');
+    await page.fill('#sql', '');
+    await page.selectOption('#engine', 'postgres');
+    await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
+
     // The console input stays visible however much output there is (like the Linux terminal).
     const inView = async () => page.evaluate(() => {
       const r = document.getElementById('sql').getBoundingClientRect();

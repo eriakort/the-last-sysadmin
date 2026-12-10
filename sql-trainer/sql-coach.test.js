@@ -1,7 +1,7 @@
 // Unit tests for SQL Sysadmin's Mistake Coach and Tab completion helpers.
 'use strict';
 const assert = require('node:assert/strict');
-const { diagnoseSqlError, completeSqlInput } = require('./sql-coach');
+const { diagnoseSqlError, completeSqlInput, summarizePlan } = require('./sql-coach');
 
 const ok = m => console.log('  ✓ ' + m);
 
@@ -80,6 +80,52 @@ const ok = m => console.log('  ✓ ' + m);
   assert.equal(ms2.text, 'USE SalesDB ');
 
   ok('Tab completion resolves unique identifiers, mid-cursor edits, meta-commands and MSSQL context');
+}
+
+// EXPLAIN (FORMAT JSON) plan summarizer
+{
+  const seqSummary = summarizePlan([{
+    Plan: {
+      'Node Type': 'Sort',
+      'Sort Key': ['placed_on'],
+      'Startup Cost': 420.5,
+      'Total Cost': 445.0,
+      'Plan Rows': 120,
+      Plans: [{
+        'Node Type': 'Seq Scan',
+        'Relation Name': 'orders',
+        'Filter': '(customer_id = 42)',
+        'Startup Cost': 0,
+        'Total Cost': 410.0,
+        'Plan Rows': 120
+      }]
+    },
+    'Execution Time': 2.34
+  }]);
+  assert.equal(seqSummary.nodes.length, 2);
+  assert.equal(seqSummary.nodes[0].kind, 'sort');
+  assert.equal(seqSummary.nodes[1].kind, 'seq');
+  assert.equal(seqSummary.nodes[1].relation, 'orders');
+  assert.equal(seqSummary.warnings.length, 2);
+  assert.equal(seqSummary.totalCost, 445.0);
+  assert.equal(seqSummary.executionMs, 2.34);
+
+  const idxSummary = summarizePlan({
+    Plan: {
+      'Node Type': 'Index Only Scan',
+      'Relation Name': 'ledger',
+      'Index Name': 'ledger_customer_cov_idx',
+      'Index Cond': '(customer_id = 42)',
+      'Startup Cost': 0.29,
+      'Total Cost': 4.31,
+      'Plan Rows': 6
+    }
+  });
+  assert.equal(idxSummary.nodes[0].kind, 'index');
+  assert.equal(idxSummary.nodes[0].indexName, 'ledger_customer_cov_idx');
+  assert.deepEqual(idxSummary.warnings, []);
+  assert.equal(summarizePlan('not-json'), null);
+  ok('EXPLAIN JSON plan summarizer detects scan/sort nodes and generates warnings');
 }
 
 console.log('SQL Coach unit tests passed.');

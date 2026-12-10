@@ -98,7 +98,7 @@ const fresh = () => { const s = new MssqlServer(); s.addDatabase('SalesDB', { re
 
 // ---- missions ----
 const ms = missions.mssql;
-assert.ok(ms.length >= 11, 'at least eleven SQL Server missions');
+assert.ok(ms.length >= 20, 'at least 20 SQL Server missions');
 assert.equal(new Set(ms.map(m => m.id)).size, ms.length);
 for (const m of ms) {
   assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level`);
@@ -358,5 +358,42 @@ ok('billing server chapter: 9002 diagnosis (log_reuse_wait_desc, DBCC SQLPERF), 
   assert.equal(runMssqlChecks(sv, m.success).ok, false, 'switching production to SIMPLE ends its log chain');
 }
 ok('month-end chapter: point-in-time restore (STOPAT, 4335, unrecovered warning), differential bases (3136), copy-only and VERIFYONLY (3187), ownership (15174, 15110, 15151) and recovery drift');
+
+// ---- Batch 2 SQL Server Basics & Chapter 3 negative checks ----
+{
+  const m = ms.find(x => x.id === 'ms-server-roles');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run('ALTER SERVER ROLE sysadmin DROP MEMBER backup_svc; ALTER LOGIN contractor_lee DISABLE;');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'missing dbcreator grant and contractor_lee sysadmin drop fails');
+}
+{
+  const m = ms.find(x => x.id === 'ms-backup-checksum');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run("BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak';");
+  assert.deepEqual(nums(sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM")), [3187, 3013], 'VERIFYONLY WITH CHECKSUM rejects un-checksummed backup with Msg 3187');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false);
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-app-roles');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run('USE HRDB; ALTER ROLE db_datareader ADD MEMBER hr_web; ALTER ROLE db_datawriter ADD MEMBER hr_web; ALTER ROLE db_owner DROP MEMBER hr_web; USE master; DROP LOGIN temp_intern');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'dropping temp_intern login without dropping HRDB user leaves an orphan');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-contained-clean');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run("EXEC sp_configure 'contained database authentication', 1; RECONFIGURE; ALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;");
+  assert.deepEqual(nums(sv.run("USE PartnerPortal; CREATE USER partner_sync WITH PASSWORD = 'Partn3r!Sync-2026'")), [15023], 'creating contained user without dropping mapped user first fails with 15023');
+}
+{
+  const m = ms.find(x => x.id === 'ms-h-drill-restore');
+  let sv = new MssqlServer(); m.setup(sv);
+  sv.run("RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY; RESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'skipping RESTORE VERIFYONLY WITH CHECKSUM fails drill requirements');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH RECOVERY;");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'stopping before 07:00 log leaves HRDB_DR short of 1285 rows');
+}
+ok('Batch 2 MSSQL Basics and Chapter 3 negative checks pass');
 
 console.log('SQL Server simulator tests passed.');

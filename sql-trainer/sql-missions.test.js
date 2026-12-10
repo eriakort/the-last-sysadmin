@@ -24,7 +24,7 @@ function lastResultOf(results) {
   assert.deepEqual(ENGINES.map(e => e.id), ['postgres', 'mssql']);
   assert.equal(ENGINES.find(e => e.id === 'postgres').status, 'live');
   const pg = missions.postgres;
-  assert.ok(pg.length >= 47, 'at least 47 PostgreSQL missions');
+  assert.ok(pg.length >= 52, 'at least 52 PostgreSQL missions');
   assert.equal(new Set(pg.map(m => m.id)).size, pg.length, 'mission ids are unique');
   assert.equal(new Set(pg.map(m => m.ticket.id)).size, pg.length, 'ticket ids are unique');
 
@@ -174,7 +174,22 @@ function lastResultOf(results) {
 
     r = await attempt('pg-jsonb-query', ['SELECT hostname, (meta->\'cpu\') AS cpu FROM devices WHERE meta->>\'env\' = \'prod\' AND (meta->>\'cpu\')::int >= 8 ORDER BY hostname;']);
     assert.equal(r.ok, false, 'missing postgres tag containment fails');
-    ok('wrong answers to expanded Level 1–2 PostgreSQL Basics missions are rejected');
+
+    r = await attempt('pg-inspect-schema', ["SELECT sku, name, price FROM products WHERE category = 'cables' ORDER BY price DESC;"]);
+    assert.equal(r.ok, false, 'wrong order on pg-inspect-schema fails');
+
+    r = await attempt('pg-schema-privilege', ['GRANT SELECT ON analytics.daily_kpis TO bi_reader;']);
+    assert.equal(r.ok, false, 'SELECT without USAGE on schema analytics fails');
+
+    r = await attempt('pg-savepoint-repair', ['ROLLBACK;']);
+    assert.equal(r.ok, false, 'plain ROLLBACK discards the prod v2 tier update');
+
+    r = await attempt('pg-bulk-safe-delete', ["DELETE FROM support_tickets WHERE status = 'closed' AND closed_on < date '2026-01-01';"]);
+    assert.equal(r.ok, false, 'deleting tickets without archiving them fails');
+
+    r = await attempt('pg-covering-index', ['CREATE INDEX ledger_customer_pair_idx ON ledger (customer_id, total_cents);', 'ANALYZE ledger;']);
+    assert.equal(r.ok, false, 'composite key index without INCLUDE fails covering index spec');
+    ok('wrong answers to expanded Level 1–2 and Batch 2 PostgreSQL Basics missions are rejected');
   }
 
   // The Halcyon Freight campaign: plausible wrong answers fail, and the stories' figures are real.

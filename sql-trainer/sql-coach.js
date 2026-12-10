@@ -290,7 +290,68 @@
     return { changed: true, text: nextText, cursor: nextCursor, candidates: matches.length > 1 ? matches.slice(0, 10) : [] };
   }
 
-  const api = { diagnoseSqlError, completeSqlInput };
+  function summarizePlan(rawPlan) {
+    let root = rawPlan;
+    if (typeof root === 'string') {
+      try { root = JSON.parse(root); } catch (_) { return null; }
+    }
+    if (Array.isArray(root)) root = root[0];
+    if (!root || typeof root !== 'object') return null;
+    const topPlan = root.Plan || (root['Node Type'] ? root : null);
+    if (!topPlan) return null;
+
+    const nodes = [];
+    const warnings = [];
+    const walk = (node, depth) => {
+      if (!node || typeof node !== 'object') return;
+      const type = String(node['Node Type'] || 'Step');
+      const rel = node['Relation Name'] || node['Alias'] || '';
+      const idx = node['Index Name'] || '';
+      const filter = node['Filter'] || node['Index Cond'] || node['Recheck Cond'] || node['Hash Cond'] || node['Join Filter'] || '';
+      const startupCost = Number(node['Startup Cost']);
+      const totalCost = Number(node['Total Cost']);
+      const planRows = Number(node['Plan Rows']);
+      const kind = /seq scan/i.test(type) ? 'seq'
+        : /index only scan|index scan|bitmap index scan|bitmap heap scan/i.test(type) ? 'index'
+        : /sort/i.test(type) ? 'sort'
+        : /join|nested loop|hash|merge/i.test(type) ? 'join'
+        : 'other';
+
+      nodes.push({
+        depth,
+        type,
+        kind,
+        relation: rel,
+        indexName: idx,
+        filter,
+        startupCost: Number.isFinite(startupCost) ? startupCost : null,
+        totalCost: Number.isFinite(totalCost) ? totalCost : null,
+        planRows: Number.isFinite(planRows) ? planRows : null
+      });
+
+      if (kind === 'seq' && node['Filter']) {
+        warnings.push(`Sequential scan on ${rel || 'table'} filters rows in place (${node['Filter']}) — check if a selective index would avoid reading the whole table.`);
+      } else if (kind === 'sort' && Array.isArray(node['Sort Key']) && node['Sort Key'].length) {
+        warnings.push(`Explicit Sort on (${node['Sort Key'].join(', ')}) — a matching index column order can eliminate extra sorting.`);
+      }
+
+      if (Array.isArray(node.Plans)) {
+        for (const child of node.Plans) walk(child, depth + 1);
+      }
+    };
+
+    walk(topPlan, 0);
+    const totalCost = Number(topPlan['Total Cost']);
+    const execMs = Number(root['Execution Time']);
+    return {
+      nodes,
+      warnings: [...new Set(warnings)],
+      totalCost: Number.isFinite(totalCost) ? totalCost : null,
+      executionMs: Number.isFinite(execMs) ? execMs : null
+    };
+  }
+
+  const api = { diagnoseSqlError, completeSqlInput, summarizePlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SQLCoach = api;
 })(typeof window !== 'undefined' ? window : globalThis);
