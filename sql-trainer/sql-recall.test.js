@@ -22,7 +22,7 @@ const T0 = 1765000000000;
 // Curated concept bank & mission cards sanity checks
 {
   assert.ok(QUIZ_TOPICS.length >= 6);
-  assert.ok(CONCEPT_BANK.length >= 12);
+  assert.ok(CONCEPT_BANK.length >= 18);
   const topicIds = new Set(QUIZ_TOPICS.map(t => t.id));
   for (const c of CONCEPT_BANK) {
     assert.ok(topicIds.has(c.topic), 'valid topic on ' + c.id);

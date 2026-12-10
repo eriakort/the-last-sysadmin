@@ -1181,6 +1181,13 @@ async function openSchemaDialog() {
     const backups = sim.backupset.slice(-8).reverse().map(b =>
       `<li><span class="col-name">${esc(b.database_name)} [${esc(b.type)}]${b.is_copy_only ? ' COPY_ONLY' : ''}${b.has_backup_checksums ? ' CHECKSUM' : ''}</span><span>${esc(b.physical_device_name || '')}</span></li>`
     ).join('');
+    const certs = sim.certificates ? [...sim.certificates.values()] : [];
+    const certsHtml = certs.map(c =>
+      `<li><span class="col-name">${esc(c.name)}</span><span>${c.pvtKeyLastBackupDate ? 'Private key backed up' : 'No private key backup yet'}</span></li>`
+    ).join('');
+    const cfgHtml = Object.entries(sim.config || {}).map(([name, o]) =>
+      `<li><span class="col-name">${esc(name)}</span><span>in_use=${esc(o.run)}${o.value !== o.run ? ` (configured=${esc(o.value)}, pending RECONFIGURE)` : ''}</span></li>`
+    ).join('');
     openDialog('SQL Server instance & backup inspector', `
       <p class="muted">Live state of <code>${esc(sim.serverName)}</code> (current database: <code>${esc(sim.currentDb)}</code>). Staging buttons copy T-SQL into the input without running it.</p>
       <div class="box"><span class="label">Databases (${dbs.length})</span><div class="schema-grid">${dbHtml}</div>
@@ -1188,6 +1195,14 @@ async function openSchemaDialog() {
       </div>
       <div class="box"><span class="label">Instance logins</span><ul class="schema-cols">${loginHtml}</ul>
         ${usersHtml ? `<span class="label" style="margin-top:10px">Users in ${esc(curDb.name)}</span><ul class="schema-cols">${usersHtml}</ul>` : ''}
+      </div>
+      <div class="box"><span class="label">Instance configuration (sys.configurations)</span>
+        <ul class="schema-cols">${cfgHtml}</ul>
+        <div class="prep-row"><button class="btn sm" type="button" data-prep-sql="SELECT name, value, value_in_use FROM sys.configurations;">Stage sys.configurations query</button></div>
+      </div>
+      <div class="box"><span class="label">TDE certificates (sys.certificates · ${certs.length} loaded)</span>
+        ${certsHtml ? `<ul class="schema-cols">${certsHtml}</ul>` : '<p class="muted" style="margin:0">No TDE certificates loaded on this instance.</p>'}
+        <div class="prep-row"><button class="btn sm" type="button" data-prep-sql="SELECT * FROM sys.certificates;">Stage sys.certificates query</button></div>
       </div>
       <div class="box"><span class="label">Recent msdb.dbo.backupset entries (${sim.backupset.length} total)</span>
         ${backups ? `<ul class="schema-cols">${backups}</ul>` : '<p class="muted" style="margin:0">No backups recorded yet.</p>'}

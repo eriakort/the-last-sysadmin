@@ -368,8 +368,9 @@ const app = require('./server');
     await page.click('#btnSchema');
     await page.waitForSelector('#dlg[open]');
     const msSchemaTxt = await page.textContent('#dlgBody');
-    if (msSchemaTxt.includes('HRDB') && msSchemaTxt.includes('backupset')) ok('MSSQL Schema inspector shows live databases and backupset history');
-    else fail('MSSQL Schema inspector missing databases or backupsets');
+    if (msSchemaTxt.includes('HRDB') && msSchemaTxt.includes('backupset') && msSchemaTxt.includes('sys.configurations') && msSchemaTxt.includes('sys.certificates'))
+      ok('MSSQL Schema inspector shows live databases, configurations, certificates, and backupset history');
+    else fail('MSSQL Schema inspector missing expected sections: ' + msSchemaTxt.slice(0, 300));
     await page.click('#dlgBody button[data-prep-sql^="SELECT database_name"]');
     if ((await page.inputValue('#sql')).includes('msdb.dbo.backupset')) ok('MSSQL staging button fills SQL input without executing');
     else fail('MSSQL staging button failed');

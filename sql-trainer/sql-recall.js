@@ -212,6 +212,90 @@
       ],
       answer: 0,
       because: 'ANALYZE samples column value distributions and populates pg_statistic so the planner accurately judges selectivity.'
+    },
+    {
+      id: 'c:security-invoker',
+      topic: 'security',
+      engine: 'postgres',
+      title: 'Views & Row-Level Security (security_invoker)',
+      q: 'When a view owned by a superuser queries an RLS-enabled table, how do you ensure the caller’s RLS policy applies instead of the view owner’s privileges?',
+      options: [
+        'Set security_invoker = true on the view (ALTER VIEW ... SET (security_invoker = true))',
+        'Grant SELECT ON the base table directly to PUBLIC',
+        'Convert the view to a temporary table'
+      ],
+      answer: 0,
+      because: 'PostgreSQL 15+ views with `security_invoker = true` check permissions and Row-Level Security using the querying user rather than the view owner.'
+    },
+    {
+      id: 'c:fts-gin-index',
+      topic: 'performance',
+      engine: 'postgres',
+      title: 'GIN indexes for full-text search',
+      q: 'Which index strategy accelerates PostgreSQL full-text `to_tsvector(\'english\', body) @@ to_tsquery(...)` searches across thousands of tickets?',
+      options: [
+        'A GIN index on the exact to_tsvector(\'english\', body) expression',
+        'A standard B-tree index on (body)',
+        'A hash index on (id)'
+      ],
+      answer: 0,
+      because: 'GIN indexes store an inverted list of lexemes extracted by `to_tsvector(...)`, avoiding full-table scans on `@@` queries.'
+    },
+    {
+      id: 'c:fillfactor-hot',
+      topic: 'performance',
+      engine: 'postgres',
+      title: 'HOT updates via fillfactor & online VACUUM',
+      q: 'How does setting `fillfactor = 80` and running plain `VACUUM (ANALYZE)` help a high-UPDATE telemetry table compared to `VACUUM FULL`?',
+      options: [
+        'fillfactor reserves 20% page space for in-page HOT updates while plain VACUUM reclaims dead space without an exclusive lock',
+        'fillfactor compresses column text automatically while VACUUM rewrites indexes offline',
+        'VACUUM FULL only runs on read-only tables'
+      ],
+      answer: 0,
+      because: 'Heap-Only Tuple (HOT) updates stay on the same heap page when non-indexed columns change, and plain `VACUUM` avoids `VACUUM FULL`’s `ACCESS EXCLUSIVE` outage.'
+    },
+    {
+      id: 'c:role-timeouts',
+      topic: 'recovery',
+      engine: 'postgres',
+      title: 'Protecting pools with role timeouts',
+      q: 'Which pair of per-role PostgreSQL settings stops both slow queries and connections left idle inside an open transaction?',
+      options: [
+        'statement_timeout and idle_in_transaction_session_timeout via ALTER ROLE ... SET',
+        'lock_timeout and max_connections via CREATE DATABASE',
+        'autovacuum_naptime and work_mem via SET TRANSACTION'
+      ],
+      answer: 0,
+      because: '`statement_timeout` aborts long-running statements, while `idle_in_transaction_session_timeout` closes abandoned `BEGIN` sessions that would otherwise hold locks and block vacuum.'
+    },
+    {
+      id: 'c:ms-tde-cert',
+      topic: 'recovery',
+      engine: 'mssql',
+      title: 'TDE certificates & encrypted restores (Msg 33111)',
+      q: 'A restore of a TDE-encrypted `.bak` fails on a new SQL Server instance with Msg 33111. What must be loaded onto the instance first?',
+      options: [
+        'The matching TDE server certificate and its private key backup (.cer + .pvk + decryption password)',
+        'A fresh COPY_ONLY full backup from master',
+        'A database user created WITH PASSWORD'
+      ],
+      answer: 0,
+      because: 'Without restoring the certificate and encrypted private key (`CREATE CERTIFICATE ... FROM FILE ... WITH PRIVATE KEY`), SQL Server cannot unwrap the database encryption key.'
+    },
+    {
+      id: 'c:ms-deny-role',
+      topic: 'security',
+      engine: 'mssql',
+      title: 'DENY precedence & db_denydatareader',
+      q: 'A SQL Server user belongs to both `db_datareader` and `db_denydatareader` in `AnalyticsDB`. What happens when the user runs `SELECT`?',
+      options: [
+        'Access is denied because explicit DENY (db_denydatareader) overrides GRANT (db_datareader)',
+        'Reads succeed because db_datareader comes before db_denydatareader',
+        'SQL Server returns only NULL values'
+      ],
+      answer: 0,
+      because: 'Except for `sysadmin`/`dbo`, SQL Server permission evaluation always resolves explicit `DENY` over `GRANT`; drop the user from `db_denydatareader` to restore reads.'
     }
   ];
 
