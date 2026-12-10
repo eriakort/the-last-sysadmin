@@ -98,7 +98,7 @@ const fresh = () => { const s = new MssqlServer(); s.addDatabase('SalesDB', { re
 
 // ---- missions ----
 const ms = missions.mssql;
-assert.ok(ms.length >= 20, 'at least 20 SQL Server missions');
+assert.ok(ms.length >= 22, 'at least 22 SQL Server missions');
 assert.equal(new Set(ms.map(m => m.id)).size, ms.length);
 for (const m of ms) {
   assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level`);
@@ -394,6 +394,21 @@ ok('month-end chapter: point-in-time restore (STOPAT, 4335, unrecovered warning)
   sv.run("RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH RECOVERY;");
   assert.equal(runMssqlChecks(sv, m.success).ok, false, 'stopping before 07:00 log leaves HRDB_DR short of 1285 rows');
 }
-ok('Batch 2 MSSQL Basics and Chapter 3 negative checks pass');
+{
+  const m = ms.find(x => x.id === 'ms-bulk-logged-switch');
+  const sv = new MssqlServer(); m.setup(sv);
+  sv.run('ALTER DATABASE ETL_Warehouse SET RECOVERY SIMPLE;');
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'switching ETL_Warehouse to SIMPLE breaks chain and fails');
+}
+{
+  const m = ms.find(x => x.id === 'ms-default-db-orphan');
+  let sv = new MssqlServer(); m.setup(sv);
+  sv.run("CREATE LOGIN bi_export WITH PASSWORD = 'B1!Export-2026'; USE AnalyticsDB; ALTER USER bi_export WITH LOGIN = bi_export;");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'omitting DEFAULT_DATABASE = AnalyticsDB fails');
+  sv = new MssqlServer(); m.setup(sv);
+  sv.run("CREATE LOGIN bi_export WITH PASSWORD = 'B1!Export-2026', DEFAULT_DATABASE = AnalyticsDB;");
+  assert.equal(runMssqlChecks(sv, m.success).ok, false, 'skipping ALTER USER WITH LOGIN leaves bi_export unmapped');
+}
+ok('Batch 2 and Batch 3 MSSQL Basics and Chapter 3 negative checks pass');
 
 console.log('SQL Server simulator tests passed.');

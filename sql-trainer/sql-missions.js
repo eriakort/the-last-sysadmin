@@ -984,6 +984,148 @@ ANALYZE ledger;
       ],
       solution: ['CREATE INDEX ledger_customer_cov_idx ON ledger (customer_id) INCLUDE (total_cents);', 'ANALYZE ledger;'],
       debrief: 'Once VACUUM updates the table visibility map on a real server, PostgreSQL turns `SELECT total_cents FROM ledger WHERE customer_id = 42` into an Index Only Scan—answering the query with zero heap table reads.'
+    },
+    {
+      id: 'pg-subquery-exists', engine: 'postgres', level: 1,
+      title: 'The empty NOT IN surprise',
+      story: 'Sales asked which products in the catalog have never been ordered yet. An analyst tried `WHERE id NOT IN (SELECT product_id FROM order_lines)`, which returned zero rows—because `order_lines` holds one promo row with `product_id IS NULL`.',
+      objective: 'Return `id` and `name` for every product in `products` that has never appeared in `order_lines`, ordered by `id` ascending.',
+      ticket: { id: 'DBA-1049', from: 'Sales ops', priority: 'P3', symptom: 'My NOT IN query says every single product has been ordered, even brand-new items. Why?' },
+      learn: {
+        concept: 'In SQL, `x NOT IN (1, NULL)` evaluates to `(x <> 1) AND (x <> NULL)` which is UNKNOWN—so the entire query returns zero rows whenever any NULL exists in the subquery! Use `NOT EXISTS (SELECT 1 FROM ... WHERE ...)` instead.',
+        example: 'SELECT p.id, p.name\n  FROM products p\n WHERE NOT EXISTS (\n   SELECT 1 FROM order_lines l WHERE l.product_id = p.id\n )\n ORDER BY p.id;'
+      },
+      diagnose: {
+        q: 'Why does `WHERE p.id NOT IN (SELECT l.product_id FROM order_lines l)` return zero rows when one `order_lines.product_id` is NULL?',
+        options: ['Any comparison with NULL yields UNKNOWN, turning the whole NOT IN predicate falsy for every product', 'NOT IN only works on text columns', 'PostgreSQL optimizes NOT IN to FALSE when rows lack an index'],
+        answer: 0,
+        because: 'Because `x NOT IN (a, NULL)` expands to `x <> a AND x <> NULL` (always UNKNOWN or FALSE), `NOT EXISTS` is the safe SQL anti-join pattern.'
+      },
+      hints: [
+        'Inspect `SELECT DISTINCT product_id FROM order_lines;`—notice the NULL row.',
+        'Replace `NOT IN` with `WHERE NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.product_id = p.id)` (or filter `IS NOT NULL`).',
+        'Run `SELECT p.id, p.name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.product_id = p.id) ORDER BY p.id;`'
+      ],
+      seed: `
+CREATE TABLE products (id integer PRIMARY KEY, name text NOT NULL);
+INSERT INTO products VALUES (1,'SSD 2TB'),(2,'Dock Pro'),(3,'Patch Kit'),(4,'Label Maker'),(5,'Display Stand');
+CREATE TABLE order_lines (line_id integer PRIMARY KEY, product_id integer REFERENCES products(id), qty integer NOT NULL);
+INSERT INTO order_lines VALUES (10,1,2),(11,3,5),(12,NULL,1),(13,1,1);
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'Unordered products (2, 4, 5) returned in id order', reference: 'SELECT p.id, p.name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.product_id = p.id) ORDER BY p.id' }],
+      solution: ['SELECT p.id, p.name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.product_id = p.id) ORDER BY p.id;'],
+      debrief: 'Using `NOT EXISTS` avoids subtle NULL bugs on nullable foreign keys and allows PostgreSQL to execute an efficient Hash Anti Join.'
+    },
+    {
+      id: 'pg-cascade-rename', engine: 'postgres', level: 2,
+      title: 'Cascading a plan rename safely',
+      story: 'Product marketing is renaming tier code `\'gold\'` to `\'enterprise\'` in `plans`. Active rows in `subscriptions` reference `plans(code)` with `subscriptions_plan_fk`, so updating `plans` fails.',
+      objective: 'Update the foreign key on `subscriptions(plan_code)` to `ON UPDATE CASCADE` (do NOT allow `ON DELETE CASCADE`), then rename plan `\'gold\'` to `\'enterprise\'` in `plans` so matching subscriptions update automatically.',
+      ticket: { id: 'DBA-1149', from: 'Billing platform', priority: 'P2', symptom: 'UPDATE plans SET code = \'enterprise\' WHERE code = \'gold\' fails with violates foreign key constraint "subscriptions_plan_fk".' },
+      learn: {
+        concept: 'Foreign keys default to NO ACTION on updates and deletes. Recreating the constraint with ON UPDATE CASCADE automatically propagates natural-key renames to child rows while keeping deletes strictly blocked.',
+        example: 'ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_plan_fk;\nALTER TABLE subscriptions ADD CONSTRAINT subscriptions_plan_fk FOREIGN KEY (plan_code) REFERENCES plans(code) ON UPDATE CASCADE;'
+      },
+      diagnose: {
+        q: 'Why should we add `ON UPDATE CASCADE` without `ON DELETE CASCADE` on `subscriptions_plan_fk`?',
+        options: ['ON UPDATE CASCADE propagates tier renames while blocking accidental plan deletes that would silently wipe customer subscriptions', 'PostgreSQL forbids both clauses on one constraint', 'ON UPDATE CASCADE also deletes inactive customers'],
+        answer: 0,
+        because: 'You want controlled key renames to cascade safely without risking catastrophic cascading deletes of live billing records.'
+      },
+      hints: [
+        'Drop `subscriptions_plan_fk` and add it back with `ON UPDATE CASCADE`.',
+        'Once recreated, `UPDATE plans SET code = \'enterprise\' WHERE code = \'gold\';` updates both tables cleanly.',
+        "Run `ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_plan_fk; ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_plan_fk FOREIGN KEY (plan_code) REFERENCES plans(code) ON UPDATE CASCADE; UPDATE plans SET code = 'enterprise' WHERE code = 'gold';`"
+      ],
+      seed: `
+CREATE TABLE plans (code text PRIMARY KEY, label text NOT NULL);
+INSERT INTO plans VALUES ('starter','Starter'),('silver','Silver'),('gold','Gold');
+CREATE TABLE subscriptions (id integer PRIMARY KEY, account text NOT NULL, plan_code text NOT NULL, CONSTRAINT subscriptions_plan_fk FOREIGN KEY (plan_code) REFERENCES plans(code));
+INSERT INTO subscriptions VALUES (1,'Acme','gold'),(2,'Beta','silver'),(3,'Gamma','gold'),(4,'Delta','starter');
+`,
+      success: [
+        { type: 'constraint_exists', table: 'subscriptions', kind: 'f', columns: ['plan_code'] },
+        { type: 'scalar_equals', label: 'Foreign key uses ON UPDATE CASCADE and blocks ON DELETE CASCADE', sql: "SELECT count(*) FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid WHERE rel.relname = 'subscriptions' AND con.contype = 'f' AND con.confupdtype = 'c' AND con.confdeltype <> 'c'", equals: 1, failReason: 'Keep ON UPDATE CASCADE on subscriptions without ON DELETE CASCADE.' },
+        { type: 'scalar_equals', label: 'plans uses enterprise instead of gold', sql: "SELECT (SELECT count(*) FROM plans WHERE code = 'enterprise')::text || '/' || (SELECT count(*) FROM plans WHERE code = 'gold')::text", equals: '1/0', failReason: 'Rename gold to enterprise in plans.' },
+        { type: 'scalar_equals', label: 'Matching subscriptions cascaded to enterprise', sql: "SELECT count(*) FROM subscriptions WHERE plan_code = 'enterprise'", equals: 2, failReason: 'Subscriptions 1 and 3 must reference enterprise.' }
+      ],
+      solution: [
+        'ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_plan_fk;',
+        'ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_plan_fk FOREIGN KEY (plan_code) REFERENCES plans(code) ON UPDATE CASCADE;',
+        "UPDATE plans SET code = 'enterprise' WHERE code = 'gold';"
+      ],
+      debrief: 'This is why immutable surrogate keys (`id`) often win in billing schemas—when natural keys must stay readable and change, explicit `ON UPDATE CASCADE` keeps children synchronized without `ON DELETE CASCADE` hazards.'
+    },
+    {
+      id: 'pg-view-security-barrier', engine: 'postgres', level: 3,
+      title: 'Safe directory access through a view',
+      story: 'The `helpdesk` role needs staff names, departments, and phone extensions from `staff_directory`, which also holds private `salary` and `ssn_last4` columns.',
+      objective: 'Create a view named `directory_public` selecting `(id, full_name, department, ext)` from `staff_directory`. Grant `SELECT` on `directory_public` to `helpdesk`, keeping `staff_directory` off-limits to `helpdesk`.',
+      ticket: { id: 'DBA-1146', from: 'IT helpdesk', priority: 'P2', symptom: 'Helpdesk needs a non-sensitive employee lookup view; payroll says salary and ssn_last4 must stay blocked.' },
+      learn: {
+        concept: 'PostgreSQL views resolve access on underlying tables using the view owner’s permissions (by default), letting a DBA publish a safe subset of columns/rows through GRANT SELECT ON view TO role without exposing the base table.',
+        example: 'CREATE VIEW directory_public AS\n  SELECT id, full_name, department, ext FROM staff_directory;\nGRANT SELECT ON directory_public TO helpdesk;'
+      },
+      diagnose: {
+        q: 'Why can `helpdesk` read `directory_public` cleanly even without `SELECT` privilege on the underlying `staff_directory` table?',
+        options: ['Views check underlying table permissions against the view owner (postgres), not the querying caller', 'Views automatically grant SELECT on base tables to PUBLIC', 'CREATE VIEW turns off PostgreSQL permissions globally'],
+        answer: 0,
+        because: 'Because standard PostgreSQL views run base-table checks as the view definer/owner (`security_invoker = false`), callers can query the published interface safely without direct base-table access.'
+      },
+      hints: [
+        'Check columns on `staff_directory` with `\\d staff_directory`.',
+        'Run `CREATE VIEW directory_public AS SELECT id, full_name, department, ext FROM staff_directory;`',
+        'Finish with `GRANT SELECT ON directory_public TO helpdesk;` and verify via `SET ROLE helpdesk;`.'
+      ],
+      seed: `
+CREATE TABLE staff_directory (id integer PRIMARY KEY, full_name text NOT NULL, department text NOT NULL, ext text NOT NULL, salary numeric(10,2) NOT NULL, ssn_last4 text NOT NULL);
+INSERT INTO staff_directory VALUES (1,'Maya Chen','IT','4102',112000.00,'8812'),(2,'Samir Patel','Finance','4209',98000.00,'3341'),(3,'Elena Rossi','Ops','4315',105000.00,'9904');
+CREATE ROLE helpdesk NOLOGIN;
+`,
+      success: [
+        { type: 'scalar_equals', label: 'View directory_public exists without sensitive columns', sql: "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'directory_public' AND c.relkind = 'v' AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'directory_public' AND column_name IN ('salary','ssn_last4'))", equals: 1, failReason: 'Create view directory_public with only id, full_name, department, ext.' },
+        { type: 'scalar_equals', label: 'directory_public exposes all 4 public columns', sql: "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'directory_public' AND column_name IN ('id','full_name','department','ext')", equals: 4, failReason: 'Include id, full_name, department, and ext in directory_public.' },
+        { type: 'behaves', label: 'helpdesk can query directory_public', role: 'helpdesk', steps: ['SELECT count(*) FROM directory_public'], sql: 'SELECT 1', equals: 1, failReason: 'helpdesk cannot select from directory_public.' },
+        { type: 'behaves', label: 'helpdesk cannot read staff_directory directly', role: 'helpdesk', steps: ['SELECT * FROM staff_directory'], expectError: 'permission denied', failReason: 'helpdesk must not have direct SELECT on staff_directory.' }
+      ],
+      solution: [
+        'CREATE VIEW directory_public AS SELECT id, full_name, department, ext FROM staff_directory;',
+        'GRANT SELECT ON directory_public TO helpdesk;'
+      ],
+      debrief: 'Views create clean security boundaries and decouple consumers from physical table layout. When callers SHOULD enforce their own row policies (such as RLS on the base table), use `WITH (security_invoker = true)`.'
+    },
+    {
+      id: 'pg-explain-analyze-fix', engine: 'postgres', level: 5,
+      title: 'Eliminate both Seq Scan and Sort',
+      story: 'The on-call incident queue polls every few seconds with `SELECT id, summary, created_at FROM incidents WHERE status = \'open\' AND priority = 1 ORDER BY created_at DESC LIMIT 20;`. Right now `incidents` scans 30,000 rows and runs an extra top-N Sort.',
+      objective: 'Create an index on `incidents` that serves `WHERE status = \'open\' AND priority = 1 ORDER BY created_at DESC LIMIT 20` cleanly via index access AND without a `Sort` node, then run `ANALYZE incidents;`.',
+      ticket: { id: 'DBA-1154', from: 'On-call SRE', priority: 'P2', symptom: 'Top-20 P1 open incidents dashboard query spends most of its time in Seq Scan + Sort.' },
+      learn: {
+        concept: 'Matching both equality predicates and the trailing ORDER BY direction in a single B-tree index lets PostgreSQL jump directly to the highest entries and stop after LIMIT 20—avoiding a full sort completely.',
+        example: "CREATE INDEX incidents_open_p1_idx ON incidents (created_at DESC) WHERE status = 'open' AND priority = 1;\nANALYZE incidents;"
+      },
+      diagnose: {
+        q: 'Why does adding an index only on `(status, priority)` still show a `Sort` node for `ORDER BY created_at DESC LIMIT 20`?',
+        options: ['The index is sorted by (status, priority), not created_at DESC—so matching open P1 rows must still be sorted in memory', 'PostgreSQL ignores LIMIT inside indexes', 'DESC sorts are never supported on timestamps'],
+        answer: 0,
+        because: 'Once equality filters match (`status = open AND priority = 1`), the next B-tree key column (`created_at DESC`) delivers rows already ordered for `LIMIT 20`.'
+      },
+      hints: [
+        'Try `EXPLAIN SELECT id, summary, created_at FROM incidents WHERE status = \'open\' AND priority = 1 ORDER BY created_at DESC LIMIT 20;` (or the Schema & plan inspector!).',
+        'Either `ON incidents (status, priority, created_at DESC)` or a partial index `ON incidents (created_at DESC) WHERE status = \'open\' AND priority = 1` solves both filter and order.',
+        "Run `CREATE INDEX incidents_open_p1_idx ON incidents (created_at DESC) WHERE status = 'open' AND priority = 1; ANALYZE incidents;`"
+      ],
+      seed: `
+CREATE TABLE incidents (id integer PRIMARY KEY, status text NOT NULL, priority integer NOT NULL, created_at timestamptz NOT NULL, summary text NOT NULL);
+INSERT INTO incidents SELECT g, CASE WHEN g % 40 = 0 THEN 'open' ELSE 'closed' END, 1 + (g % 3), timestamptz '2026-11-01 00:00+00' + (g || ' minutes')::interval, 'Incident #' || g FROM generate_series(1, 30000) AS g;
+ANALYZE incidents;
+`,
+      success: [
+        { type: 'plan_uses_index', label: 'The open P1 queue uses an index scan', query: "SELECT id, summary, created_at FROM incidents WHERE status = 'open' AND priority = 1 ORDER BY created_at DESC LIMIT 20" },
+        { type: 'plan_lacks', label: 'The query plan eliminates the Sort node', node: 'Sort', query: "SELECT id, summary, created_at FROM incidents WHERE status = 'open' AND priority = 1 ORDER BY created_at DESC LIMIT 20" }
+      ],
+      solution: ["CREATE INDEX incidents_open_p1_idx ON incidents (created_at DESC) WHERE status = 'open' AND priority = 1;", 'ANALYZE incidents;'],
+      debrief: 'Check plans in **Schema & plan** before and after adding an index: turning a full scan + top-N sort into a `Limit -> Index Scan` drops latency from tens of milliseconds to microseconds even as historical closed rows grow.'
     }
   ];
 
@@ -1352,6 +1494,73 @@ ANALYZE ledger;
       ],
       solution: "BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB_full.bak' WITH CHECKSUM;",
       debrief: 'Checksums detect storage corruption immediately rather than months later during an outage, while automated test-restore drills confirm the database comes online cleanly.'
+    },
+    {
+      id: 'ms-bulk-logged-switch', engine: 'mssql', level: 4,
+      title: 'Bulk-logged window and log chain',
+      story: 'Nightly ingestion switched `ETL_Warehouse` from `FULL` to `BULK_LOGGED` for minimal logging during a big batch, then finished loading and forgot to switch back.',
+      objective: "Return `ETL_Warehouse` to `FULL` recovery and take a transaction log backup to `'D:\\MSSQL\\Backup\\ETL_postload.trn'` so point-in-time recovery stays unbroken.",
+      ticket: { id: 'MSQ-2054', from: 'Data engineering', priority: 'P2', symptom: 'Nightly bulk load finished, but ETL_Warehouse is still sitting in BULK_LOGGED recovery without a post-load log backup.' },
+      learn: {
+        concept: 'Unlike SIMPLE recovery, switching temporarily FULL → BULK_LOGGED → FULL preserves the log backup chain. Follow the switch back to FULL with BACKUP LOG so minimally logged extents and subsequent logs stay protected.',
+        example: "ALTER DATABASE ETL_Warehouse SET RECOVERY FULL;\nBACKUP LOG ETL_Warehouse TO DISK = 'D:\\MSSQL\\Backup\\ETL_postload.trn';"
+      },
+      diagnose: {
+        q: 'Why can you switch `FULL → BULK_LOGGED → FULL` without needing a new full backup to restart the log chain?',
+        options: ['BULK_LOGGED keeps recording backup chain metadata cleanly, whereas SIMPLE truncates logs and breaks the chain', 'BULK_LOGGED creates automatic full backups every 5 minutes', 'FULL recovery never checks prior log LSNs'],
+        answer: 0,
+        because: 'Switching through `SIMPLE` breaks the LSN chain (requiring a full/diff base), whereas toggling `FULL ↔ BULK_LOGGED` preserves continuous log backups.'
+      },
+      hints: [
+        'Inspect `SELECT name, recovery_model_desc FROM sys.databases WHERE name = \'ETL_Warehouse\';`.',
+        'Switch recovery back to `FULL` with `ALTER DATABASE ETL_Warehouse SET RECOVERY FULL;`.',
+        "Then run `BACKUP LOG ETL_Warehouse TO DISK = 'D:\\MSSQL\\Backup\\ETL_postload.trn';`."
+      ],
+      setup(sv) {
+        sv.addDatabase('ETL_Warehouse', { recovery: 'FULL' });
+        sv.run("BACKUP DATABASE ETL_Warehouse TO DISK = 'D:\\MSSQL\\Backup\\ETL_base.bak'; ALTER DATABASE ETL_Warehouse SET RECOVERY BULK_LOGGED;");
+      },
+      success: [
+        { type: 'recovery_model', label: 'ETL_Warehouse is back in FULL recovery', db: 'ETL_Warehouse', equals: 'FULL' },
+        { type: 'backup_exists', label: 'A post-load transaction log backup of ETL_Warehouse was taken', db: 'ETL_Warehouse', backupType: 'L' },
+        { type: 'log_backup_chain', label: 'ETL_Warehouse retains an unbroken log chain', db: 'ETL_Warehouse' }
+      ],
+      solution: "ALTER DATABASE ETL_Warehouse SET RECOVERY FULL;\nBACKUP LOG ETL_Warehouse TO DISK = 'D:\\MSSQL\\Backup\\ETL_postload.trn';",
+      debrief: 'Keep in mind on real SQL Server: while minimally logged transactions exist in a `BULK_LOGGED` log backup, point-in-time `STOPAT` inside that log backup is restricted—switching back to `FULL` right after the batch keeps normal point-in-time windows tight.'
+    },
+    {
+      id: 'ms-default-db-orphan', engine: 'mssql', level: 3,
+      title: 'Connect a WITHOUT LOGIN reporting user',
+      story: 'After migrating `AnalyticsDB`, account `bi_export` was staged inside `AnalyticsDB` with `WITHOUT LOGIN` and already holds `db_datareader`, waiting for its real server login.',
+      objective: 'Create SQL login `bi_export` with a policy-compliant password and `DEFAULT_DATABASE = AnalyticsDB`. Then map the existing user `bi_export` in `AnalyticsDB` to login `bi_export` without changing its `db_datareader` access.',
+      ticket: { id: 'MSQ-2058', from: 'BI operations', priority: 'P3', symptom: 'AnalyticsDB has user bi_export (WITHOUT LOGIN) ready; please create its SQL login defaulting to AnalyticsDB and link them.' },
+      learn: {
+        concept: 'CREATE LOGIN ... WITH PASSWORD = \'...\', DEFAULT_DATABASE = <db> sets the initial connection database cleanly, and ALTER USER <user> WITH LOGIN = <login> maps a staged or orphaned database user to that login.',
+        example: "CREATE LOGIN bi_export WITH PASSWORD = 'Strong!BI-2026', DEFAULT_DATABASE = AnalyticsDB;\nUSE AnalyticsDB;\nALTER USER bi_export WITH LOGIN = bi_export;"
+      },
+      diagnose: {
+        q: 'Why does `CREATE LOGIN bi_export ... DEFAULT_DATABASE = AnalyticsDB` matter alongside `ALTER USER bi_export WITH LOGIN = bi_export`?',
+        options: ['DEFAULT_DATABASE places sessions directly inside AnalyticsDB cleanly, and ALTER USER binds the user SID to the new login', 'Without DEFAULT_DATABASE the login becomes sysadmin', 'ALTER USER deletes the password on the login'],
+        answer: 0,
+        because: 'Mapping the existing database user preserves roles/permissions intact, and defaulting directly to `AnalyticsDB` stops client tools from failing if master permissions are restricted.'
+      },
+      hints: [
+        'Inspect `sys.server_principals` and `USE AnalyticsDB; SELECT name, type_desc FROM sys.database_principals;`',
+        'Run `CREATE LOGIN bi_export WITH PASSWORD = \'...\', DEFAULT_DATABASE = AnalyticsDB;` (include strong policy password).',
+        "Then in `AnalyticsDB`, run `ALTER USER bi_export WITH LOGIN = bi_export;`."
+      ],
+      setup(sv) {
+        sv.addDatabase('AnalyticsDB', { recovery: 'FULL', hasFull: true, logChain: true });
+        sv.run('USE AnalyticsDB; CREATE USER bi_export WITHOUT LOGIN; ALTER ROLE db_datareader ADD MEMBER bi_export; USE master;');
+      },
+      success: [
+        { type: 'login_exists', label: 'SQL login bi_export exists with DEFAULT_DATABASE = AnalyticsDB and policy ON', name: 'bi_export', loginType: 'S', policy: true, defaultDb: 'AnalyticsDB' },
+        { type: 'user_mapped', label: 'AnalyticsDB user bi_export maps cleanly to login bi_export', db: 'AnalyticsDB', user: 'bi_export', login: 'bi_export' },
+        { type: 'db_role', label: 'bi_export retains db_datareader in AnalyticsDB', db: 'AnalyticsDB', role: 'db_datareader', user: 'bi_export', expect: true },
+        { type: 'db_role', label: 'bi_export does not hold db_owner', db: 'AnalyticsDB', role: 'db_owner', user: 'bi_export', expect: false }
+      ],
+      solution: "CREATE LOGIN bi_export WITH PASSWORD = 'B1!Export-2026', DEFAULT_DATABASE = AnalyticsDB;\nUSE AnalyticsDB;\nALTER USER bi_export WITH LOGIN = bi_export;",
+      debrief: 'Staging database users with `WITHOUT LOGIN` and re-linking with `ALTER USER ... WITH LOGIN = ...` is a clean deployment pattern when schema provisioning runs separately from secret/login provisioning.'
     }
   ];
 

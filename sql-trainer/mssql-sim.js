@@ -783,6 +783,7 @@
       if (!l) return { ok: false, reason: `No login named ${c.name} exists yet.` };
       if (c.loginType && l.type !== c.loginType) return { ok: false, reason: `${c.name} should be a ${c.loginType === 'S' ? 'SQL Server authentication' : 'Windows'} login.` };
       if (c.policy && !l.checkPolicy) return { ok: false, reason: `${c.name} was created with CHECK_POLICY = OFF; keep the password policy enforced.` };
+      if (c.defaultDb && lc(l.defaultDb) !== lc(c.defaultDb)) return { ok: false, reason: `${c.name} has default database '${l.defaultDb}', expected '${c.defaultDb}'.` };
       return { ok: true };
     },
     login_disabled(sv, c) {

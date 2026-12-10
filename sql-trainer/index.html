@@ -56,7 +56,7 @@ nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2p
 @media(max-width:360px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
 @media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
 /* app-tabs:end */
-.btn:focus-visible,select:focus-visible,textarea:focus-visible,.mission:focus-visible,.opt:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,.mission:focus-visible,.opt:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .hud{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .hud b{color:var(--ink)}
 select,.btn{font:inherit;font-size:13.5px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
@@ -176,9 +176,14 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
 .input label{font-family:var(--f-mono);color:var(--accent);font-size:13px;padding-bottom:7px;white-space:nowrap}
 #sql{flex:1;min-height:42px;max-height:30vh;resize:vertical;background:#0d121a;color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-family:var(--f-mono);font-size:13.5px}
 .planned{padding:18px;color:var(--muted)}
+.status{transition:color .2s ease}
 @media(prefers-reduced-motion:no-preference){
   .mistake-coach{animation:mcFade .18s ease-out}
+  .solved,.chapter-outro,.sandbox-banner{animation:cardPop .22s ease-out}
+  .checks li{animation:mcFade .16s ease-out}
+  .mission{transition:background-color .14s ease,border-color .14s ease}
   @keyframes mcFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes cardPop{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
 }
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* Narrower screens stack the panes and let the page scroll, but the console keeps a
@@ -303,6 +308,20 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .plan-node small{grid-column:1/-1;color:var(--muted)}
 .plan-warn{margin:8px 0 0;padding:7px 10px;border-left:3px solid var(--amber);background:rgba(242,176,75,.08);border-radius:0 6px 6px 0;font-size:13px}
 .prep-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.m-filter{display:grid;gap:8px;margin:8px 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.m-filter-inputs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.m-filter-inputs input{flex:1 1 160px;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+.m-filter-inputs select{font-size:13px;padding:6px 8px}
+.m-filter-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.sandbox-banner{border:1px solid rgba(var(--accent-rgb),.55);border-left:4px solid var(--accent);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:color-mix(in srgb,var(--panel) 88%,var(--accent) 12%)}
+.sandbox-select-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px}
+.sandbox-select-row select{flex:1 1 220px;max-width:100%}
+.ref-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.ref-filter input{flex:1 1 200px;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+.ref-cards{display:grid;gap:10px;margin:0 0 16px}
+.ref-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--raise)}
+.ref-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ref-card-note{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
 @media(max-width:760px){
   .hud{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
   .hud label[for="engine"]{display:none}
@@ -337,6 +356,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <summary class="btn" title="Review progress, spaced recall, time your missions or start over">Progress &amp; tools<span class="menu-badge" id="menuDueBadge" hidden>0</span></summary>
         <div class="top-menu-list" aria-label="Progress and tools">
           <button class="btn" id="btnRecallReview" type="button" title="Review due concepts and practice SQL/DBA topic quizzes">Recall &amp; quiz<span class="menu-badge" id="recallBadge" hidden>0</span></button>
+          <button class="btn" id="btnSandbox" type="button" title="Experiment freely in a PostgreSQL or SQL Server lab without altering mission progress">Practice sandbox</button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions and times. You will be asked to confirm.">Reset progress…</button>
@@ -364,6 +384,21 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
       </div>
       <div class="view" id="viewMissions" role="tabpanel" aria-labelledby="tabMissions" hidden>
         <p class="engine-note" id="engineNote"></p>
+        <div class="m-filter" id="missionFilterBar">
+          <div class="m-filter-inputs">
+            <input id="missionSearch" type="search" placeholder="Search missions, SQL topics, or ticket IDs…" aria-label="Search missions">
+            <select id="missionStatusFilter" aria-label="Filter missions by completion">
+              <option value="all">All status</option>
+              <option value="unsolved">Remaining</option>
+              <option value="solved">Solved</option>
+            </select>
+            <button class="btn sm" id="btnClearFilter" type="button" hidden>Clear</button>
+          </div>
+          <div class="m-filter-meta">
+            <span class="muted" id="missionFilterSummary"></span>
+            <button class="btn sm" id="btnMissionsSandbox" type="button" title="Open an interactive SQL sandbox without changing XP or mission state">Open sandbox…</button>
+          </div>
+        </div>
         <div id="missions"></div>
       </div>
       <div class="view" id="viewProgress" role="tabpanel" aria-labelledby="tabProgress" hidden>
@@ -372,6 +407,8 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
       <div class="actionbar" id="actionbar">
         <button class="btn primary" id="checkBtn" type="button">Check my work</button>
         <button class="btn" id="resetBtn" type="button" title="Reload this mission's starting data">Reset mission</button>
+        <button class="btn primary" id="sandboxResetBtn" type="button" title="Reload this sandbox preset's initial state" hidden>Reset sandbox</button>
+        <button class="btn" id="sandboxExitBtn" type="button" title="Return to your current SQL mission" hidden>Back to missions</button>
         <span class="spacer"></span>
         <button class="btn" id="nextBtn" type="button" hidden>Next mission →</button>
       </div>

@@ -351,7 +351,120 @@
     };
   }
 
-  const api = { diagnoseSqlError, completeSqlInput, summarizePlan };
+  const SQL_PATTERNS = [
+    { id: 'pg-join-anti', engine: 'postgres', category: 'Querying', title: 'Find missing rows safely (NOT EXISTS)', sql: 'SELECT p.id, p.name FROM products p WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.product_id = p.id);', note: 'Safe even when subquery columns contain NULL (unlike NOT IN).' },
+    { id: 'pg-window-top', engine: 'postgres', category: 'Querying', title: 'Top-1 per group with window function', sql: 'WITH ranked AS (SELECT *, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;', note: 'Ranks rows within each group cleanly without collapsing row details.' },
+    { id: 'pg-cte-archive', engine: 'postgres', category: 'Schema & Integrity', title: 'Atomic archive + delete via writable CTE', sql: "WITH moved AS (DELETE FROM tickets WHERE status = 'closed' RETURNING *) INSERT INTO tickets_archive SELECT * FROM moved;", note: 'Guarantees deleted rows and archived copies match identically.' },
+    { id: 'pg-not-valid', engine: 'postgres', category: 'Schema & Integrity', title: 'Validate constraints in two low-lock phases', sql: 'ALTER TABLE orders ADD CONSTRAINT chk_pos CHECK (amount > 0) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT chk_pos;', note: 'Prevents long full-table exclusive locks while catching bad new writes immediately.' },
+    { id: 'pg-upsert', engine: 'postgres', category: 'Schema & Integrity', title: 'Idempotent UPSERT import', sql: 'INSERT INTO catalog (sku, price) SELECT sku, price FROM staging ON CONFLICT (sku) DO UPDATE SET price = EXCLUDED.price;', note: 'Inserts new keys or updates conflicting rows atomically.' },
+    { id: 'pg-schema-priv', engine: 'postgres', category: 'Security & Roles', title: 'Least-privilege schema + read-only grants', sql: 'GRANT USAGE ON SCHEMA analytics TO bi_reader;\nGRANT SELECT ON ALL TABLES IN SCHEMA analytics TO bi_reader;\nALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT SELECT ON TABLES TO bi_reader;', note: 'USAGE opens schema traversal; ALTER DEFAULT PRIVILEGES covers future tables.' },
+    { id: 'pg-rls', engine: 'postgres', category: 'Security & Roles', title: 'Row-level security isolation', sql: 'ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_only ON sales USING (branch = current_user);', note: 'Restricts visible and modifiable rows based on the connected role.' },
+    { id: 'pg-savepoint', engine: 'postgres', category: 'Transactions & Recovery', title: 'Partial rollback with SAVEPOINT', sql: 'SAVEPOINT before_step;\n-- risky statement\nROLLBACK TO SAVEPOINT before_step;\nCOMMIT;', note: 'Undoes a mistaken step inside BEGIN without losing earlier updates.' },
+    { id: 'pg-partial-cov-idx', engine: 'postgres', category: 'Performance', title: 'Partial & covering INCLUDE index', sql: "CREATE INDEX idx_open_cov ON orders (customer_id) INCLUDE (amount) WHERE status = 'open';\nANALYZE orders;", note: 'Indexes only hot rows and stores payload columns at the leaf for fast scans.' },
+    { id: 'pg-explain-json', engine: 'postgres', category: 'Performance', title: 'Inspect query execution plan', sql: 'EXPLAIN SELECT id, amount FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10;', note: 'Shows Seq Scan vs Index Scan and Sort costs without changing data.' },
+    { id: 'ms-tail-restore', engine: 'mssql', category: 'SQL Server Admin', title: 'Tail-log backup & NORECOVERY chain', sql: "USE master;\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH RECOVERY;", note: 'Always leave all intermediate restores WITH NORECOVERY; finish only the last WITH RECOVERY.' },
+    { id: 'ms-verify-checksum', engine: 'mssql', category: 'SQL Server Admin', title: 'Checksummed backup + verification', sql: "BACKUP DATABASE AuditDB TO DISK = 'D:\\MSSQL\\Backup\\AuditDB.bak' WITH CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\AuditDB.bak' WITH CHECKSUM;", note: 'Writes checksums and validates backup media readability without restoring.' },
+    { id: 'ms-contained', engine: 'mssql', category: 'SQL Server Admin', title: 'Contained database user setup', sql: "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE;\nALTER DATABASE PartnerDB SET CONTAINMENT = PARTIAL;\nUSE PartnerDB; CREATE USER svc WITH PASSWORD = 'Str0ng!Pass-2026';", note: 'Eliminates master-login dependency across failovers.' },
+    { id: 'ms-owner-drop', engine: 'mssql', category: 'SQL Server Admin', title: 'Reassign DB owner before DROP LOGIN', sql: "SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;\nALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa;\nDROP LOGIN [CORP\\dana];", note: 'Resolves Msg 15174 when decommissioning logins that own databases.' }
+  ];
+
+  const SANDBOX_PRESETS = {
+    postgres: [
+      {
+        id: 'pg-shop-perf',
+        name: 'E-Commerce & Index Benchmarking Lab',
+        summary: 'Customers, orders, products, plus a 10,000-row ledger table ready for JOINs, CTEs, window functions, and EXPLAIN plan analysis.',
+        starters: [
+          { label: 'Inspect schema (\\dt)', sql: '\\dt' },
+          { label: 'Top customer spend', sql: 'SELECT c.name, sum(o.amount) AS total FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name ORDER BY total DESC NULLS LAST;' },
+          { label: 'Test EXPLAIN on ledger', sql: 'EXPLAIN SELECT id, total_cents FROM ledger WHERE customer_id = 42 ORDER BY posted_on DESC LIMIT 10;' }
+        ],
+        seed: [
+          "CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, region text NOT NULL);",
+          "INSERT INTO customers VALUES (1,'Ada Lovelace','ada@example.com','North'),(2,'Alan Turing','alan@example.com','South'),(3,'Grace Hopper','grace@example.com','North'),(4,'Barbara Liskov','barbara@example.com','West'),(5,'Ken Thompson','ken@example.com','East');",
+          "CREATE TABLE products (id integer PRIMARY KEY, name text NOT NULL, category text NOT NULL, price numeric(10,2) NOT NULL);",
+          "INSERT INTO products VALUES (1,'NVMe 2TB','storage',179.00),(2,'10GbE Switch','network',289.00),(3,'Patch Cable 2m','cables',9.50),(4,'UPS 1500VA','power',249.00);",
+          "CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL REFERENCES customers(id), product_id integer REFERENCES products(id), amount numeric(10,2) NOT NULL, status text NOT NULL, placed_on date NOT NULL);",
+          "INSERT INTO orders VALUES (101,1,1,179.00,'paid','2026-11-02'),(102,1,3,28.50,'paid','2026-11-09'),(103,2,2,289.00,'open','2026-11-12'),(104,3,4,249.00,'paid','2026-11-15'),(105,4,NULL,15.00,'open','2026-11-18');",
+          "CREATE TABLE ledger (id integer PRIMARY KEY, customer_id integer NOT NULL, total_cents bigint NOT NULL, status text NOT NULL, posted_on date NOT NULL);",
+          "INSERT INTO ledger SELECT g, 1 + (g % 500), (g * 37) % 120000, CASE WHEN g % 10 = 0 THEN 'open' ELSE 'settled' END, date '2026-01-01' + (g % 330) FROM generate_series(1, 10000) AS g;",
+          "ANALYZE;"
+        ]
+      },
+      {
+        id: 'pg-sec-lab',
+        name: 'Multi-Schema Security & RLS Lab',
+        summary: 'Multiple schemas (`public`, `analytics`, `hr`) and roles (`app_rw`, `analyst`, `auditor`) ready for testing GRANT, views, RLS, and SET ROLE.',
+        starters: [
+          { label: 'List schemas & roles', sql: '\\dn' },
+          { label: 'Switch to analyst', sql: 'SET ROLE analyst; SELECT current_user; RESET ROLE;' },
+          { label: 'Inspect privileges', sql: '\\dp' }
+        ],
+        seed: [
+          "CREATE SCHEMA analytics;",
+          "CREATE SCHEMA hr;",
+          "CREATE TABLE public.accounts (id integer PRIMARY KEY, owner_role text NOT NULL, region text NOT NULL, balance numeric(12,2) NOT NULL);",
+          "INSERT INTO public.accounts VALUES (1,'analyst','North',4200.00),(2,'app_rw','South',9100.00),(3,'analyst','North',1850.00);",
+          "CREATE TABLE analytics.kpis (day date PRIMARY KEY, signups integer NOT NULL, revenue numeric(12,2) NOT NULL);",
+          "INSERT INTO analytics.kpis VALUES ('2026-12-06',84,12450.00),('2026-12-07',97,15110.00);",
+          "CREATE TABLE hr.salaries (emp_id integer PRIMARY KEY, full_name text NOT NULL, salary numeric(10,2) NOT NULL);",
+          "INSERT INTO hr.salaries VALUES (1,'Alex Rivera',104000.00),(2,'Priya Nair',118000.00);",
+          "CREATE ROLE app_rw NOLOGIN; CREATE ROLE analyst NOLOGIN; CREATE ROLE auditor NOLOGIN;"
+        ]
+      },
+      {
+        id: 'pg-blank',
+        name: 'Clean Slate PostgreSQL',
+        summary: 'Empty PostgreSQL database with only default `public` schema so you can design tables, constraints, triggers, and CTEs from scratch.',
+        starters: [
+          { label: 'Sample table + insert', sql: 'CREATE TABLE notes (id serial PRIMARY KEY, body text NOT NULL);\nINSERT INTO notes (body) VALUES (\'Hello SQL Sysadmin\') RETURNING *;' },
+          { label: 'Check version', sql: '\\conninfo' }
+        ],
+        seed: 'SELECT 1;'
+      }
+    ],
+    mssql: [
+      {
+        id: 'ms-dr-lab',
+        name: 'Backup, Log Chain & DR Lab',
+        summary: '`BillingDB` (FULL + full/diff/log chain on disk), `StagingDB` (SIMPLE), and service logins to experiment freely with BACKUP, RESTORE, STOPAT, and VERIFYONLY.',
+        starters: [
+          { label: 'Inspect databases', sql: 'SELECT name, state_desc, recovery_model_desc, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;' },
+          { label: 'Check backup history', sql: 'SELECT database_name, type, is_copy_only, has_backup_checksums, physical_device_name FROM msdb.dbo.backupmediafamily;' },
+          { label: 'Verify checksum backup', sql: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_full.bak' WITH CHECKSUM;" }
+        ],
+        setup(sv) {
+          sv.addDatabase('BillingDB', { recovery: 'FULL', rows: { Invoices: 4200, Payments: 9850 } });
+          sv.addDatabase('StagingDB', { recovery: 'SIMPLE', rows: { TempLoads: 640 } });
+          sv.addLogin('app_svc', { type: 'S', password: '*', defaultDb: 'BillingDB' });
+          sv.addLogin('CORP\\auditor', { type: 'U' });
+          sv.run("BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_full.bak' WITH CHECKSUM;");
+          sv.changeRows('BillingDB', r => { r.Invoices += 45; r.Payments += 110; });
+          sv.run("BACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_log1.trn' WITH CHECKSUM;");
+          sv.changeRows('BillingDB', r => { r.Invoices += 30; });
+          sv.run("BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_diff.bak' WITH DIFFERENTIAL, CHECKSUM;");
+        }
+      },
+      {
+        id: 'ms-sec-lab',
+        name: 'Security, Logins & Containment Lab',
+        summary: '`HRDB` and `PartnerPortal` with sample logins, fixed roles, and an unlinked `WITHOUT LOGIN` user to practice RBAC, ownership transfers, and contained authentication.',
+        starters: [
+          { label: 'List logins', sql: 'SELECT name, type_desc, is_disabled FROM sys.server_principals;' },
+          { label: 'Check HRDB users', sql: 'USE HRDB;\nSELECT name, type_desc, authentication_type_desc FROM sys.database_principals;' },
+          { label: 'Check orphans', sql: "USE HRDB;\nEXEC sp_change_users_login 'Report';" }
+        ],
+        setup(sv) {
+          sv.addDatabase('HRDB', { recovery: 'FULL', hasFull: true, logChain: true });
+          sv.addDatabase('PartnerPortal', { recovery: 'FULL', hasFull: true, logChain: true });
+          sv.addLogin('hr_svc', { type: 'S', password: '*', roles: ['dbcreator'] });
+          sv.run('USE HRDB; CREATE USER hr_svc FOR LOGIN hr_svc; ALTER ROLE db_owner ADD MEMBER hr_svc; CREATE USER legacy_report WITHOUT LOGIN; ALTER ROLE db_datareader ADD MEMBER legacy_report; USE master;');
+        }
+      }
+    ]
+  };
+
+  const api = { diagnoseSqlError, completeSqlInput, summarizePlan, SQL_PATTERNS, SANDBOX_PRESETS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.SQLCoach = api;
 })(typeof window !== 'undefined' ? window : globalThis);

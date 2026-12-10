@@ -1,7 +1,8 @@
 // Unit tests for SQL Sysadmin's Mistake Coach and Tab completion helpers.
 'use strict';
 const assert = require('node:assert/strict');
-const { diagnoseSqlError, completeSqlInput, summarizePlan } = require('./sql-coach');
+const { diagnoseSqlError, completeSqlInput, summarizePlan, SQL_PATTERNS, SANDBOX_PRESETS } = require('./sql-coach');
+const { MssqlServer } = require('./mssql-sim');
 
 const ok = m => console.log('  ✓ ' + m);
 
@@ -126,6 +127,21 @@ const ok = m => console.log('  ✓ ' + m);
   assert.deepEqual(idxSummary.warnings, []);
   assert.equal(summarizePlan('not-json'), null);
   ok('EXPLAIN JSON plan summarizer detects scan/sort nodes and generates warnings');
+}
+
+// SQL_PATTERNS & SANDBOX_PRESETS validation
+{
+  assert.ok(Array.isArray(SQL_PATTERNS) && SQL_PATTERNS.length >= 12);
+  for (const p of SQL_PATTERNS) {
+    assert.ok(p.id && p.engine && p.category && p.title && p.sql && p.note, 'complete pattern: ' + p.id);
+  }
+  assert.ok(SANDBOX_PRESETS.postgres.length >= 3 && SANDBOX_PRESETS.mssql.length >= 2);
+  for (const p of SANDBOX_PRESETS.mssql) {
+    const sv = new MssqlServer();
+    p.setup(sv);
+    assert.ok(sv.databases.size >= 5, 'sandbox mssql databases seeded for ' + p.id);
+  }
+  ok('SQL patterns catalog and sandbox presets validate cleanly');
 }
 
 console.log('SQL Coach unit tests passed.');

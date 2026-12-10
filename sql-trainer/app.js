@@ -8,8 +8,8 @@ const { LEVELS, ENGINES, CHAPTERS, missions } = window.SQL_MISSIONS;
 const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
-const { diagnoseSqlError, completeSqlInput, summarizePlan } = window.SQLCoach;
-const { QUIZ_TOPICS, defaultSchedule, syncSolvedToSchedule, dueCards, recordReview, buildQuizDeck } = window.SQLRecall;
+const { diagnoseSqlError, completeSqlInput, summarizePlan, SQL_PATTERNS, SANDBOX_PRESETS } = window.SQLCoach;
+const { QUIZ_TOPICS, defaultSchedule, syncSolvedToSchedule, dueCards, recordReview, buildQuizDeck, topicForMission } = window.SQLRecall;
 
 const STORE_KEY = 'lastSysadmin.sql.v1';
 const $ = id => document.getElementById(id);
@@ -22,6 +22,8 @@ let db = null;
 let ready = false;
 let lastResult = null;
 let current = null;
+let sandboxPreset = null;
+let missionFilter = { query: '', status: 'all' };
 let queue = Promise.resolve();
 let sim = null; // the simulated SQL Server instance for the current mission
 const isMs = () => state.engine === 'mssql';
@@ -289,6 +291,23 @@ function missionGroups() {
 }
 const PART_TITLE = { basics: 'Basics', campaign: 'Halcyon Freight · story campaign' };
 
+function filteredMissionGroups() {
+  const q = (missionFilter.query || '').trim().toLowerCase();
+  const st = missionFilter.status || 'all';
+  return missionGroups().map(g => {
+    const ms = g.missions.filter(m => {
+      const solved = !!state.solved[m.id];
+      if (st === 'solved' && !solved) return false;
+      if (st === 'unsolved' && solved) return false;
+      if (!q) return true;
+      const hay = [m.title, m.ticket.id, m.objective, m.story, g.title, g.hint, m.learn && m.learn.concept]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+    return { ...g, missions: ms };
+  }).filter(g => g.missions.length > 0);
+}
+
 function renderMissionList() {
   const list = engineMissions();
   const eng = ENGINES.find(e => e.id === state.engine);
@@ -298,18 +317,65 @@ function renderMissionList() {
   updateStats();
   $('tabMissions').innerHTML = `Missions<span class="count">${done}/${list.length}</span>`;
   renderProgress();
-  if (!list.length) { $('missions').innerHTML = '<p class="engine-note">No missions yet for this engine.</p>'; return; }
+  const q = (missionFilter.query || '').trim();
+  const hasFilter = Boolean(q) || missionFilter.status !== 'all';
+  if ($('btnClearFilter')) $('btnClearFilter').hidden = !hasFilter;
+  if (!list.length) {
+    if ($('missionFilterSummary')) $('missionFilterSummary').textContent = '0 missions';
+    $('missions').innerHTML = '<p class="engine-note">No missions yet for this engine.</p>';
+    return;
+  }
+  const groups = filteredMissionGroups();
+  const matchCount = groups.reduce((n, g) => n + g.missions.length, 0);
+  if ($('missionFilterSummary')) {
+    $('missionFilterSummary').textContent = hasFilter
+      ? `Showing ${matchCount} of ${list.length} missions`
+      : `${list.length} missions · ${done} solved`;
+  }
+  if (!groups.length) {
+    $('missions').innerHTML = '<div class="box"><p class="muted" style="margin:0 0 8px">No missions match that search or status filter.</p><button class="btn sm" id="btnEmptyClearFilter" type="button">Reset filters</button></div>';
+    if ($('btnEmptyClearFilter')) {
+      $('btnEmptyClearFilter').onclick = () => {
+        missionFilter = { query: '', status: 'all' };
+        if ($('missionSearch')) $('missionSearch').value = '';
+        if ($('missionStatusFilter')) $('missionStatusFilter').value = 'all';
+        renderMissionList();
+      };
+    }
+    return;
+  }
   let part = null;
-  $('missions').innerHTML = missionGroups().map(g => {
+  $('missions').innerHTML = groups.map(g => {
     const d = g.missions.filter(m => state.solved[m.id]).length;
     const head = g.part !== part ? `<h3 class="part part-${g.part}">${esc(PART_TITLE[(part = g.part)])}</h3>` : '';
     return head + `<div class="lvl" title="${esc(g.hint || '')}"><div class="lvl-head"><span class="eyebrow">${esc(g.title)}</span><span class="count">${d}/${g.missions.length}</span></div>` +
       (g.part === 'campaign' ? `<div class="lvl-topic">${esc(g.hint)}</div>` : '') +
       `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * d / g.missions.length)}%"></i></div></div>` +
       g.missions.map(m =>
-        `<button class="mission${current && current.id === m.id ? ' on' : ''}${state.solved[m.id] ? ' done' : ''}" data-mission="${esc(m.id)}" ${current && current.id === m.id ? 'aria-current="true"' : ''}>
+        `<button class="mission${!sandboxPreset && current && current.id === m.id ? ' on' : ''}${state.solved[m.id] ? ' done' : ''}" data-mission="${esc(m.id)}" ${!sandboxPreset && current && current.id === m.id ? 'aria-current="true"' : ''}>
         <span class="tick" aria-hidden="true">${state.solved[m.id] ? '✓' : '○'}</span><span>${esc(m.title)}<span class="m-id">${esc(m.ticket.id)} · ${esc(m.ticket.priority)}</span><span class="sr-only">${state.solved[m.id] ? ' (solved)' : ''}</span></span></button>`).join('');
   }).join('');
+}
+
+if ($('missionSearch')) {
+  $('missionSearch').addEventListener('input', () => {
+    missionFilter.query = $('missionSearch').value;
+    renderMissionList();
+  });
+}
+if ($('missionStatusFilter')) {
+  $('missionStatusFilter').addEventListener('change', () => {
+    missionFilter.status = $('missionStatusFilter').value;
+    renderMissionList();
+  });
+}
+if ($('btnClearFilter')) {
+  $('btnClearFilter').addEventListener('click', () => {
+    missionFilter = { query: '', status: 'all' };
+    $('missionSearch').value = '';
+    $('missionStatusFilter').value = 'all';
+    renderMissionList();
+  });
 }
 
 function renderProgress() {
@@ -322,6 +388,9 @@ function renderProgress() {
   const done = list.filter(m => state.solved[m.id]).length;
   const diagDone = list.filter(m => state.diagnosed[m.id] === 'right').length;
   const dueCount = dueCards(state.recall, state.solved, missions, Date.now(), 'all').length;
+  const domainRows = QUIZ_TOPICS.filter(t => t.id !== 'all')
+    .map(t => ({ topic: t, ms: list.filter(m => topicForMission(m) === t.id) }))
+    .filter(x => x.ms.length > 0);
   const others = ENGINES.filter(e => e.id !== state.engine);
   $('progress').innerHTML = `
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
@@ -331,6 +400,7 @@ function renderProgress() {
       <p class="muted" style="margin:0 0 8px">Solved mission diagnose cards enter spaced review automatically (1d → 3d → 7d → 14d → 30d).</p>
       <button class="btn" id="btnProgressRecall" type="button">${dueCount ? `Review ${dueCount} due card${dueCount === 1 ? '' : 's'} / topic quiz` : 'Practice topic quiz'}</button>
     </div>
+    ${domainRows.length ? `<div class="box"><span class="label">DBA domain mastery</span>${domainRows.map(x => row(x.topic.name, x.ms)).join('')}</div>` : ''}
     ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
     <div class="box"><span class="label">Other engines</span>
       ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
@@ -434,15 +504,30 @@ function renderBrief(m) {
     $('diagWhy').hidden = false;
     $('diagWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(m.diagnose.because);
   });
-  $('actionbar').hidden = false;
+  syncActionBar();
   updateNext();
   if (state.solved[m.id]) showDebrief(m);
 }
 
+function syncActionBar() {
+  const inSandbox = Boolean(sandboxPreset);
+  const hasMissions = engineMissions().length > 0;
+  $('actionbar').hidden = !inSandbox && !hasMissions;
+  $('checkBtn').hidden = inSandbox;
+  $('resetBtn').hidden = inSandbox;
+  $('sandboxResetBtn').hidden = !inSandbox;
+  $('sandboxExitBtn').hidden = !inSandbox;
+  if (inSandbox) $('nextBtn').hidden = true;
+}
+
 // The action bar lives outside the briefing so it stays pinned while the briefing scrolls.
-$('checkBtn').onclick = () => { if (current) serial(() => checkMission(current)); };
-$('resetBtn').onclick = () => { if (current) serial(() => seedMission(current, true)); };
+$('checkBtn').onclick = () => { if (current && !sandboxPreset) serial(() => checkMission(current)); };
+$('resetBtn').onclick = () => { if (current && !sandboxPreset) serial(() => seedMission(current, true)); };
 $('nextBtn').onclick = () => { const n = nextMission(); if (n) openMission(n.id); };
+$('sandboxResetBtn').onclick = () => { if (sandboxPreset) serial(() => seedSandbox(sandboxPreset, true)); };
+$('sandboxExitBtn').onclick = () => exitSandbox();
+$('btnSandbox').addEventListener('click', () => openSandbox());
+if ($('btnMissionsSandbox')) $('btnMissionsSandbox').addEventListener('click', () => openSandbox());
 
 function nextMission() {
   const list = engineMissions();
@@ -526,9 +611,84 @@ async function seedMission(m, announce) {
   setStatus(readyText, 'ready');
 }
 
+function engineSandboxPresets() {
+  return (SANDBOX_PRESETS && SANDBOX_PRESETS[state.engine]) || [];
+}
+
+async function seedSandbox(preset, announce) {
+  hideMistakeCoach();
+  hideTabSuggest();
+  if (state.engine === 'mssql') {
+    sim = new MssqlServer();
+    preset.setup(sim);
+    $('out').innerHTML = '';
+    print(`<div class="note">${announce ? 'Sandbox reset. ' : ''}Practice Sandbox · ${esc(preset.name)} (${esc(sim.serverName)}). Mission XP is paused here — experiment freely.</div>`);
+    setPrompt();
+    setStatus(MS_READY + ' · sandbox', 'ready');
+    setConsoleEnabled(true);
+    return;
+  }
+  if (!ready) return;
+  setPrompt();
+  setStatus('Loading sandbox preset…');
+  await resetDatabase(db);
+  await runSeed(db, preset.seed);
+  await refreshPgSchema();
+  lastResult = null;
+  $('out').innerHTML = '';
+  print(`<div class="note">${announce ? 'Sandbox reset. ' : ''}Practice Sandbox · ${esc(preset.name)}. Mission XP and checks are paused — experiment freely or open Schema &amp; plan.</div>`);
+  setStatus(readyText + ' · sandbox', 'ready');
+  setConsoleEnabled(true);
+}
+
+function openSandbox(presetId) {
+  closeMenus();
+  const presets = engineSandboxPresets();
+  if (!presets.length) return showPlanned();
+  const preset = presets.find(p => p.id === presetId) || presets[0];
+  clearInterval(clock.timer);
+  clock = { id: null, start: 0, timer: null };
+  current = null;
+  sandboxPreset = preset;
+  renderMissionList();
+  $('brief').innerHTML = `
+    <span class="eyebrow">${isMs() ? 'SQL Server · Practice Sandbox' : 'PostgreSQL · Practice Sandbox'}</span>
+    <h1>${esc(preset.name)}</h1>
+    <div class="sandbox-banner">
+      <span class="label">Free-form lab mode</span>
+      <p style="margin:0 0 8px">${rich(preset.summary)}</p>
+      <p class="muted" style="margin:0">Nothing here changes your solved missions, spaced recall queue, or XP. Use <b>Reset sandbox</b> anytime or click <b>Back to missions</b> when ready.</p>
+    </div>
+    <div class="box">
+      <span class="label">Sandbox preset</span>
+      <div class="sandbox-select-row">
+        <select id="sandboxSelect" aria-label="Choose sandbox preset">${presets.map(p => `<option value="${esc(p.id)}"${p.id === preset.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      </div>
+      <span class="label">Starter queries · click to stage in console</span>
+      <div class="prep-row">${preset.starters.map(s => `<button class="btn sm" type="button" data-prep-sql="${esc(s.sql)}">${esc(s.label)}</button>`).join('')}</div>
+    </div>
+    <div class="box">
+      <span class="label">Helpful tools</span>
+      <p class="muted" style="margin:0">Open <b>Schema &amp; plan</b> above the console to browse loaded tables/backups or run the PostgreSQL <b>EXPLAIN</b> plan analyzer, or open <b>Help &amp; settings → Console reference</b> for copy-ready DBA patterns.</p>
+    </div>`;
+  $('sandboxSelect').onchange = () => openSandbox($('sandboxSelect').value);
+  bindPrepButtons($('brief'));
+  syncActionBar();
+  showView('mission');
+  $('viewMission').scrollTop = 0;
+  serial(() => seedSandbox(preset, false));
+}
+
+function exitSandbox() {
+  sandboxPreset = null;
+  syncActionBar();
+  openStartMission();
+}
+
 function openMission(id) {
   const m = engineMissions().find(x => x.id === id);
   if (!m) return;
+  sandboxPreset = null;
   current = m;
   state.current = id; save();
   renderMissionList();
@@ -541,10 +701,11 @@ function openMission(id) {
 
 function showPlanned() {
   current = null;
+  sandboxPreset = null;
   const eng = ENGINES.find(e => e.id === state.engine);
   $('brief').innerHTML = `<div class="planned"><h1>${esc(eng.label)}</h1><p>${esc(eng.note)}</p><p>No missions are available for this engine yet.</p></div>`;
   $('out').innerHTML = '';
-  $('actionbar').hidden = true;
+  syncActionBar();
   showView('mission');
   setConsoleEnabled(false);
 }
@@ -552,7 +713,9 @@ function showPlanned() {
 $('engine').addEventListener('change', () => {
   state.engine = $('engine').value; save();
   current = null;
+  sandboxPreset = null;
   renderMissionList();
+  syncActionBar();
   setPrompt();
   if (!engineMissions().length) return showPlanned();
   setConsoleEnabled(engineReady());
@@ -718,16 +881,55 @@ $('dlgBody').addEventListener('change', ev => {
 // Another tab (for example the Linux workspace) changed the theme.
 window.addEventListener('storage', ev => { if (ev.key === THEME_KEY) applyTheme(ev.newValue || ''); });
 
-// Console reference: the help each engine's console prints, plus the keys.
+// Console reference: searchable SQL & DBA cheatsheet, console help, and keyboard shortcuts.
+function renderRefPatterns(query, engineFilter) {
+  const q = (query || '').trim().toLowerCase();
+  const list = (SQL_PATTERNS || []).filter(p => {
+    if (engineFilter !== 'all' && p.engine !== engineFilter) return false;
+    if (!q) return true;
+    return [p.title, p.category, p.sql, p.note, p.engine].join(' ').toLowerCase().includes(q);
+  });
+  if (!list.length) return '<p class="muted">No SQL patterns match that filter.</p>';
+  return list.map(p => `
+    <div class="ref-card">
+      <div class="ref-card-head">
+        <span><span class="recall-pill">${p.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL'}</span> <span class="recall-pill">${esc(p.category)}</span> <b>${esc(p.title)}</b></span>
+        <button class="btn sm" type="button" data-prep-sql="${esc(p.sql)}">Stage in console</button>
+      </div>
+      <pre class="example">${esc(p.sql)}</pre>
+      <p class="ref-card-note">${esc(p.note)}</p>
+    </div>`).join('');
+}
+
 $('btnConsoleRef').addEventListener('click', () => {
   const pgHelp = translate('\\?').text;
   const msHelp = new MssqlServer().run('HELP')[0].text;
   const first = isMs() ? ['SQL Server (simulated)', msHelp, 'PostgreSQL (psql)', pgHelp] : ['PostgreSQL (psql)', pgHelp, 'SQL Server (simulated)', msHelp];
-  openDialog('Console reference', `
+  const initEngine = 'all';
+  openDialog('Console reference & SQL cheatsheet', `
+    <p><b>DBA pattern cheatsheet</b> <span class="muted">· filter by keyword or engine, then stage SQL into the console</span></p>
+    <div class="ref-filter">
+      <input id="refFilterInput" type="search" placeholder="Filter patterns (e.g. NOT EXISTS, SAVEPOINT, BACKUP, CHECKSUM)…" aria-label="Filter SQL patterns">
+      <select id="refEngineFilter" aria-label="Filter patterns by engine">
+        <option value="all" selected>Both engines</option>
+        <option value="postgres">PostgreSQL</option>
+        <option value="mssql">SQL Server</option>
+      </select>
+    </div>
+    <div class="ref-cards" id="refPatternsList">${renderRefPatterns('', initEngine)}</div>
     <p><b>Keys</b></p>
     <div class="keys"><kbd>Enter</kbd><span>Run what you typed</span><kbd>Shift</kbd><span>+ <kbd>Enter</kbd> adds a new line</span><kbd>Tab</kbd><span>Complete SQL keywords, meta-commands, tables and columns</span><kbd>↑</kbd> <kbd>↓</kbd><span>Recall earlier commands (on a single-line input)</span><kbd>Ctrl</kbd><span>+ <kbd>L</kbd> clears console output</span></div>
     <p><b>${first[0]}</b> <span class="muted">· the engine selected now</span></p><pre class="ref">${esc(first[1])}</pre>
     <p><b>${first[2]}</b></p><pre class="ref">${esc(first[3])}</pre>`);
+  bindPrepButtons($('dlgBody'));
+  const refreshRef = () => {
+    const box = $('refPatternsList');
+    if (!box) return;
+    box.innerHTML = renderRefPatterns($('refFilterInput').value, $('refEngineFilter').value);
+    bindPrepButtons(box);
+  };
+  if ($('refFilterInput')) $('refFilterInput').addEventListener('input', refreshRef);
+  if ($('refEngineFilter')) $('refEngineFilter').addEventListener('change', refreshRef);
 });
 
 // About this workspace.
@@ -1129,7 +1331,8 @@ $('btnResetProgress').addEventListener('click', () => {
   }
   window.__sqlSysadmin = { db, get lastResult() { return lastResult; }, get sim() { return sim; } };
   if (!isMs()) {
-    if (current && current.engine === 'postgres') serial(() => seedMission(current, false));
+    if (sandboxPreset) serial(() => seedSandbox(sandboxPreset, false));
+    else if (current && current.engine === 'postgres') serial(() => seedMission(current, false));
     else openStartMission();
   }
 })();

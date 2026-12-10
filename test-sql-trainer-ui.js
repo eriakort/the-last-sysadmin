@@ -377,6 +377,75 @@ const app = require('./server');
     await page.selectOption('#engine', 'postgres');
     await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
 
+    // Batch 3: DBA domain mastery card, mission search/filter, interactive cheatsheet, and Practice Sandbox (PG + MSSQL).
+    await page.click('#tabProgress');
+    if ((await page.textContent('#progress')).includes('DBA domain mastery')) ok('Progress view includes DBA domain mastery breakdown');
+    else fail('Progress view missing DBA domain mastery');
+
+    await page.click('#tabMissions');
+    const totalPgMissions = await page.locator('#missions .mission').count();
+    await page.fill('#missionSearch', 'SAVEPOINT');
+    const filteredPgCount = await page.locator('#missions .mission').count();
+    if (totalPgMissions >= 56 && filteredPgCount >= 1 && filteredPgCount < totalPgMissions && (await page.isVisible('#btnClearFilter')))
+      ok('Mission search narrows list cleanly across ' + totalPgMissions + ' PG missions (found ' + filteredPgCount + ')');
+    else fail('Mission search failed: total=' + totalPgMissions + ' filtered=' + filteredPgCount);
+    await page.click('#btnClearFilter');
+    if ((await page.locator('#missions .mission').count()) === totalPgMissions) ok('Clear filter restores full mission list');
+    else fail('Clear filter did not restore mission list');
+
+    // Interactive searchable SQL cheatsheet inside Console reference.
+    await page.click('#menuHelp > summary'); await page.click('#btnConsoleRef');
+    await page.waitForSelector('#dlg[open] #refFilterInput');
+    const allPatternCards = await page.locator('#refPatternsList .ref-card').count();
+    await page.fill('#refFilterInput', 'NOT EXISTS');
+    const filteredPatterns = await page.locator('#refPatternsList .ref-card').count();
+    if (allPatternCards >= 10 && filteredPatterns === 1) ok('Console reference pattern filter narrows cheatsheet cards cleanly');
+    else fail('Console reference filter mismatch: all=' + allPatternCards + ' filtered=' + filteredPatterns);
+    await page.click('#refPatternsList .ref-card button[data-prep-sql]');
+    if (!(await page.isVisible('#dlg')) && (await page.inputValue('#sql')).includes('NOT EXISTS'))
+      ok('Cheatsheet Stage button fills SQL input without executing');
+    else fail('Cheatsheet Stage button failed: ' + (await page.inputValue('#sql')));
+    await page.fill('#sql', '');
+
+    // Practice Sandbox: PostgreSQL preset switch, starter query staging, and invariant XP.
+    const xpBeforeSandbox = Number(await page.textContent('#xp'));
+    await page.click('#menuProgress > summary'); await page.click('#btnSandbox');
+    await page.waitForSelector('#brief .sandbox-banner');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Practice Sandbox'));
+    if (!(await page.isVisible('#checkBtn')) && await page.isVisible('#sandboxResetBtn') && await page.isVisible('#sandboxExitBtn'))
+      ok('PostgreSQL Practice Sandbox activates and swaps actionbar cleanly');
+    else fail('Practice Sandbox actionbar state wrong');
+    await run('SELECT count(*) AS n FROM ledger;');
+    if ((await page.textContent('#out')).includes('10000')) ok('PostgreSQL sandbox seeds 10,000-row ledger table');
+    else fail('PostgreSQL sandbox ledger query unexpected: ' + (await page.textContent('#out')).slice(-200));
+    await page.selectOption('#sandboxSelect', 'pg-sec-lab');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Multi-Schema Security'));
+    await run('SELECT count(*) AS kpis FROM analytics.kpis;');
+    if ((await page.textContent('#out')).includes('2')) ok('Switching sandbox presets seeds the Multi-Schema Security lab');
+    else fail('Multi-Schema sandbox preset failed');
+    await page.click('#brief button[data-prep-sql]');
+    if ((await page.inputValue('#sql')).length > 0) ok('Sandbox starter button stages SQL into the console');
+    else fail('Sandbox starter button did not stage SQL');
+    await page.fill('#sql', '');
+    await page.click('#sandboxExitBtn');
+    await page.waitForSelector('#brief .ticket');
+    if (await page.isVisible('#checkBtn') && Number(await page.textContent('#xp')) === xpBeforeSandbox)
+      ok('Exiting PostgreSQL sandbox restores mission view without changing XP');
+    else fail('Exiting PostgreSQL sandbox failed or altered XP');
+
+    // Practice Sandbox: SQL Server preset.
+    await page.selectOption('#engine', 'mssql');
+    await page.waitForFunction(() => document.getElementById('prompt').textContent.includes('SQLPROD01'));
+    await page.click('#tabMissions'); await page.click('#btnMissionsSandbox');
+    await page.waitForSelector('#brief .sandbox-banner');
+    await run("SELECT name, recovery_model_desc FROM sys.databases WHERE name = 'BillingDB';");
+    if ((await page.textContent('#out')).includes('FULL')) ok('SQL Server Practice Sandbox seeds BillingDB and backup chain');
+    else fail('SQL Server sandbox BillingDB check failed');
+    await page.click('#sandboxExitBtn');
+    await page.waitForSelector('#brief .ticket');
+    await page.selectOption('#engine', 'postgres');
+    await page.waitForFunction(() => !document.getElementById('sql').disabled && document.getElementById('prompt').textContent === 'postgres=#');
+
     // The console input stays visible however much output there is (like the Linux terminal).
     const inView = async () => page.evaluate(() => {
       const r = document.getElementById('sql').getBoundingClientRect();

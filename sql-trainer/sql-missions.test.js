@@ -24,7 +24,7 @@ function lastResultOf(results) {
   assert.deepEqual(ENGINES.map(e => e.id), ['postgres', 'mssql']);
   assert.equal(ENGINES.find(e => e.id === 'postgres').status, 'live');
   const pg = missions.postgres;
-  assert.ok(pg.length >= 52, 'at least 52 PostgreSQL missions');
+  assert.ok(pg.length >= 56, 'at least 56 PostgreSQL missions');
   assert.equal(new Set(pg.map(m => m.id)).size, pg.length, 'mission ids are unique');
   assert.equal(new Set(pg.map(m => m.ticket.id)).size, pg.length, 'ticket ids are unique');
 
@@ -189,7 +189,19 @@ function lastResultOf(results) {
 
     r = await attempt('pg-covering-index', ['CREATE INDEX ledger_customer_pair_idx ON ledger (customer_id, total_cents);', 'ANALYZE ledger;']);
     assert.equal(r.ok, false, 'composite key index without INCLUDE fails covering index spec');
-    ok('wrong answers to expanded Level 1–2 and Batch 2 PostgreSQL Basics missions are rejected');
+
+    r = await attempt('pg-subquery-exists', ['SELECT id, name FROM products WHERE id NOT IN (SELECT product_id FROM order_lines) ORDER BY id;']);
+    assert.equal(r.ok, false, 'NOT IN with NULL in subquery returns 0 rows and fails');
+
+    r = await attempt('pg-cascade-rename', ['ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_plan_fk;', 'ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_plan_fk FOREIGN KEY (plan_code) REFERENCES plans(code) ON UPDATE CASCADE ON DELETE CASCADE;', "UPDATE plans SET code = 'enterprise' WHERE code = 'gold';"]);
+    assert.equal(r.ok, false, 'adding ON DELETE CASCADE fails safety check');
+
+    r = await attempt('pg-view-security-barrier', ['CREATE VIEW directory_public AS SELECT id, full_name, department, ext, salary FROM staff_directory;', 'GRANT SELECT ON directory_public TO helpdesk;']);
+    assert.equal(r.ok, false, 'exposing salary in directory_public fails');
+
+    r = await attempt('pg-explain-analyze-fix', ['CREATE INDEX incidents_sp_idx ON incidents (status, priority);', 'ANALYZE incidents;']);
+    assert.equal(r.ok, false, 'index without trailing created_at still needs Sort');
+    ok('wrong answers to expanded Level 1–2, Batch 2, and Batch 3 PostgreSQL Basics missions are rejected');
   }
 
   // The Halcyon Freight campaign: plausible wrong answers fail, and the stories' figures are real.
