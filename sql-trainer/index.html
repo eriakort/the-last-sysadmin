@@ -96,6 +96,12 @@ main{display:grid;grid-template-columns:minmax(340px,420px) minmax(0,1fr);min-he
 .opt.right{border-color:var(--green);background:rgba(120,211,159,.08)}
 .opt.wrong{border-color:var(--red)}
 .why{font-size:13.5px;color:var(--muted);margin-top:8px}
+.diag-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.diag-head .box-title{margin:0;padding:0;border:0}
+.diag-badge{font-family:var(--f-mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.diag-badge.ok{color:var(--green)}
+.diag-badge.warn{color:var(--amber)}
+#diagnose.need-diag{border-color:var(--amber);box-shadow:0 0 0 2px rgba(242,176,75,.2)}
 .hint{font-size:14px;margin:6px 0;padding:7px 10px;border-left:2px solid var(--blue);background:var(--raise);border-radius:0 6px 6px 0}
 code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border:1px solid var(--line);padding:0 5px;border-radius:4px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -152,10 +158,26 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
 #out th,#out td{border:1px solid var(--line);padding:2px 8px;text-align:left;vertical-align:top}
 #out th{color:var(--blue);font-weight:600}
 #out td.null{color:var(--muted);font-style:italic}
-.input{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);align-items:flex-end}
+.console-foot{display:grid;gap:0;border-top:1px solid var(--line);background:var(--term)}
+.mistake-coach{padding:10px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--panel) 86%,var(--red) 14%);font-size:13px}
+.mistake-coach-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.mistake-coach-title{font-weight:600;color:var(--ink)}
+.mistake-coach-cat{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);margin-right:8px}
+.mistake-coach p{margin:3px 0;color:var(--term-ink);line-height:1.45}
+.mistake-coach .mc-next{color:var(--muted)}
+.mistake-coach-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.mistake-coach-actions .btn{padding:3px 9px;font-size:12px}
+.tab-suggest{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted)}
+.tab-suggest button{font-family:var(--f-mono);font-size:12px;padding:2px 8px;border-radius:5px;border:1px solid var(--line);background:var(--raise);color:var(--ink);cursor:pointer}
+.tab-suggest button:hover{border-color:var(--accent)}
+.input{display:flex;gap:8px;padding:10px 14px;align-items:flex-end}
 .input label{font-family:var(--f-mono);color:var(--accent);font-size:13px;padding-bottom:7px;white-space:nowrap}
 #sql{flex:1;min-height:42px;max-height:30vh;resize:vertical;background:#0d121a;color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-family:var(--f-mono);font-size:13.5px}
 .planned{padding:18px;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference){
+  .mistake-coach{animation:mcFade .18s ease-out}
+  @keyframes mcFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* Narrower screens stack the panes and let the page scroll, but the console keeps a
    fixed height so its input row is still always visible inside it. */
@@ -332,11 +354,23 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <span class="status" id="status" role="status" aria-live="polite">Starting PostgreSQL…</span>
       </header>
       <div id="out" aria-live="polite" aria-label="Console output"></div>
-      <form class="input" id="runForm">
-        <label for="sql" id="prompt">postgres=#</label>
-        <textarea id="sql" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Type SQL ending with ; or a meta-command such as \dt — Enter runs, Shift+Enter adds a line" disabled></textarea>
-        <button class="btn primary" id="runBtn" type="submit" disabled>Run</button>
-      </form>
+      <div class="console-foot">
+        <section class="mistake-coach" id="mistakeCoach" aria-label="SQL mistake coach" aria-live="polite" hidden>
+          <div class="mistake-coach-head">
+            <div><span class="mistake-coach-cat" id="mcCat"></span><span class="mistake-coach-title" id="mcTitle"></span></div>
+            <button class="btn" type="button" id="mcClose" aria-label="Hide mistake coach">Hide</button>
+          </div>
+          <p id="mcReason"></p>
+          <p class="mc-next" id="mcNext"></p>
+          <div class="mistake-coach-actions" id="mcActions" hidden></div>
+        </section>
+        <div class="tab-suggest" id="tabSuggest" aria-label="Tab completion suggestions" hidden></div>
+        <form class="input" id="runForm">
+          <label for="sql" id="prompt">postgres=#</label>
+          <textarea id="sql" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Type SQL ending with ; or a meta-command such as \dt — Enter runs, Tab completes" disabled></textarea>
+          <button class="btn primary" id="runBtn" type="submit" disabled>Run</button>
+        </form>
+      </div>
     </section>
   </main>
 </div>
@@ -348,6 +382,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="sql-missions.js"></script>
 <script src="sql-checks.js"></script>
 <script src="sql-psql.js"></script>
+<script src="sql-coach.js"></script>
 <script src="mssql-sim.js"></script>
 <script type="module" src="app.js"></script>
 </body>

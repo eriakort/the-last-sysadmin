@@ -61,6 +61,10 @@ INSERT INTO products VALUES
       story: 'You have just been given access to the shop database. A colleague needs a quick fact from it before a meeting, and you have never looked inside it before.',
       objective: 'Find out how many customers are stored in the database. Return the answer as a single number from a query.',
       ticket: { id: 'DBA-1001', from: 'Noor · Sales operations', priority: 'P4', symptom: 'Quick one: how many customers do we actually have on file? I need the number for the 10:00 meeting.' },
+      learn: {
+        concept: 'A PostgreSQL database organises tables inside schemas (by default, public). In psql, backslash meta-commands such as \\dt and \\d inspect tables and columns; SQL queries such as SELECT count(*) FROM table read the rows themselves.',
+        example: '\\dt                   -- list tables\n\\d customers          -- show columns and types\nSELECT count(*) FROM customers;'
+      },
       diagnose: {
         q: 'You are connected with psql. Which console command lists the tables in the current database?',
         options: ['\\dt', 'SHOW TABLES;', 'ls'],
@@ -83,6 +87,10 @@ INSERT INTO products VALUES
       story: 'The purchasing team wants a short list of the most expensive products that can actually be shipped today.',
       objective: 'Return the name and price of the five most expensive products that are in stock (stock above zero), most expensive first.',
       ticket: { id: 'DBA-1014', from: 'Ilse · Purchasing', priority: 'P3', symptom: 'Can you pull the top 5 priciest items we actually have on the shelf? Name and price is enough, highest first please.' },
+      learn: {
+        concept: 'SELECT lists the columns to return, WHERE filters rows before any grouping, ORDER BY sorts the surviving rows (ASC or DESC), and LIMIT caps how many rows come back. Without ORDER BY, LIMIT returns an arbitrary sample.',
+        example: 'SELECT name, price\n  FROM products\n WHERE stock > 0\n ORDER BY price DESC\n LIMIT 5;'
+      },
       diagnose: {
         q: 'Which clause keeps only the rows where stock is above zero?',
         options: ['WHERE stock > 0', 'HAVING stock > 0', 'ORDER BY stock > 0'],
@@ -105,6 +113,10 @@ INSERT INTO products VALUES
       story: 'Finance built the monthly regional report by hand and the totals do not add up. They want the numbers straight from the database.',
       objective: 'Return each region and the total order amount for customers in that region (two columns: region, total). Regions with no orders may be left out.',
       ticket: { id: 'DBA-1022', from: 'Tomás · Finance', priority: 'P2', symptom: 'Our spreadsheet says North did 600 in November but I do not trust it. Can you give me the real order total per region?' },
+      learn: {
+        concept: 'JOIN matches rows across two tables using a shared key (ON o.customer_id = c.id). GROUP BY collapses matching rows into one row per group so aggregate functions such as sum() and count() can total each group.',
+        example: 'SELECT c.region, sum(o.amount) AS total\n  FROM orders o\n  JOIN customers c ON c.id = o.customer_id\n GROUP BY c.region;'
+      },
       diagnose: {
         q: 'Order amounts are in `orders`, but the region is in `customers`. What do you need before you can total by region?',
         options: ['A join from orders to customers on the customer id', 'A second database', 'A UNION of the two tables'],
@@ -127,6 +139,10 @@ INSERT INTO products VALUES
       story: 'Marketing wants to send a welcome-back voucher to customers who registered but have never placed an order.',
       objective: 'Return the names of customers who have no orders at all.',
       ticket: { id: 'DBA-1031', from: 'Leila · Marketing', priority: 'P3', symptom: 'Who signed up but never bought anything? Just the names, please.' },
+      learn: {
+        concept: 'An inner JOIN drops rows that have no match on the other side. A LEFT JOIN keeps every row from the left table and fills unmatched columns from the right table with NULL—so WHERE right.id IS NULL (or NOT EXISTS) finds rows with no match.',
+        example: 'SELECT c.name\n  FROM customers c\n  LEFT JOIN orders o ON o.customer_id = c.id\n WHERE o.id IS NULL;'
+      },
       diagnose: {
         q: 'An inner JOIN between customers and orders drops some customers entirely. Which ones?',
         options: ['Customers with no matching order', 'Customers with more than one order', 'Customers whose region is NULL'],
@@ -144,11 +160,146 @@ INSERT INTO products VALUES
       debrief: 'Test for missing matches with IS NULL, never with = NULL: comparing anything to NULL yields NULL, which is not true. NOT EXISTS is an equally valid answer.'
     },
     {
+      id: 'pg-null-coalesce', engine: 'postgres', level: 1,
+      title: 'Missing fields and silent NULLs',
+      story: 'The support directory excludes the North region because a local partner handles it. Someone ran `WHERE region <> \'North\'` and accidentally hid two contacts whose region was blank. Several contacts also have NULL phone numbers that break the export.',
+      objective: "Return `id`, `name`, and `phone` (replacing NULL phones with `'unlisted'`) for every contact who is not in `'North'`—including contacts whose region is NULL. Order by `id`.",
+      ticket: { id: 'DBA-1035', from: 'Noor · Sales operations', priority: 'P3', symptom: 'Alan Turing and Barbara Liskov vanished from the non-North contact sheet, and blank phone numbers crash our CSV import.' },
+      learn: {
+        concept: "In SQL, NULL means \"unknown\", not empty text: comparing NULL = 'North' or NULL <> 'North' evaluates to NULL (not true), so WHERE drops the row. Use IS NULL / IS DISTINCT FROM to include NULLs safely, and coalesce(value, fallback) to substitute a default.",
+        example: "SELECT name, coalesce(phone, 'unlisted') AS phone\n  FROM contacts\n WHERE region IS DISTINCT FROM 'North'\n ORDER BY id;"
+      },
+      diagnose: {
+        q: "Why did `WHERE region <> 'North'` omit contacts whose region is NULL?",
+        options: ["Comparing anything to NULL yields NULL (unknown), and WHERE keeps only rows that evaluate to true", "NULL equals 'North' in PostgreSQL", "<> only works on numbers, not text"],
+        answer: 0,
+        because: "SQL uses three-valued logic (true, false, unknown). NULL <> 'North' is unknown, so WHERE filters the row out; IS DISTINCT FROM 'North' treats NULL as different from 'North'."
+      },
+      hints: [
+        'Inspect the full table with `SELECT * FROM contacts ORDER BY id;` to see which rows have NULL region or phone.',
+        "Use `coalesce(phone, 'unlisted')` for the phone column, and `WHERE region IS DISTINCT FROM 'North'` (or `region <> 'North' OR region IS NULL`).",
+        "Run `SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region IS DISTINCT FROM 'North' ORDER BY id;`"
+      ],
+      seed: `
+CREATE TABLE contacts (id integer PRIMARY KEY, name text NOT NULL, region text, phone text);
+INSERT INTO contacts VALUES
+  (1,'Ada Lovelace','North','+44-20-7946-0001'),
+  (2,'Alan Turing',NULL,'+44-20-7946-0002'),
+  (3,'Grace Hopper','North',NULL),
+  (4,'Edsger Dijkstra','East',NULL),
+  (5,'Barbara Liskov',NULL,NULL),
+  (6,'Ken Thompson','West','+1-415-555-0106');
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'All four non-North contacts (including NULL regions) with unlisted phones', reference: "SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region IS DISTINCT FROM 'North' ORDER BY id" }],
+      solution: ["SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region IS DISTINCT FROM 'North' ORDER BY id;"],
+      debrief: 'Four contacts came back (ids 2, 4, 5, 6), including the two with NULL regions. Remember: never test `= NULL` or `<> NULL`; reach for `IS NULL`, `IS NOT NULL`, or `IS DISTINCT FROM`.'
+    },
+    {
+      id: 'pg-having-case', engine: 'postgres', level: 1,
+      title: 'High-value customers and tiers',
+      story: 'Finance wants a summary of key accounts: customers whose combined order total is at least 200.00, tagged as `vip` from 250.00 upwards and `standard` otherwise.',
+      objective: "Return `name`, total order amount (`total`), and `tier` (`'vip'` when total >= 250, `'standard'` otherwise) for customers whose total orders are at least 200.00, highest total first.",
+      ticket: { id: 'DBA-1038', from: 'Tomás · Finance', priority: 'P3', symptom: 'Can you pull customers who spent 200+ in total and label 250+ as vip? Filtering individual orders misses repeat buyers.' },
+      learn: {
+        concept: 'WHERE filters rows before GROUP BY; HAVING filters groups after aggregation (such as HAVING sum(amount) >= 200). CASE WHEN ... THEN ... ELSE ... END computes conditional labels right in the SELECT list.',
+        example: "SELECT c.name, sum(o.amount) AS total,\n       CASE WHEN sum(o.amount) >= 250 THEN 'vip' ELSE 'standard' END AS tier\n  FROM customers c JOIN orders o ON o.customer_id = c.id\n GROUP BY c.id, c.name\nHAVING sum(o.amount) >= 200;"
+      },
+      diagnose: {
+        q: 'Why does `WHERE sum(o.amount) >= 200` fail with an aggregate error?',
+        options: ['WHERE runs before GROUP BY, when per-customer sums do not exist yet; HAVING filters after grouping', 'sum() cannot be compared with >=', 'Only COUNT(*) is allowed in WHERE'],
+        answer: 0,
+        because: 'SQL evaluates FROM and WHERE first to pick rows, then GROUP BY and aggregates, and only then HAVING on the grouped totals.'
+      },
+      hints: [
+        'Join `customers` and `orders` on `customer_id`, then `GROUP BY c.id, c.name`.',
+        'Use `HAVING sum(o.amount) >= 200` to keep only qualifying accounts, and a `CASE` expression for `tier`.',
+        "Run `SELECT c.name, sum(o.amount) AS total, CASE WHEN sum(o.amount) >= 250 THEN 'vip' ELSE 'standard' END AS tier FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name HAVING sum(o.amount) >= 200 ORDER BY total DESC;`"
+      ],
+      seed: SHOP_SEED,
+      success: [{ type: 'result_matches', ordered: true, label: 'Qualifying customers with totals and vip/standard tier, highest first', reference: "SELECT c.name, sum(o.amount) AS total, CASE WHEN sum(o.amount) >= 250 THEN 'vip' ELSE 'standard' END AS tier FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name HAVING sum(o.amount) >= 200 ORDER BY total DESC" }],
+      solution: ["SELECT c.name, sum(o.amount) AS total, CASE WHEN sum(o.amount) >= 250 THEN 'vip' ELSE 'standard' END AS tier FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name HAVING sum(o.amount) >= 200 ORDER BY total DESC;"],
+      debrief: 'Three customers qualify: Grace Hopper (328.65, vip), Ken Thompson (220.00, standard), and Ada Lovelace (200.50, standard). Grouping by `c.id, c.name` also prevents two customers with the same name from merging into one group.'
+    },
+    {
+      id: 'pg-set-ops', engine: 'postgres', level: 1,
+      title: 'Who stopped ordering in November?',
+      story: 'Sales operations wants to check in with repeat customers who bought in October 2026 but placed zero orders in November 2026.',
+      objective: 'Return the names of customers who placed at least one order in October 2026 and no orders in November 2026, in alphabetical order.',
+      ticket: { id: 'DBA-1041', from: 'Leila · Marketing', priority: 'P3', symptom: 'Which October buyers went quiet in November? Just their names, A to Z.' },
+      learn: {
+        concept: 'Set operators combine two compatible SELECT results: UNION (either), INTERSECT (both), and EXCEPT (in the first result, not the second). Each removes duplicates automatically unless ALL is added.',
+        example: "SELECT name FROM oct_buyers\nEXCEPT\nSELECT name FROM nov_buyers\n ORDER BY 1;"
+      },
+      diagnose: {
+        q: 'Why can a plain `WHERE placed_on BETWEEN \'2026-10-01\' AND \'2026-10-31\'` miss someone—or fail—if you also exclude November in the same WHERE clause?',
+        options: ['A single order row cannot be in both October and November; you must compare customer sets across months', 'BETWEEN does not work on date columns', 'EXCEPT cannot sort with ORDER BY'],
+        answer: 0,
+        because: 'A row-level filter tests one order at a time. Comparing who ordered in one period against another requires set operations (EXCEPT), NOT EXISTS, or conditional aggregation per customer.'
+      },
+      hints: [
+        'Write one query for customers with orders in October (`2026-10-01` to `2026-10-31`) and a second for November.',
+        'Subtract the second set from the first using `EXCEPT` (or `NOT EXISTS`), then add `ORDER BY 1`.',
+        "Run `SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-10-01' AND o.placed_on < date '2026-11-01' EXCEPT SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-11-01' AND o.placed_on < date '2026-12-01' ORDER BY 1;`"
+      ],
+      seed: `
+CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL);
+INSERT INTO customers VALUES (1,'Ada'),(2,'Alan'),(3,'Grace'),(4,'Edsger'),(5,'Barbara');
+CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL REFERENCES customers(id), placed_on date NOT NULL);
+INSERT INTO orders VALUES
+  (1,1,'2026-10-05'),(2,1,'2026-11-02'),
+  (3,2,'2026-10-14'),
+  (4,3,'2026-10-20'),(5,3,'2026-11-18'),
+  (6,4,'2026-10-29'),
+  (7,5,'2026-11-09');
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'Alphabetical list of October-only customers', reference: "SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-10-01' AND o.placed_on < date '2026-11-01' EXCEPT SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-11-01' AND o.placed_on < date '2026-12-01' ORDER BY 1" }],
+      solution: ["SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-10-01' AND o.placed_on < date '2026-11-01' EXCEPT SELECT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-11-01' AND o.placed_on < date '2026-12-01' ORDER BY 1;"],
+      debrief: 'Alan and Edsger ordered in October and not November; Ada and Grace ordered in both months, and Barbara only in November. Half-open date ranges (`>= start AND < next_month`) work cleanly for both `date` and `timestamptz` columns.'
+    },
+    {
+      id: 'pg-self-join', engine: 'postgres', level: 1,
+      title: 'The org chart',
+      story: 'Each employee in the `staff` table has a `manager_id` that references another row in the same `staff` table. A quick inner-join report dropped the CTO because she reports to nobody.',
+      objective: 'Return every staff member’s `name` and their direct manager’s `name` (two columns: employee name, manager name; `NULL` when they have no manager), ordered by `staff.id`.',
+      ticket: { id: 'DBA-1044', from: 'Hannah · HR', priority: 'P3', symptom: 'Our org-chart query keeps leaving out Priya because her manager_id is empty. Everyone needs to be on the list.' },
+      learn: {
+        concept: 'A self-join joins a table to itself using distinct table aliases (such as e for employee and m for manager). Use LEFT JOIN so rows whose foreign key is NULL (like the top of a hierarchy) are preserved.',
+        example: 'SELECT e.name, m.name AS manager\n  FROM staff e\n  LEFT JOIN staff m ON m.id = e.manager_id\n ORDER BY e.id;'
+      },
+      diagnose: {
+        q: 'Why must you give `staff` two aliases (`e` and `m`) in a self-join?',
+        options: ['So SQL knows which side supplies the employee row and which supplies the manager row', 'PostgreSQL forbids joining a table without aliases named e and m', 'Aliases automatically deduplicate NULL rows'],
+        answer: 0,
+        because: 'Because the same table appears twice in FROM, SQL cannot tell `staff.manager_id` from `staff.id` unless each reference has its own alias.'
+      },
+      hints: [
+        'Alias `staff e` for the employee and `LEFT JOIN staff m` for the manager.',
+        'Match the employee’s `manager_id` to the manager’s `id`: `ON m.id = e.manager_id`.',
+        'Run `SELECT e.name, m.name AS manager FROM staff e LEFT JOIN staff m ON m.id = e.manager_id ORDER BY e.id;`'
+      ],
+      seed: `
+CREATE TABLE staff (id integer PRIMARY KEY, name text NOT NULL, role text NOT NULL, manager_id integer REFERENCES staff(id));
+INSERT INTO staff VALUES
+  (1,'Priya Nair','CTO',NULL),
+  (2,'Tomás Silva','Lead Engineer',1),
+  (3,'Leila Haddad','Head of Ops',1),
+  (4,'Samira Patel','Site Reliability',2),
+  (5,'Noah Weber','Database Admin',3);
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'All five staff rows with their manager (NULL for the CTO)', reference: 'SELECT e.name, m.name AS manager FROM staff e LEFT JOIN staff m ON m.id = e.manager_id ORDER BY e.id' }],
+      solution: ['SELECT e.name, m.name AS manager FROM staff e LEFT JOIN staff m ON m.id = e.manager_id ORDER BY e.id;'],
+      debrief: 'All five staff members appear, with NULL next to Priya Nair. Self-joins handle single-hop lookups; later chapters use recursive CTEs (`WITH RECURSIVE`) to walk graphs of any depth.'
+    },
+    {
       id: 'pg-dup-unique', engine: 'postgres', level: 2,
       title: 'The duplicate newsletter',
       story: 'Some subscribers receive every newsletter twice. The signup form never checked whether an email address was already registered.',
       objective: 'Remove the duplicate subscribers, keeping the oldest row (lowest id) for each email, then make the database reject duplicate emails in future.',
       ticket: { id: 'DBA-1046', from: 'Support queue', priority: 'P2', symptom: 'Three complaints today from people getting two copies of the newsletter. Please make it stop for good.' },
+      learn: {
+        concept: 'Deleting duplicates with DELETE ... USING joins the table to itself to keep the oldest row (smallest id). Once duplicates are gone, ADD CONSTRAINT ... UNIQUE guarantees the database rejects future repeats.',
+        example: 'DELETE FROM subscribers a USING subscribers b\n WHERE a.email = b.email AND a.id > b.id;\nALTER TABLE subscribers ADD CONSTRAINT subscribers_email_key UNIQUE (email);'
+      },
       diagnose: {
         q: 'Deleting the duplicates fixes today’s data. What stops the problem coming back?',
         options: ['A UNIQUE constraint on email', 'A nightly script that deletes duplicates', 'An index on id'],
@@ -184,6 +335,10 @@ INSERT INTO subscribers VALUES
       story: 'A reporting role was created for the summer intern with a broad grant on the employees table. HR has noticed that it exposes salaries.',
       objective: 'Make sure the role `intern` can no longer read the salary column, while it can still read id, name and department.',
       ticket: { id: 'DBA-1058', from: 'Hannah · HR', priority: 'P1', symptom: 'The intern just mentioned a colleague’s salary in passing. That must not be visible to them. They still need names and departments for the org chart.' },
+      learn: {
+        concept: 'PostgreSQL privileges can be granted per column as well as per whole table. \\dp (or \\z) displays grants: r means SELECT, w means UPDATE, and a means INSERT. Replace an overly broad table grant with a column-level GRANT.',
+        example: '\\dp employees\nREVOKE SELECT ON employees FROM intern;\nGRANT SELECT (id, name, department) ON employees TO intern;'
+      },
       diagnose: {
         q: '`\\dp employees` shows `intern=r/postgres`. What does that mean?',
         options: ['intern has SELECT (read) on every column of the table', 'intern can only read rows it inserted', 'intern is the owner of the table'],
@@ -216,6 +371,10 @@ GRANT SELECT ON employees TO intern;
       story: 'The order history page looks up all orders for one customer. Since the orders table grew, the page takes seconds to load.',
       objective: 'Make the query `SELECT * FROM orders WHERE customer_id = 42` use an index instead of scanning the whole table.',
       ticket: { id: 'DBA-1067', from: 'Web team on-call', priority: 'P2', symptom: '"My orders" takes 4–5 s for every customer since Monday. Nothing changed on our side except more orders.' },
+      learn: {
+        concept: 'EXPLAIN prints the execution plan PostgreSQL picks before running a query. Seq Scan means reading every row; CREATE INDEX builds a lookup structure so WHERE on a selective column jumps straight to matching rows.',
+        example: 'EXPLAIN SELECT * FROM orders WHERE customer_id = 42;\nCREATE INDEX orders_customer_id_idx ON orders (customer_id);\nANALYZE orders;'
+      },
       diagnose: {
         q: '`EXPLAIN SELECT * FROM orders WHERE customer_id = 42;` shows `Seq Scan on orders`. What does that tell you?',
         options: ['PostgreSQL reads every row of the table to find the matches', 'The query uses the primary key index', 'The table is locked'],
@@ -245,6 +404,10 @@ ANALYZE orders;
       story: 'The new fulfilment app crashes whenever it meets an order with no status. Older imports left the status empty on some orders, and nothing stops it happening again.',
       objective: 'Set every missing order status to pending, make pending the default for new orders, and make the database reject orders without a status. Do not change orders that already have a status.',
       ticket: { id: 'DBA-1083', from: 'Fulfilment team', priority: 'P2', symptom: 'The picker app throws "status is null" on about a dozen old orders. Can the database guarantee a status from now on?' },
+      learn: {
+        concept: 'SET DEFAULT supplies a value when an INSERT omits the column; SET NOT NULL rejects explicit NULLs. Existing NULL rows must be backfilled with UPDATE before SET NOT NULL will succeed.',
+        example: "UPDATE orders SET status = 'pending' WHERE status IS NULL;\nALTER TABLE orders ALTER COLUMN status SET DEFAULT 'pending';\nALTER TABLE orders ALTER COLUMN status SET NOT NULL;"
+      },
       diagnose: {
         q: 'You run `ALTER TABLE orders ALTER COLUMN status SET NOT NULL;` first. What happens?',
         options: ['It fails, because existing rows still contain NULL in status', 'It succeeds and deletes the rows with NULL', 'It succeeds and fills NULLs with an empty string'],
@@ -276,6 +439,10 @@ INSERT INTO orders SELECT g, 'customer ' || g, CASE WHEN g % 7 = 0 THEN NULL WHE
       story: 'The monthly invoice run fails on orders whose customer no longer exists. Finance confirmed they belong to accounts closed last year and may be archived.',
       objective: 'Move the orders that point to missing customers into orders_archive, then make the database refuse orders for customers that do not exist.',
       ticket: { id: 'DBA-1091', from: 'Finance systems', priority: 'P2', symptom: 'Invoice run aborted: "customer not found" for several orders. Please archive them and stop this from coming back.' },
+      learn: {
+        concept: 'A FOREIGN KEY forces every child value to match an existing parent primary or unique key. Adding one validates every row already in the table, so orphaned rows must be archived or fixed first.',
+        example: 'INSERT INTO orders_archive SELECT * FROM orders o\n WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);\nDELETE FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id);\nALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(id);'
+      },
       diagnose: {
         q: 'Why does `ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES customers(id);` fail right now?',
         options: ['Existing orders reference customer ids that are not in customers', 'Foreign keys can only point to text columns', 'customers.id is not indexed'],
@@ -313,6 +480,10 @@ CREATE TABLE orders_archive (LIKE orders);
       story: 'A colleague was testing a discount on the shared admin session, ran an UPDATE that set every product price to zero, and went to lunch. The transaction has not been committed yet.',
       objective: 'Undo the price change without making it permanent, and leave no transaction open on the session.',
       ticket: { id: 'DBA-1098', from: 'Team lead', priority: 'P1', symptom: 'Mo says he left something running on the admin session before lunch: an UPDATE on products in a transaction. Nobody commit anything! Please clean it up.' },
+      learn: {
+        concept: 'Changes inside BEGIN ... stay private to that session and can be discarded completely with ROLLBACK or made permanent with COMMIT. Leaving a transaction open holds locks and blocks cleanup.',
+        example: 'BEGIN;\nUPDATE products SET price = 0;   -- mistake!\nROLLBACK;                        -- undoes everything since BEGIN'
+      },
       diagnose: {
         q: 'In this session `SELECT price FROM products;` shows zeros. What do other sessions see right now?',
         options: ['The old prices, because uncommitted changes are visible only inside the transaction that made them', 'Zeros, because the UPDATE already ran', 'An error until the transaction ends'],
@@ -339,11 +510,169 @@ INSERT INTO products VALUES (1,'USB-C dock',189.00),(2,'Mechanical keyboard',119
       debrief: 'Transactions make changes all-or-nothing: until COMMIT, ROLLBACK undoes everything. Long-open transactions are dangerous on real servers because they hold locks and stop VACUUM from cleaning up old row versions. If this had been committed, recovery would need a backup.'
     },
     {
+      id: 'pg-check-cascade', engine: 'postgres', level: 2,
+      title: 'Bad prices and blocked deletes',
+      story: 'An import saved `-12.50` for Cable pack’s price, and when ops tried to delete cancelled shipment 11, PostgreSQL refused because `shipment_items` still referenced it.',
+      objective: "Fix Cable pack’s price to `12.50` and add a `CHECK` constraint so `products.price > 0`. Replace the `shipment_items(shipment_id)` foreign key with one using `ON DELETE CASCADE`, then delete shipment 11 (keeping shipment 10).",
+      ticket: { id: 'DBA-1100', from: 'Operations', priority: 'P2', symptom: 'Cancelled shipment #11 refuses to delete (violates foreign key constraint on shipment_items), and a negative price slipped into products.' },
+      learn: {
+        concept: 'A CHECK constraint enforces a row-level rule such as price > 0. Foreign keys default to NO ACTION / RESTRICT on parent delete; ON DELETE CASCADE removes dependent child rows automatically when the parent is deleted.',
+        example: '\\d shipment_items   -- read the existing foreign key name\nALTER TABLE products ADD CONSTRAINT products_price_pos CHECK (price > 0);\nALTER TABLE shipment_items DROP CONSTRAINT shipment_items_shipment_id_fkey,\n  ADD CONSTRAINT shipment_items_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE;'
+      },
+      diagnose: {
+        q: 'When you delete shipment 11 before updating the foreign key, why does PostgreSQL refuse?',
+        options: ['The default foreign key action rejects deleting a parent row while child rows reference it', 'Deletes always require superuser rights', 'Foreign keys forbid deleting odd-numbered IDs'],
+        answer: 0,
+        because: 'Unless ON DELETE CASCADE or SET NULL is declared, PostgreSQL protects referential integrity by refusing any parent DELETE that would orphan child rows.'
+      },
+      hints: [
+        'Inspect constraints first with `\\d products` and `\\d shipment_items`.',
+        'Fix the negative price (`12.50`) before adding `CHECK (price > 0)`. Drop the old FK constraint on `shipment_items` and re-add it with `ON DELETE CASCADE`.',
+        "Run `UPDATE products SET price = 12.50 WHERE id = 2; ALTER TABLE products ADD CONSTRAINT products_price_pos CHECK (price > 0); ALTER TABLE shipment_items DROP CONSTRAINT shipment_items_shipment_id_fkey, ADD CONSTRAINT shipment_items_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE; DELETE FROM shipments WHERE id = 11;`"
+      ],
+      seed: `
+CREATE TABLE products (id integer PRIMARY KEY, name text NOT NULL, price numeric(10,2) NOT NULL);
+INSERT INTO products VALUES (1,'USB-C dock',189.00),(2,'Cable pack',-12.50),(3,'Webcam',79.00),(4,'Monitor arm',149.00);
+CREATE TABLE shipments (id integer PRIMARY KEY, label text NOT NULL);
+INSERT INTO shipments VALUES (10,'Order #10'),(11,'Cancelled #11');
+CREATE TABLE shipment_items (id integer PRIMARY KEY, shipment_id integer NOT NULL REFERENCES shipments(id), product_id integer NOT NULL REFERENCES products(id), qty integer NOT NULL);
+INSERT INTO shipment_items VALUES (1,10,1,2),(2,11,3,1);
+`,
+      success: [
+        { type: 'scalar_equals', label: 'Cable pack price is corrected to 12.50', sql: 'SELECT price::text FROM products WHERE id = 2', equals: '12.50', failReason: 'products row 2 does not have price 12.50.' },
+        { type: 'constraint_exists', label: 'A CHECK constraint protects products.price', table: 'products', kind: 'c', columns: ['price'] },
+        { type: 'scalar_equals', label: 'shipment_items(shipment_id) uses ON DELETE CASCADE', sql: "SELECT count(*) FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid WHERE rel.relname = 'shipment_items' AND con.contype = 'f' AND con.confdeltype = 'c'", equals: 1, failReason: 'The foreign key on shipment_items does not have ON DELETE CASCADE.' },
+        { type: 'scalar_equals', label: 'Cancelled shipment 11 and its line item are gone', sql: 'SELECT (SELECT count(*) FROM shipments WHERE id = 11) + (SELECT count(*) FROM shipment_items WHERE shipment_id = 11)', equals: 0, failReason: 'Shipment 11 or its items still exist.' },
+        { type: 'scalar_equals', label: 'Shipment 10 and its item remain intact', sql: 'SELECT (SELECT count(*) FROM shipments WHERE id = 10) + (SELECT count(*) FROM shipment_items WHERE shipment_id = 10)', equals: 2, failReason: 'Shipment 10 or its line item was removed.' }
+      ],
+      solution: [
+        'UPDATE products SET price = 12.50 WHERE id = 2;',
+        'ALTER TABLE products ADD CONSTRAINT products_price_pos CHECK (price > 0);',
+        'ALTER TABLE shipment_items DROP CONSTRAINT shipment_items_shipment_id_fkey;',
+        'ALTER TABLE shipment_items ADD CONSTRAINT shipment_items_shipment_id_fkey FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE;',
+        'DELETE FROM shipments WHERE id = 11;'
+      ],
+      debrief: 'ON DELETE CASCADE fits owned detail rows like shipment line items, but keep RESTRICT/NO ACTION on high-value parents (like customers → invoices) so an accidental delete never wipes history silently.'
+    },
+    {
+      id: 'pg-window-rank', engine: 'postgres', level: 2,
+      title: 'Top order per customer',
+      story: 'Sales wants each customer’s single largest order—along with that order’s id and date. Using GROUP BY customer_id with max(amount) drops the id and date.',
+      objective: 'Return `customer_id, id, amount, placed_on` for each customer’s single largest order. If two orders tie on amount, choose the one with the lowest `id`. Order by `customer_id`.',
+      ticket: { id: 'DBA-1101', from: 'Noor · Sales operations', priority: 'P3', symptom: 'GROUP BY gives me the max amount per customer, but I need the order ID and date that went with it.' },
+      learn: {
+        concept: 'Window functions (such as row_number() OVER (PARTITION BY ... ORDER BY ...)) compute a rank per group without collapsing rows. Wrapping the ranked query in a CTE (WITH ranked AS (...)) lets the outer query keep WHERE rn = 1.',
+        example: 'WITH ranked AS (\n  SELECT customer_id, id, amount, placed_on,\n         row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn\n    FROM orders\n)\nSELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id;'
+      },
+      diagnose: {
+        q: 'What is the difference between `GROUP BY customer_id` and `PARTITION BY customer_id` in a window function?',
+        options: ['GROUP BY collapses each group into one summary row; PARTITION BY keeps every detail row and computes across each partition', 'PARTITION BY deletes duplicate rows from the table', 'They are identical synonyms'],
+        answer: 0,
+        because: 'A window function leaves every input row intact so you still have id and placed_on, while numbering or ranking rows inside each customer’s partition.'
+      },
+      hints: [
+        'Number each customer’s orders with `row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC)`.',
+        'Filter the numbered rows in an outer query (via `WITH ranked AS (...)`) where `rn = 1`.',
+        'Run `WITH ranked AS (SELECT customer_id, id, amount, placed_on, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn FROM orders) SELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id;`'
+      ],
+      seed: `
+CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL, amount numeric(10,2) NOT NULL, placed_on date NOT NULL);
+INSERT INTO orders VALUES
+  (1,10,45.00,'2026-10-01'),(2,10,190.00,'2026-10-12'),(3,10,190.00,'2026-11-01'),
+  (4,20,80.00,'2026-10-03'),(5,20,120.00,'2026-10-22'),
+  (6,30,310.00,'2026-11-05');
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'One largest order per customer (lowest id on ties), ordered by customer_id', reference: 'WITH ranked AS (SELECT customer_id, id, amount, placed_on, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn FROM orders) SELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id' }],
+      solution: ['WITH ranked AS (SELECT customer_id, id, amount, placed_on, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn FROM orders) SELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id;'],
+      debrief: 'Customer 10 tied at 190.00 on orders 2 and 3, and `id ASC` picked order 2 cleanly. PostgreSQL’s `DISTINCT ON (customer_id)` achieves the same result concisely when you only need the top row per key.'
+    },
+    {
+      id: 'pg-cte-upsert', engine: 'postgres', level: 2,
+      title: 'Idempotent supplier price sync',
+      story: 'Suppliers send nightly updates in `price_feed`. Running a plain `INSERT INTO catalog` crashes on existing SKUs with a duplicate primary key error, while deleting and reloading loses unchanged SKUs.',
+      objective: 'Sync all rows from `price_feed` into `catalog`: insert new SKUs and update `name` and `price` on existing SKUs, while keeping existing SKUs not present in `price_feed` untouched.',
+      ticket: { id: 'DBA-1102', from: 'Ilse · Purchasing', priority: 'P2', symptom: 'Nightly feed failed: duplicate key value violates unique constraint "catalog_pkey" on SKU-200.' },
+      learn: {
+        concept: 'PostgreSQL’s INSERT ... ON CONFLICT (key) DO UPDATE ("upsert") updates an existing row if the unique/primary key collides and inserts otherwise. The special EXCLUDED row holds the incoming values that collided.',
+        example: 'INSERT INTO catalog (sku, name, price)\nSELECT sku, name, price FROM price_feed\nON CONFLICT (sku) DO UPDATE\n   SET name = EXCLUDED.name,\n       price = EXCLUDED.price;'
+      },
+      diagnose: {
+        q: 'Inside `ON CONFLICT (sku) DO UPDATE`, what does `EXCLUDED.price` refer to?',
+        options: ['The incoming price value from the failed INSERT row', 'The old price currently stored in catalog', 'Prices skipped by the WHERE clause'],
+        answer: 0,
+        because: 'EXCLUDED represents the proposed row that conflicted with the existing row in the target table, letting you combine old and new values safely in one atomic statement.'
+      },
+      hints: [
+        'Select from `price_feed` and insert into `catalog` with an `ON CONFLICT (sku) DO UPDATE` clause.',
+        'Set both `name = EXCLUDED.name` and `price = EXCLUDED.price` so name changes apply too.',
+        'Run `INSERT INTO catalog (sku, name, price) SELECT sku, name, price FROM price_feed ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price = EXCLUDED.price;`'
+      ],
+      seed: `
+CREATE TABLE catalog (sku text PRIMARY KEY, name text NOT NULL, price numeric(10,2) NOT NULL);
+INSERT INTO catalog VALUES
+  ('SKU-100','USB-C Dock',189.00),
+  ('SKU-200','Mechanical Keyboard',119.00),
+  ('SKU-300','Webcam HD',79.00);
+CREATE TABLE price_feed (sku text NOT NULL, name text NOT NULL, price numeric(10,2) NOT NULL);
+INSERT INTO price_feed VALUES
+  ('SKU-200','Mechanical Keyboard Pro',129.00),
+  ('SKU-400','Laptop Stand',49.00);
+`,
+      success: [
+        { type: 'scalar_equals', label: 'catalog holds all four SKUs', sql: 'SELECT count(*) FROM catalog', equals: 4, failReason: 'catalog should contain 4 SKUs after the sync.' },
+        { type: 'scalar_equals', label: 'SKU-200 was updated from the feed', sql: "SELECT name || ':' || price::text FROM catalog WHERE sku = 'SKU-200'", equals: 'Mechanical Keyboard Pro:129.00', failReason: 'SKU-200 name or price was not updated.' },
+        { type: 'scalar_equals', label: 'SKU-400 was inserted', sql: "SELECT price::text FROM catalog WHERE sku = 'SKU-400'", equals: '49.00', failReason: 'SKU-400 was not inserted.' },
+        { type: 'scalar_equals', label: 'SKU-100 and SKU-300 were kept intact', sql: "SELECT sum(price)::text FROM catalog WHERE sku IN ('SKU-100','SKU-300')", equals: '268.00', failReason: 'Existing SKUs outside the feed were changed.' }
+      ],
+      solution: ['INSERT INTO catalog (sku, name, price) SELECT sku, name, price FROM price_feed ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name, price = EXCLUDED.price;'],
+      debrief: 'Upserts are atomic and safe to re-run, making ETL and webhook handlers idempotent. You can also add a WHERE clause to DO UPDATE to skip no-op writes when values have not changed.'
+    },
+    {
+      id: 'pg-jsonb-query', engine: 'postgres', level: 2,
+      title: 'Searching flexible JSONB metadata',
+      story: 'The inventory database stores hardware attributes inside a `jsonb` column `meta` (for example `{"env":"prod","cpu":16,"tags":["linux","postgres"]}`). Ops needs a list of production Postgres hosts with at least 8 CPUs.',
+      objective: "Return `hostname` and integer CPU count (`cpu`) for every device whose `meta` has `env = \"prod\"`, contains `\"postgres\"` in `tags`, and has `cpu >= 8`, ordered by `hostname`.",
+      ticket: { id: 'DBA-1103', from: 'Infrastructure ops', priority: 'P3', symptom: 'We need every prod database server with 8+ vCPUs from the devices.meta JSONB column for Saturday’s patching list.' },
+      learn: {
+        concept: 'In PostgreSQL jsonb, ->> extracts a field as text (which you cast, e.g. (meta->>\'cpu\')::int), while @> checks whether the left jsonb document contains the right jsonb fragment—and can use a GIN index later.',
+        example: "SELECT hostname, (meta->>'cpu')::int AS cpu\n  FROM devices\n WHERE meta @> '{\"env\":\"prod\",\"tags\":[\"postgres\"]}'\n   AND (meta->>'cpu')::int >= 8;"
+      },
+      diagnose: {
+        q: "What is the difference between `meta->'cpu'` and `meta->>'cpu'`?",
+        options: ["-> returns jsonb; ->> returns text so you can cast it to integer or compare as text", "-> searches arrays only; ->> searches objects", "->> modifies the stored JSON"],
+        answer: 0,
+        because: "Single arrow -> keeps the result as jsonb, whereas double arrow ->> extracts the scalar as text, allowing casts such as (meta->>'cpu')::int."
+      },
+      hints: [
+        'Inspect a few rows with `SELECT hostname, meta FROM devices;`',
+        "Check `" + '{"env":"prod","tags":["postgres"]}' + "` with `@>`, and cast `(meta->>'cpu')::int >= 8`.",
+        'Run `SELECT hostname, (meta->>\'cpu\')::int AS cpu FROM devices WHERE meta @> \'{"env":"prod","tags":["postgres"]}\' AND (meta->>\'cpu\')::int >= 8 ORDER BY hostname;`'
+      ],
+      seed: `
+CREATE TABLE devices (id integer PRIMARY KEY, hostname text NOT NULL, meta jsonb NOT NULL);
+INSERT INTO devices VALUES
+  (1,'web-01','{"env":"prod","cpu":4,"tags":["linux","nginx"]}'),
+  (2,'web-02','{"env":"staging","cpu":8,"tags":["linux","nginx"]}'),
+  (3,'db-01','{"env":"prod","cpu":16,"tags":["linux","postgres"]}'),
+  (4,'cache-01','{"env":"prod","cpu":2,"tags":["linux","redis"]}'),
+  (5,'db-02','{"env":"prod","cpu":8,"tags":["linux","postgres"]}'),
+  (6,'db-03','{"env":"staging","cpu":16,"tags":["linux","postgres"]}'),
+  (7,'app-01','{"env":"prod","cpu":16,"tags":["linux","node"]}');
+`,
+      success: [{ type: 'result_matches', ordered: true, label: 'Production PostgreSQL servers with cpu >= 8, ordered by hostname', reference: 'SELECT hostname, (meta->>\'cpu\')::int AS cpu FROM devices WHERE meta @> \'{"env":"prod","tags":["postgres"]}\' AND (meta->>\'cpu\')::int >= 8 ORDER BY hostname' }],
+      solution: ['SELECT hostname, (meta->>\'cpu\')::int AS cpu FROM devices WHERE meta @> \'{"env":"prod","tags":["postgres"]}\' AND (meta->>\'cpu\')::int >= 8 ORDER BY hostname;'],
+      debrief: 'db-01 (16) and db-02 (8) match; db-03 is staging and app-01 lacks the postgres tag. Notice @> expresses both `"env":"prod"` and `"tags":["postgres"]` in one containment test—which Chapter 5 speeds up with a GIN index.'
+    },
+    {
       id: 'pg-readonly-role', engine: 'postgres', level: 3,
       title: 'Read-only for today and tomorrow',
       story: 'The analytics team needs a login that can read every table in the shop schema, including tables the developers will add next month, but must never change data.',
       objective: 'Create a login role named reporting that can read all existing tables in public, will automatically be able to read tables created later (by postgres), and cannot insert, update or delete.',
       ticket: { id: 'DBA-1104', from: 'Analytics', priority: 'P3', symptom: 'Last time you gave us access we lost it every time a new table appeared. Can we get a read-only login that keeps working?' },
+      learn: {
+        concept: 'GRANT SELECT ON ALL TABLES IN SCHEMA ... only affects tables that already exist today. Pair it with ALTER DEFAULT PRIVILEGES IN SCHEMA ... GRANT SELECT ON TABLES TO ... so newly created tables are readable too.',
+        example: "CREATE ROLE reporting LOGIN PASSWORD 'strong-pw';\nGRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;\nALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reporting;"
+      },
       diagnose: {
         q: '`GRANT SELECT ON ALL TABLES IN SCHEMA public TO reporting;` runs today. Next month postgres creates a table `refunds`. Can reporting read it?',
         options: ['No, the grant covers only tables that existed when it ran', 'Yes, ALL TABLES includes future tables', 'Yes, but only after a server restart'],
@@ -374,6 +703,10 @@ INSERT INTO products VALUES (1,'USB-C dock',189.00),(2,'Mechanical keyboard',119
       story: 'Branch managers log in with roles named after their branch (north and south) and can currently read every branch’s sales figures. The rule must hold whatever query or tool they use.',
       objective: 'Make the database itself return only rows where sales.branch matches the role reading them: north sees north, south sees south. postgres, the owner, must still see everything.',
       ticket: { id: 'DBA-1112', from: 'Regional director', priority: 'P2', symptom: 'The north manager quoted south’s numbers in a meeting. Branch data must be private to each branch, in every report.' },
+      learn: {
+        concept: 'Row-level security (RLS) attaches row-filtering policies directly to a table so every query respects them. Enable RLS with ALTER TABLE ... ENABLE ROW LEVEL SECURITY, then define at least one CREATE POLICY rule.',
+        example: 'ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_isolation ON sales\n  USING (branch = current_user);'
+      },
       diagnose: {
         q: 'You enable row-level security on sales but create no policy yet. What do north and south see?',
         options: ['No rows at all, because RLS without a policy denies everything to non-owners', 'Every row, until a policy exists', 'Only rows they inserted themselves'],
@@ -408,6 +741,10 @@ GRANT SELECT ON sales TO north, south;
       story: 'The account page shows each customer’s ten most recent orders. There is already an index on customer_id, yet the query still sorts every matching row before taking ten.',
       objective: 'Make `SELECT * FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10` find the rows and their order from an index, with no separate Sort step.',
       ticket: { id: 'DBA-1121', from: 'Web team on-call', priority: 'P3', symptom: '"Recent orders" got slower as big customers grew. EXPLAIN shows an index scan but also a Sort. Can that Sort go away?' },
+      learn: {
+        concept: 'A multicolumn index orders entries by the first column, then the second within each match. Putting the equality filter column first and the ORDER BY column second lets PostgreSQL read rows already in order without a Sort node.',
+        example: 'CREATE INDEX orders_customer_placed_idx ON orders (customer_id, placed_on);\nEXPLAIN SELECT * FROM orders WHERE customer_id = 42 ORDER BY placed_on DESC LIMIT 10;'
+      },
       diagnose: {
         q: 'The plan shows a Bitmap Index Scan on orders_customer_id_idx followed by Sort on placed_on. Why is the Sort there?',
         options: ['The index finds the customer’s rows but stores them in customer_id order only, not by date', 'The index is corrupt', 'LIMIT always forces a sort'],
@@ -439,6 +776,10 @@ ANALYZE orders;
       story: 'Users sign in with their email in any capitalisation, so the login query compares lower(email). There is an index on email, but logins got slow as the user base grew.',
       objective: "Make `SELECT id FROM customers WHERE lower(email) = 'user41@example.com'` use an index instead of a sequential scan.",
       ticket: { id: 'DBA-1127', from: 'Identity team', priority: 'P2', symptom: 'Login takes 600 ms at peak. The DBA from the old company said there is an index on email already?' },
+      learn: {
+        concept: 'A B-tree index on email cannot serve WHERE lower(email) = ... because applying a function changes the lookup key. Create an expression index on (lower(email)) so the indexed values match the query predicate.',
+        example: "CREATE INDEX customers_email_lower_idx ON customers (lower(email));\nEXPLAIN SELECT id FROM customers WHERE lower(email) = 'user41@example.com';"
+      },
       diagnose: {
         q: 'Why does the existing index on email not help `WHERE lower(email) = ...`?',
         options: ['The index stores email values, but the query searches on lower(email), a different value', 'Indexes do not work on text columns', 'The index only works with LIKE'],
@@ -475,6 +816,10 @@ ANALYZE customers;
       story: 'An external audit of SQLPROD01 flagged that the built-in sa login is enabled. Every administrator already signs in with their own Windows login.',
       objective: 'Disable the sa login without locking yourself out: your own login (CORP\\dba) must stay enabled and in sysadmin.',
       ticket: { id: 'MSQ-2001', from: 'Internal audit', priority: 'P2', symptom: 'Finding SQL-04: the sa account on SQLPROD01 is enabled. Please remediate and confirm.' },
+      learn: {
+        concept: 'On SQL Server, server-level accounts are logins visible in sys.server_principals. Hardening guides disable the built-in sa login with ALTER LOGIN sa DISABLE while leaving named sysadmin accounts active.',
+        example: "SELECT name, is_disabled FROM sys.server_principals WHERE name = 'sa';\nALTER LOGIN sa DISABLE;"
+      },
       diagnose: {
         q: 'Why do hardening guides recommend disabling sa even when it has a strong password?',
         options: ['Its name is known to every attacker, so it is the first target for password guessing', 'sa cannot be audited at all', 'sa slows down backups'],
@@ -501,6 +846,10 @@ ANALYZE customers;
       story: 'The new reporting service needs to read sales data from SalesDB. It runs outside the domain, so it needs a SQL Server authentication login.',
       objective: 'Create a SQL login named reporting_svc (with the password policy enforced), give it a user in SalesDB, and let it read data only: no write access, no db_owner and no server roles.',
       ticket: { id: 'MSQ-2007', from: 'BI team', priority: 'P3', symptom: 'Please create the reporting_svc account for the dashboard server. It only needs to read SalesDB.' },
+      learn: {
+        concept: 'SQL Server separates server logins (authentication) from database users (permissions inside one database). Create the login in master, switch to the target database with USE, map a user FOR LOGIN, and assign a narrow role like db_datareader.',
+        example: "CREATE LOGIN reporting_svc WITH PASSWORD = 'Strong!Password-2026';\nUSE SalesDB;\nCREATE USER reporting_svc FOR LOGIN reporting_svc;\nALTER ROLE db_datareader ADD MEMBER reporting_svc;"
+      },
       diagnose: {
         q: 'A login exists but has no user in SalesDB. What happens when it tries to read SalesDB?',
         options: ['It cannot open the database, because server logins need a mapped database user', 'It can read every table by default', 'It becomes db_owner automatically'],
@@ -534,6 +883,10 @@ ANALYZE customers;
       story: 'SalesDB was restored on SQLPROD01 from a backup taken on the old server. The application login app_user exists here too, but the application now fails to open the database.',
       objective: 'Find out why app_user cannot use SalesDB and fix it without losing the user’s existing role memberships.',
       ticket: { id: 'MSQ-2012', from: 'Application support', priority: 'P1', symptom: 'Since the migration the order app shows: Cannot open database "SalesDB" requested by the login. The login failed. Login app_user.' },
+      learn: {
+        concept: 'Database users map to server logins by binary SID, not by name. After restoring a database to another server, compare SIDs across sys.server_principals and sys.database_principals, and remap orphaned users with ALTER USER ... WITH LOGIN = ...',
+        example: "SELECT name, sid FROM sys.server_principals WHERE name = 'app_user';\nUSE SalesDB;\nSELECT name, sid FROM sys.database_principals WHERE name = 'app_user';\nALTER USER app_user WITH LOGIN = app_user;"
+      },
       diagnose: {
         q: 'The login app_user exists on the server and a user app_user exists in SalesDB. Why can the login still not use the database?',
         options: ['The user’s SID came from the old server and does not match the new login’s SID', 'The user name is case-sensitive', 'Logins can only use the master database'],
@@ -566,6 +919,10 @@ ANALYZE customers;
       story: 'The nightly maintenance plan takes transaction log backups of SalesDB every 15 minutes, but every run fails. The business expects to lose at most 15 minutes of orders in a disaster.',
       objective: 'Make log backups of SalesDB work: put the database in the right recovery model, start a log chain, and take a successful log backup.',
       ticket: { id: 'MSQ-2019', from: 'SQL Agent alert', priority: 'P2', symptom: 'Job "SalesDB - Log backup" failed: The statement BACKUP LOG is not allowed while the recovery model is SIMPLE. (Error 4208)' },
+      learn: {
+        concept: 'Transaction log backups require FULL (or BULK_LOGGED) recovery plus a full backup taken after switching out of SIMPLE to seed the log chain. Check sys.databases.recovery_model_desc before backing up.',
+        example: "ALTER DATABASE SalesDB SET RECOVERY FULL;\nBACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_full.bak';\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_log.trn';"
+      },
       diagnose: {
         q: 'The database is switched from SIMPLE to FULL and BACKUP LOG is run straight away. What happens?',
         options: ['It fails with error 4214: a full backup is needed first to start the log chain', 'It succeeds immediately', 'SQL Server switches the database back to SIMPLE'],
@@ -594,6 +951,10 @@ ANALYZE customers;
       story: 'An access review of HRDB found two accounts in db_owner: the HR application’s service login and a contractor whose contract ended on 30 November. Only the DBA team, through sysadmin, should have owner rights.',
       objective: 'Leave db_owner in HRDB with no members. hr_app must keep reading and writing data (and nothing more). Remove the contractor CORP\\j.okafor from HRDB and from the instance. Do not change the access of CORP\\hr-analysts.',
       ticket: { id: 'MSQ-2024', from: 'Access review', priority: 'P2', symptom: 'Finding AR-17: HRDB db_owner contains hr_app and CORP\\j.okafor. Least privilege required; the contractor has left.' },
+      learn: {
+        concept: 'db_owner has full control inside a database, far beyond application row access. Inspect role membership with sp_helprolemember, grant db_datareader/db_datawriter before dropping db_owner, and remove both departed database users and server logins.',
+        example: "USE HRDB;\nEXEC sp_helprolemember 'db_owner';\nALTER ROLE db_datareader ADD MEMBER hr_app;\nALTER ROLE db_owner DROP MEMBER hr_app;"
+      },
       diagnose: {
         q: 'Why is db_owner far too much for an application that only reads and writes rows?',
         options: ['db_owner can change the schema, manage permissions and drop the database, not just read and write data', 'db_owner makes queries slower', 'db_owner only matters for backups'],
@@ -631,6 +992,10 @@ ANALYZE customers;
       story: 'The vendor of the invoicing system moves InvoiceDB between servers several times a year, and every move leaves the application user orphaned. They ask for a database user that authenticates at the database itself.',
       objective: 'Allow contained databases on the instance, make InvoiceDB partially contained, and create a contained user invoice_svc (a user with a password, no server login) that can read and write data.',
       ticket: { id: 'MSQ-2031', from: 'Invoicing vendor', priority: 'P3', symptom: 'After each move we get "Login failed for user invoice_svc". Can the account live inside InvoiceDB so it moves with the database?' },
+      learn: {
+        concept: 'A contained database user stores its password inside the database itself and moves cleanly across servers without orphaning. Enabling it requires two levels: instance-level sp_configure + RECONFIGURE, then ALTER DATABASE ... SET CONTAINMENT = PARTIAL.',
+        example: "EXEC sp_configure 'contained database authentication', 1;\nRECONFIGURE;\nALTER DATABASE InvoiceDB SET CONTAINMENT = PARTIAL;\nUSE InvoiceDB;\nCREATE USER invoice_svc WITH PASSWORD = 'Strong!Password-2026';"
+      },
       diagnose: {
         q: 'You run `USE InvoiceDB; CREATE USER invoice_svc WITH PASSWORD = \'...\';` straight away. What happens?',
         options: ['It fails with error 33233: users with passwords can only be created in a contained database', 'It creates a server login and a user', 'It succeeds, and the user is mapped to sa'],
@@ -661,6 +1026,10 @@ ANALYZE customers;
       story: 'Tonight SalesDB moves to the new server SQLPROD02. The application has been stopped, but orders were written after the last scheduled log backup. Those orders must arrive on the new server, and nobody may change SalesDB on the old one afterwards.',
       objective: "Take a final log backup of SalesDB to 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' that captures every change, and leave SalesDB in a state where it accepts no further changes.",
       ticket: { id: 'MSQ-2038', from: 'Migration lead', priority: 'P1', symptom: 'Cutover window is open. Please take the final backup of SalesDB on SQLPROD01 and freeze it so no late writes land on the old server.' },
+      learn: {
+        concept: 'A tail-log backup (BACKUP LOG ... WITH NORECOVERY) captures log records written since the last log backup and immediately places the database into RESTORING so no new writes can slip in during cutover. Run it from master.',
+        example: "USE master;\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\SalesDB_tail.trn' WITH NORECOVERY;"
+      },
       diagnose: {
         q: 'Why is the last log backup taken WITH NORECOVERY?',
         options: ['It leaves the database RESTORING, so nothing can change after the backup', 'It makes the backup file smaller', 'It skips the log records that are already in earlier backups'],
@@ -695,6 +1064,10 @@ ANALYZE customers;
       story: 'At 09:20 a deployment script ran DROP DATABASE SalesDB on SQLPROD01. The backup files are still in D:\\MSSQL\\Backup and the backup history in msdb is intact. The business accepts losing the orders after the 09:00 log backup.',
       objective: 'Restore SalesDB to the state of the 09:00 log backup (the newest backup) and bring it online.',
       ticket: { id: 'MSQ-2041', from: 'Service desk', priority: 'P1', symptom: 'Order entry is down: Cannot open database "SalesDB" requested by the login. Change CHG-5521 dropped the database by mistake.' },
+      learn: {
+        concept: 'A restore sequence applies the latest full backup WITH NORECOVERY, then every subsequent transaction log backup in LSN order WITH NORECOVERY, and only the final backup WITH RECOVERY to bring the database ONLINE.',
+        example: "RESTORE DATABASE SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\full.bak' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\log1.trn' WITH NORECOVERY;\nRESTORE LOG SalesDB FROM DISK = 'D:\\MSSQL\\Backup\\log2.trn' WITH RECOVERY;"
+      },
       diagnose: {
         q: 'You restore the full backup and then try the 09:00 log backup straight away. What does SQL Server do?',
         options: ['It fails with error 4305: the log begins too recently, and an earlier log backup must be restored first', 'It applies the 09:00 log and skips the missing ones', 'It restores the 07:00 and 08:00 logs automatically'],

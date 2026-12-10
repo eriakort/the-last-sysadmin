@@ -24,13 +24,14 @@ function lastResultOf(results) {
   assert.deepEqual(ENGINES.map(e => e.id), ['postgres', 'mssql']);
   assert.equal(ENGINES.find(e => e.id === 'postgres').status, 'live');
   const pg = missions.postgres;
-  assert.ok(pg.length >= 14, 'at least fourteen PostgreSQL missions');
+  assert.ok(pg.length >= 47, 'at least 47 PostgreSQL missions');
   assert.equal(new Set(pg.map(m => m.id)).size, pg.length, 'mission ids are unique');
   assert.equal(new Set(pg.map(m => m.ticket.id)).size, pg.length, 'ticket ids are unique');
 
   for (const m of pg) {
     assert.ok(LEVELS.some(l => l.id === m.level), `${m.id}: unknown level ${m.level}`);
     for (const k of ['title', 'story', 'objective', 'debrief']) assert.ok(typeof m[k] === 'string' && m[k].length > 10, `${m.id}: missing ${k}`);
+    assert.ok(m.learn && typeof m.learn.concept === 'string' && m.learn.concept.length > 20 && typeof m.learn.example === 'string' && m.learn.example.length > 5, `${m.id}: missing learn block`);
     assert.ok([].concat(m.seed).every(part => typeof part === 'string' && part.length > 10), `${m.id}: missing seed`);
     assert.ok(m.ticket.id && m.ticket.from && m.ticket.priority && m.ticket.symptom, `${m.id}: incomplete ticket`);
     assert.equal(m.hints.length, 3, `${m.id}: needs three hints`);
@@ -139,6 +140,41 @@ function lastResultOf(results) {
     r = await attempt('pg-expression-index', ['CREATE INDEX ON customers (upper(email));']);
     assert.equal(r.ok, false, 'an index on a different expression must fail');
     ok('wrong answers to the constraint, transaction, role, RLS and index missions are rejected');
+  }
+
+  // Plausible wrong answers to the expanded Level 1–2 PostgreSQL Basics missions.
+  {
+    const attempt = async (id, sqls) => {
+      const m = pg.find(x => x.id === id);
+      await resetDatabase(db); await runSeed(db, m.seed);
+      let last = null;
+      for (const s of sqls) { const res = await db.exec(s); last = lastResultOf(res); }
+      return runChecks(db, m.success, { lastResult: last });
+    };
+    let r = await attempt('pg-null-coalesce', ["SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region <> 'North' ORDER BY id;"]);
+    assert.equal(r.ok, false, 'region <> North drops NULL regions');
+
+    r = await attempt('pg-having-case', ["SELECT c.name, sum(o.amount) AS total, CASE WHEN sum(o.amount) >= 250 THEN 'vip' ELSE 'standard' END AS tier FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name ORDER BY total DESC;"]);
+    assert.equal(r.ok, false, 'missing HAVING clause includes low-spend customers');
+
+    r = await attempt('pg-set-ops', ["SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.placed_on >= date '2026-10-01' AND o.placed_on < date '2026-11-01' ORDER BY 1;"]);
+    assert.equal(r.ok, false, 'missing EXCEPT fails to exclude November repeat buyers');
+
+    r = await attempt('pg-self-join', ['SELECT e.name, m.name AS manager FROM staff e JOIN staff m ON m.id = e.manager_id ORDER BY e.id;']);
+    assert.equal(r.ok, false, 'inner JOIN drops the top-level CTO whose manager_id is NULL');
+
+    await assert.rejects(attempt('pg-check-cascade', ['ALTER TABLE products ADD CONSTRAINT products_price_pos CHECK (price > 0);']), /violated by some row|check constraint/i, 'CHECK fails while negative price remains');
+    await assert.rejects(attempt('pg-check-cascade', ['DELETE FROM shipments WHERE id = 11;']), /foreign key/i, 'deleting shipment 11 before ON DELETE CASCADE fails');
+
+    r = await attempt('pg-window-rank', ['WITH ranked AS (SELECT customer_id, id, amount, placed_on, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id DESC) AS rn FROM orders) SELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id;']);
+    assert.equal(r.ok, false, 'wrong tie-breaker (id DESC) picks the wrong tied order');
+
+    r = await attempt('pg-cte-upsert', ['INSERT INTO catalog (sku, name, price) SELECT sku, name, price FROM price_feed ON CONFLICT (sku) DO NOTHING;']);
+    assert.equal(r.ok, false, 'DO NOTHING leaves existing SKU price stale');
+
+    r = await attempt('pg-jsonb-query', ['SELECT hostname, (meta->\'cpu\') AS cpu FROM devices WHERE meta->>\'env\' = \'prod\' AND (meta->>\'cpu\')::int >= 8 ORDER BY hostname;']);
+    assert.equal(r.ok, false, 'missing postgres tag containment fails');
+    ok('wrong answers to expanded Level 1–2 PostgreSQL Basics missions are rejected');
   }
 
   // The Halcyon Freight campaign: plausible wrong answers fail, and the stories' figures are real.
@@ -316,12 +352,12 @@ function lastResultOf(results) {
         assert.ok(c.intro.length > 40 && c.outro.length > 40, c.id + ' needs an intro and an outro');
         assert.ok(missions[eng].some(m => m.ch === c.id), c.id + ' has missions');
       }
-      for (const m of missions[eng].filter(x => x.ch)) {
-        assert.ok(CHAPTERS[eng].some(c => c.id === m.ch), m.id + ': unknown chapter');
-        assert.ok(m.learn && m.learn.concept && m.learn.example, m.id + ': campaign missions need a learn block');
+      for (const m of missions[eng]) {
+        assert.ok(m.learn && typeof m.learn.concept === 'string' && m.learn.concept.length > 20 && typeof m.learn.example === 'string' && m.learn.example.length > 5, m.id + ': every mission needs a learn block');
+        if (m.ch) assert.ok(CHAPTERS[eng].some(c => c.id === m.ch), m.id + ': unknown chapter');
       }
     }
-    ok('campaign chapters are ordered, introduced and concluded, and every campaign mission has a learn block');
+    ok('campaign chapters are ordered, introduced and concluded, and every mission (PG and MSSQL) has a learn block');
   }
 
   // Reset leaves no tables or extra roles behind.

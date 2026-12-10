@@ -8,6 +8,7 @@ const { LEVELS, ENGINES, CHAPTERS, missions } = window.SQL_MISSIONS;
 const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
+const { diagnoseSqlError, completeSqlInput } = window.SQLCoach;
 
 const STORE_KEY = 'lastSysadmin.sql.v1';
 const $ = id => document.getElementById(id);
@@ -25,10 +26,14 @@ let sim = null; // the simulated SQL Server instance for the current mission
 const isMs = () => state.engine === 'mssql';
 const history = [];
 let histPos = 0;
+let schemaCache = { tables: [], columns: [], roles: [] };
 
 const state = (() => {
-  try { return Object.assign({ engine: 'postgres', solved: {}, current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
-  catch (_) { return { engine: 'postgres', solved: {}, current: null }; }
+  try {
+    const raw = Object.assign({ engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    if (!raw.diagnosed || typeof raw.diagnosed !== 'object') raw.diagnosed = {};
+    return raw;
+  } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, current: null, timer: false, times: {} }; }
 })();
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ } };
 
@@ -86,9 +91,100 @@ function setPrompt() {
   $('prompt').textContent = isMs() ? `${sim ? sim.serverName : 'SQLPROD01'} (${sim ? sim.currentDb : 'master'})>` : 'postgres=#';
   $('consoleTitle').textContent = isMs() ? 'sqlcmd console · simulated' : 'psql console';
   $('sql').placeholder = isMs()
-    ? 'Type T-SQL (statements end with ; or a GO line) or HELP — Enter runs, Shift+Enter adds a line'
-    : 'Type SQL ending with ; or a meta-command such as \\dt — Enter runs, Shift+Enter adds a line';
+    ? 'Type T-SQL (statements end with ; or a GO line) or HELP — Enter runs, Tab completes'
+    : 'Type SQL ending with ; or a meta-command such as \\dt — Enter runs, Tab completes';
 }
+
+async function refreshPgSchema() {
+  if (!db || !ready) return;
+  try {
+    const tc = await db.query("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position");
+    const rl = await db.query("SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY rolname");
+    schemaCache = {
+      tables: [...new Set(tc.rows.map(r => r.table_name))],
+      columns: [...new Set(tc.rows.map(r => r.column_name))],
+      roles: rl.rows.map(r => r.rolname)
+    };
+  } catch (_) { /* keep cached schema if inside an aborted transaction */ }
+}
+function completionCtx() {
+  if (isMs()) {
+    return {
+      engine: 'mssql',
+      dbs: sim ? [...sim.databases.values()].map(d => d.name) : [],
+      logins: sim ? [...sim.logins.values()].map(l => l.name) : []
+    };
+  }
+  return { engine: 'postgres', tables: schemaCache.tables, columns: schemaCache.columns, roles: schemaCache.roles };
+}
+
+function hideMistakeCoach() {
+  const mc = $('mistakeCoach');
+  if (!mc) return;
+  mc.hidden = true;
+  $('mcActions').innerHTML = '';
+  $('mcActions').hidden = true;
+}
+function showMistakeCoach(engine, rawErr) {
+  const d = diagnoseSqlError(engine, rawErr);
+  $('mcCat').textContent = d.category;
+  $('mcTitle').textContent = d.title;
+  $('mcReason').textContent = d.reason;
+  $('mcNext').textContent = 'Next step: ' + d.next;
+  const acts = $('mcActions');
+  acts.innerHTML = '';
+  if (d.action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn primary';
+    btn.textContent = d.action.label;
+    btn.dataset.coachSql = d.action.sql;
+    acts.appendChild(btn);
+    acts.hidden = false;
+  } else {
+    acts.hidden = true;
+  }
+  $('mistakeCoach').hidden = false;
+}
+$('mcClose').addEventListener('click', hideMistakeCoach);
+$('mcActions').addEventListener('click', ev => {
+  const btn = ev.target.closest('[data-coach-sql]');
+  if (!btn || !engineReady()) return;
+  const sql = btn.dataset.coachSql;
+  hideMistakeCoach();
+  serial(() => execute(sql));
+});
+
+function hideTabSuggest() {
+  const el = $('tabSuggest');
+  if (!el) return;
+  el.hidden = true;
+  el.innerHTML = '';
+}
+function showTabSuggest(candidates) {
+  const el = $('tabSuggest');
+  if (!el) return;
+  if (!candidates || !candidates.length) return hideTabSuggest();
+  el.innerHTML = '<span>Suggestions:</span>' + candidates.map(c => `<button type="button" data-cand="${esc(c)}">${esc(c)}</button>`).join('');
+  el.hidden = false;
+}
+$('tabSuggest').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-cand]');
+  if (!b) return;
+  const ta = $('sql');
+  const pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos);
+  const after = ta.value.slice(pos);
+  const m = /([\\A-Za-z_][A-Za-z0-9_.$\\]*)$/.exec(before);
+  const start = m ? pos - m[1].length : pos;
+  const cand = b.dataset.cand;
+  const trail = !/[;(]$/.test(cand) && !/^\s/.test(after) ? ' ' : '';
+  ta.value = before.slice(0, start) + cand + trail + after;
+  const nextPos = start + cand.length + trail.length;
+  ta.setSelectionRange(nextPos, nextPos);
+  hideTabSuggest();
+  ta.focus();
+});
 
 // ---------- console ----------
 async function execute(input) {
@@ -96,19 +192,29 @@ async function execute(input) {
   if (!text) return;
   print(`<div class="cmd">${esc($('prompt').textContent)} ${esc(text)}</div>`);
   if (isMs()) {
-    printMs(sim.run(text));
+    const items = sim.run(text);
+    printMs(items);
     setPrompt();
+    const errs = items.filter(it => it.kind === 'error');
+    if (errs.length) showMistakeCoach('mssql', errs.map(it => (it.num ? `Msg ${it.num}: ` : '') + it.text).join('\n'));
+    else hideMistakeCoach();
     return;
   }
   if (text.startsWith('\\')) {
     const t = translate(text);
-    if (t.error) return print(`<div class="err">${esc(t.error)}</div>`);
-    if (t.text) return print(`<div class="note">${esc(t.text)}</div>`);
-    for (const part of (t.multi || [t])) {
-      const res = await db.query(part.sql);
-      if (!res.rows.length && part.empty) return print(`<div class="note">${esc(part.empty)}</div>`);
-      if (!res.rows.length && part.optional) continue;
-      printResult(res, part.title);
+    if (t.error) { print(`<div class="err">${esc(t.error)}</div>`); showMistakeCoach('postgres', t.error); return; }
+    if (t.text) { hideMistakeCoach(); return print(`<div class="note">${esc(t.text)}</div>`); }
+    try {
+      for (const part of (t.multi || [t])) {
+        const res = await db.query(part.sql);
+        if (!res.rows.length && part.empty) { hideMistakeCoach(); return print(`<div class="note">${esc(part.empty)}</div>`); }
+        if (!res.rows.length && part.optional) continue;
+        printResult(res, part.title);
+      }
+      hideMistakeCoach();
+    } catch (e) {
+      print(`<div class="err">ERROR:  ${esc(e.message || e)}</div>`);
+      showMistakeCoach('postgres', e.message || e);
     }
     return;
   }
@@ -117,10 +223,13 @@ async function execute(input) {
     for (const r of results) printResult(r);
     const withCols = results.filter(r => r.fields && r.fields.length);
     if (withCols.length) lastResult = withCols[withCols.length - 1];
+    hideMistakeCoach();
+    if (/\b(create|alter|drop|reassign)\b/i.test(text)) await refreshPgSchema();
   } catch (e) {
     print(`<div class="err">ERROR:  ${esc(e.message || e)}</div>`);
     // A failed statement inside an explicit transaction leaves it aborted.
     if (/current transaction is aborted/.test(e.message || '')) print('<div class="note">Hint: run ROLLBACK; to leave the failed transaction.</div>');
+    showMistakeCoach('postgres', e.message || e);
   }
 }
 
@@ -129,12 +238,27 @@ $('runForm').addEventListener('submit', ev => {
   if (!engineReady()) return;
   const text = $('sql').value;
   if (!text.trim()) return;
+  hideTabSuggest();
   history.push(text); histPos = history.length;
   $('sql').value = '';
   serial(() => execute(text));
 });
+$('sql').addEventListener('input', () => { if ($('tabSuggest') && !$('tabSuggest').hidden) hideTabSuggest(); });
 $('sql').addEventListener('keydown', ev => {
-  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); $('runForm').requestSubmit(); }
+  if (ev.key === 'Tab' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.preventDefault();
+    if (!engineReady()) return;
+    const ta = $('sql');
+    const res = completeSqlInput(ta.value, ta.selectionStart, completionCtx());
+    if (res.changed) {
+      ta.value = res.text;
+      ta.setSelectionRange(res.cursor, res.cursor);
+    }
+    showTabSuggest(res.candidates);
+  } else if (ev.key === 'Escape' && $('tabSuggest') && !$('tabSuggest').hidden) {
+    ev.preventDefault();
+    hideTabSuggest();
+  } else if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); hideTabSuggest(); $('runForm').requestSubmit(); }
   else if (ev.key === 'ArrowUp' && !$('sql').value.includes('\n') && histPos > 0) { ev.preventDefault(); $('sql').value = history[--histPos]; }
   else if (ev.key === 'ArrowDown' && !$('sql').value.includes('\n') && histPos < history.length) { ev.preventDefault(); histPos++; $('sql').value = history[histPos] || ''; }
   else if (ev.key === 'l' && ev.ctrlKey) { ev.preventDefault(); $('out').innerHTML = ''; }
@@ -194,10 +318,11 @@ function renderProgress() {
   const list = engineMissions();
   const eng = ENGINES.find(e => e.id === state.engine);
   const done = list.filter(m => state.solved[m.id]).length;
+  const diagDone = list.filter(m => state.diagnosed[m.id] === 'right').length;
   const others = ENGINES.filter(e => e.id !== state.engine);
   $('progress').innerHTML = `
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
-    <p class="big">${done}<small> / ${list.length} missions solved</small></p>
+    <p class="big">${done}<small> / ${list.length} missions solved · ${diagDone}/${list.length} diagnosed</small></p>
     ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
     <div class="box"><span class="label">Other engines</span>
       ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
@@ -235,11 +360,20 @@ document.querySelector('.seg').addEventListener('keydown', ev => {
 
 const PRIORITY = p => /^P[1-4]$/.test(p) ? p.toLowerCase() : '';
 
+function updateDiagBadge(m) {
+  const b = $('diagBadge');
+  if (!b || !m) return;
+  const ok = state.diagnosed[m.id] === 'right';
+  b.className = 'diag-badge' + (ok ? ' ok' : state.requireDiagnose ? ' warn' : '');
+  b.textContent = ok ? '✓ Concept checked' : state.requireDiagnose ? 'Required in learning mode' : 'Optional check';
+}
+
 function renderBrief(m) {
   const level = LEVELS.find(l => l.id === m.level);
   const chapter = chapterOf(m);
   const inChapter = chapter ? engineMissions().filter(x => x.ch === chapter.id) : [];
   const first = chapter && inChapter[0] === m;
+  const diagRight = state.diagnosed[m.id] === 'right';
   $('brief').innerHTML = `
     <span class="eyebrow">${chapter ? `Chapter ${chapter.n} · ${esc(chapter.name)}` : `Level ${level.id} · ${esc(level.name)}`}</span>
     ${chapter ? `<span class="chip" title="${esc(level.summary || '')}">Level ${level.id} · ${esc(level.name)}</span><span class="chip">Ticket ${inChapter.indexOf(m) + 1} of ${inChapter.length}</span>` : ''}
@@ -249,15 +383,18 @@ function renderBrief(m) {
     <p class="story">${rich(m.story)}</p>
     <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
     <div class="box objective"><span class="label">Objective</span>${rich(m.objective)}</div>
-    ${m.learn ? `<details class="box learn"><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>` : ''}
-    <div class="box" id="diagnose"><h2 class="box-title">Diagnose first · prove your understanding</h2><p>${rich(m.diagnose.q)}</p>
-      ${m.diagnose.options.map((o, i) => `<button class="opt" data-opt="${i}">${rich(o)}</button>`).join('')}
-      <div class="why" id="diagWhy" hidden></div></div>
+    ${m.learn ? `<details class="box learn"${m.level === 0 ? ' open' : ''}><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>` : ''}
+    <div class="box" id="diagnose">
+      <div class="diag-head"><h2 class="box-title">Diagnose first · prove your understanding</h2><span class="diag-badge" id="diagBadge"></span></div>
+      <p>${rich(m.diagnose.q)}</p>
+      ${m.diagnose.options.map((o, i) => `<button class="opt${diagRight && i === m.diagnose.answer ? ' right' : ''}" data-opt="${i}">${rich(o)}</button>`).join('')}
+      <div class="why" id="diagWhy"${diagRight ? '' : ' hidden'}>${diagRight ? '<b>Correct.</b> ' + rich(m.diagnose.because) : ''}</div></div>
     <div class="box"><div class="label-row"><span class="label">Hints</span><span class="count" id="hintCount">0 of ${m.hints.length} shown</span></div>
       <div id="hints"></div>
       <div class="actions"><button class="btn" id="hintBtn">Show a hint</button></div></div>
     <ul class="checks" id="checks" aria-live="polite"></ul>
     <div id="debrief"></div>`;
+  updateDiagBadge(m);
   let shown = 0;
   $('hintBtn').onclick = () => {
     if (shown >= m.hints.length) return;
@@ -270,12 +407,22 @@ function renderBrief(m) {
     const b = ev.target.closest('[data-opt]');
     if (!b) return;
     const pick = Number(b.dataset.opt);
+    const ok = pick === m.diagnose.answer;
     document.querySelectorAll('#diagnose .opt').forEach((o, i) => {
-      o.classList.toggle('right', i === m.diagnose.answer && pick === i);
-      o.classList.toggle('wrong', i === pick && pick !== m.diagnose.answer);
+      o.classList.toggle('right', i === m.diagnose.answer && ok);
+      o.classList.toggle('wrong', i === pick && !ok);
     });
+    if (ok) {
+      state.diagnosed[m.id] = 'right';
+      $('diagnose').classList.remove('need-diag');
+    } else if (state.diagnosed[m.id] !== 'right') {
+      state.diagnosed[m.id] = 'tried';
+    }
+    save();
+    updateDiagBadge(m);
+    renderProgress();
     $('diagWhy').hidden = false;
-    $('diagWhy').innerHTML = (pick === m.diagnose.answer ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(m.diagnose.because);
+    $('diagWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(m.diagnose.because);
   });
   $('actionbar').hidden = false;
   updateNext();
@@ -304,12 +451,23 @@ function showDebrief(m, took) {
   const chapterDone = chapter && inChapter.every(x => state.solved[x.id]);
   const best = state.times && state.times[m.id];
   const timing = took != null ? ` <span class="muted">Solved in ${fmtTime(took)}${best != null && best < took ? ` · your best ${fmtTime(best)}` : best === took ? ' · a new best' : ''}.</span>` : '';
-  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b>${timing} ${rich(m.debrief)}</div>` +
+  const diagNote = state.diagnosed[m.id] !== 'right' ? ' <span class="muted">Try the Diagnose question above to confirm why this works.</span>' : '';
+  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b>${timing} ${rich(m.debrief)}${diagNote}</div>` +
     (chapterDone && inChapter[inChapter.length - 1] === m ? `<div class="chapter-outro"><span class="label">Chapter ${chapter.n} complete</span>${rich(chapter.outro)}</div>` : '');
 }
 
 async function checkMission(m) {
   if (!engineReady()) return;
+  if (state.requireDiagnose && state.diagnosed[m.id] !== 'right') {
+    const diag = $('diagnose');
+    if (diag) {
+      diag.classList.add('need-diag');
+      diag.scrollIntoView({ block: 'nearest' });
+    }
+    $('checks').innerHTML = '<li class="fail">✗ Answer the Diagnose question first<small>Learning mode is on: answer the concept check above before checking your work (or turn it off in Settings).</small></li>';
+    showView('mission');
+    return;
+  }
   $('checkBtn').disabled = true;
   try {
     const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult });
@@ -330,6 +488,8 @@ async function checkMission(m) {
 }
 
 async function seedMission(m, announce) {
+  hideMistakeCoach();
+  hideTabSuggest();
   if (m.engine === 'mssql') {
     sim = new MssqlServer();
     m.setup(sim);
@@ -346,6 +506,7 @@ async function seedMission(m, announce) {
   setStatus('Loading mission data…');
   await resetDatabase(db);
   await runSeed(db, m.seed);
+  await refreshPgSchema();
   lastResult = null;
   if ($('checks')) $('checks').innerHTML = '';
   $('out').innerHTML = '';
@@ -508,6 +669,8 @@ function settingsBody() {
   return `<p><b>Theme</b> <span class="muted">· shared with the Linux workspace</span></p>
     <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t =>
       `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
+    <p><b>Learning mode</b></p>
+    <label class="choice"><input type="checkbox" id="setRequireDiagnose" ${state.requireDiagnose ? 'checked' : ''}> Require answering Diagnose first before checking your work</label>
     <p><b>Speed tracker</b></p>
     <label class="choice"><input type="checkbox" id="setTimer" ${state.timer ? 'checked' : ''}> Time each mission and keep my best solve times</label>
     <p class="muted">Settings and progress are saved in this browser only.</p>`;
@@ -520,6 +683,11 @@ $('dlgBody').addEventListener('click', ev => {
   document.querySelectorAll('#dlgBody .tm-row').forEach(r => { const on = r === row; r.classList.toggle('sel', on); r.setAttribute('aria-checked', String(on)); });
 });
 $('dlgBody').addEventListener('change', ev => {
+  if (ev.target.id === 'setRequireDiagnose') {
+    state.requireDiagnose = ev.target.checked; save();
+    if (current) updateDiagBadge(current);
+    return;
+  }
   if (ev.target.id !== 'setTimer') return;
   state.timer = ev.target.checked; save(); updateStats();
   if (current) startClock(current);
@@ -534,7 +702,7 @@ $('btnConsoleRef').addEventListener('click', () => {
   const first = isMs() ? ['SQL Server (simulated)', msHelp, 'PostgreSQL (psql)', pgHelp] : ['PostgreSQL (psql)', pgHelp, 'SQL Server (simulated)', msHelp];
   openDialog('Console reference', `
     <p><b>Keys</b></p>
-    <div class="keys"><kbd>Enter</kbd><span>Run what you typed</span><kbd>Shift</kbd><span>+ <kbd>Enter</kbd> adds a new line</span><kbd>↑</kbd> <kbd>↓</kbd><span>Recall earlier commands (on a single-line input)</span></div>
+    <div class="keys"><kbd>Enter</kbd><span>Run what you typed</span><kbd>Shift</kbd><span>+ <kbd>Enter</kbd> adds a new line</span><kbd>Tab</kbd><span>Complete SQL keywords, meta-commands, tables and columns</span><kbd>↑</kbd> <kbd>↓</kbd><span>Recall earlier commands (on a single-line input)</span><kbd>Ctrl</kbd><span>+ <kbd>L</kbd> clears console output</span></div>
     <p><b>${first[0]}</b> <span class="muted">· the engine selected now</span></p><pre class="ref">${esc(first[1])}</pre>
     <p><b>${first[2]}</b></p><pre class="ref">${esc(first[3])}</pre>`);
 });
@@ -561,7 +729,7 @@ $('btnResetProgress').addEventListener('click', () => {
   $('resetConfirm').addEventListener('click', () => {
     const all = document.querySelector('input[name="resetScope"]:checked').value === 'all';
     const ids = (all ? Object.values(missions).flat() : engineMissions()).map(m => m.id);
-    for (const id of ids) { delete state.solved[id]; if (state.times) delete state.times[id]; }
+    for (const id of ids) { delete state.solved[id]; if (state.diagnosed) delete state.diagnosed[id]; if (state.times) delete state.times[id]; }
     save(); closeDialog();
     renderMissionList();
     if (current) { renderBrief(current); startClock(current); }

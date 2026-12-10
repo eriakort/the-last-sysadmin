@@ -40,18 +40,43 @@ const app = require('./server');
       ok('three application tabs with SQL Sysadmin active');
     else fail('application tabs: ' + tabs.join(' | '));
 
-    // Mission 1: answer by result.
+    // Mission 1: answer by result, plus Level 0 Learn block, Mistake Coach and Tab completion.
     await page.waitForSelector('#brief h1');
-    await run('\\dt');
-    if ((await page.textContent('#out')).includes('customers')) ok('\\dt lists the mission tables');
+    if (await page.locator('#brief details.learn[open]').count() === 1) ok('Level 0 Basics mission shows its Learn more block open by default');
+    else fail('Level 0 Learn more block missing or not open');
+    await page.fill('#sql', '\\d');
+    await page.keyboard.press('Tab');
+    if (await page.isVisible('#tabSuggest') && (await page.locator('#tabSuggest button').count()) >= 3) {
+      await page.locator('#tabSuggest button', { hasText: /^\\dt$/ }).click();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(250);
+    } else fail('Tab suggestion chips did not appear for \\d');
+    if ((await page.textContent('#out')).includes('customers')) ok('Tab completion chips complete \\dt and list the mission tables');
     else fail('\\dt output missing customers');
     await run('\\copy customers to x.csv');
-    if ((await page.textContent('#out')).includes('not available in the SQL Sysadmin simulator')) ok('unsupported meta-commands are refused clearly');
-    else fail('unsupported meta-command was not refused');
+    if ((await page.textContent('#out')).includes('not available in the SQL Sysadmin simulator') && await page.isVisible('#mistakeCoach'))
+      ok('unsupported meta-commands are refused clearly and Mistake Coach opens');
+    else fail('unsupported meta-command or Mistake Coach failed');
+    await page.click('#mcClose');
+    if (!(await page.isVisible('#mistakeCoach'))) ok('Mistake Coach can be dismissed');
+    else fail('Mistake Coach did not close');
+    // Aborted transaction error triggers one-click ROLLBACK; coach action.
+    await run('BEGIN; SELECT * FROM no_such_table;');
+    await run('SELECT 1;');
+    if (await page.isVisible('#mistakeCoach') && await page.locator('#mcActions button[data-coach-sql="ROLLBACK;"]').count() === 1) {
+      await page.click('#mcActions button[data-coach-sql="ROLLBACK;"]');
+      await page.waitForTimeout(250);
+      if (!(await page.isVisible('#mistakeCoach'))) ok('aborted transaction Mistake Coach offers and runs ROLLBACK;');
+      else fail('ROLLBACK action did not clear Mistake Coach');
+    } else fail('aborted transaction Mistake Coach action missing');
     await page.click('#checkBtn'); await page.waitForTimeout(300);
     if (await page.locator('#checks .fail').count() === 1) ok('checking before answering fails with a reason');
     else fail('premature check did not fail');
-    await run('SELECT count(*) FROM customers;');
+    await page.fill('#sql', 'SELECT count(*) FROM cust');
+    await page.keyboard.press('Tab');
+    if ((await page.inputValue('#sql')) === 'SELECT count(*) FROM customers ') ok('Tab completes table names right after FROM');
+    else fail('Tab table completion gave: ' + JSON.stringify(await page.inputValue('#sql')));
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     if ((await page.textContent('#solved')).startsWith('1/')) ok('a correct result solves the mission and updates progress');
     else fail('progress not updated: ' + await page.textContent('#solved'));
@@ -72,10 +97,14 @@ const app = require('./server');
     if (await page.isVisible('#checkBtn')) ok('the action bar stays visible beside every view');
     else fail('action bar hidden');
 
-    // Diagnose question and hints.
+    // Diagnose question, mastery badge, and hints.
     await page.locator('#diagnose .opt').nth(1).click();
     if ((await page.textContent('#diagWhy')).startsWith('Not quite.')) ok('diagnose question explains a wrong choice');
     else fail('diagnose feedback missing');
+    await page.locator('#diagnose .opt').nth(0).click();
+    if ((await page.textContent('#diagWhy')).startsWith('Correct.') && (await page.textContent('#diagBadge')).includes('Concept checked'))
+      ok('answering Diagnose marks concept checked');
+    else fail('diagnose badge missing');
     await page.click('#hintBtn'); await page.click('#hintBtn');
     if (await page.locator('#hints .hint').count() === 2) ok('hints are revealed one at a time');
     else fail('hint reveal failed');
@@ -119,6 +148,25 @@ const app = require('./server');
     await run('ROLLBACK;');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     ok('ROLLBACK in the console solves the open-transaction mission');
+    // Learning mode gate + expanded Level 1–2 PostgreSQL Basics mission (window function).
+    await page.click('#menuHelp > summary'); await page.click('#btnSettings');
+    await page.waitForSelector('#dlg[open] #setRequireDiagnose');
+    await page.check('#setRequireDiagnose');
+    await page.click('#dlg [data-close]');
+    await page.click('#tabMissions'); await page.click('[data-mission="pg-window-rank"]');
+    await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
+    await run('WITH ranked AS (SELECT customer_id, id, amount, placed_on, row_number() OVER (PARTITION BY customer_id ORDER BY amount DESC, id ASC) AS rn FROM orders) SELECT customer_id, id, amount, placed_on FROM ranked WHERE rn = 1 ORDER BY customer_id;');
+    await page.click('#checkBtn'); await page.waitForTimeout(200);
+    if ((await page.textContent('#checks')).includes('Answer the Diagnose question first') && await page.locator('#diagnose.need-diag').count() === 1)
+      ok('Learning mode requires answering Diagnose before Check my work');
+    else fail('Learning mode gate did not block premature check');
+    await page.locator('#diagnose .opt').nth(0).click();
+    await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
+    ok('answering Diagnose unlocks Check my work in Learning mode and solves pg-window-rank');
+    await page.click('#menuHelp > summary'); await page.click('#btnSettings');
+    await page.uncheck('#setRequireDiagnose');
+    await page.click('#dlg [data-close]');
+
     await page.click('#tabMissions'); await page.click('[data-mission="pg-row-level-security"]');
     await page.waitForFunction(() => document.querySelector('#out').textContent.includes('Connected to database'));
     await run('ALTER TABLE sales ENABLE ROW LEVEL SECURITY;\nCREATE POLICY branch_isolation ON sales USING (branch = current_user);');
@@ -228,12 +276,14 @@ const app = require('./server');
     if ((await page.textContent('#out')).includes('SIMPLE')) ok('catalog views answer in the simulator');
     else fail('sys.databases query did not show SIMPLE');
     await run('ALTER DATABASE SalesDB SET RECOVERY FULL;\nBACKUP LOG SalesDB TO DISK = \'D:\\MSSQL\\Backup\\s.trn\';');
-    if ((await page.textContent('#out')).includes('Msg 4214, Level 16, State 1')) ok('a log backup before a full backup fails with Msg 4214, as on SQL Server');
-    else fail('Msg 4214 not shown');
+    if ((await page.textContent('#out')).includes('Msg 4214, Level 16, State 1') && await page.isVisible('#mistakeCoach')) ok('a log backup before a full backup fails with Msg 4214 and triggers Mistake Coach');
+    else fail('Msg 4214 or Mistake Coach not shown');
     await run('DELETE FROM Orders;');
     if ((await page.textContent('#out')).includes('does not support this statement')) ok('unmodelled T-SQL is refused clearly');
     else fail('DELETE was not refused');
     await run("BACKUP DATABASE SalesDB TO DISK = 'D:\\MSSQL\\Backup\\s.bak';\nBACKUP LOG SalesDB TO DISK = 'D:\\MSSQL\\Backup\\s.trn';");
+    if (!(await page.isVisible('#mistakeCoach'))) ok('succeeding in sqlcmd clears Mistake Coach');
+    else fail('Mistake Coach remained open after valid MSSQL command');
     await page.click('#checkBtn'); await page.waitForSelector('#debrief .solved');
     ok('the log-chain mission is solved through the simulated console');
     await run('USE SalesDB');
