@@ -638,7 +638,7 @@ $('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
     <li><code>https://webexapis.com/v1</code> · Webex: rooms, messages, memberships, people/me, webhooks. Bearer token.</li>
     <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs. X-API-Key.</li>
   </ul>
-  <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>.</p>
+  <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>. Newer Git releases word a few hints differently.</p>
   <p><b>Keyboard</b></p>
   <div class="keys"><kbd>Ctrl/⌘ + Enter</kbd><span>Run the file in the editor</span><kbd>Tab</kbd> <span>Indent in the editor (Shift+Tab to outdent). Press Esc, then Tab, to leave the editor.</span><kbd>↑ ↓</kbd><span>Command history in the terminal</span><kbd>Tab</kbd><span>Complete commands and file names in the terminal</span></div>`));
 

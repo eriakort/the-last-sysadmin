@@ -1,0 +1,768 @@
+{
+ "git": "2.43.0",
+ "scenarios": {
+  "first repository: init, ignore, add, commit, status, diff": [
+   {
+    "git": [
+     "init"
+    ],
+    "out": "Initialized empty Git repository in /home/netops/lab/.git/\n",
+    "code": 0,
+    "files": {}
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\n\nNo commits yet\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\t.gitignore\n\ta.txt\n\tscripts/\n\nnothing added to commit but untracked files present (use \"git add\" to track)\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "add",
+     "a.txt"
+    ],
+    "out": "",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\n\nNo commits yet\n\nChanges to be committed:\n  (use \"git rm --cached <file>...\" to unstage)\n\tnew file:   a.txt\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\t.gitignore\n\tscripts/\n\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "add",
+     "secrets.env"
+    ],
+    "out": "The following paths are ignored by one of your .gitignore files:\nsecrets.env\nhint: Use -f if you really want to add them.\nhint: Turn this message off by running\nhint: \"git config advice.addIgnoredFile false\"\n",
+    "code": 1,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-m",
+     "Add a"
+    ],
+    "out": "[main (root-commit) 19eb8ec] Add a\n 1 file changed, 2 insertions(+)\n create mode 100644 a.txt\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "log"
+    ],
+    "out": "commit 19eb8eca305cc99d043a242e675e9afd2b70a785 (HEAD -> main)\nAuthor: NetOps Learner <you@halcyon-freight.example>\nDate:   Mon Dec 14 09:01:00 2026 +0100\n\n    Add a\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nb\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   a.txt\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\t.gitignore\n\tscripts/\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "diff"
+    ],
+    "out": "diff --git a/a.txt b/a.txt\nindex 422c2b7..7be73ce 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "status",
+     "-s"
+    ],
+    "out": " M a.txt\n?? .gitignore\n?? scripts/\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "add",
+     "."
+    ],
+    "out": "",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "diff",
+     "--staged"
+    ],
+    "out": "diff --git a/.gitignore b/.gitignore\nnew file mode 100644\nindex 0000000..f24b757\n--- /dev/null\n+++ b/.gitignore\n@@ -0,0 +1 @@\n+secrets.env\ndiff --git a/a.txt b/a.txt\nindex 422c2b7..7be73ce 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,3 @@\n a\n-b\n+B\n+c\ndiff --git a/scripts/run.py b/scripts/run.py\nnew file mode 100644\nindex 0000000..b917a72\n--- /dev/null\n+++ b/scripts/run.py\n@@ -0,0 +1 @@\n+print(1)\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nChanges to be committed:\n  (use \"git restore --staged <file>...\" to unstage)\n\tnew file:   .gitignore\n\tmodified:   a.txt\n\tnew file:   scripts/run.py\n\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-m",
+     "Second change"
+    ],
+    "out": "[main 5c387bd] Second change\n 3 files changed, 4 insertions(+), 1 deletion(-)\n create mode 100644 .gitignore\n create mode 100644 scripts/run.py\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-m",
+     "nothing"
+    ],
+    "out": "On branch main\nnothing to commit, working tree clean\n",
+    "code": 1,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "log",
+     "--oneline"
+    ],
+    "out": "5c387bd (HEAD -> main) Second change\n19eb8ec Add a\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "show",
+     "HEAD~1"
+    ],
+    "out": "commit 19eb8eca305cc99d043a242e675e9afd2b70a785\nAuthor: NetOps Learner <you@halcyon-freight.example>\nDate:   Mon Dec 14 09:01:00 2026 +0100\n\n    Add a\n\ndiff --git a/a.txt b/a.txt\nnew file mode 100644\nindex 0000000..422c2b7\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "restore",
+     "a.txt"
+    ],
+    "out": "",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nnothing to commit, working tree clean\n",
+    "code": 0,
+    "files": {
+     ".gitignore": "secrets.env\n",
+     "a.txt": "a\nB\nc\n",
+     "scripts/run.py": "print(1)\n",
+     "secrets.env": "TOKEN=x\n"
+    }
+   }
+  ],
+  "branches: fast-forward, three-way merge, conflict and resolution": [
+   {
+    "git": [
+     "init"
+    ],
+    "out": "Initialized empty Git repository in /home/netops/lab/.git/\n",
+    "code": 0,
+    "files": {}
+   },
+   {
+    "git": [
+     "add",
+     "."
+    ],
+    "out": "",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-m",
+     "Initial VLAN plan"
+    ],
+    "out": "[main (root-commit) 7d42616] Initial VLAN plan\n 2 files changed, 6 insertions(+)\n create mode 100644 README.md\n create mode 100644 vlans.yaml\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "-c",
+     "feature/voice"
+    ],
+    "out": "Switched to a new branch 'feature/voice'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Add voice VLAN"
+    ],
+    "out": "[feature/voice 5ac959a] Add voice VLAN\n 1 file changed, 2 insertions(+)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "main"
+    ],
+    "out": "Switched to branch 'main'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n"
+    }
+   },
+   {
+    "git": [
+     "merge",
+     "feature/voice"
+    ],
+    "out": "Updating 7d42616..5ac959a\nFast-forward\n vlans.yaml | 2 ++\n 1 file changed, 2 insertions(+)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "branch",
+     "-d",
+     "feature/voice"
+    ],
+    "out": "Deleted branch feature/voice (was 5ac959a).\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "-c",
+     "docs"
+    ],
+    "out": "Switched to a new branch 'docs'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Describe the repository"
+    ],
+    "out": "[docs 3dc7c3e] Describe the repository\n 1 file changed, 2 insertions(+)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "main"
+    ],
+    "out": "Switched to branch 'main'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corp\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Rename Corp"
+    ],
+    "out": "[main f9b87c1] Rename Corp\n 1 file changed, 1 insertion(+), 1 deletion(-)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "merge",
+     "docs",
+     "-m",
+     "Merge branch 'docs'"
+    ],
+    "out": "Merge made by the 'ort' strategy.\n README.md | 2 ++\n 1 file changed, 2 insertions(+)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "log",
+     "--oneline"
+    ],
+    "out": "b236177 (HEAD -> main) Merge branch 'docs'\nf9b87c1 Rename Corp\n3dc7c3e (docs) Describe the repository\n5ac959a Add voice VLAN\n7d42616 Initial VLAN plan\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "-c",
+     "scanners"
+    ],
+    "out": "Switched to a new branch 'scanners'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Scanners are handhelds now"
+    ],
+    "out": "[scanners ec96696] Scanners are handhelds now\n 1 file changed, 1 insertion(+), 1 deletion(-)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "main"
+    ],
+    "out": "Switched to branch 'main'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Clarify scanner VLAN"
+    ],
+    "out": "[main 72d4bf7] Clarify scanner VLAN\n 1 file changed, 1 insertion(+), 1 deletion(-)\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: RF-Scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "merge",
+     "scanners"
+    ],
+    "out": "Auto-merging vlans.yaml\nCONFLICT (content): Merge conflict in vlans.yaml\nAutomatic merge failed; fix conflicts and then commit the result.\n",
+    "code": 1,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n<<<<<<< HEAD\n    name: RF-Scanners\n=======\n    name: Handhelds\n>>>>>>> scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nYou have unmerged paths.\n  (fix conflicts and run \"git commit\")\n  (use \"git merge --abort\" to abort the merge)\n\nUnmerged paths:\n  (use \"git add <file>...\" to mark resolution)\n\tboth modified:   vlans.yaml\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n<<<<<<< HEAD\n    name: RF-Scanners\n=======\n    name: Handhelds\n>>>>>>> scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-m",
+     "try"
+    ],
+    "out": "error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\nU\tvlans.yaml\n",
+    "code": 128,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n<<<<<<< HEAD\n    name: RF-Scanners\n=======\n    name: Handhelds\n>>>>>>> scanners\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "add",
+     "vlans.yaml"
+    ],
+    "out": "",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nAll conflicts fixed but you are still merging.\n  (use \"git commit\" to conclude merge)\n\nChanges to be committed:\n\tmodified:   vlans.yaml\n\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "--no-edit"
+    ],
+    "out": "[main f067620] Merge branch 'scanners'\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "branch"
+    ],
+    "out": "  docs\n* main\n  scanners\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "log",
+     "--oneline",
+     "-3"
+    ],
+    "out": "f067620 (HEAD -> main) Merge branch 'scanners'\n72d4bf7 Clarify scanner VLAN\nec96696 (scanners) Scanners are handhelds now\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   },
+   {
+    "git": [
+     "merge",
+     "scanners"
+    ],
+    "out": "Already up to date.\n",
+    "code": 0,
+    "files": {
+     "README.md": "# NetOps configs\n\nVLAN plan for all depots.\n",
+     "vlans.yaml": "vlans:\n  - id: 10\n    name: Corporate\n  - id: 20\n    name: Handhelds\n  - id: 30\n    name: Voice\n"
+    }
+   }
+  ],
+  "remotes: clone, rejected push, pull, push, upstream": [
+   {
+    "git": [
+     "clone",
+     "URL:configs.git"
+    ],
+    "out": "Cloning into 'configs'...\ndone.\n",
+    "code": 0,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean\n",
+    "code": 0,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n"
+    }
+   },
+   {
+    "git": [
+     "log",
+     "--oneline"
+    ],
+    "out": "b7365fc (HEAD -> main, origin/main, origin/HEAD) Initial commit\n",
+    "code": 0,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n"
+    }
+   },
+   {
+    "git": [
+     "commit",
+     "-am",
+     "Add BGY"
+    ],
+    "out": "[main 7f52959] Add BGY\n 1 file changed, 1 insertion(+)\n",
+    "code": 0,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nYour branch is ahead of 'origin/main' by 1 commit.\n  (use \"git push\" to publish your local commits)\n\nnothing to commit, working tree clean\n",
+    "code": 0,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "push"
+    ],
+    "out": "To configs.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'configs.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n",
+    "code": 1,
+    "files": {
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "pull"
+    ],
+    "out": "From configs\n   b7365fc..4e096d7  main       -> origin/main\nMerge made by the 'ort' strategy.\n owners.txt | 1 +\n 1 file changed, 1 insertion(+)\n create mode 100644 owners.txt\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch main\nYour branch is ahead of 'origin/main' by 2 commits.\n  (use \"git push\" to publish your local commits)\n\nnothing to commit, working tree clean\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "push"
+    ],
+    "out": "To configs.git\n   4e096d7..a5010a5  main -> main\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "switch",
+     "-c",
+     "add-trn"
+    ],
+    "out": "Switched to a new branch 'add-trn'\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "push"
+    ],
+    "out": "fatal: The current branch add-trn has no upstream branch.\nTo push the current branch and set the remote as upstream, use\n\n    git push --set-upstream origin add-trn\n\nTo have this happen automatically for branches without a tracking\nupstream, see 'push.autoSetupRemote' in 'git help config'.\n\n",
+    "code": 128,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "push",
+     "-u",
+     "origin",
+     "add-trn"
+    ],
+    "out": "To configs.git\n * [new branch]      add-trn -> add-trn\nbranch 'add-trn' set up to track 'origin/add-trn'.\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "status"
+    ],
+    "out": "On branch add-trn\nYour branch is up to date with 'origin/add-trn'.\n\nnothing to commit, working tree clean\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "branch",
+     "-a"
+    ],
+    "out": "* add-trn\n  main\n  remotes/origin/HEAD -> origin/main\n  remotes/origin/add-trn\n  remotes/origin/main\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   },
+   {
+    "git": [
+     "remote",
+     "-v"
+    ],
+    "out": "origin\tconfigs.git (fetch)\norigin\tconfigs.git (push)\n",
+    "code": 0,
+    "files": {
+     "configs/owners.txt": "MXP: Dana\n",
+     "configs/sites.yaml": "sites:\n  - MXP\n  - LIN\n  - BGY\n"
+    }
+   }
+  ]
+ }
+}
