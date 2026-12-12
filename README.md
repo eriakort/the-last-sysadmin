@@ -9,6 +9,8 @@ It combines four connected learning environments:
 - **Automation Sysadmin** *(new)* — network automation for the CCNA Automation (200-901) exam: real Python in the browser against mock Cisco APIs, a Git simulator, and missions across all six exam domains.
 - **Network Sysadmin** — a network operations workstation and network simulator with incident management, a topology builder, device consoles, configuration and evidence workflows, knowledge references, and a separate networking learning path.
 
+Every workspace also has a searchable **topic guide**: notes that explain each subject the missions deal with (what it does, how it works, how to do it and why), each with links to the official documentation. Open it from the help menu, or with **Read about this** on any mission.
+
 The project is designed for education and safe practice. The simulated environments do not connect to physical network equipment, launch virtual machines or containers, or provide real operating-system or vendor-device emulation.
 
 ## Start here
@@ -45,6 +47,8 @@ npm run test:all       # all non-database suites, including browser and Network 
 npm run test:net       # complete Network Trainer engine/CLI/switching/mission/scenario/classroom unit suite
 npm run test:auto      # Automation Sysadmin: Git simulator (compared with real git), shell, quiz bank and all missions
 npm run test:auto:ui   # Automation Sysadmin in a browser (Python start-up, missions, stop, persistence, phone layout)
+npm run test:guide     # Topic guide: note structure, every mission covered, question search, fresh mission index
+npm run test:guide:ui  # Topic guide in a browser on all four pages
 npm run test:sync-db   # Supabase schema and RLS tests (requires local PostgreSQL)
 ```
 
@@ -106,6 +110,15 @@ The Automation Sysadmin workspace (`/automation-trainer/`) prepares for **CCNA A
 - **Missions** (`auto-missions.js`) have a ticket, story, concept check, three hints, starting files, environment variables and, for reading missions, questions with shuffled options. Python checks (`py/halcyon_lab/mission_checks.py`) run the learner's script in a fresh world, inspect its output and every HTTP request, and re-run it on changed input so remembered answers fail. `auto-missions.test.mjs` proves every mission fails as delivered and passes with its reference solution (`auto-solutions.js`, not published) run through the real shell and Pyodide.
 
 The Pyodide runtime (about 13 MB) is not committed: `npm install`/`npm ci` copies it from `node_modules` into `automation-trainer/vendor/pyodide` (`tools/vendor-pyodide.js`), and the Pages workflow does the same. The Python libraries are committed in `automation-trainer/pylib/` with their sources, SHA-256 hashes and licences (see its README). For real equipment, the About dialog points to Cisco DevNet Sandbox and Cisco Modeling Labs Free.
+
+### Topic guide
+
+The topic guide (`topic-guide/`) is shared by all four workspaces. Each topic answers the same questions in the same order: *What does it do? How does it work? How do I do it? Why do I need it? What should I watch out for?*, then lists the missions to practise it in, related topics and official documentation. There are 185 topics: 51 Linux, 56 Network, 42 SQL (PostgreSQL and SQL Server) and 36 Automation.
+
+- **Search by asking.** Question words are ignored, so "What does chmod 755 do?" searches for *chmod 755*. Results can be limited to the current workspace or cover all four.
+- **Linked to every mission.** Topics declare which missions they cover (by mission id, a word in the id, a chapter or an SQL level), and `topic-guide.test.js` requires every campaign mission of every workspace (577 in total) to have at least one topic, and every rule to match a mission.
+- **Loaded on demand.** Pages include only `topic-guide.js`; the notes for a workspace and the generated mission index (`mission-index.js`, written by `tools/build-topic-guide.js` during `npm run build`) load when the guide first opens. The service worker precaches them for offline use.
+- **Sources.** Notes cite official documentation: RFCs, vendor documentation (Cisco, Microsoft Learn, PostgreSQL, Docker, HashiCorp, GitLab), man pages and project manuals. Every link was opened or found in search results when the note was written. See `topic-guide/README.md` to add or change a topic.
 
 ## Architecture and source map
 

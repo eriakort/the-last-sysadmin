@@ -280,6 +280,7 @@ button{font:inherit;cursor:pointer}
 .label span{letter-spacing:.04em;text-transform:none;font-weight:400}
 .objective{background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:14px 14px 12px}
 .objective p{margin:0}
+#pTopics{margin-top:10px}
 code{font-family:var(--f-mono);font-size:.88em;background:var(--term);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--term-ink);word-break:break-word}
 .hints ol{margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .hints ol:empty{display:none}
@@ -753,6 +754,7 @@ body.practicing{padding-top:40px}
         <summary class="btn" title="Manage your account or learn about this platform">Account &amp; help</summary>
         <div class="top-menu-list" aria-label="Account and help">
           <button class="btn" id="btnCmdRef" type="button" title="Search simulated Linux commands and terminal shortcuts">Command reference</button>
+          <button class="btn" type="button" data-topic-guide title="Search notes on each subject: what it does, how it works, how and why to do it">Topic guide</button>
           <button class="btn" id="btnSettings" type="button" title="Change themes, avatar and account settings">⚙ Settings</button>
           <button class="btn" id="btnAbout" type="button" title="Read the app purpose and current version">About this app</button>
           <button class="btn" id="btnInvestigationTour" type="button">Guided investigation tour</button>
@@ -785,6 +787,7 @@ body.practicing{padding-top:40px}
         <div class="objective">
           <div class="label">Objective</div>
           <p id="pObj"></p>
+          <button class="btn" id="pTopics" type="button" data-topic-guide-mission="" title="Notes on the subject of this mission: what it does, how it works, how and why to do it">Read about this</button>
         </div>
         <section class="learning" id="learningPath" aria-label="Chapter learning guide" hidden></section>
         <details class="hints" id="missionHints">
@@ -924,7 +927,8 @@ body.practicing{padding-top:40px}
   </div>
 </div>
 
-<script src="src/feedback.js?v=102"></script>
+<script src="src/feedback.js?v=103"></script>
+<script src="topic-guide/topic-guide.js?v=103" data-track="linux" defer></script>
 <script>
 (function (root) {
 'use strict';
@@ -3936,7 +3940,7 @@ try { const _th = localStorage.getItem('lsa-theme'); if (_th) document.documentE
 /* ============================================================
    Constants and helpers
    ============================================================ */
-const APP_VERSION = '0.27.0', APP_BUILD = '102';
+const APP_VERSION = '0.27.0', APP_BUILD = '103';
 const USER = 'rookie', HOST = 'halcyon-web01', HOME = '/home/rookie';
 const KEY = 'last-sysadmin-v1';
 const AVATARS = ['👤','🧑‍💻','👩‍💻','🦊','🐧','🐢','🚀','⚡','🔧','🛡️','🎯','🌟'];
@@ -8108,6 +8112,7 @@ function render() {
   $('#pTitle').textContent = m.title;
   $('#pStory').innerHTML = md(m.story);
   $('#pObj').innerHTML = md(m.objective);
+  const pTopics = $('#pTopics'); if (pTopics) { pTopics.dataset.topicGuideMission = m.id; pTopics.dataset.topicGuideChapter = m.ch; }
   $('#pHints').innerHTML = m.hints.slice(0, used).map(h => `<li>${md(h)}</li>`).join('');
   $('#hintCount').textContent = `${used} of ${m.hints.length} shown`;
   const hb = $('#btnHint');

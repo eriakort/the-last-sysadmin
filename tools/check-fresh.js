@@ -11,7 +11,7 @@ const path = require('path');
 const build = require('../build.js');
 
 const ROOT = path.join(__dirname, '..');
-const OUTPUTS = ['index.html', 'service-worker.js', 'network-trainer/index.html'];
+const OUTPUTS = ['index.html', 'service-worker.js', 'network-trainer/index.html', 'topic-guide/mission-index.js'];
 const hashFile = rel => {
   const p = path.join(ROOT, rel);
   return fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : null;
@@ -28,6 +28,7 @@ const hasGit = (() => {
 const beforeHashes = hasGit ? null : Object.fromEntries(OUTPUTS.map(f => [f, hashFile(f)]));
 
 build(); // regenerate root index.html and service-worker.js from src/
+fs.writeFileSync(path.join(ROOT, 'topic-guide', 'mission-index.js'), require('./build-topic-guide.js').render(require('./build-topic-guide.js').missionIndex()));
 
 const networkBuild = spawnSync(process.execPath, [path.join(ROOT, 'network-trainer', 'build-ui.js')], {
   cwd: ROOT,
@@ -42,11 +43,11 @@ if (networkBuild.status !== 0) {
 if (hasGit) {
   try {
     execSync('git diff --exit-code -- ' + OUTPUTS.join(' '), { cwd: ROOT, stdio: 'pipe' });
-    console.log('  ✓ root app, service worker, and Network Trainer bundle are in sync with their sources.');
+    console.log('  ✓ root app, service worker, Network Trainer bundle and topic-guide mission index are in sync with their sources.');
   } catch (e) {
     const diff = (e.stdout || Buffer.from('')).toString();
     console.error('  ✗ Generated files are STALE.');
-    console.error('    index.html, service-worker.js, or network-trainer/index.html differ from a fresh build.');
+    console.error('    index.html, service-worker.js, network-trainer/index.html or topic-guide/mission-index.js differ from a fresh build.');
     console.error('    Edit source files, run npm run build and npm run build:net, then commit generated output.');
     console.error('    Never edit generated files by hand.\n');
     if (diff.trim()) console.error(diff.split('\n').slice(0, 60).join('\n'));

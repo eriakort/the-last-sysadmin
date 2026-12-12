@@ -368,6 +368,7 @@ function renderBrief(m) {
     <p class="story">${rich(m.story)}</p>
     <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
     <div class="box"><span class="label">Objective</span>${rich(m.objective)}
+      <p style="margin:8px 0 0"><button class="btn" type="button" data-topic-guide-mission="${esc(m.id)}" title="Notes on the subject of this mission: what it does, how it works, how and why to do it">Read about this</button></p>
       ${envNames.length ? `<p class="muted" style="margin:8px 0 0">Environment variables for this mission (type <code>env</code> in the terminal):</p><div class="envlist">${envNames.map(k => `<code>${esc(k)}</code>`).join('')}</div>` : ''}</div>
     <details class="box learn"${current && !state.solved[m.id] && inCh.indexOf(m) === 0 && ch.n === 1 ? ' open' : ''}><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>
     ${m.questions ? `<div class="box" id="questions"><div class="diag-head"><h2 class="box-title">Questions</h2><span class="diag-badge" id="qBadge"></span></div>

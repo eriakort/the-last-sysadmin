@@ -4176,6 +4176,7 @@ function render() {
   $('#pTitle').textContent = m.title;
   $('#pStory').innerHTML = md(m.story);
   $('#pObj').innerHTML = md(m.objective);
+  const pTopics = $('#pTopics'); if (pTopics) { pTopics.dataset.topicGuideMission = m.id; pTopics.dataset.topicGuideChapter = m.ch; }
   $('#pHints').innerHTML = m.hints.slice(0, used).map(h => `<li>${md(h)}</li>`).join('');
   $('#hintCount').textContent = `${used} of ${m.hints.length} shown`;
   const hb = $('#btnHint');

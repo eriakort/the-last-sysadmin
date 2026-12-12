@@ -17,6 +17,13 @@ const assetUrl = f => './' + f + '?v=' + crypto.createHash('sha256').update(read
 // and app-icon live at the repo root beside the Linux page; this network page sits
 // one level down in network-trainer/, so it references them with a ../ prefix.
 const rootAsset = f => '../' + f + '?v=' + crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', f))).digest('hex').slice(0, 10);
+// The topic guide loads its notes with its own ?v=, so hash every guide file:
+// a change to any notes file then gives the page a new URL to fetch.
+const topicGuideUrl = () => {
+  const h = crypto.createHash('sha256');
+  for (const f of require('../public-files').TOPIC_GUIDE) h.update(fs.readFileSync(path.join(__dirname, '..', f)));
+  return '../topic-guide/topic-guide.js?v=' + h.digest('hex').slice(0, 10);
+};
 
 const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '').replace(/\n{2,}/g, '\n');
 const MODULES = ['../src/feedback.js', 'net-ospf.js', 'net-eigrp.js', 'net-bgp.js', 'net-mpls.js', 'net-qos.js', 'net-mcast.js', 'net-ipv6-routing.js', 'net-access.js', 'net-bfd.js', 'net-rip.js', 'net-model.js', 'net-checks.js', 'net-ios.js', 'net-cli.js', 'net-mission.js', 'net-chapters.js', 'net-builder.js', 'net-scenario.js', 'net-classroom.js', 'net-design-academy.js', 'net-automation-workshop.js', 'net-learning-coach.js', 'net-spaced-recall.js'];
@@ -285,7 +292,7 @@ const html = `<!doctype html>
 <link rel="icon" href="${rootAsset('icon.svg')}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="${rootAsset('icon-192.png')}">
 <title>Networking Trainer — prototype</title><style>${compactCss}</style><link rel="stylesheet" href="${assetUrl('workstation.css')}"></head>
-<body><div id="app"></div><script src="${assetUrl('track-progress.js')}"></script><script src="${assetUrl('ccna-chapters.js')}"></script><script src="${assetUrl('ccna-interface.js')}"></script><script src="${assetUrl('ccna-sec-chapters.js')}"></script><script src="${assetUrl('ccnp-chapters.js')}"></script><script src="${assetUrl('ccnp-interface.js')}"></script><script src="${assetUrl('track-quiz-bank-core.js')}"></script><script src="${assetUrl('track-quiz-bank-ccnp.js')}"></script><script src="${assetUrl('track-quiz-bank-expansion.js')}"></script><script src="${assetUrl('track-quiz-bank-ccna-v2.js')}"></script><script src="${assetUrl('track-quiz-bank-ip-services-v6.js')}"></script><script src="${assetUrl('track-quiz-bank-ccna-cyber.js')}"></script><script src="${assetUrl('ccna-objective-coverage.js')}"></script><script src="${assetUrl('track-quiz.js')}"></script><script src="${assetUrl('terminal-console.js')}"></script><script>${bundle}</script><script src="${assetUrl('workstation-shell.js')}"></script><script src="${assetUrl('ai-assist.js')}"></script></body></html>`;
+<body><div id="app"></div><script src="${assetUrl('track-progress.js')}"></script><script src="${assetUrl('ccna-chapters.js')}"></script><script src="${assetUrl('ccna-interface.js')}"></script><script src="${assetUrl('ccna-sec-chapters.js')}"></script><script src="${assetUrl('ccnp-chapters.js')}"></script><script src="${assetUrl('ccnp-interface.js')}"></script><script src="${assetUrl('track-quiz-bank-core.js')}"></script><script src="${assetUrl('track-quiz-bank-ccnp.js')}"></script><script src="${assetUrl('track-quiz-bank-expansion.js')}"></script><script src="${assetUrl('track-quiz-bank-ccna-v2.js')}"></script><script src="${assetUrl('track-quiz-bank-ip-services-v6.js')}"></script><script src="${assetUrl('track-quiz-bank-ccna-cyber.js')}"></script><script src="${assetUrl('ccna-objective-coverage.js')}"></script><script src="${assetUrl('track-quiz.js')}"></script><script src="${assetUrl('terminal-console.js')}"></script><script>${bundle}</script><script src="${assetUrl('workstation-shell.js')}"></script><script src="${assetUrl('ai-assist.js')}"></script><script src="${topicGuideUrl()}" data-track="network" defer></script></body></html>`;
 
 // index.html so GitHub Pages serves it cleanly at /network-trainer/
 fs.writeFileSync(path.join(__dirname, 'index.html'), html);

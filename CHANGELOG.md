@@ -3,6 +3,15 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Topic guide: searchable notes on every subject, in all four workspaces
+- **New topic guide** on the Linux, Network, SQL and Automation pages: 185 topics that each answer *What does it do? How does it work? How do I do it? Why do I need it? What should I watch out for?*, with the missions to practise it in, related topics and links to the official documentation.
+- **Ask in your own words:** question words are ignored ("How do I give a user sudo rights?" finds *sudo*); search the current workspace or all four.
+- **Read about this** on every mission opens the topics for that mission; every one of the 577 campaign missions has at least one topic, enforced by a test.
+- **Entry points:** the help menu on Linux, SQL and Automation; the Knowledge page on Network.
+- **Light pages:** the notes load only when the guide opens (budgets raised by 1 KiB for the entry points); they are precached for offline use (cache version 103).
+- **Accessible in every theme:** keyboard and Escape support, focus returns to the opener, axe finds no violations, and all guide text measures at least 4.5:1 contrast in every theme on all four pages. On phones the guide is full-screen with a Back button.
+- **Tests:** `topic-guide.test.js` (structure, coverage, 42 question-style searches, safe rendering, fresh mission index) and `test-topic-guide-ui.js` (all four pages, mission buttons, phone layout) in Chromium, Firefox and WebKit in CI.
+
 ## Unreleased — Automation Sysadmin: a fourth workspace for CCNA Automation (200-901)
 - **New tab, Automation Sysadmin (`/automation-trainer/`),** on every page, for the CCNA Automation (200-901 CCNAAUTO v1.1) exam, formerly DevNet Associate.
 - **Real Python in the browser:** Pyodide 314.0.8 (Python 3.14.2) in a Web Worker, with unmodified requests 2.33.1, urllib3 2.6.3, PyYAML 6.0.3 (pure Python), idna, certifi and charset-normalizer. An editor with line numbers, auto-indent and Ctrl+Enter to run; a Stop button and a 20-second limit restart Python after an endless loop without losing files.

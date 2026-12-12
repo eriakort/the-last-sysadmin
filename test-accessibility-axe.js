@@ -55,6 +55,16 @@ const server=http.createServer((req,res)=>{
   }else throw new Error('Linux server-health launcher missing; cannot scan dialog state');
   await root.close();
 
+  // The topic guide dialog, shared by all four workspaces: topic list, then an open topic.
+  const guide=await browser.newPage();await guide.goto(rootUrl,{waitUntil:'load'});await guide.waitForTimeout(250);await install(guide);
+  await guide.evaluate(()=>window.TopicGuide.open({}));
+  await guide.waitForSelector('#tgList .tg-item',{timeout:15000});
+  await scan(guide,'Topic guide topic list');
+  await guide.fill('#tgSearch','What does chmod do?');await guide.waitForTimeout(250);
+  await guide.locator('#tgList .tg-item').first().click();await guide.waitForTimeout(80);
+  await scan(guide,'Topic guide open topic');
+  await guide.close();
+
   const net=await browser.newPage(),runtimeErrors=[];
   net.on('pageerror',error=>runtimeErrors.push(error.stack||error.message));
   net.on('console',message=>{if(message.type()==='error')runtimeErrors.push('console: '+message.text());});

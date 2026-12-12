@@ -11,7 +11,9 @@ const targets = [
     file: 'index.html',
     // Keep the platform transfer-size ceiling bounded for the editor additions.
     // HUD update animations (c649469): +0.7 KiB gzip; budget +1 KiB.
-    gzipBudget: 243 * 1024,
+    // Topic guide entry points (menu item, "Read about this" button, loader tag):
+    // +0.2 KiB gzip; budget +1 KiB. The notes themselves load on demand.
+    gzipBudget: 244 * 1024,
     brotliBudget: 200 * 1024
   },
   {
@@ -90,7 +92,9 @@ const targets = [
     // The batch 4 quiz-asset fingerprint shifts page Brotli output by 118 bytes
     // locally; keep the existing 256-byte toolchain cushion above that variance.
     // HUD update animations (c649469): +0.2 KiB Brotli; budget +0.5 KiB.
-    brotliBudget: 286 * 1024
+    // Topic guide entry points (Knowledge card, mission button, loader tag):
+    // +0.1 KiB Brotli; budget +1 KiB. The notes themselves load on demand.
+    brotliBudget: 287 * 1024
   }
 ];
 
