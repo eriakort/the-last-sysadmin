@@ -369,6 +369,117 @@ for room in rooms.get("items", []):
     }
   ];
 
-  const api = { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS };
+  const AUTOMATION_PATTERNS = [
+    {
+      id: 'meraki-paging',
+      category: 'Meraki API',
+      kind: 'python',
+      title: 'Follow Link header pagination',
+      code: `url = "https://api.meraki.com/api/v1/organizations/804137/devices?perPage=5"
+headers = {"Authorization": "Bearer " + os.environ["MERAKI_DASHBOARD_API_KEY"]}
+items = []
+while url:
+    r = requests.get(url, headers=headers)
+    r.raise_for_status()
+    items.extend(r.json())
+    url = r.links.get("next", {}).get("url")`,
+      note: 'requests parses RFC 8288 Link headers into r.links["next"]["url"] automatically.'
+    },
+    {
+      id: 'retry-429',
+      category: 'HTTP & Limits',
+      kind: 'python',
+      title: 'Bounded retry with Retry-After on HTTP 429',
+      code: `for attempt in range(5):
+    r = requests.get(url, headers=headers)
+    if r.status_code != 429:
+        r.raise_for_status()
+        break
+    wait = int(r.headers.get("Retry-After", 1))
+    time.sleep(wait)`,
+      note: 'Always cap retry attempts and sleep the server-advised Retry-After seconds before retrying.'
+    },
+    {
+      id: 'catc-token-task',
+      category: 'Catalyst Center',
+      kind: 'python',
+      title: 'Mint X-Auth-Token and poll async task',
+      code: `BASE = "https://catalyst.halcyon-freight.example"
+tok = requests.post(
+    f"{BASE}/dna/system/api/v1/auth/token",
+    auth=(os.environ["CATALYST_USER"], os.environ["CATALYST_PASSWORD"]),
+)
+tok.raise_for_status()
+hdr = {"X-Auth-Token": tok.json()["Token"]}
+task_id = requests.get(f"{BASE}/dna/intent/api/v1/task/{tid}", headers=hdr).json()["response"]`,
+      note: 'Catalyst Center exchanges Basic credentials for a token sent in X-Auth-Token and wraps payloads in {"response": ...}.'
+    },
+    {
+      id: 'restconf-yang',
+      category: 'RESTCONF / YANG',
+      kind: 'python',
+      title: 'Read or PATCH IOS XE config over RESTCONF',
+      code: `BASE = "https://edge-rtr1.halcyon-freight.example/restconf/data"
+AUTH = (os.environ["RESTCONF_USER"], os.environ["RESTCONF_PASSWORD"])
+HDR = {"Accept": "application/yang-data+json", "Content-Type": "application/yang-data+json"}
+r = requests.get(f"{BASE}/ietf-interfaces:interfaces", auth=AUTH, headers=HDR)
+r.raise_for_status()`,
+      note: 'RFC 8040 requires application/yang-data+json for Accept and Content-Type (otherwise 406 or 415 is returned).'
+    },
+    {
+      id: 'webex-post',
+      category: 'Webex ChatOps',
+      kind: 'python',
+      title: 'Post markdown alert to a Webex room',
+      code: `r = requests.post(
+    "https://webexapis.com/v1/messages",
+    headers={"Authorization": "Bearer " + os.environ["WEBEX_ACCESS_TOKEN"]},
+    json={"roomId": room_id, "markdown": "**Alert:** Link flap on edge-rtr1"},
+)
+r.raise_for_status()`,
+      note: 'Using json= automatically serialises the dict and sets Content-Type: application/json.'
+    },
+    {
+      id: 'webhook-hmac',
+      category: 'Security',
+      kind: 'python',
+      title: 'Verify webhook HMAC-SHA256 signature safely',
+      code: `import hashlib, hmac
+expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+if not hmac.compare_digest(expected, received_sig):
+    raise ValueError("Invalid signature")`,
+      note: 'Use hmac.compare_digest() for constant-time signature checks against raw request bytes.'
+    },
+    {
+      id: 'unittest-raises',
+      category: 'Testing',
+      kind: 'python',
+      title: 'Assert exceptions with unittest.assertRaises',
+      code: `import unittest
+class TestValidator(unittest.TestCase):
+    def test_rejects_bad_vlan(self):
+        with self.assertRaises(ValueError):
+            validate_vlan(4095)`,
+      note: 'Run unit tests from the terminal with python -m unittest.'
+    },
+    {
+      id: 'curl-restconf',
+      category: 'RESTCONF / YANG',
+      kind: 'curl',
+      title: 'Inspect RESTCONF interfaces via curl',
+      code: `curl -s -u "$RESTCONF_USER:$RESTCONF_PASSWORD" -H "Accept: application/yang-data+json" https://edge-rtr1.halcyon-freight.example/restconf/data/ietf-interfaces:interfaces`,
+      note: 'Stage directly in the terminal to inspect headers and YANG-modeled JSON payloads.'
+    },
+    {
+      id: 'git-safe-sync',
+      category: 'Git',
+      kind: 'git',
+      title: 'Fetch, inspect upstream, and pull cleanly',
+      code: `git fetch && git status && git pull`,
+      note: 'Download remote updates first before merging into your branch to avoid non-fast-forward push errors.'
+    }
+  ];
+
+  const api = { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS, AUTOMATION_PATTERNS };
   return api;
 });

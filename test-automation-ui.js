@@ -154,6 +154,47 @@ const plain = s => s.replace(/`/g, '');
     if ((await page.inputValue('#code')).startsWith('# my edit') && solvedText.startsWith('4/')) ok('edits, solved missions and the current mission survive a reload');
     else fail('persistence: solved=' + solvedText + ' code=' + (await page.inputValue('#code')).slice(0, 20));
 
+    // Spaced recall review for solved missions + Progress overview readiness.
+    await page.click('#tabProgress');
+    if ((await page.textContent('#progress')).includes('Spaced recall') && (await page.textContent('#progRecall')).includes('Review')) {
+      ok('Progress view shows spaced recall due count');
+    } else fail('Progress spaced recall section missing: ' + (await page.textContent('#progress')).slice(0, 200));
+    await page.click('#progRecall');
+    await page.waitForSelector('#dlg[open] #recallOpts .opt');
+    await page.locator('#recallOpts .opt').first().click();
+    if (/Next review in \d+ day/.test(await page.textContent('#recallWhy'))) ok('Spaced recall grades and schedules next interval');
+    else fail('Spaced recall grading feedback missing');
+    await page.click('#dlgClose');
+
+    // Learning mode (requireDiagnose) in Settings + Concept check gate.
+    await page.click('#tabMission');
+    await openMission('au-restconf-get');
+    await page.click('#menuHelp > summary'); await page.click('#btnSettings');
+    await page.waitForSelector('#dlg[open] #setRequireDiagnose');
+    await page.check('#setRequireDiagnose');
+    await page.click('#dlgClose');
+    if ((await page.textContent('#diagBadge')).includes('Required in learning mode')) {
+      await page.click('#checkBtn');
+      if ((await page.textContent('#checks')).includes('Answer the Concept check first')) ok('Learning mode blocks Check my work until Concept check passes');
+      else fail('Learning mode gate failed');
+    } else fail('Learning mode badge did not update');
+    await page.click('#menuHelp > summary'); await page.click('#btnSettings');
+    await page.uncheck('#setRequireDiagnose');
+    await page.click('#dlgClose');
+
+    // Searchable Lab reference cheatsheet launches Python pattern cleanly in Sandbox.
+    await page.click('#menuHelp > summary'); await page.click('#btnConsoleRef');
+    await page.waitForSelector('#dlg[open] #refFilterInput');
+    await page.fill('#refFilterInput', '429');
+    if ((await page.locator('#refPatternsList .ref-card').count()) === 1) {
+      await page.click('#refPatternsList [data-try-pattern]');
+      await page.waitForSelector('#exitSandboxBtn:not([hidden])');
+      if ((await page.inputValue('#code')).includes('Retry-After')) ok('Lab reference filters patterns and launches Python snippet in Sandbox');
+      else fail('Pattern did not load into Sandbox editor');
+      await page.click('#exitSandboxBtn');
+      await page.waitForSelector('#checkBtn:not([hidden])');
+    } else fail('Lab reference pattern filter failed');
+
     // Exam practice quiz.
     await page.click('#menuProgress > summary');
     await page.click('#btnQuiz');

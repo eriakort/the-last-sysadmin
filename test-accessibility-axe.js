@@ -9,7 +9,7 @@ const axe=require('axe-core');
 const build=spawnSync(process.execPath,[path.join(process.cwd(),'network-trainer','build-ui.js')],{encoding:'utf8'});
 if(build.status!==0)throw new Error('Network Trainer build failed before accessibility scan: '+(build.stderr||build.stdout));
 const projectRoot=path.resolve(process.cwd());
-const contentTypes={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};
+const contentTypes={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.wasm':'application/wasm','.whl':'application/zip','.zip':'application/zip'};
 const server=http.createServer((req,res)=>{
  let pathname;
  try{pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);}catch{res.writeHead(400);res.end('Bad request');return;}
@@ -96,6 +96,24 @@ const server=http.createServer((req,res)=>{
   await closeNetworkModal(net);
   if(runtimeErrors.length)throw new Error('Network Trainer runtime errors: '+runtimeErrors.join(' | '));
   await net.close();
+
+  const sql=await browser.newPage();
+  await sql.goto(baseUrl+'/sql-trainer/index.html',{waitUntil:'load'});await sql.waitForTimeout(250);await install(sql);
+  await scan(sql,'SQL Sysadmin initial workspace');
+  await sql.click('#menuHelp > summary');await sql.click('#btnConsoleRef');await sql.waitForTimeout(80);
+  await scan(sql,'SQL Sysadmin console reference dialog');await sql.keyboard.press('Escape');await sql.waitForTimeout(60);
+  await sql.close();
+
+  const auto=await browser.newPage();
+  await auto.goto(baseUrl+'/automation-trainer/index.html',{waitUntil:'load'});await auto.waitForTimeout(250);await install(auto);
+  await scan(auto,'Automation Sysadmin initial workspace');
+  await auto.click('#termTabApi');await auto.waitForTimeout(60);
+  await scan(auto,'Automation Sysadmin API traffic tab');
+  await auto.click('#menuHelp > summary');await auto.click('#btnConsoleRef');await auto.waitForTimeout(80);
+  await scan(auto,'Automation Sysadmin lab reference dialog');await auto.keyboard.press('Escape');await auto.waitForTimeout(60);
+  await auto.click('#menuProgress > summary');await auto.click('#btnQuiz');await auto.waitForTimeout(80);
+  await scan(auto,'Automation Sysadmin exam practice dialog');await auto.keyboard.press('Escape');await auto.waitForTimeout(60);
+  await auto.close();
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
  if(failures.length){console.error('Accessibility scan failed: '+failures.join(', '));process.exit(1);}
  console.log('Accessibility axe scans passed ('+browserName+'): no serious or critical violations across all scanned states.');

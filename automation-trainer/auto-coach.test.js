@@ -1,7 +1,7 @@
 // Unit tests for Automation Coach diagnostics, curl reconstruction, and Sandbox presets.
 'use strict';
 const assert = require('node:assert/strict');
-const { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS } = require('./auto-coach.js');
+const { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS, AUTOMATION_PATTERNS } = require('./auto-coach.js');
 const { keys } = require('./lab-files.js');
 
 let n = 0;
@@ -44,6 +44,16 @@ for (const p of SANDBOX_PRESETS) {
   assert.ok(!ids.has(p.id), 'unique preset id ' + p.id); ids.add(p.id);
   assert.ok(p.name && p.summary && p.open && p.files[p.open] !== undefined, `${p.id} has open starter file`);
   assert.ok(Array.isArray(p.starters) && p.starters.length >= 2, `${p.id} has starter commands`);
+  n++;
+}
+
+// 4. Automation pattern cheatsheet library well formed
+assert.ok(Array.isArray(AUTOMATION_PATTERNS) && AUTOMATION_PATTERNS.length >= 8, 'at least 8 automation patterns'); n++;
+const pIds = new Set();
+for (const p of AUTOMATION_PATTERNS) {
+  assert.ok(!pIds.has(p.id), 'unique pattern id ' + p.id); pIds.add(p.id);
+  assert.ok(p.category && p.title && p.code && p.note, `${p.id} has required fields`);
+  assert.ok(['python', 'curl', 'git'].includes(p.kind), `${p.id} has valid kind`);
   n++;
 }
 

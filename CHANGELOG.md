@@ -3,6 +3,13 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Automation Sysadmin: 50 missions, workbench tools, coach and spaced recall
+- **Expanded CCNA Automation (200-901) campaign (`39 -> 50` missions):** new missions covering OOP design, Git rollback, Webex webhooks, Catalyst Center task polling, Meraki VLAN configuration, RESTCONF CRUD, multi-platform Cisco API orchestration, CI/CD, Terraform state, streaming telemetry and concurrent execution, paired with **192 Topic guide** entries across all 588 campaign missions.
+- **Workbench & Practice Sandbox:** clickable editor file tabs, shell pipes (`|`) with `grep`, a live **API traffic** inspector with **Stage curl**, and ungraded **Practice sandbox** presets (`blank-lab`, RESTCONF, Git, Meraki, Catalyst Center, Webex).
+- **Automation Coach & Cheatsheet (`auto-coach.js`):** instant diagnostics for failed HTTP calls, CLI mistakes and failed mission checks, plus a searchable **Lab reference** pattern cheatsheet with **Try in sandbox** and **Stage in terminal** actions.
+- **Spaced Recall, Exam Readiness & Learning Mode (`auto-recall.js`):** `1 -> 3 -> 7 -> 14 -> 30`-day spaced repetition for solved Concept checks, a Progress readiness breakdown linking missed quiz sub-topics directly to the Topic guide and missions, missed-question review mode, and an optional **Learning mode** setting requiring Concept checks before grading.
+- **Tests & accessibility:** unit tests (`auto-coach.test.js`, `auto-recall.test.js`), expanded browser UI checks (`test-automation-ui.js`), and WCAG 2.1 AA `axe-core` scans for SQL Sysadmin and Automation Sysadmin (`test-accessibility-axe.js`).
+
 ## Unreleased — Topic guide: searchable notes on every subject, in all four workspaces
 - **New topic guide** on the Linux, Network, SQL and Automation pages: 185 topics that each answer *What does it do? How does it work? How do I do it? Why do I need it? What should I watch out for?*, with the missions to practise it in, related topics and links to the official documentation.
 - **Ask in your own words:** question words are ignored ("How do I give a user sudo rights?" finds *sudo*); search the current workspace or all four.

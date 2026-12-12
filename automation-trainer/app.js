@@ -5,7 +5,8 @@ const { DOMAINS, CHAPTERS, missions, GIT_SETUPS } = window.AUTO_MISSIONS;
 const { QUESTIONS } = window.AUTO_QUIZ;
 const { GitWorld, snapshot, unifiedHunks } = window.GitSim;
 const { LabShell, HELP } = window.AutoShell;
-const { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS } = window.AutoCoach;
+const { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS, AUTOMATION_PATTERNS } = window.AutoCoach;
+const { defaultSchedule, syncSolvedToSchedule, recordReview, dueCards, stageIntervalDays, computeReadiness } = window.AutoRecall;
 
 const STORE_KEY = 'lastSysadmin.auto.v1';
 const RUN_LIMIT_MS = 20000;
@@ -17,15 +18,18 @@ const byId = Object.fromEntries(missions.map(m => [m.id, m]));
 
 // ---------- saved state ----------
 const state = (() => {
+  const empty = () => ({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, requireDiagnose: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] }, recall: defaultSchedule() });
   try {
-    const raw = Object.assign({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    const raw = Object.assign(empty(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
     for (const k of ['solved', 'answers', 'diagnosed', 'times', 'work']) if (!raw[k] || typeof raw[k] !== 'object') raw[k] = {};
     if (!raw.sandbox || typeof raw.sandbox !== 'object') raw.sandbox = { preset: null, work: {} };
     if (!raw.sandbox.work || typeof raw.sandbox.work !== 'object') raw.sandbox.work = {};
     if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null, missed: [] };
     if (!Array.isArray(raw.quiz.missed)) raw.quiz.missed = [];
+    raw.requireDiagnose = Boolean(raw.requireDiagnose);
+    raw.recall = syncSolvedToSchedule(raw.recall, raw.solved, Date.now());
     return raw;
-  } catch (_) { return { solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } }; }
+  } catch (_) { return empty(); }
 })();
 let saveWarned = false;
 function save() {
@@ -577,7 +581,7 @@ function renderBrief(m) {
     ${m.questions ? `<div class="box" id="questions"><div class="diag-head"><h2 class="box-title">Questions</h2><span class="diag-badge" id="qBadge"></span></div>
       ${m.questions.map((q, i) => `<div class="qblock" data-q="${i}"><span class="qnum">Question ${i + 1} of ${m.questions.length}</span><p>${rich(q.q)}</p>${optionButtons(m.id + ':q' + i, q, answers[i] === 'right')}<div class="why"${answers[i] === 'right' ? '' : ' hidden'}>${answers[i] === 'right' ? '<b>Correct.</b> ' + rich(q.because) : ''}</div></div>`).join('')}</div>` : ''}
     <div class="box" id="diagnose">
-      <div class="diag-head"><h2 class="box-title">Concept check</h2><span class="diag-badge${diagRight ? ' ok' : ''}" id="diagBadge">${diagRight ? '✓ Checked' : 'Optional'}</span></div>
+      <div class="diag-head"><h2 class="box-title">Concept check</h2><span class="diag-badge${diagRight ? ' ok' : state.requireDiagnose ? ' warn' : ''}" id="diagBadge">${diagRight ? '✓ Checked' : state.requireDiagnose ? 'Required in learning mode' : 'Optional'}</span></div>
       <p>${rich(m.diagnose.q)}</p>
       ${optionButtons(m.id + ':diag', m.diagnose, diagRight)}
       <div class="why" id="diagWhy"${diagRight ? '' : ' hidden'}>${diagRight ? '<b>Correct.</b> ' + rich(m.diagnose.because) : ''}</div></div>
@@ -585,6 +589,7 @@ function renderBrief(m) {
       <div id="hints"></div><div class="actions"><button class="btn" id="hintBtn" type="button">Show a hint</button></div></div>
     <ul class="checks" id="checks" aria-live="polite"></ul>
     <div id="debrief"></div>`;
+  updateDiagBadge(m);
   updateQBadge(m);
   let shown = 0;
   $('hintBtn').onclick = () => {
@@ -605,9 +610,13 @@ function renderBrief(m) {
   $('diagnose').addEventListener('click', ev => {
     const b = ev.target.closest('[data-opt]'); if (!b) return;
     answer($('diagnose'), m.diagnose, Number(b.dataset.opt), ok => {
-      if (ok) state.diagnosed[m.id] = 'right'; else if (state.diagnosed[m.id] !== 'right') state.diagnosed[m.id] = 'tried';
-      $('diagBadge').textContent = state.diagnosed[m.id] === 'right' ? '✓ Checked' : 'Optional';
-      $('diagBadge').className = 'diag-badge' + (state.diagnosed[m.id] === 'right' ? ' ok' : '');
+      if (ok) {
+        state.diagnosed[m.id] = 'right';
+        $('diagnose').classList.remove('need-diag');
+      } else if (state.diagnosed[m.id] !== 'right') {
+        state.diagnosed[m.id] = 'tried';
+      }
+      updateDiagBadge(m);
       save();
     });
   });
@@ -622,6 +631,13 @@ function renderBrief(m) {
   });
   updateNext();
   if (state.solved[m.id]) showDebrief(m);
+}
+function updateDiagBadge(m) {
+  const b = $('diagBadge');
+  if (!b || !m) return;
+  const ok = state.diagnosed[m.id] === 'right';
+  b.className = 'diag-badge' + (ok ? ' ok' : state.requireDiagnose ? ' warn' : '');
+  b.textContent = ok ? '✓ Checked' : state.requireDiagnose ? 'Required in learning mode' : 'Optional';
 }
 function updateQBadge(m) {
   if (!m.questions || !$('qBadge')) return;
@@ -682,26 +698,47 @@ function updateStats() {
   $('rank').textContent = RANKS.filter(r => xp >= r[0]).pop()[1];
   $('btnTimer').textContent = 'Speed tracker: ' + (state.timer ? 'on' : 'off');
   $('clockStat').hidden = !state.timer;
+  state.recall = syncSolvedToSchedule(state.recall, state.solved, Date.now());
+  const due = dueCards(state.recall, state.solved, missions, CHAPTERS, Date.now(), 'all').length;
+  if ($('btnRecall')) $('btnRecall').textContent = due ? `Spaced recall (${due} due)` : 'Spaced recall';
 }
 function renderProgress() {
-  const n = missions.filter(m => state.solved[m.id]).length;
-  const rows = DOMAINS.map(d => {
-    const list = missions.filter(m => chapterOf(m).domain === d.id);
-    const done = list.filter(m => state.solved[m.id]).length;
-    const best = state.quiz.best[d.id];
-    return `<div class="dom-row"><span><b>${esc(d.id)} ${esc(d.name)}</b> <span class="muted">· ${d.weight}% of the exam</span></span><span class="muted">${done}/${list.length} missions${best != null ? ` · quiz best ${best}%` : ''}</span><div class="bar"><i style="width:${list.length ? Math.round(done / list.length * 100) : 0}%"></i></div></div>`;
+  const r = computeReadiness({ domains: DOMAINS, chapters: CHAPTERS, missions, questions: QUESTIONS, state, now: Date.now() });
+  const rows = r.domains.map(d => {
+    const parts = [`${d.solved}/${d.total} missions`];
+    if (d.quizBest != null) parts.push(`quiz best ${d.quizBest}%`);
+    if (d.dueCount) parts.push(`${d.dueCount} recall due`);
+    return `<div class="dom-row"><span><b>${esc(d.id)} ${esc(d.name)}</b> <span class="muted">· ${d.weight}% of the exam</span></span><span class="muted">${esc(parts.join(' · '))}</span><div class="bar"><i style="width:${d.total ? Math.round(d.solved / d.total * 100) : 0}%"></i></div></div>`;
   }).join('');
-  const missedCount = (state.quiz.missed || []).length;
-  $('progress').innerHTML = `<div class="big">${n}<small> / ${missions.length} missions</small></div>
-    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)}.${missedCount ? ` ${missedCount} missed quiz question${missedCount === 1 ? '' : 's'} queued for review.` : ''} Progress, answers and your files are saved in this browser only.</p>
+  const weakHtml = r.missedTopics.length
+    ? `<div class="box"><div class="label-row"><span class="label">Weak exam sub-topics</span><span class="count">${r.missedCount} missed</span></div>
+        <p class="muted" style="margin:0 0 8px">Open the Topic guide for the theory or jump straight to a mission practising that sub-topic:</p>
+        ${r.missedTopics.slice(0, 5).map(mt => `<div class="weak-item"><div><b>Sub-topic ${esc(mt.topic)}</b> <span class="muted">· ${mt.count} missed question${mt.count === 1 ? '' : 's'}</span></div>
+          <div class="weak-actions"><button class="btn sm" type="button" data-study-topic="${esc(mt.topic)}">Study in Topic guide</button>${mt.missions.slice(0, 2).map(ms => `<button class="btn sm" type="button" data-open-mission="${esc(ms.id)}" title="${esc(ms.title)}">${esc(ms.ticketId)}: ${esc(ms.title)}</button>`).join('')}</div></div>`).join('')}
+        <div class="actions"><button class="btn sm primary" type="button" id="progMissedQuiz">Review ${r.missedCount} missed question${r.missedCount === 1 ? '' : 's'}</button></div></div>`
+    : '';
+  $('progress').innerHTML = `<div class="big">${r.solved}<small> / ${r.total} missions</small></div>
+    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)} · ${r.diagnosed}/${r.total} concept checks verified. Progress, answers and files are saved in this browser only.</p>
+    <div class="box">
+      <div class="label-row"><span class="label">Spaced recall</span><span class="count">${r.dueCount} due</span></div>
+      <p class="muted" style="margin:0 0 8px">Solved mission concept checks rotate on a 1d → 3d → 7d → 14d → 30d review schedule.</p>
+      <button class="btn sm" type="button" id="progRecall">${r.dueCount ? `Review ${r.dueCount} due card${r.dueCount === 1 ? '' : 's'}` : 'Open spaced recall'}</button>
+    </div>
+    ${weakHtml}
     <span class="label">By exam domain (200-901 CCNAAUTO v1.1)</span>${rows}
     <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button><button class="btn" type="button" id="progSandbox">Practice sandbox</button></div>`;
   $('progQuiz').addEventListener('click', () => openQuiz());
+  $('progRecall').addEventListener('click', () => openRecall());
   $('progSandbox').addEventListener('click', () => openSandbox());
+  if ($('progMissedQuiz')) $('progMissedQuiz').addEventListener('click', () => openQuiz('missed'));
+  $('progress').querySelectorAll('[data-open-mission]').forEach(b => b.addEventListener('click', () => { openMission(b.dataset.openMission); showView('mission', false); }));
+  $('progress').querySelectorAll('[data-study-topic]').forEach(b => b.addEventListener('click', () => {
+    if (window.TopicGuide && window.TopicGuide.open) window.TopicGuide.open({ query: b.dataset.studyTopic });
+  }));
 }
 
 // ---------- sandbox & missions ----------
-function openSandbox(presetId) {
+function openSandbox(presetId, extraFile) {
   closeMenus();
   if (activeTarget()) { flushEditor(); storeWork(); }
   const preset = SANDBOX_PRESETS.find(p => p.id === (presetId || state.sandbox.preset)) || SANDBOX_PRESETS[0];
@@ -712,6 +749,11 @@ function openSandbox(presetId) {
   clock = { id: null, start: 0, timer: null };
   if ($('clockStat')) $('clock').textContent = '0:00';
   loadWork(preset, state.sandbox.work, preset.id);
+  if (extraFile && extraFile.name) {
+    ws.files[extraFile.name] = extraFile.content;
+    openFile = extraFile.name;
+    storeWork();
+  }
   hideAutoCoach();
   showTermView('console');
   $('brief').innerHTML = `
@@ -782,6 +824,16 @@ function openMission(id) {
 }
 async function checkMission(m) {
   if (busy) return;
+  if (state.requireDiagnose && state.diagnosed[m.id] !== 'right') {
+    const diag = $('diagnose');
+    if (diag) {
+      diag.classList.add('need-diag');
+      diag.scrollIntoView({ block: 'nearest' });
+    }
+    $('checks').innerHTML = '<li class="fail">✗ Answer the Concept check first<small>Learning mode is on: answer the concept check above before checking your work (or turn it off in Settings).</small></li>';
+    showView('mission', false);
+    return;
+  }
   flushEditor();
   storeWork();
   const list = $('checks');
@@ -807,6 +859,7 @@ async function checkMission(m) {
   if (results.length && results.every(r => r.ok)) {
     const first = !state.solved[m.id];
     state.solved[m.id] = true;
+    state.recall = syncSolvedToSchedule(state.recall, state.solved, Date.now());
     const took = stopClock(m);
     save(); updateStats();
     showDebrief(m, took);
@@ -814,6 +867,9 @@ async function checkMission(m) {
     if (first) print(`Mission solved: ${m.title} (+100 XP)`, 'cmd');
     $('debrief').scrollIntoView({ block: 'nearest' });
   } else {
+    const failText = results.filter(r => !r.ok).map(r => `${r.label} ${r.detail || ''}`).join('\n');
+    const tip = diagnoseAutomationError(failText, { requests: parsedRequests() });
+    if (tip) showAutoCoach(tip);
     list.scrollIntoView({ block: 'nearest' });
   }
 }
@@ -896,6 +952,7 @@ $('btnSettings').addEventListener('click', () => {
   const cur = currentTheme();
   openDialog('Settings', `<p><b>Theme</b> <span class="muted">· shared with the other workspaces</span></p>
     <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
+    <p><b>Learning mode</b></p><label class="choice"><input type="checkbox" id="setRequireDiagnose" ${state.requireDiagnose ? 'checked' : ''}> Require answering Concept check first before checking your work</label>
     <p><b>Speed tracker</b></p><label class="choice"><input type="checkbox" id="setTimer" ${state.timer ? 'checked' : ''}> Time each mission and keep my best solve times</label>
     <p class="muted">Settings, progress and your files are saved in this browser only.</p>`);
 });
@@ -904,10 +961,49 @@ $('dlgBody').addEventListener('click', ev => {
   applyTheme(row.dataset.th);
   document.querySelectorAll('#dlgBody .tm-row').forEach(r => { const on = r === row; r.classList.toggle('sel', on); r.setAttribute('aria-checked', String(on)); });
 });
-$('dlgBody').addEventListener('change', ev => { if (ev.target.id === 'setTimer') { state.timer = ev.target.checked; save(); updateStats(); if (current) startClock(current); } });
+$('dlgBody').addEventListener('change', ev => {
+  if (ev.target.id === 'setRequireDiagnose') {
+    state.requireDiagnose = ev.target.checked;
+    save();
+    if (current) updateDiagBadge(current);
+    return;
+  }
+  if (ev.target.id === 'setTimer') { state.timer = ev.target.checked; save(); updateStats(); if (current) startClock(current); }
+});
 window.addEventListener('storage', ev => { if (ev.key === THEME_KEY) applyTheme(ev.newValue || ''); });
 
-$('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
+function renderRefPatterns(query, catFilter) {
+  const q = (query || '').trim().toLowerCase();
+  const list = (AUTOMATION_PATTERNS || []).filter(p => {
+    if (catFilter && catFilter !== 'all' && p.category !== catFilter) return false;
+    if (!q) return true;
+    return [p.title, p.category, p.kind, p.code, p.note].join(' ').toLowerCase().includes(q);
+  });
+  if (!list.length) return '<p class="muted">No automation patterns match that filter.</p>';
+  return list.map(p => `<div class="ref-card">
+    <div class="ref-card-head">
+      <span><span class="ref-card-meta">${esc(p.category)} · ${esc(p.kind)}</span><br><b>${esc(p.title)}</b></span>
+      ${p.kind === 'python'
+        ? `<button class="btn sm" type="button" data-try-pattern="${esc(p.id)}">Try in sandbox</button>`
+        : `<button class="btn sm" type="button" data-stage-cmd="${esc(p.code)}">Stage in terminal</button>`}
+    </div>
+    <pre class="example">${esc(p.code)}</pre>
+    <p class="ref-card-note">${esc(p.note)}</p>
+  </div>`).join('');
+}
+
+$('btnConsoleRef').addEventListener('click', () => {
+  const cats = [...new Set((AUTOMATION_PATTERNS || []).map(p => p.category))];
+  openDialog('Lab reference', `
+  <p><b>Automation pattern cheatsheet</b> <span class="muted">· filter and test in sandbox or terminal</span></p>
+  <div class="ref-filter">
+    <input id="refFilterInput" type="search" placeholder="Filter patterns (e.g. Link, 429, RESTCONF, HMAC)…" aria-label="Filter automation patterns">
+    <select id="refCatFilter" aria-label="Filter patterns by category">
+      <option value="all" selected>All categories</option>
+      ${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+    </select>
+  </div>
+  <div class="ref-cards" id="refPatternsList">${renderRefPatterns('', 'all')}</div>
   <p><b>Terminal</b></p><pre class="ref">${esc(HELP)}</pre>
   <p><b>Python</b> · ${esc(py ? `Python ${py.version} (Pyodide) with ${py.libraries.join(', ')}` : 'Python (Pyodide) with requests, urllib3 and PyYAML')} and the standard library (json, xml.etree, ipaddress, csv, hmac, unittest, …). <code>time.sleep()</code> advances the lab clock instantly; <code>input()</code> is not available.</p>
   <p><b>Lab APIs</b> (answered inside your browser)</p>
@@ -920,10 +1016,41 @@ $('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
   </ul>
   <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>. Newer Git releases word a few hints differently.</p>
   <p><b>Keyboard</b></p>
-  <div class="keys"><kbd>Ctrl/⌘ + Enter</kbd><span>Run the file in the editor</span><kbd>Tab</kbd> <span>Indent in the editor (Shift+Tab to outdent). Press Esc, then Tab, to leave the editor.</span><kbd>↑ ↓</kbd><span>Command history in the terminal</span><kbd>Tab</kbd><span>Complete commands and file names in the terminal</span></div>`));
+  <div class="keys"><kbd>Ctrl/⌘ + Enter</kbd><span>Run the file in the editor</span><kbd>Tab</kbd> <span>Indent in the editor (Shift+Tab to outdent). Press Esc, then Tab, to leave the editor.</span><kbd>↑ ↓</kbd><span>Command history in the terminal</span><kbd>Tab</kbd><span>Complete commands and file names in the terminal</span></div>`);
+
+  const bindRefActions = root => {
+    root.querySelectorAll('[data-stage-cmd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        $('cmd').value = btn.dataset.stageCmd;
+        closeDialog();
+        showTermView('console');
+        $('cmd').focus();
+      });
+    });
+    root.querySelectorAll('[data-try-pattern]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pat = AUTOMATION_PATTERNS.find(x => x.id === btn.dataset.tryPattern);
+        if (!pat) return;
+        const needImports = !/^import /m.test(pat.code) ? 'import os\nimport time\nimport requests\n\n' : '';
+        closeDialog();
+        openSandbox('blank-lab', { name: `pattern_${pat.id.replace(/[^a-z0-9_-]/gi, '_')}.py`, content: `# Pattern: ${pat.title}\n${needImports}${pat.code}\n` });
+        code.focus();
+      });
+    });
+  };
+  bindRefActions($('dlgBody'));
+  const refreshRef = () => {
+    const box = $('refPatternsList');
+    if (!box) return;
+    box.innerHTML = renderRefPatterns($('refFilterInput').value, $('refCatFilter').value);
+    bindRefActions(box);
+  };
+  if ($('refFilterInput')) $('refFilterInput').addEventListener('input', refreshRef);
+  if ($('refCatFilter')) $('refCatFilter').addEventListener('change', refreshRef);
+});
 
 $('btnAbout').addEventListener('click', () => openDialog('About Automation Sysadmin', `
-  <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: ${missions.length} missions across the six exam domains, plus an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
+  <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: ${missions.length} missions across the six exam domains, plus spaced recall and an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
   <p><b>What runs for real:</b> Python ${esc(py ? py.version : '3.14')} compiled to WebAssembly (Pyodide), with the unmodified <code>requests</code>, <code>urllib3</code> and <code>PyYAML</code> libraries and the standard library. Your code, its tests and its errors are real Python.</p>
   <p><b>What is simulated:</b> the APIs. Requests to the lab hostnames are answered by mock servers inside this page, following each platform's public documentation for URLs, authentication, status codes, headers, paging and JSON shapes; the wording of error messages is the trainer's own. Git is a simulator that prints Git 2.43's messages. Nothing is sent to Cisco or anywhere else.</p>
   <p><b>What a browser cannot do:</b> open SSH or raw sockets (so no NETCONF sessions, Netmiko or pyATS against devices), run Ansible, Terraform or Docker, or call real Cisco APIs directly (browsers block most cross-site API calls). Those topics are taught by reading and predicting real files, which is also how the exam tests them.</p>
@@ -940,10 +1067,67 @@ $('btnResetProgress').addEventListener('click', () => {
   openDialog('Reset progress', '<p>This erases solved missions, answers, best times, quiz scores and your saved files for every mission. It cannot be undone.</p>',
     '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetAllOk">Reset progress</button>');
   $('resetAllOk').addEventListener('click', () => {
-    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } });
+    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] }, recall: defaultSchedule() });
     save(); closeDialog(); sandboxPreset = null; openMission(missions[0].id); renderMissionList();
   });
 });
+
+// ---------- spaced recall ----------
+function openRecall(domainFilter = 'all') {
+  closeMenus();
+  const list = dueCards(state.recall, state.solved, missions, CHAPTERS, Date.now(), domainFilter);
+  if (!list.length) {
+    openDialog('Spaced recall', `
+      <p>No solved-mission concept checks are due for spaced review right now.</p>
+      <p class="muted">As you solve missions, their Concept check cards enter a 1d → 3d → 7d → 14d → 30d review queue automatically.</p>
+      <div class="actions"><button class="btn primary" type="button" id="rcOpenQuiz">Open Exam practice quiz</button></div>`);
+    if ($('rcOpenQuiz')) $('rcOpenQuiz').addEventListener('click', () => openQuiz());
+    return;
+  }
+  const card = list[0];
+  const entry = (state.recall && state.recall.cards && state.recall.cards[card.id]) || { stage: 0, lapses: 0 };
+  const stageText = entry.stage ? `Stage ${entry.stage} · ${stageIntervalDays(entry.stage)}d interval` : 'New review';
+  const dom = DOMAINS.find(d => d.id === card.domain);
+  openDialog('Spaced recall', `
+    <div class="recall-meta">
+      <span>${esc(card.ticketId)} · Domain ${esc(card.domain)}${dom ? ` ${esc(dom.name)}` : ''} · ${esc(stageText)}${entry.lapses ? ` · Lapses: ${entry.lapses}` : ''}</span>
+      <span>${list.length} due</span>
+    </div>
+    <p><b>${esc(card.title)}</b></p>
+    <p>${rich(card.q)}</p>
+    <div id="recallOpts">${order(card.id + ':' + (entry.lastReviewedAt || 0), card.options.length).map(i => `<button class="opt" type="button" data-recall-opt="${i}">${rich(card.options[i])}</button>`).join('')}</div>
+    <div class="why" id="recallWhy" hidden></div>
+    <div class="actions" id="recallNextWrap" hidden>
+      <button class="btn primary" type="button" id="recallNextBtn">Next due card →</button>
+      <button class="btn" type="button" id="recallOpenMission">Open mission</button>
+    </div>`);
+  let locked = false;
+  $('recallOpts').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-recall-opt]');
+    if (!b || locked) return;
+    locked = true;
+    const pick = Number(b.dataset.recallOpt);
+    const ok = pick === card.answer;
+    $('recallOpts').querySelectorAll('.opt').forEach(o => {
+      const i = Number(o.dataset.recallOpt);
+      o.classList.toggle('right', i === card.answer);
+      o.classList.toggle('wrong', i === pick && !ok);
+      o.disabled = true;
+    });
+    state.recall = recordReview(state.recall, card.id, ok, Date.now());
+    save();
+    updateStats();
+    const updated = state.recall.cards[card.id];
+    const nextDays = ok ? stageIntervalDays(updated.stage) : 1;
+    $('recallWhy').hidden = false;
+    $('recallWhy').innerHTML = `${ok ? '<b>Correct.</b> ' : '<b>Missed — interval reset to 1 day.</b> '}${rich(card.because)} <span class="muted">(Next review in ${nextDays} day${nextDays === 1 ? '' : 's'}.)</span>`;
+    $('recallNextWrap').hidden = false;
+    $('recallNextBtn').focus();
+  });
+  $('recallNextBtn').addEventListener('click', () => openRecall(domainFilter));
+  $('recallOpenMission').addEventListener('click', () => { closeDialog(); openMission(card.missionId); showView('mission', false); });
+}
+if ($('btnRecall')) $('btnRecall').addEventListener('click', () => openRecall('all'));
 
 // ---------- exam practice quiz ----------
 let quiz = null;
@@ -962,15 +1146,16 @@ function buildDeck(domain, n) {
   for (const r of [...raw].sort((a, b) => (b.x - b.k) - (a.x - a.k) || Math.random() - 0.5)) { if (left-- > 0) r.k++; }
   return shuffle(raw.flatMap(r => shuffle(QUESTIONS.filter(q => q.d === r.d)).slice(0, r.k)));
 }
-function openQuiz() {
+function openQuiz(presetDomain) {
   closeMenus();
   const counts = Object.fromEntries(DOMAINS.map(d => [d.id, QUESTIONS.filter(q => q.d === d.id).length]));
   const missedList = state.quiz.missed || [];
+  const initDom = presetDomain === 'missed' && missedList.length ? 'missed' : (presetDomain || 'all');
   openDialog('Exam practice', `
     <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Choose a domain, review missed questions, or practise a mix weighted like the exam.</p>
     <div class="quiz-bar">
       <label for="qzDomain" class="sr-only">Domain</label>
-      <select id="qzDomain"><option value="all">All domains, weighted like the exam</option>${missedList.length ? `<option value="missed">Missed questions review (${missedList.length})</option>` : ''}${DOMAINS.map(d => `<option value="${d.id}">${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
+      <select id="qzDomain"><option value="all"${initDom === 'all' ? ' selected' : ''}>All domains, weighted like the exam</option>${missedList.length ? `<option value="missed"${initDom === 'missed' ? ' selected' : ''}>Missed questions review (${missedList.length})</option>` : ''}${DOMAINS.map(d => `<option value="${d.id}"${initDom === d.id ? ' selected' : ''}>${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
       <label for="qzCount" class="sr-only">Number of questions</label>
       <select id="qzCount"><option>10</option><option>20</option><option>40</option></select>
       <button class="btn primary" type="button" id="qzStart">Start</button>

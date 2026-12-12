@@ -27,7 +27,7 @@
     "test:health": "node test-server-health.js",
     "test:sql": "node sql-trainer/sql-missions.test.js && node sql-trainer/mssql-sim.test.js && node sql-trainer/sql-coach.test.js && node sql-trainer/sql-recall.test.js",
     "test:sql:ui": "node test-sql-trainer-ui.js",
-    "test:auto": "node automation-trainer/git-sim.test.js && node automation-trainer/auto-shell.test.js && node automation-trainer/auto-quiz.test.js && node automation-trainer/auto-coach.test.js && node automation-trainer/auto-missions.test.mjs",
+    "test:auto": "node automation-trainer/git-sim.test.js && node automation-trainer/auto-shell.test.js && node automation-trainer/auto-quiz.test.js && node automation-trainer/auto-coach.test.js && node automation-trainer/auto-recall.test.js && node automation-trainer/auto-missions.test.mjs",
     "test:auto:ui": "node test-automation-ui.js",
     "test:guide": "node topic-guide/topic-guide.test.js",
     "test:guide:ui": "node test-topic-guide-ui.js"
