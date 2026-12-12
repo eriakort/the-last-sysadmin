@@ -20,8 +20,8 @@ A source review of the current `network-trainer/ui.js` confirms that topology de
 | Topology keyboard access | Focusable devices, links, drawings and notes; keyboard activation/context menus; device movement and link creation shortcuts in source | Implemented in source; manual validation pending |
 | Network dialog/search focus | Initial focus, focus containment, Escape handling and focus restoration covered by the Batch 4 remediation and browser tests | Automated coverage present; manual validation pending |
 | Accessible names and status | Icon-only controls and topology controls named; polite atomic status region added | Implemented; broader assistive-technology validation pending |
-| Automated accessibility scans | axe-core scans for Linux workspace/server-health dialog and Network workbench, settings, search, Build, incident queue and statistics states | CI coverage present |
-| Manual keyboard and screen-reader validation | Execution worksheet exists, but no real browser/AT session has been recorded | **Not run** |
+| Automated accessibility scans | axe-core scans across Linux, Network, SQL, Automation, and Topic Guide (`test-accessibility-axe.js`), plus automated keyboard traversal, focus restoration, arrow-key tabs, and 200%-zoom reflow across all four workspaces (`test-accessibility-keyboard-ui.js`) | CI coverage present |
+| Manual keyboard and screen-reader validation | Execution worksheet exists (`docs/ACCESSIBILITY_MANUAL_VALIDATION.md`); human NVDA/VoiceOver assistive-technology pass remains unrun | **Not run** |
 
 Do not infer WCAG conformance from the automated scans or source review. Keep the manual worksheet status unchanged until a person completes it against a recorded build and browser/assistive-technology combination.
 

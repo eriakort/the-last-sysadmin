@@ -8420,12 +8420,12 @@ function showOverlay(wide) { roEl().hidden = false; roEl().querySelector('.race-
 function hideOverlay() { roEl().hidden = true; roEl().querySelector('.race-modal')?.classList.remove('wide'); }
 function renderContent(html) { $('#raceContent').innerHTML = html; }
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !roEl().hidden && !RACE.active && (!RACE.phase || RACE.phase === 'idle')) {
+  if (e.key === 'Escape' && !roEl().hidden && !RACE.active && (!RACE.phase || RACE.phase === 'idle' || RACE.phase === 'off')) {
     hideOverlay(); tin.focus({ preventScroll: true });
   }
 });
 roEl().addEventListener('click', e => {
-  if (e.target === roEl() && !RACE.active && (!RACE.phase || RACE.phase === 'idle')) {
+  if (e.target === roEl() && !RACE.active && (!RACE.phase || RACE.phase === 'idle' || RACE.phase === 'off')) {
     hideOverlay(); tin.focus({ preventScroll: true });
   }
 });

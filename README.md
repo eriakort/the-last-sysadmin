@@ -49,7 +49,8 @@ npm run test:auto      # Automation Sysadmin: Git simulator (compared with real 
 npm run test:auto:ui   # Automation Sysadmin in a browser (Python start-up, missions, stop, persistence, phone layout)
 npm run test:guide     # Topic guide: note structure, every mission covered, question search, fresh mission index
 npm run test:guide:ui  # Topic guide in a browser on all four pages
-npm run test:sync-db   # Supabase schema and RLS tests (requires local PostgreSQL)
+npm run test:a11y      # axe-core WCAG 2.1 AA + keyboard traversal & 200%-zoom checks on all four pages
+npm run test:sync-db   # Supabase schema and RLS tests (local PostgreSQL if running, else PGlite)
 ```
 
 The complete local suite requires the Playwright package and Chromium, Firefox and WebKit browser binaries. Install them with:

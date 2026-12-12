@@ -915,8 +915,10 @@ document.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; co
 document.querySelectorAll('details.top-menu').forEach(d => d.addEventListener('toggle', () => { if (d.open) document.querySelectorAll('details.top-menu[open]').forEach(o => { if (o !== d) o.open = false; }); }));
 let dialogReturn = null;
 function openDialog(title, body, foot) {
+  const active = document.activeElement;
+  const menu = active && active.closest && active.closest('details.top-menu');
+  dialogReturn = menu ? (menu.querySelector('summary') || active) : active;
   closeMenus();
-  dialogReturn = document.activeElement;
   $('dlgTitle').textContent = title;
   $('dlgBody').innerHTML = body;
   $('dlgFoot').innerHTML = foot || '<button class="btn primary" type="button" data-close>Done</button>';
