@@ -162,9 +162,10 @@
   // Script URLs are built only from constants: the guide folder relative to each
   // workspace's page (Linux sits at the site root, the others one level down),
   // fixed file names, and a version that must be a short hex or decimal string.
-  const BASE = { linux: 'topic-guide/', network: '../topic-guide/', sql: '../topic-guide/', automation: '../topic-guide/' }[pageTrack];
-  const verMatch = /[?&]v=([0-9a-f]{1,16})(?:[&#]|$)/.exec(me ? me.getAttribute('src') || '' : '');
-  const ver = verMatch ? encodeURIComponent(verMatch[1]) : '';
+  const BASE = pageTrack === 'linux' ? 'topic-guide/' : '../topic-guide/';
+  const verMatch = /[?&]v=([0-9a-f]{1,12})(?:[&#]|$)/.exec(me ? me.getAttribute('src') || '' : '');
+  // Round-trip through a number so the version is plain hex digits whatever the attribute held.
+  const ver = verMatch ? parseInt(verMatch[1], 16).toString(16) : '';
   const FILES = { 'mission-index.js': 1, 'topics-linux.js': 1, 'topics-network.js': 1, 'topics-sql.js': 1, 'topics-automation.js': 1 };
   const fileUrl = f => { if (!FILES[f]) throw new Error('Unknown guide file ' + f); return BASE + f + (ver ? '?v=' + ver : ''); };
   const loading = {};
