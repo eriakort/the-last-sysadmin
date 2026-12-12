@@ -146,6 +146,7 @@
       if (outRedir) {
         const p = normPath(this.cwd, outRedir.file);
         if (p == null || this.isDir(p)) { this.h.print(`bash: ${outRedir.file}: Is a directory`, 'err'); return 1; }
+        if (this.noNewline) { buffer = buffer.replace(/\n$/, ''); this.noNewline = false; }
         this.ws.files[p] = (outRedir.op === '>>' && this.isFile(p) ? this.ws.files[p] : '') + buffer;
       }
       return code;
@@ -225,6 +226,21 @@
           print(a.join(' ') + (nl ? '' : ''));
           return 0;
         }
+        case 'printf': {
+          if (!args.length) { err('printf: usage: printf FORMAT [ARGUMENTS...]'); return 2; }
+          const unescape = t => t.replace(/\\(\\|n|t|r|"|')/g, (_, c) => ({ n: '\n', t: '\t', r: '\r' }[c] || c));
+          const fmt = unescape(args[0]);
+          const rest = args.slice(1);
+          const slots = (fmt.match(/%[sd%]/g) || []).filter(x => x !== '%%').length;
+          let outText = '', i = 0;
+          do {
+            outText += fmt.replace(/%([sd%])/g, (_, k) => (k === '%' ? '%' : k === 'd' ? String(parseInt(rest[i++] || '0', 10) || 0) : (rest[i++] ?? '')));
+          } while (slots && i < rest.length);
+          // printf adds no newline of its own; the terminal shows the text as is.
+          if (redirected) print(outText.endsWith('\n') ? outText.slice(0, -1) : outText); else print(outText.replace(/\n$/, ''));
+          if (redirected && !outText.endsWith('\n')) this.noNewline = true;
+          return 0;
+        }
         case 'touch': for (const a of args) { const p = P(a); if (p === null) { err(`touch: cannot touch '${a}': outside ~/lab`); return 1; } if (!this.isFile(p)) this.ws.files[p] = ''; } return 0;
         case 'mkdir': for (const a of args.filter(x => !x.startsWith('-'))) { const p = P(a); if (p === null) return 1; if (this.isDir(p) && !args.includes('-p')) { err(`mkdir: cannot create directory '${a}': File exists`); return 1; } this.ws.dirs.add(p); } return 0;
         case 'rm': {
@@ -274,7 +290,7 @@
         case 'export': for (const a of args) { const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a); if (m) this.ws.env[m[1]] = m[2]; else if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) { err(`bash: export: \`${a}': not a valid identifier`); return 1; } } return 0;
         case 'unset': for (const a of args) delete this.ws.env[a]; return 0;
         case 'history': print(this.ws.history.map((l, i) => `${String(i + 1).padStart(5)}  ${l}`).join('\n')); return 0;
-        case 'python': case 'python3': return this.python(args, print);
+        case 'python': case 'python3': return this.python(args, print, redirected);
         case 'pip': case 'pip3': {
           if (args[0] === 'list' || args[0] === 'freeze') { print((this.h.libraries || []).map(l => args[0] === 'freeze' ? l.replace(' ', '==') : l).join('\n')); return 0; }
           if (args[0] === '--version' || args[0] === '-V') { print('pip (not available): this lab has a fixed set of libraries'); return 0; }
@@ -297,15 +313,15 @@
       }
     }
 
-    async python(args, print) {
+    async python(args, print, redirected) {
       if (!args.length) { print('Interactive Python is not available in this terminal: write code in a .py file and run python <file>.', 'err'); return 2; }
       if (args[0] === '--version' || args[0] === '-V') { print('Python ' + (this.h.pythonVersion || '3')); return 0; }
-      if (args[0] === '-c') { if (args[1] === undefined) { print('Argument expected for the -c option', 'err'); return 2; } return (await this.h.python({ code: args[1], argv: args.slice(2), cwd: this.cwd, print })).code; }
-      if (args[0] === '-m') { if (!args[1]) { print('Argument expected for the -m option', 'err'); return 2; } return (await this.h.python({ module: args[1], argv: args.slice(2), cwd: this.cwd, print })).code; }
+      if (args[0] === '-c') { if (args[1] === undefined) { print('Argument expected for the -c option', 'err'); return 2; } return (await this.h.python({ code: args[1], argv: args.slice(2), cwd: this.cwd, print, redirected })).code; }
+      if (args[0] === '-m') { if (!args[1]) { print('Argument expected for the -m option', 'err'); return 2; } return (await this.h.python({ module: args[1], argv: args.slice(2), cwd: this.cwd, print, redirected })).code; }
       if (args[0].startsWith('-')) { print(`python: option ${args[0]} is not simulated in this lab`, 'err'); return 2; }
       const p = normPath(this.cwd, args[0]);
       if (p === null || !this.isFile(p)) { print(`python: can't open file '/home/netops/lab/${p ?? args[0]}': [Errno 2] No such file or directory`, 'err'); return 2; }
-      return (await this.h.python({ file: args[0], argv: args.slice(1), cwd: this.cwd, print })).code;
+      return (await this.h.python({ file: args[0], argv: args.slice(1), cwd: this.cwd, print, redirected })).code;
     }
 
     async curl(args, print) {
@@ -366,7 +382,7 @@
   curl [-X M] [-H 'K: V'] [-d DATA | --json DATA] [-u user:pass] [-i] [-v] URL
   git <command>          init clone status add rm commit log diff show restore reset
                          branch switch checkout merge remote fetch pull push config
-  ls [-a] [-l]  cd  pwd  cat  head  tail  wc  tree  echo  touch  mkdir  rm  mv  cp
+  ls [-a] [-l]  cd  pwd  cat  head  tail  wc  tree  echo  printf  touch  mkdir  rm  mv  cp
   diff -u <old> <new>    env  export K=V  unset K  history  clear
   Chain commands with && || ;  and redirect output with > or >>.
 Every hostname is answered by the lab's mock APIs: nothing leaves your browser.`;

@@ -57,8 +57,9 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const environmentLabels = (await environmentTabs.allTextContents()).map(text => text.trim());
   const trackSelect = page.locator('#networkTrackSelect');
   const trackOptions = await trackSelect.locator('option').allTextContents();
-  if (await appTabs.isVisible() && await environmentTabs.count() === 3 &&
-      await environmentTabs.nth(0).isVisible() && await environmentTabs.nth(1).isVisible() && await environmentTabs.nth(2).isVisible() &&
+  if (await appTabs.isVisible() && await environmentTabs.count() === 4 &&
+      await environmentTabs.nth(0).isVisible() && await environmentTabs.nth(1).isVisible() && await environmentTabs.nth(2).isVisible() && await environmentTabs.nth(3).isVisible() &&
+      environmentLabels.some(label => label.includes('Automation Sysadmin')) &&
       environmentLabels.some(label => label.includes('Linux Sysadmin')) &&
       environmentLabels.some(label => label.includes('Network Sysadmin')) &&
       environmentLabels.some(label => label.includes('SQL Sysadmin')) &&
@@ -76,13 +77,14 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   await rootPage.goto('file://' + path.join(process.cwd(), '..', 'index.html'), { waitUntil: 'load' });
   const rootTabs = rootPage.locator('nav.apptabs a.apptab');
   const rootLabels = (await rootTabs.allTextContents()).map(text => text.trim());
-  if (await rootTabs.count() === 3 &&
+  if (await rootTabs.count() === 4 &&
+      rootLabels.some(label => label.includes('Automation Sysadmin')) &&
       rootLabels.some(label => label.includes('Linux Sysadmin')) &&
       rootLabels.some(label => label.includes('Network Sysadmin')) &&
       rootLabels.some(label => label.includes('SQL Sysadmin')) &&
       !rootLabels.some(label => label.includes('CCNA')))
-    ok('top-level application navigation contains only Linux, Network and SQL Sysadmin');
-  else fail('top-level application navigation should contain only Linux, Network and SQL Sysadmin: ' + rootLabels.join(' | '));
+    ok('top-level application navigation contains only Linux, Network, SQL and Automation Sysadmin');
+  else fail('top-level application navigation should contain only Linux, Network, SQL and Automation Sysadmin: ' + rootLabels.join(' | '));
   await rootPage.close();
 
   const ccnaPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });

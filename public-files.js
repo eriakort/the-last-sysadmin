@@ -23,6 +23,9 @@ function vendoredPglite() {
   return out.sort();
 }
 
+// The Pyodide runtime, copied from node_modules on install by tools/vendor-pyodide.js.
+const VENDORED_PYODIDE = require('./tools/vendor-pyodide').FILES.map(f => 'automation-trainer/vendor/pyodide/' + f);
+
 const PUBLIC_FILES = [
   // The Last Sysadmin (Linux trainer)
   'index.html',
@@ -68,6 +71,17 @@ const PUBLIC_FILES = [
   // The PostgreSQL (PGlite) runtime, copied from node_modules on install by
   // tools/vendor-pglite.js. Its file names change with each PGlite release.
   ...vendoredPglite(),
+  // Automation Sysadmin
+  'automation-trainer/index.html',
+  'automation-trainer/app.js',
+  'automation-trainer/py-worker.js',
+  'automation-trainer/lab-core.mjs',
+  'automation-trainer/auto-missions.js',
+  'automation-trainer/auto-quiz.js',
+  'automation-trainer/git-sim.js',
+  'automation-trainer/auto-shell.js',
+  ...require('./automation-trainer/lab-files').PUBLIC,
+  ...VENDORED_PYODIDE,
 ];
 
 const SET = new Set(PUBLIC_FILES);

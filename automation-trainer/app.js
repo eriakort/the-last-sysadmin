@@ -1,0 +1,754 @@
+// Automation Sysadmin — the page: mission panel, editor, terminal, checks,
+// progress and the exam practice quiz. Python runs in a Web Worker
+// (py-worker.js) so an endless loop can be stopped by restarting it.
+const { DOMAINS, CHAPTERS, missions, GIT_SETUPS } = window.AUTO_MISSIONS;
+const { QUESTIONS } = window.AUTO_QUIZ;
+const { GitWorld, snapshot, unifiedHunks } = window.GitSim;
+const { LabShell, HELP } = window.AutoShell;
+
+const STORE_KEY = 'lastSysadmin.auto.v1';
+const RUN_LIMIT_MS = 20000;
+const CHECK_LIMIT_MS = 60000;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rich = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const byId = Object.fromEntries(missions.map(m => [m.id, m]));
+
+// ---------- saved state ----------
+const state = (() => {
+  try {
+    const raw = Object.assign({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, quiz: { best: {}, last: null } }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    for (const k of ['solved', 'answers', 'diagnosed', 'times', 'work']) if (!raw[k] || typeof raw[k] !== 'object') raw[k] = {};
+    if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null };
+    return raw;
+  } catch (_) { return { solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, quiz: { best: {}, last: null } }; }
+})();
+let saveWarned = false;
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  catch (_) { if (!saveWarned) { saveWarned = true; print('Your browser would not store more data: recent edits may not survive a reload.', 'err'); } }
+}
+
+// ---------- Python worker ----------
+let worker = null, py = null, seq = 0, pending = new Map(), sink = null;
+function setStatus(text, kind) { const s = $('status'); s.textContent = text; s.className = 'status' + (kind ? ' ' + kind : ''); }
+function startWorker() {
+  py = null;
+  setStatus('Starting Python… (the first visit downloads about 13 MB)');
+  worker = new Worker(new URL('py-worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = ev => {
+    const msg = ev.data;
+    if (msg.type === 'ready') {
+      py = msg;
+      setStatus(`Python ${msg.version} ready · ${msg.libraries.find(l => l.startsWith('requests')) || ''}`, 'ready');
+      fillEnv();
+      $('runBtn').disabled = false;
+      return;
+    }
+    if (msg.type === 'fatal') { setStatus('Python could not start in this browser: ' + msg.message, 'error'); return; }
+    if (msg.type === 'output') { if (sink) sink(msg.stream, msg.text); return; }
+    const p = pending.get(msg.id);
+    if (!p) return;
+    pending.delete(msg.id);
+    clearTimeout(p.timer);
+    if (msg.type === 'result') p.resolve(msg.result); else p.reject(new Error(msg.message));
+  };
+  worker.onerror = ev => { setStatus('Python worker error: ' + (ev.message || 'unknown'), 'error'); };
+}
+function restartWorker(reason) {
+  if (worker) worker.terminate();
+  for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error(reason)); }
+  pending.clear();
+  startWorker();
+}
+function call(op, ctx, args, limit) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('TIMEOUT'));
+      restartWorker('stopped');
+    }, limit || RUN_LIMIT_MS);
+    pending.set(id, { resolve, reject, timer });
+    worker.postMessage({ id, op, ctx, args });
+  });
+}
+const whenReady = () => new Promise(res => { const t = () => (py ? res() : setTimeout(t, 100)); t(); });
+
+// ---------- workspace for the current mission ----------
+let current = null;
+let ws = null;            // { files, dirs:Set, cwd, env, history, lastCode }
+let git = null;           // GitWorld
+let mockState = null;     // JSON of the mock APIs between runs (not saved)
+let shell = null;
+let openFile = null;
+let busy = false;
+
+function missionEnv(m) { return Object.fromEntries((m.env || []).map(k => [k, py && py.keys ? py.keys[k] : undefined]).filter(([, v]) => v !== undefined)); }
+function fillEnv() { if (ws && current) for (const [k, v] of Object.entries(missionEnv(current))) if (!(k in ws.env)) ws.env[k] = v; }
+function freshWork(m) {
+  const files = JSON.parse(JSON.stringify(m.files || {}));
+  const g = new GitWorld();
+  if (m.git) GIT_SETUPS[m.git](g, files);
+  return { files, dirs: [], cwd: '', env: {}, history: [], git: g.toJSON(), open: m.open || null };
+}
+function loadWork(m) {
+  const saved = state.work[m.id] || freshWork(m);
+  ws = { files: saved.files, dirs: new Set(saved.dirs || []), cwd: saved.cwd || '', env: saved.env || {}, history: saved.history || [], lastCode: 0 };
+  git = GitWorld.from(saved.git || new GitWorld().toJSON());
+  mockState = null;
+  fillEnv();
+  shell = new LabShell(ws, shellHooks());
+  openFile = saved.open && ws.files[saved.open] !== undefined ? saved.open : (m.open && ws.files[m.open] !== undefined ? m.open : Object.keys(ws.files).sort()[0] || null);
+}
+function storeWork() {
+  if (!current || !ws) return;
+  const env = {};
+  const base = missionEnv(current);
+  for (const [k, v] of Object.entries(ws.env)) if (base[k] !== v) env[k] = v; // only what the learner exported
+  state.work[current.id] = { files: ws.files, dirs: [...ws.dirs], cwd: ws.cwd, env, history: ws.history.slice(-50), git: git.toJSON(), open: openFile };
+  save();
+}
+let storeTimer = null;
+const storeSoon = () => { clearTimeout(storeTimer); storeTimer = setTimeout(storeWork, 400); };
+
+function runCtx(cwd) { return { files: ws.files, env: ws.env, scenario: current.scenario || {}, cwd: cwd || '', state: mockState }; }
+function applyFiles(files) {
+  for (const k of Object.keys(ws.files)) if (!(k in files)) delete ws.files[k];
+  Object.assign(ws.files, files);
+}
+function shellHooks() {
+  return {
+    git, unifiedHunks,
+    get libraries() { return py ? py.libraries : []; },
+    get pythonVersion() { return py ? py.version : '3'; },
+    print: (text, cls) => print(text, cls),
+    clear: () => { $('out').textContent = ''; },
+    python: async spec => {
+      if (!py) { print('Python is still starting: try again in a moment.', 'err'); return { code: 1 }; }
+      flushEditor();
+      const op = spec.module ? 'runModule' : spec.code !== undefined ? 'runCode' : 'runFile';
+      let captured = '';
+      sink = (stream, text) => {
+        if (spec.redirected && stream === 'out') captured += text;
+        else streamOut(text, stream === 'err' ? 'err' : null);
+      };
+      $('stopBtn').hidden = false;
+      $('termTitle').classList.add('busy');
+      try {
+        const res = await call(op, runCtx(spec.cwd), { file: spec.file, module: spec.module, code: spec.code, argv: spec.argv }, RUN_LIMIT_MS);
+        mockState = res.state;
+        applyFiles(res.files);
+        if (spec.redirected && captured) spec.print(captured.replace(/\n$/, ''));
+        endStream();
+        return { code: res.result };
+      } catch (e) {
+        endStream();
+        if (e.message === 'TIMEOUT') print(`Stopped: the script ran for more than ${RUN_LIMIT_MS / 1000} seconds (an endless loop?). Python restarts; your files are safe, the lab APIs start fresh.`, 'err');
+        else if (e.message === 'stopped') print('Stopped. Python restarts; your files are safe, the lab APIs start fresh.', 'err');
+        else print('Python error: ' + e.message, 'err');
+        mockState = null;
+        return { code: 1 };
+      } finally {
+        sink = null;
+        $('stopBtn').hidden = true;
+        $('termTitle').classList.remove('busy');
+      }
+    },
+    http: async request => {
+      if (!py) return { error: 'Python is still starting.' };
+      const res = await call('http', runCtx(ws.cwd), { request });
+      mockState = res.state;
+      return res.result;
+    },
+  };
+}
+
+// ---------- terminal ----------
+const out = $('out');
+let streamOpen = false;
+function scrollOut() { out.scrollTop = out.scrollHeight; }
+function trimOut() { while (out.childNodes.length > 3000) out.removeChild(out.firstChild); }
+function print(text, cls) {
+  if (streamOpen) endStream();
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = String(text).endsWith('\n') ? text : text + '\n';
+  out.appendChild(span);
+  trimOut(); scrollOut();
+}
+function streamOut(text, cls) {
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = text;
+  out.appendChild(span);
+  streamOpen = true;
+  trimOut(); scrollOut();
+}
+function endStream() {
+  if (streamOpen && out.textContent && !out.textContent.endsWith('\n')) out.appendChild(document.createTextNode('\n'));
+  streamOpen = false;
+}
+function setPrompt() { $('prompt').textContent = shell ? shell.prompt() : 'netops@automation:~/lab$'; }
+const cmdHist = { pos: 0 };
+async function runCommand(line, echo = true) {
+  if (busy) return;
+  flushEditor();
+  busy = true;
+  if (echo) print(`${shell.prompt()} ${line}`, 'cmd');
+  try {
+    await shell.exec(line);
+  } finally {
+    busy = false;
+    setPrompt();
+    refreshFiles();
+    storeWork();
+    cmdHist.pos = ws.history.length;
+  }
+}
+$('cmdForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const line = $('cmd').value;
+  if (!line.trim() || busy) return;
+  $('cmd').value = '';
+  runCommand(line);
+});
+$('cmd').addEventListener('keydown', ev => {
+  if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+    if (!ws.history.length) return;
+    ev.preventDefault();
+    cmdHist.pos = Math.max(0, Math.min(ws.history.length, cmdHist.pos + (ev.key === 'ArrowUp' ? -1 : 1)));
+    $('cmd').value = ws.history[cmdHist.pos] || '';
+  } else if (ev.key === 'Tab') {
+    const v = $('cmd').value, start = v.lastIndexOf(' ') + 1, word = v.slice(start);
+    const first = start === 0;
+    const cmds = ['help', 'python', 'pip', 'curl', 'git', 'ls', 'cd', 'pwd', 'cat', 'head', 'tail', 'wc', 'tree', 'echo', 'touch', 'mkdir', 'rm', 'mv', 'cp', 'diff', 'env', 'export', 'unset', 'history', 'clear'];
+    const pre = ws.cwd ? ws.cwd + '/' : '';
+    const dir = word.includes('/') ? word.slice(0, word.lastIndexOf('/') + 1) : '';
+    const names = first ? cmds : [...new Set(Object.keys(ws.files).filter(f => f.startsWith(pre + dir)).map(f => { const rest = f.slice((pre + dir).length); return dir + (rest.includes('/') ? rest.split('/')[0] + '/' : rest); }))];
+    const hits = names.filter(n => n.startsWith(word));
+    if (!hits.length) return;
+    ev.preventDefault();
+    let common = hits[0];
+    for (const h of hits) while (!h.startsWith(common)) common = common.slice(0, -1);
+    $('cmd').value = v.slice(0, start) + (hits.length === 1 ? hits[0] + (hits[0].endsWith('/') ? '' : ' ') : common);
+    if (hits.length > 1 && common === word) print(hits.join('  '), 'note');
+  }
+});
+$('clearBtn').addEventListener('click', () => { out.textContent = ''; $('cmd').focus(); });
+$('stopBtn').addEventListener('click', () => restartWorker('stopped'));
+
+// ---------- editor ----------
+const code = $('code');
+function relName(p) { return p; }
+function refreshFiles() {
+  const sel = $('fileSel');
+  const files = Object.keys(ws.files).sort((a, b) => a.localeCompare(b));
+  if (openFile && !(openFile in ws.files)) openFile = files[0] || null;
+  if (!openFile && files.length) openFile = files[0];
+  sel.innerHTML = files.length ? files.map(f => `<option value="${esc(f)}"${f === openFile ? ' selected' : ''}>${esc(relName(f))}</option>`).join('') : '<option value="">(no files)</option>';
+  const text = openFile ? ws.files[openFile] : '';
+  if (code.value !== text && document.activeElement !== code) code.value = text;
+  else if (code.value !== text) code.value = text;
+  code.disabled = !openFile;
+  $('delFileBtn').disabled = !openFile;
+  $('runBtn').disabled = !py || !openFile || !openFile.endsWith('.py');
+  updateGutter();
+}
+function flushEditor() { if (openFile && ws && ws.files[openFile] !== code.value) { ws.files[openFile] = code.value; storeSoon(); } }
+function updateGutter() {
+  const n = Math.max(1, code.value.split('\n').length);
+  let s = '';
+  for (let i = 1; i <= n; i++) s += i + '\n';
+  $('gutter').textContent = s;
+  $('gutter').scrollTop = code.scrollTop;
+}
+code.addEventListener('input', () => { if (openFile) { ws.files[openFile] = code.value; storeSoon(); } updateGutter(); });
+code.addEventListener('scroll', () => { $('gutter').scrollTop = code.scrollTop; });
+code.addEventListener('keydown', ev => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); runOpenFile(); return; }
+  if (ev.key === 'Escape') { code.blur(); return; }
+  const v = code.value, s = code.selectionStart, e = code.selectionEnd;
+  const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+  if (ev.key === 'Tab') {
+    ev.preventDefault();
+    if (s === e && !ev.shiftKey) { code.setRangeText('    ', s, e, 'end'); }
+    else {
+      const blockEnd = v.indexOf('\n', e - (e > s && v[e - 1] === '\n' ? 1 : 0));
+      const end = blockEnd < 0 ? v.length : blockEnd;
+      const block = v.slice(lineStart, end);
+      const changed = ev.shiftKey ? block.replace(/^ {1,4}/gm, '') : block.replace(/^/gm, '    ');
+      code.setRangeText(changed, lineStart, end, 'select');
+    }
+    code.dispatchEvent(new Event('input'));
+  } else if (ev.key === 'Enter' && !ev.shiftKey) {
+    const line = v.slice(lineStart, s);
+    const indent = (line.match(/^\s*/) || [''])[0] + (/:\s*$/.test(line) ? '    ' : '');
+    if (indent) { ev.preventDefault(); code.setRangeText('\n' + indent, s, e, 'end'); code.dispatchEvent(new Event('input')); }
+  }
+});
+$('fileSel').addEventListener('change', () => { flushEditor(); openFile = $('fileSel').value || null; code.value = openFile ? ws.files[openFile] : ''; refreshFiles(); storeWork(); });
+function runOpenFile() {
+  if (!openFile || !openFile.endsWith('.py') || busy) return;
+  flushEditor();
+  const cwd = ws.cwd;
+  let rel = openFile;
+  if (cwd && openFile.startsWith(cwd + '/')) rel = openFile.slice(cwd.length + 1);
+  else if (cwd) { ws.cwd = ''; setPrompt(); }
+  runCommand(`python ${rel}`);
+}
+$('runBtn').addEventListener('click', runOpenFile);
+$('newFileBtn').addEventListener('click', () => {
+  openDialog('New file', `<p>File name, relative to <code>~/lab${ws.cwd ? '/' + esc(ws.cwd) : ''}</code>:</p><input id="newName" class="btn" style="width:100%;font-family:var(--f-mono);text-align:left;cursor:text" placeholder="for example netutils.py or .gitignore" autocomplete="off">
+    <p class="muted" id="newErr"></p>`, '<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="newOk">Create</button>');
+  const go = () => {
+    const name = $('newName').value.trim();
+    const path = window.AutoShell.normPath(ws.cwd, name);
+    if (!name || path === null || path === '' || name.endsWith('/')) { $('newErr').textContent = 'Enter a file name inside ~/lab.'; return; }
+    if (path in ws.files) { $('newErr').textContent = 'That file already exists.'; return; }
+    ws.files[path] = ''; openFile = path; closeDialog(); refreshFiles(); storeWork(); code.focus();
+  };
+  $('newOk').addEventListener('click', go);
+  $('newName').addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); });
+  $('newName').focus();
+});
+$('delFileBtn').addEventListener('click', () => {
+  if (!openFile) return;
+  const f = openFile;
+  openDialog('Delete file', `<p>Delete <code>${esc(f)}</code>? This cannot be undone (Reset mission restores the starting files).</p>`, '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="delOk">Delete</button>');
+  $('delOk').addEventListener('click', () => { delete ws.files[f]; openFile = null; closeDialog(); refreshFiles(); storeWork(); });
+});
+
+// ---------- shuffled options (stable per question) ----------
+function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
+function order(key, n) { const r = seeded(key), idx = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; } return idx; }
+
+// ---------- views ----------
+const VIEWS = ['mission', 'missions', 'progress'];
+function showView(name, focus) {
+  for (const v of VIEWS) {
+    const cap = v[0].toUpperCase() + v.slice(1);
+    const on = v === name;
+    $('tab' + cap).setAttribute('aria-selected', String(on));
+    $('tab' + cap).tabIndex = on ? 0 : -1;
+    $('view' + cap).hidden = !on;
+    if (on && focus) $('tab' + cap).focus();
+  }
+  if (name === 'missions') renderMissionList();
+  if (name === 'progress') renderProgress();
+}
+document.querySelector('.seg').addEventListener('click', ev => { const b = ev.target.closest('[data-view]'); if (b) showView(b.dataset.view); });
+document.querySelector('.seg').addEventListener('keydown', ev => {
+  if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
+  const cur = VIEWS.findIndex(v => $('tab' + v[0].toUpperCase() + v.slice(1)).getAttribute('aria-selected') === 'true');
+  ev.preventDefault();
+  showView(VIEWS[(cur + (ev.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length], true);
+});
+
+const chapterOf = m => CHAPTERS.find(c => c.id === m.ch);
+const PRIORITY = p => /^P[1-4]$/.test(p) ? p.toLowerCase() : '';
+const KIND = { code: 'Python', git: 'Git', interpret: 'Read and answer' };
+
+function optionButtons(key, q, rightNow) {
+  return order(key, q.options.length).map(i => `<button class="opt${rightNow && i === q.answer ? ' right' : ''}" type="button" data-opt="${i}">${rich(q.options[i])}</button>`).join('');
+}
+function renderBrief(m) {
+  const ch = chapterOf(m);
+  const inCh = missions.filter(x => x.ch === m.ch);
+  const first = inCh[0] === m;
+  const diagRight = state.diagnosed[m.id] === 'right';
+  const answers = state.answers[m.id] || {};
+  const envNames = m.env || [];
+  $('brief').innerHTML = `
+    <span class="eyebrow">Chapter ${ch.n} · ${esc(ch.name)}</span>
+    <span class="chip" title="${esc(DOMAINS.find(d => d.id === ch.domain).name)}">Domain ${esc(ch.domain)}</span><span class="chip">Topics ${m.topics.map(esc).join(', ')}</span><span class="chip">${KIND[m.kind]}</span><span class="chip">Ticket ${inCh.indexOf(m) + 1} of ${inCh.length}</span>
+    <div class="tk-line"><span>${esc(m.ticket.id)}</span><span class="pri ${PRIORITY(m.ticket.priority)}">${esc(m.ticket.priority)}</span><span>${esc(m.ticket.from)}</span></div>
+    <h1>${esc(m.title)}</h1>
+    ${first ? `<div class="chapter-intro"><span class="label">Chapter ${ch.n} · ${esc(ch.topic)}</span>${rich(ch.intro)}</div>` : ''}
+    <p class="story">${rich(m.story)}</p>
+    <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
+    <div class="box"><span class="label">Objective</span>${rich(m.objective)}
+      ${envNames.length ? `<p class="muted" style="margin:8px 0 0">Environment variables for this mission (type <code>env</code> in the terminal):</p><div class="envlist">${envNames.map(k => `<code>${esc(k)}</code>`).join('')}</div>` : ''}</div>
+    <details class="box learn"${current && !state.solved[m.id] && inCh.indexOf(m) === 0 && ch.n === 1 ? ' open' : ''}><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>
+    ${m.questions ? `<div class="box" id="questions"><div class="diag-head"><h2 class="box-title">Questions</h2><span class="diag-badge" id="qBadge"></span></div>
+      ${m.questions.map((q, i) => `<div class="qblock" data-q="${i}"><span class="qnum">Question ${i + 1} of ${m.questions.length}</span><p>${rich(q.q)}</p>${optionButtons(m.id + ':q' + i, q, answers[i] === 'right')}<div class="why"${answers[i] === 'right' ? '' : ' hidden'}>${answers[i] === 'right' ? '<b>Correct.</b> ' + rich(q.because) : ''}</div></div>`).join('')}</div>` : ''}
+    <div class="box" id="diagnose">
+      <div class="diag-head"><h2 class="box-title">Concept check</h2><span class="diag-badge${diagRight ? ' ok' : ''}" id="diagBadge">${diagRight ? '✓ Checked' : 'Optional'}</span></div>
+      <p>${rich(m.diagnose.q)}</p>
+      ${optionButtons(m.id + ':diag', m.diagnose, diagRight)}
+      <div class="why" id="diagWhy"${diagRight ? '' : ' hidden'}>${diagRight ? '<b>Correct.</b> ' + rich(m.diagnose.because) : ''}</div></div>
+    <div class="box"><div class="label-row"><span class="label">Hints</span><span class="count" id="hintCount">0 of ${m.hints.length} shown</span></div>
+      <div id="hints"></div><div class="actions"><button class="btn" id="hintBtn" type="button">Show a hint</button></div></div>
+    <ul class="checks" id="checks" aria-live="polite"></ul>
+    <div id="debrief"></div>`;
+  updateQBadge(m);
+  let shown = 0;
+  $('hintBtn').onclick = () => {
+    if (shown >= m.hints.length) return;
+    $('hints').insertAdjacentHTML('beforeend', `<div class="hint">${rich(m.hints[shown++])}</div>`);
+    $('hintCount').textContent = `${shown} of ${m.hints.length} shown`;
+    $('hintBtn').textContent = shown >= m.hints.length ? 'All hints shown' : 'Show the next hint';
+    $('hintBtn').disabled = shown >= m.hints.length;
+  };
+  const answer = (box, q, pick, onRight) => {
+    const ok = pick === q.answer;
+    box.querySelectorAll('.opt').forEach(o => { const i = Number(o.dataset.opt); o.classList.toggle('right', ok && i === q.answer); o.classList.toggle('wrong', i === pick && !ok); });
+    const why = box.querySelector('.why');
+    why.hidden = false;
+    why.innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(q.because);
+    onRight(ok);
+  };
+  $('diagnose').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-opt]'); if (!b) return;
+    answer($('diagnose'), m.diagnose, Number(b.dataset.opt), ok => {
+      if (ok) state.diagnosed[m.id] = 'right'; else if (state.diagnosed[m.id] !== 'right') state.diagnosed[m.id] = 'tried';
+      $('diagBadge').textContent = state.diagnosed[m.id] === 'right' ? '✓ Checked' : 'Optional';
+      $('diagBadge').className = 'diag-badge' + (state.diagnosed[m.id] === 'right' ? ' ok' : '');
+      save();
+    });
+  });
+  if (m.questions) $('questions').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-opt]'); if (!b) return;
+    const block = b.closest('[data-q]'); const i = Number(block.dataset.q);
+    answer(block, m.questions[i], Number(b.dataset.opt), ok => {
+      const a = state.answers[m.id] || (state.answers[m.id] = {});
+      if (ok) a[i] = 'right'; else if (a[i] !== 'right') a[i] = 'tried';
+      save(); updateQBadge(m);
+    });
+  });
+  updateNext();
+  if (state.solved[m.id]) showDebrief(m);
+}
+function updateQBadge(m) {
+  if (!m.questions || !$('qBadge')) return;
+  const a = state.answers[m.id] || {};
+  const n = m.questions.filter((_, i) => a[i] === 'right').length;
+  $('qBadge').textContent = `${n} of ${m.questions.length} correct`;
+  $('qBadge').className = 'diag-badge' + (n === m.questions.length ? ' ok' : '');
+}
+function showDebrief(m, took) {
+  const ch = chapterOf(m);
+  const inCh = missions.filter(x => x.ch === m.ch);
+  const done = inCh.every(x => state.solved[x.id]);
+  const best = state.times[m.id];
+  const fmt = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const timing = took != null ? ` <span class="muted">Solved in ${fmt(took)}${best != null && best < took ? ` · your best ${fmt(best)}` : ''}.</span>` : '';
+  $('debrief').innerHTML = `<div class="solved"><b>Mission solved.</b>${timing} ${rich(m.debrief)}</div>` +
+    (done && inCh[inCh.length - 1] === m ? `<div class="chapter-outro"><span class="label">Chapter ${ch.n} complete</span>${rich(ch.outro)}</div>` : '');
+}
+function nextMission() {
+  const at = missions.findIndex(m => current && m.id === current.id);
+  return missions.slice(at + 1).find(m => !state.solved[m.id]) || missions.find(m => !state.solved[m.id] && (!current || m.id !== current.id)) || null;
+}
+function updateNext() { const n = current && state.solved[current.id] ? nextMission() : null; $('nextBtn').hidden = !n; if (n) $('nextBtn').title = 'Next: ' + n.title; }
+
+let filterText = '';
+function renderMissionList() {
+  const q = filterText.toLowerCase();
+  const match = m => !q || [m.title, m.id, m.ticket.id, m.ticket.symptom, m.topics.join(' '), KIND[m.kind]].join(' ').toLowerCase().includes(q);
+  $('missions').innerHTML = CHAPTERS.map(ch => {
+    const list = missions.filter(m => m.ch === ch.id);
+    const shown = list.filter(match);
+    if (!shown.length) return '';
+    const done = list.filter(m => state.solved[m.id]).length;
+    const dom = DOMAINS.find(d => d.id === ch.domain);
+    return `<div class="lvl"><div class="lvl-head"><span class="eyebrow">Chapter ${ch.n} · ${esc(ch.name)}</span><span class="count">${done}/${list.length}</span></div>
+      <div class="lvl-topic">Domain ${esc(dom.id)} ${esc(dom.name)} · ${dom.weight}% of the exam</div><div class="bar"><i style="width:${Math.round(done / list.length * 100)}%"></i></div>
+      ${shown.map(m => `<button class="mission${state.solved[m.id] ? ' done' : ''}${current && current.id === m.id ? ' on' : ''}" type="button" data-id="${esc(m.id)}"><span class="tick">${state.solved[m.id] ? '✓' : '○'}</span><span><span class="m-id">${esc(m.ticket.id)} · ${esc(KIND[m.kind])} · ${m.topics.map(esc).join(', ')}</span>${esc(m.title)}</span></button>`).join('')}</div>`;
+  }).join('') || '<p class="muted">No mission matches that search.</p>';
+}
+$('missions').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b) { openMission(b.dataset.id); showView('mission', false); } });
+$('missionSearch').addEventListener('input', ev => { filterText = ev.target.value; renderMissionList(); });
+
+const RANKS = [[0, 'Intern'], [500, 'Script Writer'], [1200, 'Automation Engineer'], [2200, 'NetDevOps Engineer'], [3200, 'Platform Lead'], [3900, 'Automation Architect']];
+const totalXp = () => Object.keys(state.solved).filter(id => byId[id]).length * 100;
+function updateStats() {
+  const n = missions.filter(m => state.solved[m.id]).length;
+  $('solved').textContent = `${n}/${missions.length}`;
+  const xp = totalXp();
+  $('xp').textContent = xp;
+  $('rank').textContent = RANKS.filter(r => xp >= r[0]).pop()[1];
+  $('btnTimer').textContent = 'Speed tracker: ' + (state.timer ? 'on' : 'off');
+  $('clockStat').hidden = !state.timer;
+}
+function renderProgress() {
+  const n = missions.filter(m => state.solved[m.id]).length;
+  const rows = DOMAINS.map(d => {
+    const list = missions.filter(m => chapterOf(m).domain === d.id);
+    const done = list.filter(m => state.solved[m.id]).length;
+    const best = state.quiz.best[d.id];
+    return `<div class="dom-row"><span><b>${esc(d.id)} ${esc(d.name)}</b> <span class="muted">· ${d.weight}% of the exam</span></span><span class="muted">${done}/${list.length} missions${best != null ? ` · quiz best ${best}%` : ''}</span><div class="bar"><i style="width:${list.length ? Math.round(done / list.length * 100) : 0}%"></i></div></div>`;
+  }).join('');
+  $('progress').innerHTML = `<div class="big">${n}<small> / ${missions.length} missions</small></div>
+    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)}. Progress, answers and your files are saved in this browser only.</p>
+    <span class="label">By exam domain (200-901 CCNAAUTO v1.1)</span>${rows}
+    <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button></div>`;
+  $('progQuiz').addEventListener('click', () => openQuiz());
+}
+
+// ---------- missions ----------
+function openMission(id) {
+  const m = byId[id] || missions[0];
+  if (current) { flushEditor(); storeWork(); }
+  current = m;
+  state.current = m.id; save();
+  loadWork(m);
+  renderBrief(m);
+  refreshFiles();
+  setPrompt();
+  out.textContent = '';
+  print(`${m.ticket.id} · ${m.title}`, 'cmd');
+  const repo = m.git && m.git !== 'empty' ? Object.keys(git.repos).filter(Boolean) : [];
+  print(`Files in ~/lab: ${Object.keys(ws.files).length}${repo.length ? ` (Git repositories: ${repo.join(', ')})` : ''}. Type help for the commands this terminal supports.`, 'note');
+  if (m.kind === 'interpret') print('This mission is about reading: open the files in the editor and answer the questions in the mission panel.', 'note');
+  updateStats();
+  startClock(m);
+  $('brief').scrollTop = 0;
+  $('viewMission').scrollTop = 0;
+}
+async function checkMission(m) {
+  if (busy) return;
+  flushEditor();
+  storeWork();
+  const list = $('checks');
+  list.innerHTML = '<li class="muted">Checking…</li>';
+  const results = [];
+  if (m.questions) {
+    const a = state.answers[m.id] || {};
+    const right = m.questions.filter((_, i) => a[i] === 'right').length;
+    results.push({ ok: right === m.questions.length, label: 'Every question answered correctly', detail: `${right} of ${m.questions.length} correct so far` });
+  }
+  if (m.check) {
+    if (!py) { setStatus('Waiting for Python to start…'); await whenReady(); }
+    busy = true;
+    $('checkBtn').disabled = true;
+    try {
+      const res = await call('check', { files: ws.files, env: ws.env, scenario: m.scenario || {}, git: snapshot(git), cwd: '' }, { checkId: m.check }, CHECK_LIMIT_MS);
+      results.push(...res.checks);
+    } catch (e) {
+      results.push({ ok: false, label: 'The check could not finish', detail: e.message === 'TIMEOUT' ? 'Your script ran for too long while being checked (an endless loop or a retry without a limit?).' : e.message });
+    } finally { busy = false; $('checkBtn').disabled = false; }
+  }
+  list.innerHTML = results.map(r => `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${!r.ok && r.detail ? `<small>${esc(r.detail)}</small>` : ''}</li>`).join('');
+  if (results.length && results.every(r => r.ok)) {
+    const first = !state.solved[m.id];
+    state.solved[m.id] = true;
+    const took = stopClock(m);
+    save(); updateStats();
+    showDebrief(m, took);
+    updateNext();
+    if (first) print(`Mission solved: ${m.title} (+100 XP)`, 'cmd');
+    $('debrief').scrollIntoView({ block: 'nearest' });
+  } else {
+    list.scrollIntoView({ block: 'nearest' });
+  }
+}
+$('checkBtn').addEventListener('click', () => { if (current) checkMission(current); });
+$('nextBtn').addEventListener('click', () => { const n = nextMission(); if (n) openMission(n.id); });
+$('resetBtn').addEventListener('click', () => {
+  if (!current) return;
+  openDialog('Reset mission', `<p>Restore the starting files${current.git ? ', Git repositories' : ''} and lab APIs for <b>${esc(current.title)}</b>? Your edits to this mission\'s files will be lost. Solved status and answers stay.</p>`,
+    '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetOk">Reset mission</button>');
+  $('resetOk').addEventListener('click', () => { delete state.work[current.id]; save(); closeDialog(); openMission(current.id); });
+});
+
+// ---------- speed tracker ----------
+let clock = { id: null, start: 0, timer: null };
+function startClock(m) {
+  clearInterval(clock.timer);
+  clock = { id: m.id, start: Date.now(), timer: null };
+  if (!state.timer) return;
+  const tick = () => { const s = Math.round((Date.now() - clock.start) / 1000); $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  tick(); clock.timer = setInterval(tick, 1000);
+}
+function stopClock(m) {
+  if (!state.timer || clock.id !== m.id) return null;
+  clearInterval(clock.timer);
+  const took = Date.now() - clock.start;
+  const best = state.times[m.id];
+  state.times[m.id] = best == null ? took : Math.min(best, took);
+  return took;
+}
+$('btnTimer').addEventListener('click', () => { state.timer = !state.timer; save(); updateStats(); if (current) startClock(current); closeMenus(); });
+$('btnShowProgress').addEventListener('click', () => { closeMenus(); showView('progress', true); });
+
+// ---------- menus and dialog ----------
+const closeMenus = () => document.querySelectorAll('details.top-menu[open]').forEach(d => { d.open = false; });
+document.addEventListener('click', ev => { document.querySelectorAll('details.top-menu[open]').forEach(d => { if (!d.contains(ev.target)) d.open = false; }); });
+document.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; const open = document.querySelector('details.top-menu[open]'); if (open) { open.open = false; open.querySelector('summary').focus(); } });
+document.querySelectorAll('details.top-menu').forEach(d => d.addEventListener('toggle', () => { if (d.open) document.querySelectorAll('details.top-menu[open]').forEach(o => { if (o !== d) o.open = false; }); }));
+let dialogReturn = null;
+function openDialog(title, body, foot) {
+  closeMenus();
+  dialogReturn = document.activeElement;
+  $('dlgTitle').textContent = title;
+  $('dlgBody').innerHTML = body;
+  $('dlgFoot').innerHTML = foot || '<button class="btn primary" type="button" data-close>Done</button>';
+  if (!$('dlg').open) $('dlg').showModal();
+}
+function closeDialog() { if ($('dlg').open) $('dlg').close(); }
+$('dlg').addEventListener('close', () => { if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') || ev.target.closest('[data-close]')) closeDialog(); });
+$('dlgClose').addEventListener('click', closeDialog);
+
+// Themes: the same list and saved choice as the other workspaces.
+const THEMES = [
+  { id: '', name: 'Halcyon Dark', bg: '#0f141c', dot: '#f2b04b' },
+  { id: 'amber', name: 'Amber CRT', bg: '#120d02', dot: '#ffb224' },
+  { id: 'green', name: 'Green Phosphor', bg: '#02100a', dot: '#7dff9e' },
+  { id: 'nord', name: 'Nord Night', bg: '#2e3440', dot: '#88c0d0' },
+  { id: 'tokyo-night', name: 'Tokyo Night', bg: '#1a1b26', dot: '#7aa2f7' },
+  { id: 'dracula', name: 'Dracula', bg: '#282a36', dot: '#bd93f9' },
+  { id: 'catppuccin', name: 'Catppuccin Mocha', bg: '#181825', dot: '#cba6f7' },
+  { id: 'gruvbox', name: 'Gruvbox', bg: '#282828', dot: '#fabd2f' },
+  { id: 'solarized', name: 'Solarized Dark', bg: '#002b36', dot: '#b58900' },
+  { id: 'rose-pine', name: 'Rosé Pine', bg: '#191724', dot: '#ebbcba' },
+  { id: 'latte', name: 'Catppuccin Latte', bg: '#eff1f5', dot: '#8839ef' },
+  { id: 'solarized-light', name: 'Solarized Light', bg: '#fdf6e3', dot: '#b58900' }
+];
+const THEME_KEY = 'lsa-theme';
+const currentTheme = () => { try { return localStorage.getItem(THEME_KEY) || ''; } catch (_) { return ''; } };
+function applyTheme(id) {
+  if (id) document.documentElement.setAttribute('data-theme', id); else document.documentElement.removeAttribute('data-theme');
+  try { localStorage.setItem(THEME_KEY, id); } catch (_) { /* storage may be unavailable */ }
+}
+$('btnSettings').addEventListener('click', () => {
+  const cur = currentTheme();
+  openDialog('Settings', `<p><b>Theme</b> <span class="muted">· shared with the other workspaces</span></p>
+    <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
+    <p><b>Speed tracker</b></p><label class="choice"><input type="checkbox" id="setTimer" ${state.timer ? 'checked' : ''}> Time each mission and keep my best solve times</label>
+    <p class="muted">Settings, progress and your files are saved in this browser only.</p>`);
+});
+$('dlgBody').addEventListener('click', ev => {
+  const row = ev.target.closest('[data-th]'); if (!row) return;
+  applyTheme(row.dataset.th);
+  document.querySelectorAll('#dlgBody .tm-row').forEach(r => { const on = r === row; r.classList.toggle('sel', on); r.setAttribute('aria-checked', String(on)); });
+});
+$('dlgBody').addEventListener('change', ev => { if (ev.target.id === 'setTimer') { state.timer = ev.target.checked; save(); updateStats(); if (current) startClock(current); } });
+window.addEventListener('storage', ev => { if (ev.key === THEME_KEY) applyTheme(ev.newValue || ''); });
+
+$('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
+  <p><b>Terminal</b></p><pre class="ref">${esc(HELP)}</pre>
+  <p><b>Python</b> · ${esc(py ? `Python ${py.version} (Pyodide) with ${py.libraries.join(', ')}` : 'Python (Pyodide) with requests, urllib3 and PyYAML')} and the standard library (json, xml.etree, ipaddress, csv, hmac, unittest, …). <code>time.sleep()</code> advances the lab clock instantly; <code>input()</code> is not available.</p>
+  <p><b>Lab APIs</b> (answered inside your browser)</p>
+  <ul>
+    <li><code>https://api.meraki.com/api/v1</code> · Meraki Dashboard: organizations, networks, devices, device statuses, clients, appliance VLANs, device updates. Bearer key.</li>
+    <li><code>https://catalyst.halcyon-freight.example</code> · Catalyst Center: <code>/dna/system/api/v1/auth/token</code> (Basic) and <code>/dna/intent/api/v1/network-device</code> (X-Auth-Token).</li>
+    <li><code>https://edge-rtr1.halcyon-freight.example/restconf/data</code> · IOS XE RESTCONF: <code>ietf-interfaces:interfaces</code> and <code>Cisco-IOS-XE-native:native/hostname</code>. Basic auth.</li>
+    <li><code>https://webexapis.com/v1</code> · Webex: rooms, messages, memberships, people/me, webhooks. Bearer token.</li>
+    <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs. X-API-Key.</li>
+  </ul>
+  <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>.</p>
+  <p><b>Keyboard</b></p>
+  <div class="keys"><kbd>Ctrl/⌘ + Enter</kbd><span>Run the file in the editor</span><kbd>Tab</kbd> <span>Indent in the editor (Shift+Tab to outdent). Press Esc, then Tab, to leave the editor.</span><kbd>↑ ↓</kbd><span>Command history in the terminal</span><kbd>Tab</kbd><span>Complete commands and file names in the terminal</span></div>`));
+
+$('btnAbout').addEventListener('click', () => openDialog('About Automation Sysadmin', `
+  <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: 39 missions across the six exam domains, plus an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
+  <p><b>What runs for real:</b> Python ${esc(py ? py.version : '3.14')} compiled to WebAssembly (Pyodide), with the unmodified <code>requests</code>, <code>urllib3</code> and <code>PyYAML</code> libraries and the standard library. Your code, its tests and its errors are real Python.</p>
+  <p><b>What is simulated:</b> the APIs. Requests to the lab hostnames are answered by mock servers inside this page, following each platform's public documentation for URLs, authentication, status codes, headers, paging and JSON shapes; the wording of error messages is the trainer's own. Git is a simulator that prints Git 2.43's messages. Nothing is sent to Cisco or anywhere else.</p>
+  <p><b>What a browser cannot do:</b> open SSH or raw sockets (so no NETCONF sessions, Netmiko or pyATS against devices), run Ansible, Terraform or Docker, or call real Cisco APIs directly (browsers block most cross-site API calls). Those topics are taught by reading and predicting real files, which is also how the exam tests them.</p>
+  <p><b>Practise on real gear next:</b></p>
+  <ul>
+    <li><a href="https://developer.cisco.com/site/sandbox/" target="_blank" rel="noopener">Cisco DevNet Sandbox</a>: free always-on and reservable labs (Catalyst Center, Meraki, IOS XE and more). Cisco has been rebuilding the service in 2026, so check the catalogue for what is available.</li>
+    <li><a href="https://developer.cisco.com/docs/modeling-labs/cml-free/" target="_blank" rel="noopener">Cisco Modeling Labs Free</a>: run IOS XE and other images on your own computer, with real NETCONF and RESTCONF.</li>
+    <li>API documentation: <a href="https://developer.cisco.com/meraki/api-v1/" target="_blank" rel="noopener">Meraki Dashboard API</a>, <a href="https://developer.cisco.com/docs/catalyst-center/" target="_blank" rel="noopener">Catalyst Center</a>, <a href="https://developer.webex.com/docs/api/getting-started" target="_blank" rel="noopener">Webex</a>, <a href="https://www.rfc-editor.org/rfc/rfc8040" target="_blank" rel="noopener">RFC 8040 RESTCONF</a>.</li>
+    <li><a href="https://learningcontent.cisco.com/documents/marketing/exam-topics/200-901-CCNAAUTO_v.1.1.pdf" target="_blank" rel="noopener">The official 200-901 exam topics (PDF)</a>.</li>
+  </ul>
+  <p class="muted">Pyodide is licensed under MPL-2.0; requests (Apache-2.0), urllib3, PyYAML and charset-normalizer (MIT), idna (BSD-3-Clause) and certifi (MPL-2.0) are used unmodified.</p>`));
+
+$('btnResetProgress').addEventListener('click', () => {
+  openDialog('Reset progress', '<p>This erases solved missions, answers, best times, quiz scores and your saved files for every mission. It cannot be undone.</p>',
+    '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetAllOk">Reset progress</button>');
+  $('resetAllOk').addEventListener('click', () => {
+    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, quiz: { best: {}, last: null } });
+    save(); closeDialog(); openMission(missions[0].id); renderMissionList();
+  });
+});
+
+// ---------- exam practice quiz ----------
+let quiz = null;
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function buildDeck(domain, n) {
+  if (domain !== 'all') return shuffle(QUESTIONS.filter(q => q.d === domain)).slice(0, n);
+  // Weighted by the blueprint: largest remainders of weight × n.
+  const raw = DOMAINS.map(d => ({ d: d.id, x: d.weight / 100 * n }));
+  raw.forEach(r => { r.k = Math.floor(r.x); });
+  let left = n - raw.reduce((s, r) => s + r.k, 0);
+  for (const r of [...raw].sort((a, b) => (b.x - b.k) - (a.x - a.k) || Math.random() - 0.5)) { if (left-- > 0) r.k++; }
+  return shuffle(raw.flatMap(r => shuffle(QUESTIONS.filter(q => q.d === r.d)).slice(0, r.k)));
+}
+function openQuiz() {
+  closeMenus();
+  const counts = Object.fromEntries(DOMAINS.map(d => [d.id, QUESTIONS.filter(q => q.d === d.id).length]));
+  openDialog('Exam practice', `
+    <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Choose a domain, or a mix weighted like the exam.</p>
+    <div class="quiz-bar">
+      <label for="qzDomain" class="sr-only">Domain</label>
+      <select id="qzDomain"><option value="all">All domains, weighted like the exam</option>${DOMAINS.map(d => `<option value="${d.id}">${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
+      <label for="qzCount" class="sr-only">Number of questions</label>
+      <select id="qzCount"><option>10</option><option>20</option><option>40</option></select>
+      <button class="btn primary" type="button" id="qzStart">Start</button>
+    </div>
+    <div id="qzArea">${Object.keys(state.quiz.best).length ? `<p class="muted">Best scores: ${DOMAINS.filter(d => state.quiz.best[d.id] != null).map(d => `${d.id} ${state.quiz.best[d.id]}%`).join(' · ')}</p>` : ''}</div>`);
+  $('qzStart').addEventListener('click', () => {
+    const domain = $('qzDomain').value;
+    const deck = buildDeck(domain, Number($('qzCount').value));
+    quiz = { domain, deck, i: 0, score: 0, answered: false, perDomain: {} };
+    renderQuiz();
+  });
+}
+function renderQuiz() {
+  const area = $('qzArea');
+  if (!quiz || !area) return;
+  if (quiz.i >= quiz.deck.length) {
+    const pct = Math.round(quiz.score / quiz.deck.length * 100);
+    const doms = quiz.domain === 'all' ? Object.keys(quiz.perDomain) : [quiz.domain];
+    for (const d of doms) {
+      const r = quiz.domain === 'all' ? quiz.perDomain[d] : { right: quiz.score, total: quiz.deck.length };
+      const p = Math.round(r.right / r.total * 100);
+      if (quiz.domain !== 'all' || r.total >= 2) state.quiz.best[d] = Math.max(state.quiz.best[d] ?? 0, p);
+    }
+    state.quiz.last = { domain: quiz.domain, pct, at: Date.now() };
+    save();
+    area.innerHTML = `<div class="big">${pct}%<small> · ${quiz.score} of ${quiz.deck.length}</small></div>
+      ${quiz.domain === 'all' ? `<p class="muted">${Object.entries(quiz.perDomain).sort().map(([d, r]) => `${d}: ${r.right}/${r.total}`).join(' · ')}</p>` : ''}
+      <p class="muted">Cisco does not publish a fixed pass mark; aim for consistently high scores across every domain, and use the missions for the hands-on topics.</p>
+      <div class="actions"><button class="btn primary" type="button" id="qzAgain">Another round</button></div>`;
+    $('qzAgain').addEventListener('click', () => { quiz = { ...quiz, deck: buildDeck(quiz.domain, quiz.deck.length), i: 0, score: 0, perDomain: {} }; renderQuiz(); });
+    if (quiz.domain === 'all' || true) renderProgress();
+    return;
+  }
+  const q = quiz.deck[quiz.i];
+  const dom = DOMAINS.find(d => d.id === q.d);
+  quiz.answered = false;
+  area.innerHTML = `<div class="quiz-meta"><span>Question ${quiz.i + 1} of ${quiz.deck.length}</span><span>${esc(q.t)} · ${esc(dom.name)}</span><span>Score ${quiz.score}</span></div>
+    <p>${rich(q.q)}</p>
+    <div id="qzOpts">${order(q.id + ':' + quiz.i + ':' + quiz.deck.length, q.options.length).map(i => `<button class="opt" type="button" data-opt="${i}">${rich(q.options[i])}</button>`).join('')}</div>
+    <div class="why" id="qzWhy" hidden></div>
+    <div class="actions"><button class="btn primary" type="button" id="qzNext" hidden>${quiz.i + 1 < quiz.deck.length ? 'Next question' : 'See my score'}</button></div>`;
+  $('qzOpts').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-opt]');
+    if (!b || quiz.answered) return;
+    quiz.answered = true;
+    const pick = Number(b.dataset.opt), ok = pick === q.answer;
+    const r = quiz.perDomain[q.d] || (quiz.perDomain[q.d] = { right: 0, total: 0 });
+    r.total++; if (ok) { r.right++; quiz.score++; }
+    $('qzOpts').querySelectorAll('.opt').forEach(o => { const i = Number(o.dataset.opt); o.classList.toggle('right', i === q.answer); o.classList.toggle('wrong', i === pick && !ok); o.disabled = true; });
+    $('qzWhy').hidden = false;
+    $('qzWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(q.because);
+    $('qzNext').hidden = false;
+    $('qzNext').focus();
+  });
+  $('qzNext').addEventListener('click', () => { quiz.i++; renderQuiz(); });
+}
+$('btnQuiz').addEventListener('click', () => openQuiz());
+
+// ---------- boot ----------
+window.addEventListener('beforeunload', () => { flushEditor(); storeWork(); });
+updateStats();
+startWorker();
+openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+window.__autoSysadmin = {
+  get ready() { return Boolean(py); }, get ws() { return ws; }, get git() { return git; },
+  run: line => runCommand(line), check: () => checkMission(current), open: id => openMission(id), get busy() { return busy; },
+};

@@ -26,14 +26,14 @@ function references(page) {
   return [...out].map(u => path.posix.normalize(path.posix.join(base, u.split('?')[0])) + (u.split('?')[0].endsWith('/') || u === '.' ? '/' : ''));
 }
 const missing = [];
-for (const page of ['index.html', 'network-trainer/index.html', 'sql-trainer/index.html']) {
+for (const page of ['index.html', 'network-trainer/index.html', 'sql-trainer/index.html', 'automation-trainer/index.html']) {
   for (const ref of references(page)) if (!publicFileFor('/' + ref.replace(/^\.\/?/, ''))) missing.push(page + ' -> ' + ref);
 }
 const sw = fs.readFileSync(path.join(ROOT, 'service-worker.js'), 'utf8');
 const assets = JSON.parse((/const ASSETS = (\[[^\]]*\])/.exec(sw) || [])[1].replace(/'/g, '"'));
 for (const a of assets) if (!publicFileFor('/' + (a === '.' ? '' : a))) missing.push('service-worker.js -> ' + a);
 if (missing.length) fail('referenced but not served:\n      ' + missing.join('\n      '));
-else ok('every script, stylesheet, fetch and precached asset of both pages is served');
+else ok('every script, stylesheet, fetch and precached asset of every page is served');
 
 // The server itself.
 const app = require('./server');
@@ -54,6 +54,17 @@ const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   // The SQL page imports these modules from JavaScript, not from <script> tags.
   for (const m of ['/sql-trainer/pg-worker.js', '/sql-trainer/vendor/pglite/index.js', '/sql-trainer/vendor/pglite/worker/index.js', '/sql-trainer/vendor/pglite/pglite.data', '/sql-trainer/vendor/pglite/initdb.wasm'])
     await expect(m, 200, 'SQL Sysadmin runtime');
+  await expect('/automation-trainer/', 200, 'the Automation Sysadmin workspace');
+  const autoRed = await expect('/automation-trainer', 301);
+  if (autoRed.location !== '/automation-trainer/') fail('redirect target ' + autoRed.location);
+  // The Automation worker imports these modules and fetches the Python files from JavaScript.
+  const { PUBLIC: labFiles } = require('./automation-trainer/lab-files');
+  for (const m of ['/automation-trainer/py-worker.js', '/automation-trainer/lab-core.mjs', ...require('./tools/vendor-pyodide').FILES.map(f => '/automation-trainer/vendor/pyodide/' + f), ...labFiles.map(f => '/' + f)]) {
+    const r = await get(m);
+    if (r.status !== 200) fail(m + ' → ' + r.status);
+    else if (/\.m?js$/.test(m) && !String(r.type).startsWith('text/javascript')) fail(m + ' content-type ' + r.type + ': module scripts need a JavaScript MIME type');
+  }
+  ok('the Automation runtime (Pyodide, Python libraries and lab package) is served, modules as JavaScript');
   await expect('/src/feedback.js?v=101', 200);
   await expect('/network-trainer/workstation.css?v=abc', 200);
   const types = { '/': 'text/html', '/network-trainer/workstation.css': 'text/css', '/service-worker.js': 'text/javascript', '/questions.json': 'application/json', '/icon-192.png': 'image/png', '/icon.svg': 'image/svg+xml', '/manifest.webmanifest': 'application/manifest+json' };
@@ -65,7 +76,7 @@ const srv = http.createServer(app).listen(0, '127.0.0.1', async () => {
   const post = await get('/', { method: 'POST' });
   if (post.status === 404) ok('other methods get 404'); else fail('POST / → ' + post.status);
   for (const p of ['/server.js', '/package.json', '/public-files.js', '/network-trainer/ui.js', '/network-trainer/net-model.js', '/tools/check-fresh.js',
-    '/supabase-setup.sql', '/sql-trainer/sql-missions.test.js', '/tools/vendor-pglite.js', '/.git/config', '/.github/workflows/ci.yml', '/%2e%2e/server.js', '/network-trainer/%2e%2e/package.json', '/node_modules/express/package.json'])
+    '/supabase-setup.sql', '/sql-trainer/sql-missions.test.js', '/tools/vendor-pglite.js', '/automation-trainer/auto-solutions.js', '/automation-trainer/auto-missions.test.mjs', '/automation-trainer/pylib/README.md', '/.git/config', '/.github/workflows/ci.yml', '/%2e%2e/server.js', '/network-trainer/%2e%2e/package.json', '/node_modules/express/package.json'])
     await expect(p, 404, 'not part of the app');
   srv.close();
   if (failed) { console.error('\n' + failed + ' problem(s)'); process.exit(1); }
