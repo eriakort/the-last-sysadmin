@@ -113,7 +113,7 @@ ok(G.tokens('What does chmod do?').join(' ') === 'chmod', 'question words are ig
 
 // ---------- rendering ----------
 const html = G.renderText(['<script>alert(1)</script> `<b>` **x**', '- <i>', '```', '<tag>', '```']);
-ok(!/<script|<i>|<tag>/.test(html) && /&lt;script&gt;/.test(html), 'renderText escapes HTML');
+ok(!/<script|<i>|<tag>/i.test(html) && /&lt;script&gt;/i.test(html), 'renderText escapes HTML');
 
 // ---------- mission index ----------
 execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'build-topic-guide.js'), '--check'], { stdio: 'pipe' });

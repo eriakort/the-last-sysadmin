@@ -158,11 +158,15 @@
   // ---------- browser ----------
   const doc = root.document;
   const me = doc.currentScript;
-  const pageTrack = (me && me.dataset.track) || 'linux';
-  const src = me ? me.src : '';
-  const base = src.replace(/[^/]*$/, '');
-  const ver = (src.match(/\?v=([^&#]+)/) || [])[1] || '';
-  const fileUrl = f => base + f + (ver ? '?v=' + ver : '');
+  const pageTrack = (me && TRACKS[me.dataset.track]) ? me.dataset.track : 'linux';
+  // Script URLs are built only from constants: the guide folder relative to each
+  // workspace's page (Linux sits at the site root, the others one level down),
+  // fixed file names, and a version that must be a short hex or decimal string.
+  const BASE = { linux: 'topic-guide/', network: '../topic-guide/', sql: '../topic-guide/', automation: '../topic-guide/' }[pageTrack];
+  const verMatch = /[?&]v=([0-9a-f]{1,16})(?:[&#]|$)/.exec(me ? me.getAttribute('src') || '' : '');
+  const ver = verMatch ? encodeURIComponent(verMatch[1]) : '';
+  const FILES = { 'mission-index.js': 1, 'topics-linux.js': 1, 'topics-network.js': 1, 'topics-sql.js': 1, 'topics-automation.js': 1 };
+  const fileUrl = f => { if (!FILES[f]) throw new Error('Unknown guide file ' + f); return BASE + f + (ver ? '?v=' + ver : ''); };
   const loading = {};
   function load(file) {
     if (!loading[file]) loading[file] = new Promise((resolve, reject) => {
