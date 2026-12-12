@@ -41,14 +41,29 @@ const plain = s => s.replace(/`/g, '');
       ok('four application tabs with Automation Sysadmin active');
     else fail('application tabs: ' + tabs.join(' | '));
 
-    // Terminal basics and clear refusals.
+    // Terminal basics, pipes/grep, and clear refusals.
     await term('help');
     if ((await outText()).includes('git <command>')) ok('help lists the simulated commands'); else fail('help output');
+    await term('printf "alpha\\nbeta\\ngamma\\n" > sample.txt && cat sample.txt | grep beta');
+    if ((await outText()).includes('beta')) ok('pipes and grep filter output in the terminal'); else fail('pipe/grep output');
     await term('ansible-playbook site.yml');
     await term('pip install meraki');
     const t1 = await outText();
     if (/cannot run in a browser/.test(t1) && /pip install is not available/.test(t1)) ok('tools a browser cannot run are refused with a reason');
     else fail('refusals missing');
+
+    // Clickable file tabs switch files cleanly.
+    const tabCount = await page.locator('#fileTabs .file-tab').count();
+    const pyTab = page.locator('#fileTabs .file-tab[data-file$=".py"]').first();
+    const otherTab = page.locator('#fileTabs .file-tab:not([data-file$=".py"])').first();
+    if (tabCount >= 2 && await otherTab.count() && await pyTab.count()) {
+      await otherTab.click();
+      const disOnNonPy = await page.isDisabled('#runBtn');
+      await pyTab.click();
+      const enOnPy = !(await page.isDisabled('#runBtn'));
+      if (disOnNonPy && enOnPy) ok('clickable editor file tabs switch files and toggle Run ▶ state');
+      else fail('file tab Run ▶ toggle failed');
+    } else fail('file tabs missing');
 
     // Mission 1 (Python): edit, run, check.
     await openMission('au-json');
@@ -59,7 +74,7 @@ const plain = s => s.replace(/`/g, '');
     await check();
     if (await solved()) ok('a Python mission is checked by outcome and solved'); else fail('au-json not solved: ' + await page.textContent('#checks'));
 
-    // An API mission: requests against the mock Meraki API, plus curl.
+    // An API mission: requests against the mock Meraki API, curl 401 -> Automation Coach + API Traffic Inspector.
     await openMission('au-first-get');
     await page.fill('#code', 'import os\nimport requests\nr = requests.get("https://api.meraki.com/api/v1/organizations", headers={"Authorization": "Bearer " + os.environ["MERAKI_DASHBOARD_API_KEY"]})\nr.raise_for_status()\nfor o in r.json():\n    print(o["id"], o["name"])\n');
     await page.keyboard.press('Control+Enter');
@@ -69,6 +84,17 @@ const plain = s => s.replace(/`/g, '');
     const t2 = await outText();
     if (t2.includes('804137 Halcyon Freight') && t2.includes('HTTP/1.1 401 Unauthorized')) ok('requests reaches the mock Meraki API; curl without a key gets 401');
     else fail('API run or curl output wrong');
+    if (await page.isVisible('#autoCoach') && (await page.textContent('#acTitle')).includes('401')) ok('Automation Coach diagnoses HTTP 401 mistakes');
+    else fail('Automation Coach did not appear on 401');
+    await page.click('#termTabApi');
+    if (await page.isVisible('#apiInspector') && (await page.textContent('#apiCountLabel')).includes('2 requests') && (await page.textContent('#apiDetail')).includes('Response body')) {
+      ok('API Traffic Inspector displays captured HTTP requests and response bodies');
+    } else fail('API Traffic Inspector failed: ' + await page.textContent('#apiCountLabel'));
+    await page.click('#apiCurlBtn');
+    if ((await page.inputValue('#cmd')).startsWith('curl -i') && await page.isVisible('#out')) ok('Stage curl populates the terminal and switches back');
+    else fail('Stage curl failed');
+    await page.fill('#cmd', '');
+    await page.click('#acClose');
     await check();
     if (await solved()) ok('an API mission is solved'); else fail('au-first-get not solved: ' + await page.textContent('#checks'));
 
@@ -110,6 +136,14 @@ const plain = s => s.replace(/`/g, '');
     await term('python -c "print(6*7)"');
     if ((await outText()).includes('Stopped.') && (await outText()).includes('42')) ok('Stop ends an endless loop and Python restarts');
     else fail('stop/restart failed');
+
+    // Practice sandbox mode opens presets and exits cleanly back to the mission.
+    await page.click('#menuProgress > summary');
+    await page.click('#btnSandbox');
+    if (await page.isVisible('#sbPresetSel') && await page.isVisible('#exitSandboxBtn')) ok('Practice sandbox opens with preset selector');
+    else fail('Practice sandbox failed to open');
+    await page.click('#exitSandboxBtn');
+    await page.waitForSelector('#checkBtn:not([hidden])');
 
     // Work and progress survive a reload.
     await page.fill('#code', '# my edit\n');

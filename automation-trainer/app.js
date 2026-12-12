@@ -5,6 +5,7 @@ const { DOMAINS, CHAPTERS, missions, GIT_SETUPS } = window.AUTO_MISSIONS;
 const { QUESTIONS } = window.AUTO_QUIZ;
 const { GitWorld, snapshot, unifiedHunks } = window.GitSim;
 const { LabShell, HELP } = window.AutoShell;
+const { diagnoseAutomationError, buildCurlCommand, SANDBOX_PRESETS } = window.AutoCoach;
 
 const STORE_KEY = 'lastSysadmin.auto.v1';
 const RUN_LIMIT_MS = 20000;
@@ -17,11 +18,14 @@ const byId = Object.fromEntries(missions.map(m => [m.id, m]));
 // ---------- saved state ----------
 const state = (() => {
   try {
-    const raw = Object.assign({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, quiz: { best: {}, last: null } }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    const raw = Object.assign({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
     for (const k of ['solved', 'answers', 'diagnosed', 'times', 'work']) if (!raw[k] || typeof raw[k] !== 'object') raw[k] = {};
-    if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null };
+    if (!raw.sandbox || typeof raw.sandbox !== 'object') raw.sandbox = { preset: null, work: {} };
+    if (!raw.sandbox.work || typeof raw.sandbox.work !== 'object') raw.sandbox.work = {};
+    if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null, missed: [] };
+    if (!Array.isArray(raw.quiz.missed)) raw.quiz.missed = [];
     return raw;
-  } catch (_) { return { solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, quiz: { best: {}, last: null } }; }
+  } catch (_) { return { solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } }; }
 })();
 let saveWarned = false;
 function save() {
@@ -75,44 +79,56 @@ function call(op, ctx, args, limit) {
 }
 const whenReady = () => new Promise(res => { const t = () => (py ? res() : setTimeout(t, 100)); t(); });
 
-// ---------- workspace for the current mission ----------
+// ---------- workspace for the current mission or sandbox ----------
 let current = null;
+let sandboxPreset = null;
 let ws = null;            // { files, dirs:Set, cwd, env, history, lastCode }
 let git = null;           // GitWorld
 let mockState = null;     // JSON of the mock APIs between runs (not saved)
+let apiViewOffset = 0;    // count hidden by "Clear" in API inspector
+let selectedApiIdx = -1;
+let termView = 'console';
 let shell = null;
 let openFile = null;
 let busy = false;
+let cmdOutputCapture = null;
 
-function missionEnv(m) { return Object.fromEntries((m.env || []).map(k => [k, py && py.keys ? py.keys[k] : undefined]).filter(([, v]) => v !== undefined)); }
-function fillEnv() { if (ws && current) for (const [k, v] of Object.entries(missionEnv(current))) if (!(k in ws.env)) ws.env[k] = v; }
+function activeTarget() { return sandboxPreset || current; }
+function missionEnv(m) { return Object.fromEntries(((m && m.env) || []).map(k => [k, py && py.keys ? py.keys[k] : undefined]).filter(([, v]) => v !== undefined)); }
+function fillEnv() { const t = activeTarget(); if (ws && t) for (const [k, v] of Object.entries(missionEnv(t))) if (!(k in ws.env)) ws.env[k] = v; }
 function freshWork(m) {
   const files = JSON.parse(JSON.stringify(m.files || {}));
   const g = new GitWorld();
-  if (m.git) GIT_SETUPS[m.git](g, files);
+  if (m.git && GIT_SETUPS[m.git]) GIT_SETUPS[m.git](g, files);
   return { files, dirs: [], cwd: '', env: {}, history: [], git: g.toJSON(), open: m.open || null };
 }
-function loadWork(m) {
-  const saved = state.work[m.id] || freshWork(m);
+function loadWork(m, savedMap, workKey) {
+  const saved = savedMap[workKey] || freshWork(m);
   ws = { files: saved.files, dirs: new Set(saved.dirs || []), cwd: saved.cwd || '', env: saved.env || {}, history: saved.history || [], lastCode: 0 };
   git = GitWorld.from(saved.git || new GitWorld().toJSON());
   mockState = null;
+  apiViewOffset = 0;
+  selectedApiIdx = -1;
   fillEnv();
   shell = new LabShell(ws, shellHooks());
   openFile = saved.open && ws.files[saved.open] !== undefined ? saved.open : (m.open && ws.files[m.open] !== undefined ? m.open : Object.keys(ws.files).sort()[0] || null);
+  renderApiInspector();
 }
 function storeWork() {
-  if (!current || !ws) return;
+  const t = activeTarget();
+  if (!t || !ws) return;
   const env = {};
-  const base = missionEnv(current);
+  const base = missionEnv(t);
   for (const [k, v] of Object.entries(ws.env)) if (base[k] !== v) env[k] = v; // only what the learner exported
-  state.work[current.id] = { files: ws.files, dirs: [...ws.dirs], cwd: ws.cwd, env, history: ws.history.slice(-50), git: git.toJSON(), open: openFile };
+  const snap = { files: ws.files, dirs: [...ws.dirs], cwd: ws.cwd, env, history: ws.history.slice(-50), git: git.toJSON(), open: openFile };
+  if (sandboxPreset) state.sandbox.work[sandboxPreset.id] = snap;
+  else if (current) state.work[current.id] = snap;
   save();
 }
 let storeTimer = null;
 const storeSoon = () => { clearTimeout(storeTimer); storeTimer = setTimeout(storeWork, 400); };
 
-function runCtx(cwd) { return { files: ws.files, env: ws.env, scenario: current.scenario || {}, cwd: cwd || '', state: mockState }; }
+function runCtx(cwd) { const t = activeTarget(); return { files: ws.files, env: ws.env, scenario: (t && t.scenario) || {}, cwd: cwd || '', state: mockState }; }
 function applyFiles(files) {
   for (const k of Object.keys(ws.files)) if (!(k in files)) delete ws.files[k];
   Object.assign(ws.files, files);
@@ -130,6 +146,7 @@ function shellHooks() {
       const op = spec.module ? 'runModule' : spec.code !== undefined ? 'runCode' : 'runFile';
       let captured = '';
       sink = (stream, text) => {
+        if (cmdOutputCapture !== null) cmdOutputCapture += text;
         if (spec.redirected && stream === 'out') captured += text;
         else streamOut(text, stream === 'err' ? 'err' : null);
       };
@@ -138,6 +155,7 @@ function shellHooks() {
       try {
         const res = await call(op, runCtx(spec.cwd), { file: spec.file, module: spec.module, code: spec.code, argv: spec.argv }, RUN_LIMIT_MS);
         mockState = res.state;
+        renderApiInspector();
         applyFiles(res.files);
         if (spec.redirected && captured) spec.print(captured.replace(/\n$/, ''));
         endStream();
@@ -148,6 +166,8 @@ function shellHooks() {
         else if (e.message === 'stopped') print('Stopped. Python restarts; your files are safe, the lab APIs start fresh.', 'err');
         else print('Python error: ' + e.message, 'err');
         mockState = null;
+        apiViewOffset = 0;
+        renderApiInspector();
         return { code: 1 };
       } finally {
         sink = null;
@@ -159,6 +179,7 @@ function shellHooks() {
       if (!py) return { error: 'Python is still starting.' };
       const res = await call('http', runCtx(ws.cwd), { request });
       mockState = res.state;
+      renderApiInspector();
       return res.result;
     },
   };
@@ -171,6 +192,7 @@ function scrollOut() { out.scrollTop = out.scrollHeight; }
 function trimOut() { while (out.childNodes.length > 3000) out.removeChild(out.firstChild); }
 function print(text, cls) {
   if (streamOpen) endStream();
+  if (cmdOutputCapture !== null && cls !== 'cmd') cmdOutputCapture += String(text) + '\n';
   const span = document.createElement('span');
   if (cls) span.className = cls;
   span.textContent = String(text).endsWith('\n') ? text : text + '\n';
@@ -190,20 +212,176 @@ function endStream() {
   streamOpen = false;
 }
 function setPrompt() { $('prompt').textContent = shell ? shell.prompt() : 'netops@automation:~/lab$'; }
+
+// ---------- API Traffic Inspector & Automation Coach ----------
+function parsedRequests() {
+  if (!mockState) return [];
+  try {
+    const raw = JSON.parse(mockState).requests;
+    return Array.isArray(raw) ? raw : [];
+  } catch (_) { return []; }
+}
+function visibleRequests() {
+  const all = parsedRequests();
+  return apiViewOffset >= all.length ? [] : all.slice(apiViewOffset);
+}
+function formatPayload(text, jsonVal) {
+  if (jsonVal !== undefined && jsonVal !== null) {
+    try { return JSON.stringify(jsonVal, null, 2); } catch (_) { /* fall back to text */ }
+  }
+  const s = String(text || '').trim();
+  if (!s) return '';
+  if ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
+    try { return JSON.stringify(JSON.parse(s), null, 2); } catch (_) { /* keep raw */ }
+  }
+  return s;
+}
+function statusBadge(st) {
+  if (st == null) return 'ERR Blocked';
+  if (st >= 500) return `✗ ${st}`;
+  if (st >= 400) return `⚠ ${st}`;
+  return `✓ ${st}`;
+}
+function showTermView(mode, focus) {
+  termView = mode === 'api' ? 'api' : 'console';
+  const isApi = termView === 'api';
+  $('termTabConsole').setAttribute('aria-selected', String(!isApi));
+  $('termTabConsole').tabIndex = isApi ? -1 : 0;
+  $('termTabApi').setAttribute('aria-selected', String(isApi));
+  $('termTabApi').tabIndex = isApi ? 0 : -1;
+  $('out').hidden = isApi;
+  $('apiInspector').hidden = !isApi;
+  $('clearBtn').hidden = isApi;
+  if (focus) $(isApi ? 'termTabApi' : 'termTabConsole').focus();
+  if (isApi) renderApiInspector();
+}
+$('termTabConsole').addEventListener('click', () => showTermView('console'));
+$('termTabApi').addEventListener('click', () => showTermView('api'));
+document.querySelector('.term-tabs').addEventListener('keydown', ev => {
+  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+  ev.preventDefault();
+  showTermView(termView === 'console' ? 'api' : 'console', true);
+});
+function renderApiInspector() {
+  const list = visibleRequests();
+  $('termTabApi').textContent = list.length ? `API traffic (${list.length})` : 'API traffic';
+  $('apiCountLabel').textContent = `${list.length} request${list.length === 1 ? '' : 's'} captured`;
+  const listEl = $('apiList');
+  if (!list.length) {
+    selectedApiIdx = -1;
+    listEl.innerHTML = '';
+    $('apiDetailTitle').textContent = 'Select a request';
+    $('apiCurlBtn').hidden = true;
+    $('apiDetail').innerHTML = '<p class="muted">Run a Python script using <code>requests</code> or a <code>curl</code> command to inspect live HTTP requests and responses here.</p>';
+    return;
+  }
+  if (selectedApiIdx < 0 || selectedApiIdx >= list.length) selectedApiIdx = list.length - 1;
+  listEl.innerHTML = list.map((r, i) => {
+    const q = r.query ? '?' + Object.entries(r.query).map(([k, v]) => `${k}=${v}`).join('&') : '';
+    const pathTxt = (r.host || '') + (r.path || '/') + q;
+    return `<button class="api-item" type="button" data-api-idx="${i}" aria-current="${i === selectedApiIdx ? 'true' : 'false'}">
+      <span class="api-item-top"><span>${esc(r.method || 'GET')}</span><span>${esc(statusBadge(r.status))}</span></span>
+      <span class="api-item-path" title="${esc(r.url || pathTxt)}">${esc(pathTxt)}</span>
+    </button>`;
+  }).join('');
+  const sel = list[selectedApiIdx];
+  $('apiDetailTitle').textContent = `${sel.method || 'GET'} ${sel.path || '/'} · ${statusBadge(sel.status)}`;
+  $('apiCurlBtn').hidden = !sel.url;
+  const reqHdrs = Object.entries(sel.headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const reqBody = formatPayload(sel.body, sel.json);
+  const resHdrs = Object.entries(sel.responseHeaders || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const resBody = formatPayload(sel.responseBody);
+  $('apiDetail').innerHTML = `
+    <span class="label">Request</span>
+    <pre class="api-pre">${esc(sel.method || 'GET')} ${esc(sel.url || '')}</pre>
+    ${reqHdrs ? `<span class="label">Request headers</span><pre class="api-pre">${esc(reqHdrs)}</pre>` : ''}
+    ${reqBody ? `<span class="label">Request body</span><pre class="api-pre">${esc(reqBody)}</pre>` : ''}
+    <span class="label">Response (${esc(statusBadge(sel.status))})</span>
+    ${resHdrs ? `<pre class="api-pre">${esc(resHdrs)}</pre>` : ''}
+    ${resBody ? `<span class="label">Response body</span><pre class="api-pre">${esc(resBody)}</pre>` : '<p class="muted">No response body.</p>'}`;
+}
+$('apiList').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-api-idx]');
+  if (!b) return;
+  selectedApiIdx = Number(b.dataset.apiIdx);
+  renderApiInspector();
+});
+$('apiClearBtn').addEventListener('click', () => {
+  apiViewOffset = parsedRequests().length;
+  selectedApiIdx = -1;
+  renderApiInspector();
+});
+$('apiCurlBtn').addEventListener('click', () => {
+  const list = visibleRequests();
+  const sel = list[selectedApiIdx];
+  if (!sel) return;
+  $('cmd').value = buildCurlCommand(sel);
+  showTermView('console');
+  $('cmd').focus();
+});
+
+function hideAutoCoach() {
+  const box = $('autoCoach');
+  if (!box) return;
+  box.hidden = true;
+  $('acActions').innerHTML = '';
+  $('acActions').hidden = true;
+}
+function showAutoCoach(tip) {
+  if (!tip) { hideAutoCoach(); return; }
+  $('acCat').textContent = tip.category;
+  $('acTitle').textContent = tip.title;
+  $('acReason').textContent = tip.reason;
+  $('acNext').textContent = 'Next step: ' + tip.next;
+  const acts = $('acActions');
+  acts.innerHTML = '';
+  if (tip.action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn sm primary';
+    b.textContent = tip.action.label;
+    if (tip.action.tab) b.dataset.coachTab = tip.action.tab;
+    if (tip.action.cmd) b.dataset.coachCmd = tip.action.cmd;
+    acts.appendChild(b);
+    acts.hidden = false;
+  } else {
+    acts.hidden = true;
+  }
+  $('autoCoach').hidden = false;
+}
+$('acClose').addEventListener('click', hideAutoCoach);
+$('acActions').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.coachTab === 'api') { showTermView('api'); return; }
+  if (b.dataset.coachCmd) { hideAutoCoach(); runCommand(b.dataset.coachCmd); }
+});
+
 const cmdHist = { pos: 0 };
 async function runCommand(line, echo = true) {
   if (busy) return;
   flushEditor();
   busy = true;
+  hideAutoCoach();
+  const reqBefore = parsedRequests().length;
+  cmdOutputCapture = '';
   if (echo) print(`${shell.prompt()} ${line}`, 'cmd');
+  let exitCode = 0;
   try {
-    await shell.exec(line);
+    exitCode = await shell.exec(line);
   } finally {
+    const captured = cmdOutputCapture;
+    cmdOutputCapture = null;
     busy = false;
     setPrompt();
     refreshFiles();
     storeWork();
     cmdHist.pos = ws.history.length;
+    const newReqs = parsedRequests().slice(reqBefore);
+    if (exitCode !== 0 || newReqs.some(r => r.status >= 400)) {
+      const tip = diagnoseAutomationError(captured, { requests: newReqs, command: line });
+      if (tip) showAutoCoach(tip);
+    }
   }
 }
 $('cmdForm').addEventListener('submit', ev => {
@@ -222,7 +400,7 @@ $('cmd').addEventListener('keydown', ev => {
   } else if (ev.key === 'Tab') {
     const v = $('cmd').value, start = v.lastIndexOf(' ') + 1, word = v.slice(start);
     const first = start === 0;
-    const cmds = ['help', 'python', 'pip', 'curl', 'git', 'ls', 'cd', 'pwd', 'cat', 'head', 'tail', 'wc', 'tree', 'echo', 'touch', 'mkdir', 'rm', 'mv', 'cp', 'diff', 'env', 'export', 'unset', 'history', 'clear'];
+    const cmds = ['help', 'python', 'pip', 'curl', 'git', 'ls', 'cd', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'tree', 'echo', 'touch', 'mkdir', 'rm', 'mv', 'cp', 'diff', 'env', 'export', 'unset', 'history', 'clear'];
     const pre = ws.cwd ? ws.cwd + '/' : '';
     const dir = word.includes('/') ? word.slice(0, word.lastIndexOf('/') + 1) : '';
     const names = first ? cmds : [...new Set(Object.keys(ws.files).filter(f => f.startsWith(pre + dir)).map(f => { const rest = f.slice((pre + dir).length); return dir + (rest.includes('/') ? rest.split('/')[0] + '/' : rest); }))];
@@ -235,7 +413,7 @@ $('cmd').addEventListener('keydown', ev => {
     if (hits.length > 1 && common === word) print(hits.join('  '), 'note');
   }
 });
-$('clearBtn').addEventListener('click', () => { out.textContent = ''; $('cmd').focus(); });
+$('clearBtn').addEventListener('click', () => { out.textContent = ''; hideAutoCoach(); $('cmd').focus(); });
 $('stopBtn').addEventListener('click', () => restartWorker('stopped'));
 
 // ---------- editor ----------
@@ -243,10 +421,14 @@ const code = $('code');
 function relName(p) { return p; }
 function refreshFiles() {
   const sel = $('fileSel');
+  const tabs = $('fileTabs');
   const files = Object.keys(ws.files).sort((a, b) => a.localeCompare(b));
   if (openFile && !(openFile in ws.files)) openFile = files[0] || null;
   if (!openFile && files.length) openFile = files[0];
   sel.innerHTML = files.length ? files.map(f => `<option value="${esc(f)}"${f === openFile ? ' selected' : ''}>${esc(relName(f))}</option>`).join('') : '<option value="">(no files)</option>';
+  tabs.innerHTML = files.length
+    ? files.map(f => `<button class="file-tab" type="button" role="tab" data-file="${esc(f)}" aria-selected="${f === openFile ? 'true' : 'false'}" tabindex="${f === openFile ? '0' : '-1'}">${esc(relName(f))}</button>`).join('')
+    : '<span class="muted" style="font-size:12px;padding:3px 4px">(no files)</span>';
   const text = openFile ? ws.files[openFile] : '';
   if (code.value !== text && document.activeElement !== code) code.value = text;
   else if (code.value !== text) code.value = text;
@@ -255,6 +437,27 @@ function refreshFiles() {
   $('runBtn').disabled = !py || !openFile || !openFile.endsWith('.py');
   updateGutter();
 }
+$('fileTabs').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-file]');
+  if (!b) return;
+  flushEditor();
+  openFile = b.dataset.file;
+  code.value = ws.files[openFile] || '';
+  refreshFiles();
+  storeWork();
+});
+$('fileTabs').addEventListener('keydown', ev => {
+  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+  const tabs = [...$('fileTabs').querySelectorAll('[data-file]')];
+  if (tabs.length < 2) return;
+  const idx = tabs.findIndex(t => t.dataset.file === openFile);
+  if (idx < 0) return;
+  ev.preventDefault();
+  const next = tabs[(idx + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  next.click();
+  const active = $('fileTabs').querySelector(`[data-file="${CSS.escape(next.dataset.file)}"]`);
+  if (active) active.focus();
+});
 function flushEditor() { if (openFile && ws && ws.files[openFile] !== code.value) { ws.files[openFile] = code.value; storeSoon(); } }
 function updateGutter() {
   const n = Math.max(1, code.value.split('\n').length);
@@ -441,7 +644,15 @@ function nextMission() {
   const at = missions.findIndex(m => current && m.id === current.id);
   return missions.slice(at + 1).find(m => !state.solved[m.id]) || missions.find(m => !state.solved[m.id] && (!current || m.id !== current.id)) || null;
 }
-function updateNext() { const n = current && state.solved[current.id] ? nextMission() : null; $('nextBtn').hidden = !n; if (n) $('nextBtn').title = 'Next: ' + n.title; }
+function updateNext() { const n = !sandboxPreset && current && state.solved[current.id] ? nextMission() : null; $('nextBtn').hidden = !n; if (n) $('nextBtn').title = 'Next: ' + n.title; }
+function syncActionBar() {
+  const isSb = Boolean(sandboxPreset);
+  $('checkBtn').hidden = isSb;
+  $('exitSandboxBtn').hidden = !isSb;
+  $('resetBtn').textContent = isSb ? 'Reset sandbox' : 'Reset mission';
+  $('resetBtn').title = isSb ? 'Restore this sandbox preset files, Git repo, and mock APIs' : "Restore this mission's starting files, repositories and APIs";
+  updateNext();
+}
 
 let filterText = '';
 function renderMissionList() {
@@ -455,7 +666,7 @@ function renderMissionList() {
     const dom = DOMAINS.find(d => d.id === ch.domain);
     return `<div class="lvl"><div class="lvl-head"><span class="eyebrow">Chapter ${ch.n} · ${esc(ch.name)}</span><span class="count">${done}/${list.length}</span></div>
       <div class="lvl-topic">Domain ${esc(dom.id)} ${esc(dom.name)} · ${dom.weight}% of the exam</div><div class="bar"><i style="width:${Math.round(done / list.length * 100)}%"></i></div>
-      ${shown.map(m => `<button class="mission${state.solved[m.id] ? ' done' : ''}${current && current.id === m.id ? ' on' : ''}" type="button" data-id="${esc(m.id)}"><span class="tick">${state.solved[m.id] ? '✓' : '○'}</span><span><span class="m-id">${esc(m.ticket.id)} · ${esc(KIND[m.kind])} · ${m.topics.map(esc).join(', ')}</span>${esc(m.title)}</span></button>`).join('')}</div>`;
+      ${shown.map(m => `<button class="mission${state.solved[m.id] ? ' done' : ''}${!sandboxPreset && current && current.id === m.id ? ' on' : ''}" type="button" data-id="${esc(m.id)}"><span class="tick">${state.solved[m.id] ? '✓' : '○'}</span><span><span class="m-id">${esc(m.ticket.id)} · ${esc(KIND[m.kind])} · ${m.topics.map(esc).join(', ')}</span>${esc(m.title)}</span></button>`).join('')}</div>`;
   }).join('') || '<p class="muted">No mission matches that search.</p>';
 }
 $('missions').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b) { openMission(b.dataset.id); showView('mission', false); } });
@@ -480,21 +691,83 @@ function renderProgress() {
     const best = state.quiz.best[d.id];
     return `<div class="dom-row"><span><b>${esc(d.id)} ${esc(d.name)}</b> <span class="muted">· ${d.weight}% of the exam</span></span><span class="muted">${done}/${list.length} missions${best != null ? ` · quiz best ${best}%` : ''}</span><div class="bar"><i style="width:${list.length ? Math.round(done / list.length * 100) : 0}%"></i></div></div>`;
   }).join('');
+  const missedCount = (state.quiz.missed || []).length;
   $('progress').innerHTML = `<div class="big">${n}<small> / ${missions.length} missions</small></div>
-    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)}. Progress, answers and your files are saved in this browser only.</p>
+    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)}.${missedCount ? ` ${missedCount} missed quiz question${missedCount === 1 ? '' : 's'} queued for review.` : ''} Progress, answers and your files are saved in this browser only.</p>
     <span class="label">By exam domain (200-901 CCNAAUTO v1.1)</span>${rows}
-    <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button></div>`;
+    <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button><button class="btn" type="button" id="progSandbox">Practice sandbox</button></div>`;
   $('progQuiz').addEventListener('click', () => openQuiz());
+  $('progSandbox').addEventListener('click', () => openSandbox());
 }
 
-// ---------- missions ----------
+// ---------- sandbox & missions ----------
+function openSandbox(presetId) {
+  closeMenus();
+  if (activeTarget()) { flushEditor(); storeWork(); }
+  const preset = SANDBOX_PRESETS.find(p => p.id === (presetId || state.sandbox.preset)) || SANDBOX_PRESETS[0];
+  sandboxPreset = preset;
+  state.sandbox.preset = preset.id;
+  save();
+  clearInterval(clock.timer);
+  clock = { id: null, start: 0, timer: null };
+  if ($('clockStat')) $('clock').textContent = '0:00';
+  loadWork(preset, state.sandbox.work, preset.id);
+  hideAutoCoach();
+  showTermView('console');
+  $('brief').innerHTML = `
+    <span class="eyebrow">Free-Play Sandbox · Python, curl &amp; Git</span>
+    <h1>${esc(preset.name)}</h1>
+    <div class="sandbox-banner">
+      <span class="label">Open lab environment</span>
+      <p style="margin:0 0 8px">${rich(preset.summary)}</p>
+      <p class="muted" style="margin:0">Experiment freely with <code>requests</code>, <code>curl</code>, pipes/<code>grep</code>, PyYAML, unittest, and Git. Nothing here changes mission XP or checks.</p>
+    </div>
+    <div class="box">
+      <span class="label">Sandbox preset</span>
+      <select id="sbPresetSel" aria-label="Choose sandbox preset" style="width:100%;margin-bottom:10px">${SANDBOX_PRESETS.map(p => `<option value="${esc(p.id)}"${p.id === preset.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      <span class="label">Quick actions · run in terminal</span>
+      <div class="prep-row">${preset.starters.map(s => `<button class="btn sm" type="button" data-sb-cmd="${esc(s.cmd)}">${esc(s.label)}</button>`).join('')}</div>
+      ${preset.env && preset.env.length ? `<p class="muted" style="margin:10px 0 4px">Exported lab credentials (<code>env</code>):</p><div class="envlist">${preset.env.map(k => `<code>${esc(k)}</code>`).join('')}</div>` : ''}
+    </div>
+    <div class="box">
+      <span class="label">Live API Inspector</span>
+      <p class="muted" style="margin:0">Switch the terminal header tab to <b>API traffic</b> anytime to inspect every HTTP request header, URL, status code, and JSON response returned by the mock Cisco APIs.</p>
+    </div>`;
+  $('sbPresetSel').addEventListener('change', () => openSandbox($('sbPresetSel').value));
+  syncActionBar();
+  showView('mission', false);
+  refreshFiles();
+  setPrompt();
+  out.textContent = '';
+  print(`Sandbox · ${preset.name}`, 'cmd');
+  print(`Files in ~/lab: ${Object.keys(ws.files).length}. Click a quick action or type help / curl / python commands below.`, 'note');
+  updateStats();
+  $('brief').scrollTop = 0;
+  $('viewMission').scrollTop = 0;
+}
+$('brief').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-sb-cmd]');
+  if (!b || !sandboxPreset) return;
+  runCommand(b.dataset.sbCmd);
+});
+function exitSandbox() {
+  if (sandboxPreset) { flushEditor(); storeWork(); }
+  sandboxPreset = null;
+  openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+}
+$('btnSandbox').addEventListener('click', () => openSandbox());
+$('exitSandboxBtn').addEventListener('click', exitSandbox);
+
 function openMission(id) {
   const m = byId[id] || missions[0];
-  if (current) { flushEditor(); storeWork(); }
+  if (activeTarget()) { flushEditor(); storeWork(); }
+  sandboxPreset = null;
   current = m;
   state.current = m.id; save();
-  loadWork(m);
+  loadWork(m, state.work, m.id);
+  hideAutoCoach();
   renderBrief(m);
+  syncActionBar();
   refreshFiles();
   setPrompt();
   out.textContent = '';
@@ -544,9 +817,15 @@ async function checkMission(m) {
     list.scrollIntoView({ block: 'nearest' });
   }
 }
-$('checkBtn').addEventListener('click', () => { if (current) checkMission(current); });
+$('checkBtn').addEventListener('click', () => { if (!sandboxPreset && current) checkMission(current); });
 $('nextBtn').addEventListener('click', () => { const n = nextMission(); if (n) openMission(n.id); });
 $('resetBtn').addEventListener('click', () => {
+  if (sandboxPreset) {
+    openDialog('Reset sandbox', `<p>Restore the starter files and mock APIs for <b>${esc(sandboxPreset.name)}</b>?</p>`,
+      '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetOk">Reset sandbox</button>');
+    $('resetOk').addEventListener('click', () => { delete state.sandbox.work[sandboxPreset.id]; save(); closeDialog(); openSandbox(sandboxPreset.id); });
+    return;
+  }
   if (!current) return;
   openDialog('Reset mission', `<p>Restore the starting files${current.git ? ', Git repositories' : ''} and lab APIs for <b>${esc(current.title)}</b>? Your edits to this mission\'s files will be lost. Solved status and answers stay.</p>`,
     '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetOk">Reset mission</button>');
@@ -661,8 +940,8 @@ $('btnResetProgress').addEventListener('click', () => {
   openDialog('Reset progress', '<p>This erases solved missions, answers, best times, quiz scores and your saved files for every mission. It cannot be undone.</p>',
     '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetAllOk">Reset progress</button>');
   $('resetAllOk').addEventListener('click', () => {
-    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, quiz: { best: {}, last: null } });
-    save(); closeDialog(); openMission(missions[0].id); renderMissionList();
+    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] } });
+    save(); closeDialog(); sandboxPreset = null; openMission(missions[0].id); renderMissionList();
   });
 });
 
@@ -670,6 +949,11 @@ $('btnResetProgress').addEventListener('click', () => {
 let quiz = null;
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function buildDeck(domain, n) {
+  if (domain === 'missed') {
+    const missedSet = new Set(state.quiz.missed || []);
+    const missedQs = QUESTIONS.filter(q => missedSet.has(q.id));
+    return shuffle(missedQs).slice(0, n);
+  }
   if (domain !== 'all') return shuffle(QUESTIONS.filter(q => q.d === domain)).slice(0, n);
   // Weighted by the blueprint: largest remainders of weight × n.
   const raw = DOMAINS.map(d => ({ d: d.id, x: d.weight / 100 * n }));
@@ -681,11 +965,12 @@ function buildDeck(domain, n) {
 function openQuiz() {
   closeMenus();
   const counts = Object.fromEntries(DOMAINS.map(d => [d.id, QUESTIONS.filter(q => q.d === d.id).length]));
+  const missedList = state.quiz.missed || [];
   openDialog('Exam practice', `
-    <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Choose a domain, or a mix weighted like the exam.</p>
+    <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Choose a domain, review missed questions, or practise a mix weighted like the exam.</p>
     <div class="quiz-bar">
       <label for="qzDomain" class="sr-only">Domain</label>
-      <select id="qzDomain"><option value="all">All domains, weighted like the exam</option>${DOMAINS.map(d => `<option value="${d.id}">${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
+      <select id="qzDomain"><option value="all">All domains, weighted like the exam</option>${missedList.length ? `<option value="missed">Missed questions review (${missedList.length})</option>` : ''}${DOMAINS.map(d => `<option value="${d.id}">${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
       <label for="qzCount" class="sr-only">Number of questions</label>
       <select id="qzCount"><option>10</option><option>20</option><option>40</option></select>
       <button class="btn primary" type="button" id="qzStart">Start</button>
@@ -694,7 +979,8 @@ function openQuiz() {
   $('qzStart').addEventListener('click', () => {
     const domain = $('qzDomain').value;
     const deck = buildDeck(domain, Number($('qzCount').value));
-    quiz = { domain, deck, i: 0, score: 0, answered: false, perDomain: {} };
+    if (!deck.length) return;
+    quiz = { domain, deck, i: 0, score: 0, answered: false, perDomain: {}, missedHere: [] };
     renderQuiz();
   });
 }
@@ -703,20 +989,37 @@ function renderQuiz() {
   if (!quiz || !area) return;
   if (quiz.i >= quiz.deck.length) {
     const pct = Math.round(quiz.score / quiz.deck.length * 100);
-    const doms = quiz.domain === 'all' ? Object.keys(quiz.perDomain) : [quiz.domain];
-    for (const d of doms) {
-      const r = quiz.domain === 'all' ? quiz.perDomain[d] : { right: quiz.score, total: quiz.deck.length };
-      const p = Math.round(r.right / r.total * 100);
-      if (quiz.domain !== 'all' || r.total >= 2) state.quiz.best[d] = Math.max(state.quiz.best[d] ?? 0, p);
+    if (quiz.domain !== 'missed') {
+      const doms = quiz.domain === 'all' ? Object.keys(quiz.perDomain) : [quiz.domain];
+      for (const d of doms) {
+        const r = quiz.domain === 'all' ? quiz.perDomain[d] : { right: quiz.score, total: quiz.deck.length };
+        const p = Math.round(r.right / r.total * 100);
+        if (quiz.domain !== 'all' || r.total >= 2) state.quiz.best[d] = Math.max(state.quiz.best[d] ?? 0, p);
+      }
+      state.quiz.last = { domain: quiz.domain, pct, at: Date.now() };
+      save();
     }
-    state.quiz.last = { domain: quiz.domain, pct, at: Date.now() };
-    save();
+    const stillMissed = (state.quiz.missed || []).length;
     area.innerHTML = `<div class="big">${pct}%<small> · ${quiz.score} of ${quiz.deck.length}</small></div>
       ${quiz.domain === 'all' ? `<p class="muted">${Object.entries(quiz.perDomain).sort().map(([d, r]) => `${d}: ${r.right}/${r.total}`).join(' · ')}</p>` : ''}
+      ${quiz.missedHere.length ? `<p class="muted">Topics missed in this round: ${[...new Set(quiz.missedHere.map(q => q.t))].sort().join(', ')}.</p>` : ''}
       <p class="muted">Cisco does not publish a fixed pass mark; aim for consistently high scores across every domain, and use the missions for the hands-on topics.</p>
-      <div class="actions"><button class="btn primary" type="button" id="qzAgain">Another round</button></div>`;
-    $('qzAgain').addEventListener('click', () => { quiz = { ...quiz, deck: buildDeck(quiz.domain, quiz.deck.length), i: 0, score: 0, perDomain: {} }; renderQuiz(); });
-    if (quiz.domain === 'all' || true) renderProgress();
+      <div class="actions"><button class="btn primary" type="button" id="qzAgain">Another round</button>${stillMissed ? `<button class="btn" type="button" id="qzReviewMissed">Review missed (${stillMissed})</button>` : ''}</div>`;
+    $('qzAgain').addEventListener('click', () => {
+      const deck = buildDeck(quiz.domain, quiz.deck.length);
+      if (!deck.length) { openQuiz(); return; }
+      quiz = { ...quiz, deck, i: 0, score: 0, perDomain: {}, missedHere: [] };
+      renderQuiz();
+    });
+    if ($('qzReviewMissed')) {
+      $('qzReviewMissed').addEventListener('click', () => {
+        const deck = buildDeck('missed', 20);
+        if (!deck.length) { openQuiz(); return; }
+        quiz = { domain: 'missed', deck, i: 0, score: 0, perDomain: {}, missedHere: [] };
+        renderQuiz();
+      });
+    }
+    renderProgress();
     return;
   }
   const q = quiz.deck[quiz.i];
@@ -733,7 +1036,17 @@ function renderQuiz() {
     quiz.answered = true;
     const pick = Number(b.dataset.opt), ok = pick === q.answer;
     const r = quiz.perDomain[q.d] || (quiz.perDomain[q.d] = { right: 0, total: 0 });
-    r.total++; if (ok) { r.right++; quiz.score++; }
+    r.total++;
+    const missedSet = new Set(state.quiz.missed || []);
+    if (ok) {
+      r.right++; quiz.score++;
+      missedSet.delete(q.id);
+    } else {
+      missedSet.add(q.id);
+      quiz.missedHere.push(q);
+    }
+    state.quiz.missed = [...missedSet];
+    save();
     $('qzOpts').querySelectorAll('.opt').forEach(o => { const i = Number(o.dataset.opt); o.classList.toggle('right', i === q.answer); o.classList.toggle('wrong', i === pick && !ok); o.disabled = true; });
     $('qzWhy').hidden = false;
     $('qzWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(q.because);
@@ -751,5 +1064,5 @@ startWorker();
 openMission(state.current && byId[state.current] ? state.current : missions[0].id);
 window.__autoSysadmin = {
   get ready() { return Boolean(py); }, get ws() { return ws; }, get git() { return git; },
-  run: line => runCommand(line), check: () => checkMission(current), open: id => openMission(id), get busy() { return busy; },
+  run: line => runCommand(line), check: () => checkMission(current), open: id => openMission(id), openSandbox: id => openSandbox(id), get busy() { return busy; },
 };

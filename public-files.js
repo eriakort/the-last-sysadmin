@@ -81,6 +81,7 @@ const PUBLIC_FILES = [
   'automation-trainer/lab-core.mjs',
   'automation-trainer/auto-missions.js',
   'automation-trainer/auto-quiz.js',
+  'automation-trainer/auto-coach.js',
   'automation-trainer/git-sim.js',
   'automation-trainer/auto-shell.js',
   ...require('./automation-trainer/lab-files').PUBLIC,

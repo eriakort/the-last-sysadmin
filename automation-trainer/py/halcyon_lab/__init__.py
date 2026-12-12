@@ -84,6 +84,7 @@ def dispatch(method, url, headers=None, body=None):
     resp.headers.setdefault("Date", _time.strftime("%a, %d %b %Y %H:%M:%S GMT", _time.gmtime(STATE["clock"])))
     entry["status"] = resp.status
     entry["responseHeaders"] = dict(resp.headers)
+    entry["responseBody"] = resp.body.decode("utf-8", "replace")[:4000] if isinstance(resp.body, (bytes, bytearray)) else str(resp.body or "")[:4000]
     _log(entry)
     return resp
 

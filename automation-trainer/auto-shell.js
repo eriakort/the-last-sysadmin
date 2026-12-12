@@ -61,16 +61,32 @@
     return toks;
   }
 
-  // Split into commands joined by &&, ||, ;
+  // Split into commands joined by &&, ||, ; where each command is a pipeline of 1+ stages joined by |.
   function parse(line, env) {
     const toks = tokenize(line, env);
     const cmds = [];
-    let cur = { argv: [], redirs: [], join: null };
+    let stages = [];
+    let cur = { argv: [], redirs: [] };
+    let join = null;
+    const finishStage = () => { stages.push(cur); cur = { argv: [], redirs: [] }; };
+    const finishCmd = nextJoin => {
+      finishStage();
+      if (stages.length > 1 && stages.some(s => !s.argv.length)) throw new Error('syntax error near unexpected token `|\'');
+      const first = stages[0];
+      cmds.push({ argv: first.argv, redirs: first.redirs, stages, join });
+      stages = [];
+      join = nextJoin;
+    };
     for (let k = 0; k < toks.length; k++) {
       const tk = toks[k];
       if (tk.t === 'op') {
-        if (tk.v === '|') throw new Error('pipes (|) are not simulated in this lab: run one command at a time, or redirect output with > into a file.');
-        cmds.push(cur); cur = { argv: [], redirs: [], join: tk.v }; continue;
+        if (tk.v === '|') {
+          if (!cur.argv.length) throw new Error('syntax error near unexpected token `|\'');
+          finishStage();
+          continue;
+        }
+        finishCmd(tk.v);
+        continue;
       }
       if (tk.t === 'redir') {
         const target = toks[k + 1];
@@ -79,8 +95,8 @@
       }
       cur.argv.push(tk.v);
     }
-    cmds.push(cur);
-    return cmds.filter((c, n) => c.argv.length || n === 0);
+    finishCmd(null);
+    return cmds.filter((c, n) => c.stages.some(s => s.argv.length) || n === 0);
   }
 
   function normPath(cwd, p) {
@@ -123,36 +139,55 @@
       for (const c of cmds) {
         if (c.join === '&&' && code !== 0) continue;
         if (c.join === '||' && code === 0) continue;
-        code = await this.run(c);
+        code = await this.runPipeline(c.stages || [{ argv: c.argv, redirs: c.redirs }]);
         this.ws.lastCode = code;
       }
       return code;
     }
 
+    async runPipeline(stages) {
+      let stdin = null;
+      let code = 0;
+      for (let idx = 0; idx < stages.length; idx++) {
+        const isLast = idx === stages.length - 1;
+        const stage = stages[idx];
+        const out = await this.runStage(stage, stdin, !isLast);
+        code = out.code;
+        stdin = out.stdout;
+      }
+      return code;
+    }
+
     async run(c) {
+      return this.runPipeline(c.stages || [{ argv: c.argv, redirs: c.redirs }]);
+    }
+
+    async runStage(c, stdin, pipedOut) {
       const [cmd, ...args] = c.argv;
-      if (!cmd) return 0;
+      if (!cmd) return { code: 0, stdout: '' };
       const outRedir = c.redirs.find(r => r.op === '>' || r.op === '>>');
-      if (c.redirs.some(r => r.op === '<')) { this.h.print('bash: input redirection (<) is not simulated in this lab.', 'err'); return 2; }
+      if (c.redirs.some(r => r.op === '<')) { this.h.print('bash: input redirection (<) is not simulated in this lab.', 'err'); return { code: 2, stdout: '' }; }
+      const capture = Boolean(outRedir || pipedOut);
       let buffer = '';
-      const print = outRedir ? ((t, cls) => { if (cls === 'err') this.h.print(t, 'err'); else buffer += t.endsWith('\n') ? t : t + '\n'; }) : this.h.print;
+      const print = capture ? ((t, cls) => { if (cls === 'err' || cls === 'note') this.h.print(t, cls); else buffer += t.endsWith('\n') ? t : t + '\n'; }) : this.h.print;
       let code;
       try {
-        code = await this.command(cmd, args, print, Boolean(outRedir));
+        code = await this.command(cmd, args, print, capture, stdin);
       } catch (e) {
         this.h.print(String(e.message || e), 'err');
         code = 1;
       }
       if (outRedir) {
         const p = normPath(this.cwd, outRedir.file);
-        if (p == null || this.isDir(p)) { this.h.print(`bash: ${outRedir.file}: Is a directory`, 'err'); return 1; }
+        if (p == null || this.isDir(p)) { this.h.print(`bash: ${outRedir.file}: Is a directory`, 'err'); return { code: 1, stdout: '' }; }
         if (this.noNewline) { buffer = buffer.replace(/\n$/, ''); this.noNewline = false; }
         this.ws.files[p] = (outRedir.op === '>>' && this.isFile(p) ? this.ws.files[p] : '') + buffer;
+        return { code, stdout: '' };
       }
-      return code;
+      return { code, stdout: buffer };
     }
 
-    async command(cmd, args, print, redirected) {
+    async command(cmd, args, print, redirected, stdin) {
       const err = t => print(t, 'err');
       const P = a => normPath(this.cwd, a);
       switch (cmd) {
@@ -205,7 +240,16 @@
             else if (args[i].startsWith('-')) { err(`${cmd}: option ${args[i]} is not simulated in this lab`); return 1; }
             else files.push(args[i]);
           }
-          if (!files.length) { err(`${cmd}: reading from the keyboard is not simulated in this lab: name a file`); return 1; }
+          if (!files.length) {
+            if (stdin == null) { err(`${cmd}: reading from the keyboard is not simulated in this lab: name a file or pipe with |`); return 1; }
+            const t = String(stdin);
+            const lines = t.split('\n'); if (t.endsWith('\n')) lines.pop();
+            if (cmd === 'cat') print(t.endsWith('\n') ? t.slice(0, -1) : t);
+            else if (cmd === 'head') print(lines.slice(0, n).join('\n'));
+            else if (cmd === 'tail') print(lines.slice(-n).join('\n'));
+            else print(lc ? String((t.match(/\n/g) || []).length) : `${(t.match(/\n/g) || []).length} ${t.split(/\s+/).filter(Boolean).length} ${new TextEncoder().encode(t).length}`);
+            return 0;
+          }
           let code = 0;
           for (const f of files) {
             const p = P(f);
@@ -219,6 +263,87 @@
             else print(lc ? `${(t.match(/\n/g) || []).length} ${f}` : `${(t.match(/\n/g) || []).length} ${t.split(/\s+/).filter(Boolean).length} ${new TextEncoder().encode(t).length} ${f}`);
           }
           return code;
+        }
+        case 'grep': {
+          let icase = false, invert = false, lineNum = false, countOnly = false, fixed = false, filesWithMatches = false, quiet = false, extRegex = false;
+          const pos = [];
+          let endOpts = false;
+          for (let i = 0; i < args.length; i++) {
+            const a = args[i];
+            if (!endOpts && a === '--') { endOpts = true; continue; }
+            if (!endOpts && a === '-e' && args[i + 1] !== undefined) { pos.push(args[++i]); continue; }
+            if (!endOpts && a.startsWith('-') && a.length > 1) {
+              for (const ch of a.slice(1)) {
+                if (ch === 'i') icase = true;
+                else if (ch === 'v') invert = true;
+                else if (ch === 'n') lineNum = true;
+                else if (ch === 'c') countOnly = true;
+                else if (ch === 'E') extRegex = true;
+                else if (ch === 'F') fixed = true;
+                else if (ch === 'l') filesWithMatches = true;
+                else if (ch === 'q') quiet = true;
+                else { err(`grep: invalid option -- '${ch}'`); return 2; }
+              }
+              continue;
+            }
+            pos.push(a);
+          }
+          const pattern = pos[0];
+          const files = pos.slice(1);
+          if (pattern === undefined) { err('grep: missing search pattern (usage: grep [-ivncEF] PATTERN [FILE...])'); return 2; }
+          let matcher;
+          if (fixed) {
+            const needle = icase ? pattern.toLowerCase() : pattern;
+            matcher = ln => (icase ? ln.toLowerCase() : ln).includes(needle);
+          } else {
+            let rx;
+            try {
+              const src = extRegex ? pattern : pattern;
+              rx = new RegExp(src, icase ? 'i' : '');
+            } catch (e) {
+              err(`grep: invalid pattern '${pattern}': ${e.message}`);
+              return 2;
+            }
+            matcher = ln => rx.test(ln);
+          }
+          const inputs = [];
+          let hadErr = false;
+          if (!files.length) {
+            if (stdin == null) { err('grep: reading from the keyboard is not simulated in this lab: name a file or pipe with |'); return 2; }
+            inputs.push({ label: null, text: String(stdin) });
+          } else {
+            for (const f of files) {
+              const p = P(f);
+              if (p !== null && this.isDir(p) && !this.isFile(p)) { err(`grep: ${f}: Is a directory`); hadErr = true; continue; }
+              if (p === null || !this.isFile(p)) { err(`grep: ${f}: No such file or directory`); hadErr = true; continue; }
+              inputs.push({ label: files.length > 1 ? f : null, text: this.ws.files[p] });
+            }
+          }
+          let totalMatches = 0;
+          for (const inp of inputs) {
+            const rawLines = inp.text.split('\n');
+            if (inp.text.endsWith('\n')) rawLines.pop();
+            let hits = 0;
+            for (let li = 0; li < rawLines.length; li++) {
+              const ln = rawLines[li];
+              const ok = matcher(ln);
+              if (invert ? !ok : ok) {
+                hits++;
+                totalMatches++;
+                if (quiet || filesWithMatches || countOnly) continue;
+                let outLine = ln;
+                if (lineNum) outLine = `${li + 1}:${outLine}`;
+                if (inp.label) outLine = `${inp.label}:${outLine}`;
+                print(outLine);
+              }
+            }
+            if (quiet) continue;
+            if (filesWithMatches && hits > 0 && inp.label) print(inp.label);
+            else if (filesWithMatches && hits > 0 && !inp.label) print('(standard input)');
+            else if (countOnly) print(inp.label ? `${inp.label}:${hits}` : String(hits));
+          }
+          if (hadErr && totalMatches === 0) return 2;
+          return totalMatches > 0 ? 0 : 1;
         }
         case 'echo': {
           let a = args, nl = true;
@@ -382,9 +507,9 @@
   curl [-X M] [-H 'K: V'] [-d DATA | --json DATA] [-u user:pass] [-i] [-v] URL
   git <command>          init clone status add rm commit log diff show restore reset
                          branch switch checkout merge remote fetch pull push config
-  ls [-a] [-l]  cd  pwd  cat  head  tail  wc  tree  echo  printf  touch  mkdir  rm  mv  cp
-  diff -u <old> <new>    env  export K=V  unset K  history  clear
-  Chain commands with && || ;  and redirect output with > or >>.
+  ls [-a] [-l]  cd  pwd  cat  head  tail  wc  grep [-ivncEF]  tree  echo  printf
+  touch  mkdir  rm  mv  cp  diff -u <old> <new>  env  export K=V  unset K  history  clear
+  Chain commands with && || ;  pipe stdout with |  and redirect output with > or >>.
 Every hostname is answered by the lab's mock APIs: nothing leaves your browser.`;
 
   return { LabShell, tokenize, parse, normPath, HELP };

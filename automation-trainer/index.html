@@ -145,20 +145,28 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
 .muted{color:var(--muted);font-size:13px}
 .m-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
 .m-filter input{flex:1 1 160px;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
-/* Workspace: editor above, terminal below. */
+/* Workspace: editor above, terminal/inspector below. */
 .work{display:grid;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr);min-height:0;overflow:hidden;background:var(--term)}
-.editor{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;border-bottom:1px solid var(--line)}
+.editor{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-height:0;border-bottom:1px solid var(--line)}
 .ed-bar,.term-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
-.ed-bar select{max-width:min(320px,48vw);font-family:var(--f-mono);font-size:12.5px;padding:4px 8px}
+.ed-bar select{max-width:min(280px,46vw);font-family:var(--f-mono);font-size:12.5px;padding:4px 8px}
 .ed-bar .spacer,.term-head .spacer{flex:1}
 .ed-title,.term-title{display:flex;align-items:center;gap:8px;font-family:var(--f-mono);font-size:12.5px;color:var(--muted)}
 .term-title::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(120,211,159,.6)}
 .term-title.busy::before{background:var(--amber);box-shadow:0 0 8px rgba(242,176,75,.6)}
+.file-tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;min-width:0;padding:5px 10px 0;background:var(--panel);border-bottom:1px solid var(--line);scrollbar-width:thin}
+.file-tab{flex:none;font:inherit;font-family:var(--f-mono);font-size:12px;color:var(--muted);background:transparent;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;padding:5px 10px;cursor:pointer;white-space:nowrap}
+.file-tab:hover{color:var(--ink);background:var(--raise)}
+.file-tab[aria-selected="true"]{background:var(--term);color:var(--term-ink);border-color:var(--line)}
+.file-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .ed-body{display:grid;grid-template-columns:auto minmax(0,1fr);min-height:0;overflow:hidden;background:var(--term)}
 .gutter{padding:10px 8px 10px 12px;text-align:right;color:var(--muted);font-family:var(--f-mono);font-size:13px;line-height:20px;user-select:none;overflow:hidden;white-space:pre;border-right:1px solid var(--line);min-width:3.2em}
 #code{display:block;width:100%;height:100%;resize:none;border:0;outline:0;padding:10px 12px;margin:0;background:var(--term);color:var(--term-ink);font-family:var(--f-mono);font-size:13px;line-height:20px;white-space:pre;overflow:auto;tab-size:4;-moz-tab-size:4}
 #code:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .terminal{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+.term-tabs{display:inline-flex;gap:4px;align-items:center}
+.term-tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.term-stage{position:relative;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);overflow:hidden}
 .status{font-size:12.5px;color:var(--muted);transition:color .2s ease}
 .status.ready{color:var(--green)}
 .status.error{color:var(--red)}
@@ -166,7 +174,30 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
 #out .cmd{color:var(--accent)}
 #out .err{color:var(--red)}
 #out .note{color:var(--muted)}
-.input{display:flex;gap:8px;padding:8px 14px 10px;align-items:center;border-top:1px solid var(--line)}
+.api-inspector{display:grid;grid-template-columns:minmax(220px,310px) minmax(0,1fr);min-height:0;overflow:hidden;background:var(--panel);color:var(--ink)}
+.api-list-pane{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;border-right:1px solid var(--line)}
+.api-list-head,.api-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.api-list{overflow:auto;min-height:0;padding:8px;display:flex;flex-direction:column;gap:6px}
+.api-item{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--raise);color:var(--ink);font:inherit;font-family:var(--f-mono);font-size:12px;cursor:pointer}
+.api-item:hover{border-color:var(--muted)}
+.api-item[aria-current="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
+.api-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.api-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600}
+.api-item-path{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.api-detail-pane{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;overflow:hidden}
+.api-detail{overflow:auto;min-height:0;padding:10px 14px;font-size:13px}
+.api-pre{margin:4px 0 12px;padding:8px 10px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:7px;font-family:var(--f-mono);font-size:12px;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+.term-foot{display:grid;gap:0;border-top:1px solid var(--line);background:var(--term)}
+.auto-coach{padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:13px}
+.auto-coach-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.auto-coach-title{font-weight:600;color:var(--ink)}
+.auto-coach-cat{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-right:8px}
+.auto-coach p{margin:3px 0;color:var(--ink);line-height:1.45}
+.auto-coach .ac-next{color:var(--muted)}
+.auto-coach-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sandbox-banner{border:1px solid rgba(var(--accent-rgb),.5);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:rgba(var(--accent-rgb),.08)}
+.prep-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.input{display:flex;gap:8px;padding:8px 14px 10px;align-items:center}
 .input label{font-family:var(--f-mono);color:var(--accent);font-size:13px;white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
 #cmd{flex:1;min-width:0;background:#0d121a;color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-family:var(--f-mono);font-size:13.5px}
 .planned{padding:18px;color:var(--muted)}
@@ -179,7 +210,7 @@ code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border
   @keyframes cardPop{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
 }
 /* Narrow screens stack the panes and let the page scroll; editor and terminal keep fixed heights. */
-@media(max-width:900px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:minmax(0,1fr);overflow:visible}.panel{border-right:0;border-bottom:1px solid var(--line);grid-template-rows:auto auto auto}.view{overflow:visible}.actionbar{position:sticky;bottom:0;z-index:2}.work{grid-template-rows:auto auto;overflow:visible}.editor{height:62vh;height:62dvh}.terminal{height:56vh;height:56dvh}}
+@media(max-width:900px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:minmax(0,1fr);overflow:visible}.panel{border-right:0;border-bottom:1px solid var(--line);grid-template-rows:auto auto auto}.view{overflow:visible}.actionbar{position:sticky;bottom:0;z-index:2}.work{grid-template-rows:auto auto;overflow:visible}.editor{height:62vh;height:62dvh}.terminal{height:58vh;height:58dvh}.api-inspector{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(120px,42%) minmax(0,1fr)}.api-list-pane{border-right:0;border-bottom:1px solid var(--line)}}
 @media(max-width:480px){.seg{margin:12px 12px 0}.seg button{font-size:11.5px;letter-spacing:.08em}.view{padding:14px 12px 18px}.actionbar{padding:10px 12px}.brief h1{font-size:23px}.input label{display:none}}
 /* themes:start — appearance themes. Keep this block identical in src/game.html, sql-trainer/index.html and automation-trainer/index.html (test-app-tabs.js checks). */
 :root[data-theme="amber"]{
@@ -310,6 +341,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <summary class="btn" title="Exam practice, progress, timing or start over">Progress &amp; tools</summary>
         <div class="top-menu-list" aria-label="Progress and tools">
           <button class="btn" id="btnQuiz" type="button" title="Practise exam-style questions on every 200-901 domain">Exam practice quiz</button>
+          <button class="btn" id="btnSandbox" type="button" title="Experiment freely with Python, curl, Git, and all mock Cisco APIs">Practice sandbox</button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions, answers and saved work. You will be asked to confirm.">Reset progress…</button>
@@ -347,6 +379,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <button class="btn primary" id="checkBtn" type="button">Check my work</button>
         <button class="btn" id="resetBtn" type="button" title="Restore this mission's starting files, repositories and APIs">Reset mission</button>
         <span class="spacer"></span>
+        <button class="btn" id="exitSandboxBtn" type="button" hidden>Back to missions</button>
         <button class="btn" id="nextBtn" type="button" hidden>Next mission →</button>
       </div>
     </section>
@@ -361,6 +394,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
           <span class="spacer"></span>
           <button class="btn sm primary" id="runBtn" type="button" title="Save and run this file with Python (Ctrl+Enter)" disabled>Run ▶</button>
         </div>
+        <div class="file-tabs" id="fileTabs" role="tablist" aria-label="Open files"></div>
         <div class="ed-body">
           <div class="gutter" id="gutter" aria-hidden="true">1</div>
           <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="File contents" wrap="off"></textarea>
@@ -369,16 +403,49 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
       <div class="terminal" aria-label="Terminal">
         <div class="term-head">
           <span class="term-title" id="termTitle">Terminal</span>
+          <div class="term-tabs" role="tablist" aria-label="Console and API inspector">
+            <button class="btn sm" type="button" role="tab" id="termTabConsole" aria-controls="out" aria-selected="true">Terminal</button>
+            <button class="btn sm" type="button" role="tab" id="termTabApi" aria-controls="apiInspector" aria-selected="false" tabindex="-1">API traffic</button>
+          </div>
           <span class="status" id="status" role="status" aria-live="polite">Starting Python…</span>
           <span class="spacer"></span>
           <button class="btn sm" id="stopBtn" type="button" title="Stop the running script" hidden>Stop</button>
           <button class="btn sm" id="clearBtn" type="button" title="Clear the terminal output">Clear</button>
         </div>
-        <pre id="out" aria-live="polite" aria-label="Terminal output"></pre>
-        <form class="input" id="cmdForm">
-          <label for="cmd" id="prompt">netops@automation:~/lab$</label>
-          <input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command, e.g. python orgs.py, git status, curl … (help lists them)">
-        </form>
+        <div class="term-stage">
+          <pre id="out" role="tabpanel" aria-labelledby="termTabConsole" aria-live="polite" aria-label="Terminal output"></pre>
+          <div class="api-inspector" id="apiInspector" role="tabpanel" aria-labelledby="termTabApi" hidden>
+            <div class="api-list-pane">
+              <div class="api-list-head">
+                <span id="apiCountLabel">0 requests captured</span>
+                <button class="btn sm" type="button" id="apiClearBtn" title="Clear captured HTTP traffic">Clear</button>
+              </div>
+              <div class="api-list" id="apiList"></div>
+            </div>
+            <div class="api-detail-pane">
+              <div class="api-detail-head">
+                <span id="apiDetailTitle">Select a request</span>
+                <button class="btn sm" type="button" id="apiCurlBtn" hidden title="Put the equivalent curl command into the terminal input">Stage curl</button>
+              </div>
+              <div class="api-detail" id="apiDetail"><p class="muted">Run a Python script using <code>requests</code> or a <code>curl</code> command to inspect live HTTP requests and responses here.</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="term-foot">
+          <div class="auto-coach" id="autoCoach" hidden role="region" aria-label="Automation Coach">
+            <div class="auto-coach-head">
+              <div><span class="auto-coach-cat" id="acCat"></span><span class="auto-coach-title" id="acTitle"></span></div>
+              <button class="btn sm" type="button" id="acClose" aria-label="Dismiss coach hint">✕</button>
+            </div>
+            <p id="acReason"></p>
+            <p class="ac-next" id="acNext"></p>
+            <div class="auto-coach-actions" id="acActions" hidden></div>
+          </div>
+          <form class="input" id="cmdForm">
+            <label for="cmd" id="prompt">netops@automation:~/lab$</label>
+            <input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command, e.g. python orgs.py, git status, curl … (help lists them)">
+          </form>
+        </div>
       </div>
     </section>
   </main>
@@ -390,6 +457,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 </dialog>
 <script src="auto-missions.js"></script>
 <script src="auto-quiz.js"></script>
+<script src="auto-coach.js"></script>
 <script src="git-sim.js"></script>
 <script src="auto-shell.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="automation" defer></script>
