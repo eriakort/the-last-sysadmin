@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f141c">
+<title>Automation Sysadmin · The Last Sysadmin</title>
+<script>try{var t=localStorage.getItem('lsa-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#0f141c; --panel:#151c27; --raise:#1b2432; --line:#273244; --ink:#e3e8f0; --muted:#8e9ab0;
+  --term:#0a0e14; --term-ink:#d5dce7;
+  --amber:#f2b04b; --on-amber:#1d1508; --accent:#34d399; --on-accent:#05261a; --accent-rgb:52,211,153; --blue:#7fb2f5; --green:#78d39f; --red:#ff8471; --violet:#c79bf2;
+  --f-display:"Chakra Petch","Segoe UI",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55}
+a{color:var(--blue)}
+/* Like the other workspaces: the page fits the viewport and each pane scrolls on its own. */
+.app{position:relative;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line);background:var(--panel)}
+.apphdr{display:flex;align-items:center;gap:20px;flex-wrap:wrap;min-width:0}
+.brand{display:flex;align-items:center;gap:12px}
+.name{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.07em;text-transform:uppercase;line-height:1.1}
+.sub{color:var(--muted);font-size:12.5px}
+/* app-tabs:start — shared workspace tabs. Keep this block identical in src/game.html,
+   network-trainer/workstation.css, sql-trainer/index.html and automation-trainer/index.html (test-app-tabs.js checks). */
+nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+nav.apptabs .apptab{--tab:#f2b04b;--tab-rgb:242,176,75;position:relative;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:4px 13px 4px 4px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.2;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s}
+nav.apptabs .apptab[data-track="network"]{--tab:#22d3ee;--tab-rgb:34,211,238}
+nav.apptabs .apptab[data-track="sql"]{--tab:#a78bfa;--tab-rgb:167,139,250}
+nav.apptabs .apptab[data-track="automation"]{--tab:#10b981;--tab-rgb:16,185,129}
+nav.apptabs .apptab-ico{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;color:var(--tab);background:rgba(var(--tab-rgb),.14);transition:background-color .18s,color .18s}
+nav.apptabs .apptab-ico svg{width:16px;height:16px;display:block}
+nav.apptabs .apptab-txt{overflow:hidden;text-overflow:ellipsis}
+nav.apptabs .apptab:hover{color:var(--ink);background:rgba(var(--tab-rgb),.09)}
+nav.apptabs .apptab:hover .apptab-ico{background:rgba(var(--tab-rgb),.24)}
+nav.apptabs .apptab.on{color:var(--ink);border-color:rgba(var(--tab-rgb),.5);background:linear-gradient(180deg,rgba(var(--tab-rgb),.22),rgba(var(--tab-rgb),.07));box-shadow:inset 0 -2px 0 var(--tab),0 8px 20px -12px rgba(var(--tab-rgb),.9)}
+nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
+nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
+/* Short names below 1920px; aria-label keeps the full name. */
+@media(max-width:1919.98px){nav.apptabs .apptab-long{display:none}}
+@media(max-width:640px){
+  nav.apptabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%}
+  nav.apptabs .apptab{justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
+  nav.apptabs .apptab-long{display:none}
+}
+@media(max-width:480px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
+/* app-tabs:end */
+.btn:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,.mission:focus-visible,.opt:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hud{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.hud b{color:var(--ink)}
+select,.btn{font:inherit;font-size:13.5px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+.btn{cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{padding:3px 9px;font-size:12px}
+.btn.danger{background:var(--red);border-color:var(--red);color:#1a0705}
+main{display:grid;grid-template-columns:minmax(340px,420px) minmax(0,1fr);min-height:0;overflow:hidden}
+.panel{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;border-right:1px solid var(--line);background:var(--bg)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:14px 16px 0;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.seg button{font:inherit;font-family:var(--f-display);font-size:12.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);background:transparent;border:0;border-radius:7px;padding:8px 6px;cursor:pointer}
+.seg button:hover{color:var(--ink);background:var(--raise)}
+.seg button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
+.view{position:relative;overflow:auto;min-height:0;padding:16px 16px 20px;overscroll-behavior:contain}
+.actionbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel)}
+.actionbar .spacer{flex:1}
+.eyebrow{font-family:var(--f-display);font-size:12.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+.tk-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.pri{font-family:var(--f-mono);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pri.p1{color:#2a0a06;background:var(--red);border-color:var(--red)}
+.pri.p2{color:var(--amber);border-color:var(--amber)}
+.pri.p3{color:var(--blue);border-color:rgba(127,178,245,.5)}
+.brief:focus{outline:none}
+.brief h1{font-family:var(--f-body);font-weight:600;font-size:26px;line-height:1.25;margin:8px 0 12px}
+.story{margin:0 0 14px;line-height:1.6}
+.ticket{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:10px 12px;background:var(--panel);margin:0 0 14px}
+.ticket q{display:block;margin-top:4px;font-style:italic}
+.box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:var(--panel)}
+.label{display:block;font-family:var(--f-display);font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.label-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.label-row .count{font-size:12px;color:var(--muted)}
+.box-title{font-family:var(--f-body);font-size:16.5px;font-weight:600;color:var(--accent);margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.opt{display:block;width:100%;text-align:left;margin:6px 0;padding:8px 11px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;transition:border-color .12s}
+.opt:hover{border-color:rgba(var(--accent-rgb),.6)}
+.opt.right{border-color:var(--green);background:rgba(120,211,159,.08)}
+.opt.wrong{border-color:var(--red)}
+.why{font-size:13.5px;color:var(--muted);margin-top:8px}
+.qnum{font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.qblock{padding:10px 0;border-top:1px solid var(--line)}
+.qblock:first-of-type{border-top:0;padding-top:0}
+.qblock p{margin:4px 0 6px}
+.diag-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.diag-head .box-title{margin:0;padding:0;border:0}
+.diag-badge{font-family:var(--f-mono);font-size:11px;color:var(--muted);white-space:nowrap}
+.diag-badge.ok{color:var(--green)}
+.hint{font-size:14px;margin:6px 0;padding:7px 10px;border-left:2px solid var(--blue);background:var(--raise);border-radius:0 6px 6px 0}
+code,kbd{font-family:var(--f-mono);font-size:.88em;background:var(--term);border:1px solid var(--line);padding:0 5px;border-radius:4px;color:var(--term-ink)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.checks{list-style:none;padding:0;margin:0 0 10px}
+.checks li{padding:4px 0;font-size:14px}
+.checks .pass{color:var(--green)}
+.checks .fail{color:var(--red)}
+.checks small{display:block;color:var(--muted);margin-left:22px}
+.solved{border:1px solid var(--green);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:rgba(120,211,159,.06)}
+.envlist{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.envlist code{font-size:12px}
+.lvl{margin:16px 0 6px}
+.lvl-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lvl-head .eyebrow{font-size:11.5px}
+.lvl-head .count{font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.bar{height:4px;border-radius:4px;background:var(--raise);overflow:hidden;margin:6px 0 4px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.mission{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:8px;color:var(--ink);padding:8px 10px;font:inherit;font-size:14px;cursor:pointer}
+.mission:hover{background:var(--raise)}
+.mission.on{border-color:rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.08)}
+.mission .tick{width:18px;flex:none;color:var(--muted);text-align:center}
+.mission.done .tick{color:var(--green)}
+.mission .m-id{display:block;font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.lvl-topic{font-size:12.5px;color:var(--muted);margin-top:2px}
+.chip{display:inline-block;margin:6px 6px 0 0;padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-size:11.5px;color:var(--muted)}
+.chapter-intro,.chapter-outro{border:1px solid rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.07);border-radius:10px;padding:12px 14px;margin:0 0 14px}
+.chapter-outro{border-color:var(--amber);background:rgba(242,176,75,.07)}
+.learn summary{cursor:pointer;color:var(--muted);font-size:13.5px}
+.learn[open] summary{margin-bottom:8px}
+.learn p{margin:0 0 8px}
+.example{margin:0;padding:8px 10px;background:var(--term);border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap;word-break:break-word;color:var(--term-ink)}
+.big{font-family:var(--f-display);font-size:34px;font-weight:700;line-height:1;margin:10px 0 16px}
+.big small{font-size:16px;color:var(--muted);font-weight:500}
+.prog-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;margin:10px 0}
+.prog-row .bar{grid-column:1/-1;margin:2px 0 0}
+.prog-row .count{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.muted{color:var(--muted);font-size:13px}
+.m-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.m-filter input{flex:1 1 160px;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+/* Workspace: editor above, terminal below. */
+.work{display:grid;grid-template-rows:minmax(0,1.1fr) minmax(0,1fr);min-height:0;overflow:hidden;background:var(--term)}
+.editor{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;border-bottom:1px solid var(--line)}
+.ed-bar,.term-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.ed-bar select{max-width:min(320px,48vw);font-family:var(--f-mono);font-size:12.5px;padding:4px 8px}
+.ed-bar .spacer,.term-head .spacer{flex:1}
+.ed-title,.term-title{display:flex;align-items:center;gap:8px;font-family:var(--f-mono);font-size:12.5px;color:var(--muted)}
+.term-title::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(120,211,159,.6)}
+.term-title.busy::before{background:var(--amber);box-shadow:0 0 8px rgba(242,176,75,.6)}
+.ed-body{display:grid;grid-template-columns:auto minmax(0,1fr);min-height:0;overflow:hidden;background:var(--term)}
+.gutter{padding:10px 8px 10px 12px;text-align:right;color:var(--muted);font-family:var(--f-mono);font-size:13px;line-height:20px;user-select:none;overflow:hidden;white-space:pre;border-right:1px solid var(--line);min-width:3.2em}
+#code{display:block;width:100%;height:100%;resize:none;border:0;outline:0;padding:10px 12px;margin:0;background:var(--term);color:var(--term-ink);font-family:var(--f-mono);font-size:13px;line-height:20px;white-space:pre;overflow:auto;tab-size:4;-moz-tab-size:4}
+#code:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.terminal{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+.status{font-size:12.5px;color:var(--muted);transition:color .2s ease}
+.status.ready{color:var(--green)}
+.status.error{color:var(--red)}
+#out{overflow:auto;min-height:0;overscroll-behavior:contain;padding:10px 14px;margin:0;font-family:var(--f-mono);font-size:13px;line-height:1.45;color:var(--term-ink);white-space:pre-wrap;word-break:break-word}
+#out .cmd{color:var(--accent)}
+#out .err{color:var(--red)}
+#out .note{color:var(--muted)}
+.input{display:flex;gap:8px;padding:8px 14px 10px;align-items:center;border-top:1px solid var(--line)}
+.input label{font-family:var(--f-mono);color:var(--accent);font-size:13px;white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+#cmd{flex:1;min-width:0;background:#0d121a;color:var(--term-ink);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-family:var(--f-mono);font-size:13.5px}
+.planned{padding:18px;color:var(--muted)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){
+  .solved,.chapter-outro{animation:cardPop .22s ease-out}
+  .checks li{animation:mcFade .16s ease-out}
+  .mission{transition:background-color .14s ease,border-color .14s ease}
+  @keyframes mcFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes cardPop{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
+}
+/* Narrow screens stack the panes and let the page scroll; editor and terminal keep fixed heights. */
+@media(max-width:900px){.app{height:auto;min-height:100dvh;overflow:visible}main{grid-template-columns:minmax(0,1fr);overflow:visible}.panel{border-right:0;border-bottom:1px solid var(--line);grid-template-rows:auto auto auto}.view{overflow:visible}.actionbar{position:sticky;bottom:0;z-index:2}.work{grid-template-rows:auto auto;overflow:visible}.editor{height:62vh;height:62dvh}.terminal{height:56vh;height:56dvh}}
+@media(max-width:480px){.seg{margin:12px 12px 0}.seg button{font-size:11.5px;letter-spacing:.08em}.view{padding:14px 12px 18px}.actionbar{padding:10px 12px}.brief h1{font-size:23px}.input label{display:none}}
+/* themes:start — appearance themes. Keep this block identical in src/game.html, sql-trainer/index.html and automation-trainer/index.html (test-app-tabs.js checks). */
+:root[data-theme="amber"]{
+  --bg:#120d02;--panel:#1a1304;--raise:#221903;--line:#3a2c0a;--ink:#f5d79a;--muted:#b08f4e;
+  --term:#0b0800;--term-bar:#0f0b01;--term-ink:#ffcf7a;
+  --amber:#ffb224;--on-amber:#1d1508;--blue:#ffd27a;--green:#ffc24d;--red:#ff7a3c;--violet:#ffe0ad;--led-off:#2a2008;color-scheme:dark;
+}
+:root[data-theme="green"]{
+  --bg:#02100a;--panel:#04160e;--raise:#061d13;--line:#0c3a24;--ink:#8af0b0;--muted:#4e9e73;
+  --term:#010b06;--term-bar:#020f09;--term-ink:#7affa8;
+  --amber:#7dff9e;--on-amber:#06150c;--blue:#6fe0a0;--green:#7dff9e;--red:#ff8a6a;--violet:#a7ffc4;--led-off:#0c2a1b;color-scheme:dark;
+}
+:root[data-theme="nord"]{
+  --bg:#2e3440;--panel:#333b4a;--raise:#3b4252;--line:#444c5e;--ink:#eceff4;--muted:#9aa5b8;
+  --term:#242933;--term-bar:#2b313d;--term-ink:#d8dee9;
+  --amber:#ebcb8b;--on-amber:#2e3440;--blue:#88c0d0;--green:#a3be8c;--red:#bf616a;--violet:#b48ead;--led-off:#3b4252;color-scheme:dark;
+}
+:root[data-theme="tokyo-night"]{
+  --bg:#1a1b26;--panel:#1f2335;--raise:#24283b;--line:#2f334d;--ink:#c0caf5;--muted:#7982a9;
+  --term:#16161e;--term-bar:#1a1b26;--term-ink:#a9b1d6;
+  --amber:#7aa2f7;--on-amber:#16161e;--blue:#7aa2f7;--green:#9ece6a;--red:#f7768e;--violet:#bb9af7;--led-off:#2f334d;color-scheme:dark;
+}
+:root[data-theme="dracula"]{
+  --bg:#282a36;--panel:#2d2f3b;--raise:#343746;--line:#44475a;--ink:#f8f8f2;--muted:#8b93c4;
+  --term:#21222c;--term-bar:#282a36;--term-ink:#f8f8f2;
+  --amber:#bd93f9;--on-amber:#21222c;--blue:#8be9fd;--green:#50fa7b;--red:#ff5555;--violet:#ff79c6;--led-off:#44475a;color-scheme:dark;
+}
+:root[data-theme="catppuccin"]{
+  --bg:#181825;--panel:#1e1e2e;--raise:#313244;--line:#45475a;--ink:#cdd6f4;--muted:#9399b2;
+  --term:#11111b;--term-bar:#181825;--term-ink:#cdd6f4;
+  --amber:#cba6f7;--on-amber:#11111b;--blue:#89b4fa;--green:#a6e3a1;--red:#f38ba8;--violet:#f5c2e7;--led-off:#45475a;color-scheme:dark;
+}
+:root[data-theme="gruvbox"]{
+  --bg:#282828;--panel:#32302f;--raise:#3c3836;--line:#504945;--ink:#ebdbb2;--muted:#a89984;
+  --term:#1d2021;--term-bar:#282828;--term-ink:#ebdbb2;
+  --amber:#fabd2f;--on-amber:#1d2021;--blue:#83a598;--green:#b8bb26;--red:#fb4934;--violet:#d3869b;--led-off:#504945;color-scheme:dark;
+}
+:root[data-theme="solarized"]{
+  --bg:#002b36;--panel:#073642;--raise:#0a4250;--line:#0e4a56;--ink:#93a1a1;--muted:#839496; /* Solarized base0; #6d8086 was below 3:1 on --raise */
+  --term:#00212b;--term-bar:#002b36;--term-ink:#93a1a1;
+  --amber:#b58900;--on-amber:#002b36;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#0e4a56;color-scheme:dark;
+}
+:root[data-theme="rose-pine"]{
+  --bg:#191724;--panel:#1f1d2e;--raise:#26233a;--line:#403d52;--ink:#e0def4;--muted:#908caa;
+  --term:#16141f;--term-bar:#191724;--term-ink:#e0def4;
+  --amber:#ebbcba;--on-amber:#16141f;--blue:#9ccfd8;--green:#31748f;--red:#eb6f92;--violet:#c4a7e7;--led-off:#403d52;color-scheme:dark;
+}
+:root[data-theme="latte"]{
+  --bg:#eff1f5;--panel:#ffffff;--raise:#e6e9ef;--line:#ccd0da;--ink:#4c4f69;--muted:#6c6f85;
+  --term:#1e1e2e;--term-bar:#181825;--term-ink:#cdd6f4;
+  --amber:#8839ef;--on-amber:#ffffff;--blue:#1e66f5;--green:#40a02b;--red:#d20f39;--violet:#ea76cb;--led-off:#ccd0da;color-scheme:light;
+}
+:root[data-theme="solarized-light"]{
+  --bg:#fdf6e3;--panel:#eee8d5;--raise:#e7e0cc;--line:#d9d2bd;--ink:#586e75;--muted:#657b83;
+  --term:#002b36;--term-bar:#00212b;--term-ink:#93a1a1;
+  /* Solarized yellow darkened from #b58900 and muted from #839496: the originals are below 3:1 on the light backgrounds. */
+  --amber:#8a6800;--on-amber:#fdf6e3;--blue:#268bd2;--green:#859900;--red:#dc322f;--violet:#6c71c4;--led-off:#d9d2bd;color-scheme:light;
+}
+/* themes:end */
+
+/* Automation Sysadmin's emerald accent, darkened for the light themes' surfaces. */
+:root[data-theme="latte"]{--accent:#2f7d20;--on-accent:#ffffff;--accent-rgb:47,125,32}
+:root[data-theme="solarized-light"]{--accent:#5c6b00;--on-accent:#fdf6e3;--accent-rgb:92,107,0}
+/* Header stats and menus, as in the other workspaces. */
+.hud .stat{display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;border-right:1px solid var(--line)}
+.hud .stat .k{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.hud .stat .v{font-family:var(--f-display);font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;line-height:1.25;color:var(--ink)}
+.hud .stat .v.live{color:var(--accent)}
+.top-menu{position:relative;min-width:0}
+.top-menu>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;white-space:nowrap}
+.top-menu>summary::-webkit-details-marker{display:none}
+.top-menu>summary::after{content:"▾";font-size:10px;color:var(--muted)}
+.top-menu[open]>summary{border-color:var(--accent)}
+.top-menu-list{position:absolute;top:calc(100% + 7px);right:0;z-index:1300;display:grid;gap:5px;min-width:230px;padding:7px;border:1px solid var(--line);border-radius:9px;background:var(--panel);box-shadow:0 18px 45px rgba(0,0,0,.45)}
+.top-menu-list .btn{width:100%;text-align:left;white-space:normal}
+.top-menu>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+dialog#dlg{width:min(660px,94vw);max-height:86vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 24px 70px rgba(0,0,0,.55)}
+dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dlg-head h2{margin:0;font-family:var(--f-display);font-size:18px;letter-spacing:.04em}
+.dlg-body{padding:16px 18px;overflow:auto;max-height:calc(86vh - 120px)}
+.dlg-body p{margin:0 0 10px;line-height:1.55}
+.dlg-body ul{margin:0 0 12px;padding-left:20px}
+.dlg-body li{margin:3px 0}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.ref{margin:0 0 12px;padding:10px 12px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 6px;font-size:14px}
+.tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:6px 0 12px}
+.tm-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font:inherit;font-size:13.5px;text-align:left}
+.tm-row:hover{border-color:var(--muted)}
+.tm-row.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
+.tm-sw{width:30px;height:20px;border-radius:5px;flex:none;border:1px solid rgba(127,127,127,.35);position:relative}
+.tm-sw i{position:absolute;right:4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%}
+.choice{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}
+.quiz-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.quiz-bar select{max-width:100%}
+.quiz-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.dom-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:8px 0}
+.dom-row .bar{grid-column:1/-1}
+@media(max-width:760px){
+  .hud{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
+  .hud .stat{grid-column:span 2;align-items:flex-start;border-right:0;padding:0}
+  .hud #clockStat{grid-column:1/-1}
+  .hud .top-menu{grid-column:span 3}
+  .hud .top-menu>summary{justify-content:center;width:100%}
+  #menuProgress .top-menu-list{left:0;right:auto}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="apphdr">
+      <div class="brand"><div><div class="name">The Last Sysadmin</div><div class="sub">Learn Network Automation · CCNA Automation (200-901)</div></div></div>
+      <nav class="apptabs" aria-label="Application navigation">
+        <a class="apptab" data-track="linux" href="../" title="Learn and practise Linux system administration" aria-label="Linux Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg></span><span class="apptab-txt">Linux<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab" data-track="network" href="../network-trainer/" title="Open the network engineering and device simulation workspace" aria-label="Network Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg></span><span class="apptab-txt">Network<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab" data-track="sql" href="../sql-trainer/" title="Open the database administration workspace with PostgreSQL and SQL Server tracks" aria-label="SQL Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></span><span class="apptab-txt">SQL<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab on" data-track="automation" href="./" aria-current="page" title="Current Automation Sysadmin workspace" aria-label="Automation Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7 3 12l5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></svg></span><span class="apptab-txt">Automation<span class="apptab-long"> Sysadmin</span></span></a>
+      </nav>
+    </div>
+    <div class="hud" aria-label="Learning progress and tools">
+      <div class="stat" title="Missions solved"><span class="k">Solved</span><span class="v" id="solved">0/0</span></div>
+      <div class="stat" title="Experience earned: 100 XP per mission"><span class="k">XP</span><span class="v" id="xp">0</span></div>
+      <div class="stat" title="Your automation rank"><span class="k">Rank</span><span class="v" id="rank">Intern</span></div>
+      <div class="stat" id="clockStat" hidden title="Time spent on the current mission (speed tracker)"><span class="k">Task time</span><span class="v live" id="clock">0:00</span></div>
+      <details class="top-menu" id="menuProgress">
+        <summary class="btn" title="Exam practice, progress, timing or start over">Progress &amp; tools</summary>
+        <div class="top-menu-list" aria-label="Progress and tools">
+          <button class="btn" id="btnQuiz" type="button" title="Practise exam-style questions on every 200-901 domain">Exam practice quiz</button>
+          <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
+          <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
+          <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions, answers and saved work. You will be asked to confirm.">Reset progress…</button>
+        </div>
+      </details>
+      <details class="top-menu" id="menuHelp">
+        <summary class="btn" title="Terminal reference, appearance settings and information about this workspace">Help &amp; settings</summary>
+        <div class="top-menu-list" aria-label="Help and settings">
+          <button class="btn" id="btnConsoleRef" type="button" title="Commands, APIs and shortcuts this lab supports">Lab reference</button>
+          <button class="btn" id="btnSettings" type="button" title="Change the theme (shared with the other workspaces)">⚙ Settings</button>
+          <button class="btn" id="btnAbout" type="button" title="What runs for real here, what is simulated, and where to practise on real gear">About this workspace</button>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main>
+    <section class="panel" aria-label="Mission panel">
+      <div class="seg" role="tablist" aria-label="Mission panel views">
+        <button type="button" role="tab" id="tabMission" data-view="mission" aria-controls="viewMission" aria-selected="true">Mission</button>
+        <button type="button" role="tab" id="tabMissions" data-view="missions" aria-controls="viewMissions" aria-selected="false" tabindex="-1">Missions</button>
+        <button type="button" role="tab" id="tabProgress" data-view="progress" aria-controls="viewProgress" aria-selected="false" tabindex="-1">Progress</button>
+      </div>
+      <div class="view" id="viewMission" role="tabpanel" aria-labelledby="tabMission">
+        <div class="brief" id="brief" aria-label="Mission briefing" tabindex="-1"></div>
+      </div>
+      <div class="view" id="viewMissions" role="tabpanel" aria-labelledby="tabMissions" hidden>
+        <div class="m-filter"><input id="missionSearch" type="search" placeholder="Search missions, topics (e.g. 2.3) or tickets…" aria-label="Search missions"></div>
+        <div id="missions"></div>
+      </div>
+      <div class="view" id="viewProgress" role="tabpanel" aria-labelledby="tabProgress" hidden>
+        <div id="progress"></div>
+      </div>
+      <div class="actionbar" id="actionbar">
+        <button class="btn primary" id="checkBtn" type="button">Check my work</button>
+        <button class="btn" id="resetBtn" type="button" title="Restore this mission's starting files, repositories and APIs">Reset mission</button>
+        <span class="spacer"></span>
+        <button class="btn" id="nextBtn" type="button" hidden>Next mission →</button>
+      </div>
+    </section>
+    <section class="work" aria-label="Workspace">
+      <div class="editor" aria-label="Editor">
+        <div class="ed-bar">
+          <span class="ed-title">Editor</span>
+          <label class="sr-only" for="fileSel">File</label>
+          <select id="fileSel" aria-label="File to edit"></select>
+          <button class="btn sm" id="newFileBtn" type="button" title="Create a new file in the current folder">New file</button>
+          <button class="btn sm" id="delFileBtn" type="button" title="Delete this file">Delete</button>
+          <span class="spacer"></span>
+          <button class="btn sm primary" id="runBtn" type="button" title="Save and run this file with Python (Ctrl+Enter)" disabled>Run ▶</button>
+        </div>
+        <div class="ed-body">
+          <div class="gutter" id="gutter" aria-hidden="true">1</div>
+          <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="File contents" wrap="off"></textarea>
+        </div>
+      </div>
+      <div class="terminal" aria-label="Terminal">
+        <div class="term-head">
+          <span class="term-title" id="termTitle">Terminal</span>
+          <span class="status" id="status" role="status" aria-live="polite">Starting Python…</span>
+          <span class="spacer"></span>
+          <button class="btn sm" id="stopBtn" type="button" title="Stop the running script" hidden>Stop</button>
+          <button class="btn sm" id="clearBtn" type="button" title="Clear the terminal output">Clear</button>
+        </div>
+        <pre id="out" aria-live="polite" aria-label="Terminal output"></pre>
+        <form class="input" id="cmdForm">
+          <label for="cmd" id="prompt">netops@automation:~/lab$</label>
+          <input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command, e.g. python orgs.py, git status, curl … (help lists them)">
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <div class="dlg-head"><h2 id="dlgTitle"></h2><button class="btn" type="button" id="dlgClose" aria-label="Close">✕</button></div>
+  <div class="dlg-body" id="dlgBody"></div>
+  <div class="dlg-foot" id="dlgFoot"></div>
+</dialog>
+<script src="auto-missions.js"></script>
+<script src="auto-quiz.js"></script>
+<script src="git-sim.js"></script>
+<script src="auto-shell.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

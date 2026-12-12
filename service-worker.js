@@ -5,8 +5,9 @@ const CACHE = CACHE_PREFIX + '102';
 // precache: GitHub Pages may serve either URL form for the Network workspace.
 // The SQL Sysadmin page and its small scripts are precached; the ~16 MB PostgreSQL
 // runtime is cached on first use by the cache-first handler below instead, so it
-// never slows down or risks the atomic install.
-const ASSETS = ['.', 'index.html', 'network-trainer/', 'network-trainer/index.html', 'sql-trainer/', 'sql-trainer/index.html', 'sql-trainer/app.js', 'sql-trainer/pg-worker.js', 'sql-trainer/sql-missions.js', 'sql-trainer/sql-checks.js', 'sql-trainer/sql-psql.js', 'sql-trainer/sql-coach.js', 'sql-trainer/sql-recall.js', 'sql-trainer/mssql-sim.js', 'manifest.webmanifest', 'questions.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'src/feedback.js?v=102', 'daily-practice.js'];
+// never slows down or risks the atomic install. Automation Sysadmin works the same
+// way: its page and scripts are precached, the ~13 MB Python runtime is cached on first use.
+const ASSETS = ['.', 'index.html', 'network-trainer/', 'network-trainer/index.html', 'sql-trainer/', 'sql-trainer/index.html', 'sql-trainer/app.js', 'sql-trainer/pg-worker.js', 'sql-trainer/sql-missions.js', 'sql-trainer/sql-checks.js', 'sql-trainer/sql-psql.js', 'sql-trainer/sql-coach.js', 'sql-trainer/sql-recall.js', 'sql-trainer/mssql-sim.js', 'automation-trainer/', 'automation-trainer/index.html', 'automation-trainer/app.js', 'automation-trainer/py-worker.js', 'automation-trainer/lab-core.mjs', 'automation-trainer/auto-missions.js', 'automation-trainer/auto-quiz.js', 'automation-trainer/git-sim.js', 'automation-trainer/auto-shell.js', 'manifest.webmanifest', 'questions.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'src/feedback.js?v=102', 'daily-practice.js'];
 
 self.addEventListener('install', (event) => {
   // addAll is intentionally atomic: a partial precache must not replace a

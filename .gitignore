@@ -16,3 +16,6 @@ supabase/.branches/
 
 # Generated SQL Sysadmin runtime (tools/vendor-pglite.js)
 sql-trainer/vendor/
+
+# Generated Automation Sysadmin runtime (tools/vendor-pyodide.js)
+automation-trainer/vendor/

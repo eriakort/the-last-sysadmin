@@ -50,11 +50,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);fo
 .top-menu-list .btn:focus-visible,.top-menu>summary:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .apphdr{display:flex;align-items:center;gap:20px;min-width:0;flex-wrap:wrap}
 /* app-tabs:start — shared workspace tabs. Keep this block identical in src/game.html,
-   network-trainer/workstation.css and sql-trainer/index.html (test-app-tabs.js checks). */
+   network-trainer/workstation.css, sql-trainer/index.html and automation-trainer/index.html (test-app-tabs.js checks). */
 nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 nav.apptabs .apptab{--tab:#f2b04b;--tab-rgb:242,176,75;position:relative;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:4px 13px 4px 4px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.2;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s}
 nav.apptabs .apptab[data-track="network"]{--tab:#22d3ee;--tab-rgb:34,211,238}
 nav.apptabs .apptab[data-track="sql"]{--tab:#a78bfa;--tab-rgb:167,139,250}
+nav.apptabs .apptab[data-track="automation"]{--tab:#10b981;--tab-rgb:16,185,129}
 nav.apptabs .apptab-ico{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;color:var(--tab);background:rgba(var(--tab-rgb),.14);transition:background-color .18s,color .18s}
 nav.apptabs .apptab-ico svg{width:16px;height:16px;display:block}
 nav.apptabs .apptab-txt{overflow:hidden;text-overflow:ellipsis}
@@ -63,12 +64,14 @@ nav.apptabs .apptab:hover .apptab-ico{background:rgba(var(--tab-rgb),.24)}
 nav.apptabs .apptab.on{color:var(--ink);border-color:rgba(var(--tab-rgb),.5);background:linear-gradient(180deg,rgba(var(--tab-rgb),.22),rgba(var(--tab-rgb),.07));box-shadow:inset 0 -2px 0 var(--tab),0 8px 20px -12px rgba(var(--tab-rgb),.9)}
 nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
 nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
+/* Short names below 1920px; aria-label keeps the full name. */
+@media(max-width:1919.98px){nav.apptabs .apptab-long{display:none}}
 @media(max-width:640px){
-  nav.apptabs{display:flex;width:100%}
-  nav.apptabs .apptab{flex:1 1 0;justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
+  nav.apptabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%}
+  nav.apptabs .apptab{justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
   nav.apptabs .apptab-long{display:none}
 }
-@media(max-width:360px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
+@media(max-width:480px){nav.apptabs .apptab{flex-direction:column;gap:3px;padding:5px 4px;font-size:11.5px}nav.apptabs .apptab-ico{width:24px;height:24px}}
 @media(prefers-reduced-motion:reduce){nav.apptabs .apptab,nav.apptabs .apptab-ico{transition:none}}
 /* app-tabs:end */
 .stat{display:flex;flex-direction:column;align-items:flex-end;padding:0 12px;border-right:1px solid var(--line)}
@@ -433,7 +436,7 @@ body.practicing{padding-top:40px}
 .leds.collapsed .grp.current{display:flex}
 .leds.expanded{max-height:50vh;overflow:auto}
 
-/* themes:start — appearance themes. Keep this block identical in src/game.html and sql-trainer/index.html (test-app-tabs.js checks). */
+/* themes:start — appearance themes. Keep this block identical in src/game.html, sql-trainer/index.html and automation-trainer/index.html (test-app-tabs.js checks). */
 :root[data-theme="amber"]{
   --bg:#120d02;--panel:#1a1304;--raise:#221903;--line:#3a2c0a;--ink:#f5d79a;--muted:#b08f4e;
   --term:#0b0800;--term-bar:#0f0b01;--term-ink:#ffcf7a;
@@ -720,6 +723,7 @@ body.practicing{padding-top:40px}
       <a class="apptab on" data-track="linux" href="." aria-current="page" title="Learn and practise Linux system administration" aria-label="Linux Sysadmin"><span class="apptab-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg></span><span class="apptab-txt">Linux<span class="apptab-long"> Sysadmin</span></span></a>
       <a class="apptab" data-track="network" href="network-trainer/" title="Open the network engineering and device simulation workspace" aria-label="Network Sysadmin"><span class="apptab-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg></span><span class="apptab-txt">Network<span class="apptab-long"> Sysadmin</span></span></a>
       <a class="apptab" data-track="sql" href="sql-trainer/" title="Open the database administration workspace with PostgreSQL and SQL Server tracks" aria-label="SQL Sysadmin"><span class="apptab-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></span><span class="apptab-txt">SQL<span class="apptab-long"> Sysadmin</span></span></a>
+      <a class="apptab" data-track="automation" href="automation-trainer/" title="Open the network automation workspace: Python, REST APIs and Git (CCNA Automation 200-901)" aria-label="Automation Sysadmin"><span class="apptab-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 3 12l5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></svg></span><span class="apptab-txt">Automation<span class="apptab-long"> Sysadmin</span></span></a>
     </nav>
     </div>
     <div class="stats" aria-label="Learning progress and application tools">

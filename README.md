@@ -2,10 +2,11 @@
 
 The Last Sysadmin is a browser-based learning platform for practising Linux system administration and network operations through interactive simulations, guided missions, incident tickets, and classroom workflows.
 
-It combines three connected learning environments:
+It combines four connected learning environments:
 
 - **Linux Sysadmin** — a simulated Linux terminal, filesystem and command-learning experience with guided missions, progress tracking, accounts, and classroom features.
 - **SQL Sysadmin** *(prototype)* — database administration missions on a real PostgreSQL engine running in the browser, and on a simulated SQL Server instance.
+- **Automation Sysadmin** *(new)* — network automation for the CCNA Automation (200-901) exam: real Python in the browser against mock Cisco APIs, a Git simulator, and missions across all six exam domains.
 - **Network Sysadmin** — a network operations workstation and network simulator with incident management, a topology builder, device consoles, configuration and evidence workflows, knowledge references, and a separate networking learning path.
 
 The project is designed for education and safe practice. The simulated environments do not connect to physical network equipment, launch virtual machines or containers, or provide real operating-system or vendor-device emulation.
@@ -42,6 +43,8 @@ The root test commands are grouped by cost and prerequisites:
 npm run check          # Linux build, core unit tests, verification, generated-file freshness
 npm run test:all       # all non-database suites, including browser and Network Trainer UI tests
 npm run test:net       # complete Network Trainer engine/CLI/switching/mission/scenario/classroom unit suite
+npm run test:auto      # Automation Sysadmin: Git simulator (compared with real git), shell, quiz bank and all missions
+npm run test:auto:ui   # Automation Sysadmin in a browser (Python start-up, missions, stop, persistence, phone layout)
 npm run test:sync-db   # Supabase schema and RLS tests (requires local PostgreSQL)
 ```
 
@@ -92,6 +95,18 @@ Missions come in two parts, as in the Linux track: **Basics**, grouped by level,
 
 The PGlite runtime (about 16 MB uncompressed, roughly 5.4 MB gzipped) is not committed. `npm install`/`npm ci` copies it from `node_modules` into `sql-trainer/vendor/pglite` (`tools/vendor-pglite.js`), and the Pages workflow does the same before publishing. The service worker caches it on first use rather than in the install-time precache.
 
+### Automation Sysadmin (new)
+
+The Automation Sysadmin workspace (`/automation-trainer/`) prepares for **CCNA Automation (200-901 CCNAAUTO v1.1)**, formerly Cisco DevNet Associate. A Halcyon Freight story campaign of 39 missions in six chapters follows the six exam domains, and an exam practice quiz (133 questions, weighted like the exam) covers the topics the exam only asks you to describe.
+
+- **Real Python.** [Pyodide](https://pyodide.org) 314.0.8 (CPython 3.14 compiled to WebAssembly) runs in a Web Worker with the unmodified `requests`, `urllib3`, `idna`, `certifi`, `charset-normalizer` and `PyYAML` packages and the standard library. Learners write and run real scripts and real `unittest` suites. An endless loop is stopped by restarting the worker; the page keeps the files.
+- **Mock Cisco APIs.** `requests` is real; only urllib3's emscripten transport function is replaced, so calls to the lab hostnames are answered inside the page by mocks in `automation-trainer/py/halcyon_lab/`: the Meraki Dashboard API v1 (Bearer auth, Link-header paging, 429 with Retry-After), Catalyst Center (Basic auth to a token, then X-Auth-Token), IOS XE RESTCONF (RFC 8040 status codes and errors, JSON and XML), Webex (rooms, messages, memberships, webhooks) and a fictional Halcyon inventory API (202 jobs, 4xx errors). URLs, status codes, headers and JSON shapes follow each platform's public documentation; error wording is the trainer's own. Nothing leaves the browser. `time.sleep()` advances a simulated clock.
+- **Git.** `automation-trainer/git-sim.js` is a Git simulator with real Git object ids and Git 2.43's messages for init, clone, status, add, rm, commit, log, diff, show, restore, reset, branch, switch, checkout, merge (with conflicts), remote, fetch, pull and push against simulated remotes. `git-sim.test.js` runs the same scenarios through real `git` and requires identical output, exit status, commit ids and working trees.
+- **Shell.** A small Bash-like terminal (`auto-shell.js`) with `python`, `curl`, `git`, file commands, `&&`/`||`/`;` and `>` redirection. Ansible, Terraform, Docker, SSH and NETCONF sessions cannot run in a browser: those commands are refused with the reason, and the missions teach them by reading and predicting real files, as the exam does.
+- **Missions** (`auto-missions.js`) have a ticket, story, concept check, three hints, starting files, environment variables and, for reading missions, questions with shuffled options. Python checks (`py/halcyon_lab/mission_checks.py`) run the learner's script in a fresh world, inspect its output and every HTTP request, and re-run it on changed input so remembered answers fail. `auto-missions.test.mjs` proves every mission fails as delivered and passes with its reference solution (`auto-solutions.js`, not published) run through the real shell and Pyodide.
+
+The Pyodide runtime (about 13 MB) is not committed: `npm install`/`npm ci` copies it from `node_modules` into `automation-trainer/vendor/pyodide` (`tools/vendor-pyodide.js`), and the Pages workflow does the same. The Python libraries are committed in `automation-trainer/pylib/` with their sources, SHA-256 hashes and licences (see its README). For real equipment, the About dialog points to Cisco DevNet Sandbox and Cisco Modeling Labs Free.
+
 ## Architecture and source map
 
 See the [modularization roadmap](docs/architecture/modularization-roadmap.md) for the phased target architecture, reuse strategy, dependency rules, implementation sequence and acceptance criteria.
@@ -114,6 +129,12 @@ See the [modularization roadmap](docs/architecture/modularization-roadmap.md) fo
 | `sql-trainer/sql-missions.js`, `sql-checks.js`, `sql-psql.js` | SQL missions, outcome checks and the supported psql meta-commands. |
 | `sql-trainer/mssql-sim.js` | Simulated SQL Server instance, T-SQL subset and SQL Server mission checks. |
 | `tools/vendor-pglite.js` | Copies the PGlite runtime into `sql-trainer/vendor/` on install. |
+| `automation-trainer/index.html`, `app.js` | Automation Sysadmin page and browser runtime (static source, not generated). |
+| `automation-trainer/py-worker.js`, `lab-core.mjs` | Web Worker and shared Pyodide runtime (also used by the Node tests). |
+| `automation-trainer/py/halcyon_lab/` | Lab world, mock Cisco APIs and mission checks (Python, runs in Pyodide). |
+| `automation-trainer/auto-missions.js`, `auto-quiz.js` | Automation missions and exam practice questions. |
+| `automation-trainer/git-sim.js`, `auto-shell.js` | Git simulator and lab shell. |
+| `tools/vendor-pyodide.js` | Copies the Pyodide runtime into `automation-trainer/vendor/` on install. |
 | `supabase/` | SQL migrations and local PostgreSQL/RLS tests. |
 | `.github/workflows/` | CI verification and GitHub Pages deployment workflows. |
 
@@ -147,6 +168,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance and [CHANGELOG.
 This is a learning simulator and static web application. It does not:
 
 - launch hypervisors, virtual machines or containers;
+- send Automation Sysadmin API calls anywhere: Meraki, Catalyst Center, Webex and router hostnames are answered by mocks in the page;
 - bridge simulated networks to physical networks;
 - connect to or configure real routers, switches, firewalls or servers;
 - provide complete vendor operating-system emulation;

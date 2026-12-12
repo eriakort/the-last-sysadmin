@@ -57,13 +57,15 @@ jobs:
           node-version: 20
           cache: npm
 
-      # The SQL Sysadmin PostgreSQL runtime (PGlite) is not committed: install
-      # production dependencies so postinstall copies it into sql-trainer/vendor,
-      # then drop node_modules so it is not published.
-      - name: Vendor the SQL Sysadmin runtime
+      # The SQL Sysadmin PostgreSQL runtime (PGlite) and the Automation Sysadmin
+      # Python runtime (Pyodide) are not committed: install production
+      # dependencies so postinstall copies them into */vendor, then drop
+      # node_modules so it is not published.
+      - name: Vendor the SQL and Automation Sysadmin runtimes
         run: |
           npm ci --omit=dev --no-audit --no-fund
           test -f sql-trainer/vendor/pglite/pglite.wasm
+          test -f automation-trainer/vendor/pyodide/pyodide.asm.wasm
           rm -rf node_modules
 
       - name: Upload site

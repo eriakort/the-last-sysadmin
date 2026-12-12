@@ -82,6 +82,15 @@ jobs:
       - name: SQL Sysadmin UI tests (WebKit)
         run: PLAYWRIGHT_BROWSER=webkit npm run test:sql:ui
 
+      - name: Automation Sysadmin UI tests (Chromium)
+        run: npm run test:auto:ui
+
+      - name: Automation Sysadmin UI tests (Firefox)
+        run: PLAYWRIGHT_BROWSER=firefox npm run test:auto:ui
+
+      - name: Automation Sysadmin UI tests (WebKit)
+        run: PLAYWRIGHT_BROWSER=webkit npm run test:auto:ui
+
       - name: Learner reflection and evidence browser tests
         run: node test-learner-reflections-ui.js
 

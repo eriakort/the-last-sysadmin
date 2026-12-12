@@ -3,6 +3,17 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Automation Sysadmin: a fourth workspace for CCNA Automation (200-901)
+- **New tab, Automation Sysadmin (`/automation-trainer/`),** on every page, for the CCNA Automation (200-901 CCNAAUTO v1.1) exam, formerly DevNet Associate.
+- **Real Python in the browser:** Pyodide 314.0.8 (Python 3.14.2) in a Web Worker, with unmodified requests 2.33.1, urllib3 2.6.3, PyYAML 6.0.3 (pure Python), idna, certifi and charset-normalizer. An editor with line numbers, auto-indent and Ctrl+Enter to run; a Stop button and a 20-second limit restart Python after an endless loop without losing files.
+- **Mock Cisco APIs answered inside the page** (only urllib3's emscripten transport function is replaced): Meraki Dashboard API v1, Catalyst Center, IOS XE RESTCONF, Webex and a Halcyon inventory API, following each platform's documented URLs, authentication, status codes, headers, paging and rate limits.
+- **Git simulator** with real object ids and Git 2.43's messages, including conflicts, clone, rejected pushes, pull and upstreams; tested side by side with real git.
+- **Lab shell** with python, curl (including `-d` form encoding, `--json`, `-u`, `-i`, `-v`, `-f`), git, printf and file commands; tools a browser cannot run are refused with the reason.
+- **39 missions in six chapters, one per exam domain:** JSON, YAML and XML parsing; modules; TDD; Git (first repo, branches, conflicts, a rejected push); REST requests and authentication; status codes; paging; 429 back-off; idempotent POST; 202 polling; layered troubleshooting; webhook HMAC verification; Catalyst Center inventory; Meraki clients and tags; Webex ChatOps; RESTCONF read and PATCH; YANG payloads; mutation-tested unit tests; Dockerfile and secrets fixes; GitLab CI; OWASP review; Bash, Ansible, Terraform, diff and sequence-diagram reading; NETCONF counters; config drift reconciliation; subnet planning; ports and troubleshooting.
+- **Exam practice quiz:** 133 questions across all six domains, with explanations and per-domain best scores; mixed rounds are weighted like the exam.
+- **Shared layout fix:** the app tabs use an equal-width grid on phones so four tabs fit at 390px; on narrow screens the icon sits above the label.
+- **Tests:** every mission fails as delivered and passes with its reference solution through the real shell and Python; the Git simulator matches real git; quiz and file-list integrity; a browser test of start-up, each mission type, Stop, persistence, the quiz and the phone layout (Chromium, Firefox and WebKit in CI); the theme contrast audit and axe scan cover the new page.
+
 ## Unreleased — Advanced real-world SQL missions (15 new)
 - **PostgreSQL, three new Halcyon Freight chapters (11 missions):**
   - *Peak season:* convert a table to monthly range partitions for retention; a GIN index for JSONB containment; a materialized view with a unique index so it can refresh concurrently; repair an index left INVALID by a failed concurrent build (REINDEX CONCURRENTLY); per-role statement and idle-in-transaction timeouts.
