@@ -461,7 +461,7 @@ function renderMissionList() {
 $('missions').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b) { openMission(b.dataset.id); showView('mission', false); } });
 $('missionSearch').addEventListener('input', ev => { filterText = ev.target.value; renderMissionList(); });
 
-const RANKS = [[0, 'Intern'], [500, 'Script Writer'], [1200, 'Automation Engineer'], [2200, 'NetDevOps Engineer'], [3200, 'Platform Lead'], [3900, 'Automation Architect']];
+const RANKS = [[0, 'Intern'], [600, 'Script Writer'], [1500, 'Automation Engineer'], [2600, 'NetDevOps Engineer'], [3800, 'Platform Lead'], [5000, 'Automation Architect']];
 const totalXp = () => Object.keys(state.solved).filter(id => byId[id]).length * 100;
 function updateStats() {
   const n = missions.filter(m => state.solved[m.id]).length;
@@ -634,7 +634,7 @@ $('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
   <p><b>Lab APIs</b> (answered inside your browser)</p>
   <ul>
     <li><code>https://api.meraki.com/api/v1</code> · Meraki Dashboard: organizations, networks, devices, device statuses, clients, appliance VLANs, device updates. Bearer key.</li>
-    <li><code>https://catalyst.halcyon-freight.example</code> · Catalyst Center: <code>/dna/system/api/v1/auth/token</code> (Basic) and <code>/dna/intent/api/v1/network-device</code> (X-Auth-Token).</li>
+    <li><code>https://catalyst.halcyon-freight.example</code> · Catalyst Center: <code>/dna/system/api/v1/auth/token</code> (Basic), <code>/dna/intent/api/v1/network-device</code>, <code>/network-device/sync</code> and <code>/task/{id}</code> (X-Auth-Token).</li>
     <li><code>https://edge-rtr1.halcyon-freight.example/restconf/data</code> · IOS XE RESTCONF: <code>ietf-interfaces:interfaces</code> and <code>Cisco-IOS-XE-native:native/hostname</code>. Basic auth.</li>
     <li><code>https://webexapis.com/v1</code> · Webex: rooms, messages, memberships, people/me, webhooks. Bearer token.</li>
     <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs. X-API-Key.</li>
@@ -644,7 +644,7 @@ $('btnConsoleRef').addEventListener('click', () => openDialog('Lab reference', `
   <div class="keys"><kbd>Ctrl/⌘ + Enter</kbd><span>Run the file in the editor</span><kbd>Tab</kbd> <span>Indent in the editor (Shift+Tab to outdent). Press Esc, then Tab, to leave the editor.</span><kbd>↑ ↓</kbd><span>Command history in the terminal</span><kbd>Tab</kbd><span>Complete commands and file names in the terminal</span></div>`));
 
 $('btnAbout').addEventListener('click', () => openDialog('About Automation Sysadmin', `
-  <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: 39 missions across the six exam domains, plus an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
+  <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: ${missions.length} missions across the six exam domains, plus an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
   <p><b>What runs for real:</b> Python ${esc(py ? py.version : '3.14')} compiled to WebAssembly (Pyodide), with the unmodified <code>requests</code>, <code>urllib3</code> and <code>PyYAML</code> libraries and the standard library. Your code, its tests and its errors are real Python.</p>
   <p><b>What is simulated:</b> the APIs. Requests to the lab hostnames are answered by mock servers inside this page, following each platform's public documentation for URLs, authentication, status codes, headers, paging and JSON shapes; the wording of error messages is the trainer's own. Git is a simulator that prints Git 2.43's messages. Nothing is sent to Cisco or anywhere else.</p>
   <p><b>What a browser cannot do:</b> open SSH or raw sockets (so no NETCONF sessions, Netmiko or pyATS against devices), run Ansible, Terraform or Docker, or call real Cisco APIs directly (browsers block most cross-site API calls). Those topics are taught by reading and predicting real files, which is also how the exam tests them.</p>

@@ -538,4 +538,269 @@ print(f"{len(problems)} problems found")
 ` } }, { sh: 'python check_plan.py' }],
 
   'au-ports': [{ answers: [0, 0, 0, 0, 0] }],
+
+  'au-oop': [{ write: { 'device_mvc.py': S`"""Inventory report split cleanly into Model (Device), View and Controller."""
+import json
+
+
+class Device:
+    """Model representing one managed network device."""
+
+    def __init__(self, hostname: str, site: str, role: str, status: str):
+        self.hostname = hostname
+        self.site = site
+        self.role = role
+        self.status = status
+
+    def is_healthy(self) -> bool:
+        return self.status == "online"
+
+    def summary(self) -> str:
+        return f"{self.hostname} ({self.site}, {self.role}): {self.status}"
+
+
+def load_devices(path: str) -> list[Device]:
+    with open(path) as f:
+        rows = json.load(f)
+    return [Device(d["hostname"], d["site"], d["role"], d["status"]) for d in rows]
+
+
+def format_unhealthy(devices: list[Device]) -> list[str]:
+    bad = sorted((d for d in devices if not d.is_healthy()), key=lambda d: d.hostname)
+    return [d.summary() for d in bad]
+
+
+def run_report(path: str = "devices.json") -> None:
+    for line in format_unhealthy(load_devices(path)):
+        print(line)
+
+
+if __name__ == "__main__":
+    run_report()
+` } }, { sh: 'python device_mvc.py' }],
+
+  'au-git-rollback': [
+    { sh: 'cd edge-acls' },
+    { sh: 'git log -p' },
+    { sh: 'git restore --source HEAD~1 acl.cfg' },
+    { sh: 'git commit -am "Revert emergency permit-any rule"' },
+    { sh: 'git push' },
+  ],
+
+  'au-webex-webhook': [{ write: { 'register_webhook.py': S`import os
+
+import requests
+
+WEBEX = "https://webexapis.com/v1"
+HOOK_NAME = "Halcyon NOC Messages"
+TARGET_URL = "https://bot.halcyon-freight.example/hooks/webex"
+HEADERS = {"Authorization": f"Bearer {os.environ['WEBEX_TOKEN']}"}
+
+r = requests.get(f"{WEBEX}/webhooks", headers=HEADERS)
+r.raise_for_status()
+hit = next((h for h in r.json()["items"] if h["name"] == HOOK_NAME), None)
+if hit:
+    print(f"exists {hit['id']}")
+else:
+    c = requests.post(
+        f"{WEBEX}/webhooks",
+        headers=HEADERS,
+        json={
+            "name": HOOK_NAME,
+            "targetUrl": TARGET_URL,
+            "resource": "messages",
+            "event": "created",
+            "secret": os.environ["WEBHOOK_SECRET"],
+        },
+    )
+    c.raise_for_status()
+    print(f"created {c.json()['id']}")
+` } }, { sh: 'python register_webhook.py' }, { sh: 'python register_webhook.py' }],
+
+  'au-catc-task': [{ write: { 'catc_resync.py': S`import os
+import time
+
+import requests
+
+BASE = "https://catalyst.halcyon-freight.example"
+AUTH = (os.environ["CATC_USERNAME"], os.environ["CATC_PASSWORD"])
+
+tok = requests.post(f"{BASE}/dna/system/api/v1/auth/token", auth=AUTH)
+tok.raise_for_status()
+headers = {"X-Auth-Token": tok.json()["Token"]}
+
+r = requests.get(
+    f"{BASE}/dna/intent/api/v1/network-device",
+    headers=headers,
+    params={"reachabilityStatus": "Unreachable"},
+)
+r.raise_for_status()
+devs = sorted(r.json()["response"], key=lambda d: d["hostname"])
+ids = [d["id"] for d in devs]
+
+sync = requests.put(f"{BASE}/dna/intent/api/v1/network-device/sync", headers=headers, json=ids)
+sync.raise_for_status()
+tid = sync.json()["response"]["taskId"]
+
+task = {}
+for _ in range(10):
+    t = requests.get(f"{BASE}/dna/intent/api/v1/task/{tid}", headers=headers)
+    t.raise_for_status()
+    task = t.json()["response"]
+    if task.get("endTime") is not None:
+        break
+    time.sleep(2)
+
+for d in devs:
+    print(d["hostname"])
+print(task["progress"])
+` } }, { sh: 'python catc_resync.py' }],
+
+  'au-meraki-vlans': [{ write: { 'lin_vlans.py': S`import os
+
+import requests
+import yaml
+
+BASE = "https://api.meraki.com/api/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['MERAKI_DASHBOARD_API_KEY']}"}
+
+with open("lin_target.yaml") as f:
+    target = yaml.safe_load(f)
+
+nets = requests.get(f"{BASE}/organizations/804137/networks", headers=HEADERS)
+nets.raise_for_status()
+net_id = next(n["id"] for n in nets.json() if n["name"] == target["network"])
+
+vlans_url = f"{BASE}/networks/{net_id}/appliance/vlans"
+cur = requests.get(vlans_url, headers=HEADERS)
+cur.raise_for_status()
+actual = {v["id"]: v for v in cur.json()}
+desired = {str(v["id"]): v for v in target["vlans"]}
+
+actions = []
+for vid in sorted(set(actual) | set(desired), key=int):
+    if vid in desired and vid not in actual:
+        w = desired[vid]
+        requests.post(vlans_url, headers=HEADERS, json={"id": vid, "name": w["name"], "subnet": w["subnet"], "applianceIp": w["applianceIp"]}).raise_for_status()
+        actions.append(f"created {vid}")
+    elif vid in actual and vid not in desired:
+        requests.delete(f"{vlans_url}/{vid}", headers=HEADERS).raise_for_status()
+        actions.append(f"deleted {vid}")
+    else:
+        w, h = desired[vid], actual[vid]
+        if any(h.get(k) != w[k] for k in ("name", "subnet", "applianceIp")):
+            requests.put(f"{vlans_url}/{vid}", headers=HEADERS, json={"name": w["name"], "subnet": w["subnet"], "applianceIp": w["applianceIp"]}).raise_for_status()
+            actions.append(f"updated {vid}")
+        else:
+            actions.append(f"ok {vid}")
+
+for line in actions:
+    print(line)
+` } }, { sh: 'python lin_vlans.py' }, { sh: 'python lin_vlans.py' }],
+
+  'au-restconf-crud': [{ write: { 'loopback.py': S`import os
+
+import requests
+
+BASE = "https://edge-rtr1.halcyon-freight.example/restconf/data"
+AUTH = (os.environ["RESTCONF_USERNAME"], os.environ["RESTCONF_PASSWORD"])
+YJ = "application/yang-data+json"
+HEADERS = {"Accept": YJ, "Content-Type": YJ}
+
+payload = {
+    "ietf-interfaces:interface": {
+        "name": "Loopback50",
+        "description": "NetOps Probe",
+        "type": "iana-if-type:softwareLoopback",
+        "enabled": True,
+        "ietf-ip:ipv4": {"address": [{"ip": "10.255.50.1", "netmask": "255.255.255.255"}]},
+    }
+}
+
+r = requests.post(f"{BASE}/ietf-interfaces:interfaces", auth=AUTH, headers=HEADERS, json=payload)
+if r.status_code == 409:
+    r = requests.put(f"{BASE}/ietf-interfaces:interfaces/interface=Loopback50", auth=AUTH, headers=HEADERS, json=payload)
+r.raise_for_status()
+
+d = requests.delete(f"{BASE}/ietf-interfaces:interfaces/interface=Loopback99", auth=AUTH, headers=HEADERS)
+if d.status_code != 404:
+    d.raise_for_status()
+
+g = requests.get(f"{BASE}/ietf-interfaces:interfaces/interface=Loopback50", auth=AUTH, headers=HEADERS)
+g.raise_for_status()
+intf = g.json()["ietf-interfaces:interface"]
+ip = intf["ietf-ip:ipv4"]["address"][0]["ip"]
+print(f"{intf['name']} {intf['enabled']} {ip}")
+` } }, { sh: 'python loopback.py' }, { sh: 'python loopback.py' }],
+
+  'au-cisco-apis': [{ answers: [0, 0, 0, 0] }],
+
+  'au-hosting': [{ answers: [0, 0, 0, 0] }],
+
+  'au-telemetry': [{ answers: [0, 0, 0, 0] }],
+
+  'au-concurrent': [
+    { answers: [0, 0] },
+    { write: { 'fast_inventory.py': S`from collections import Counter
+import os
+
+import requests
+
+BASE = "https://api.meraki.com/api/v1"
+
+
+class MerakiClient:
+    def __init__(self, api_key: str):
+        self.session = requests.Session()
+        self.session.headers["Authorization"] = f"Bearer {api_key}"
+
+    def org_devices(self, org_id: str) -> list[dict]:
+        url, params, devices = f"{BASE}/organizations/{org_id}/devices", {"perPage": 50}, []
+        while url:
+            r = self.session.get(url, params=params)
+            r.raise_for_status()
+            devices += r.json()
+            url = r.links.get("next", {}).get("url")
+            params = None
+        return devices
+
+
+if __name__ == "__main__":
+    client = MerakiClient(os.environ["MERAKI_DASHBOARD_API_KEY"])
+    counts = Counter(d["model"] for d in client.org_devices("804137"))
+    for model, n in sorted(counts.items()):
+        print(f"{model} {n}")
+` } },
+    { sh: 'python fast_inventory.py' },
+  ],
+
+  'au-trunks': [{ write: { 'switch_audit.py': S`import yaml
+
+HEX = set("0123456789abcdef")
+
+with open("topology.yaml") as f:
+    topo = yaml.safe_load(f)
+
+for link in topo.get("trunks", []):
+    if link["a_native"] != link["b_native"]:
+        print(f"{link['id']}: native mismatch ({link['a_native']} vs {link['b_native']})")
+    diff = sorted(set(link["a_allowed"]) ^ set(link["b_allowed"]))
+    if diff:
+        print(f"{link['id']}: allowed mismatch ({','.join(str(v) for v in diff)})")
+
+counts = {"701f53": 0, "a45e60": 0, "other": 0}
+for row in topo.get("mac_table", []):
+    raw = str(row["mac"])
+    digits = raw.replace(":", "").replace("-", "").replace(".", "").lower()
+    if len(digits) == 12 and set(digits) <= HEX:
+        oui = digits[:6]
+        counts[oui if oui in ("701f53", "a45e60") else "other"] += 1
+    else:
+        print(f"INVALID MAC: {row['port']} {raw}")
+
+print(f"OUI 70:1f:53: {counts['701f53']}")
+print(f"OUI a4:5e:60: {counts['a45e60']}")
+print(f"OUI other: {counts['other']}")
+` } }, { sh: 'python switch_audit.py' }],
 };
+

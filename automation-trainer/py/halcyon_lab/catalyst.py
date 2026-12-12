@@ -44,9 +44,69 @@ def handle(state, req):
         return err(401, "Invalid X-Auth-Token")
     if state["clock"] >= exp:
         return err(401, "The token has expired: request a new one")
-    if req.method != "GET":
-        return err(405, "This lab's Catalyst Center mock is read-only")
+    from .world import _iso
     devs = w["devices"]
+    if seg == ["network-device", "sync"]:
+        if req.method != "PUT":
+            return err(405, f"{req.method} is not allowed on /network-device/sync; use PUT", )
+        try:
+            ids = req.json()
+        except ValueError:
+            return err(400, "The request body must be a JSON array of device IDs")
+        if not isinstance(ids, list) or not ids or not all(isinstance(x, str) for x in ids):
+            return err(400, "Send a non-empty JSON array of device ID strings")
+        known = {d["id"] for d in devs}
+        unknown = [x for x in ids if x not in known]
+        if unknown:
+            return err(404, f"Unknown network device ID(s): {', '.join(unknown[:3])}")
+        n = w.get("next_task", 1)
+        w["next_task"] = n + 1
+        tid = hashlib.sha1(f"catc-task-{n}".encode()).hexdigest()[:16]
+        w.setdefault("tasks", {})[tid] = {
+            "id": tid,
+            "deviceIds": list(ids),
+            "createdAt": state["clock"],
+            "startTime": int(state["clock"] * 1000),
+            "applied": False,
+        }
+        url = f"/dna/intent/api/v1/task/{tid}"
+        return json_response(202, {"response": {"taskId": tid, "url": url}, "version": "1.0"})
+    if len(seg) == 2 and seg[0] == "task":
+        if req.method != "GET":
+            return err(405, f"{req.method} is not allowed on /task/{seg[1]}; use GET")
+        task = w.get("tasks", {}).get(seg[1])
+        if not task:
+            return err(404, f"No task with id {seg[1]}")
+        age = state["clock"] - task["createdAt"]
+        if age < 4:
+            return json_response(200, {
+                "response": {
+                    "id": task["id"],
+                    "startTime": task["startTime"],
+                    "isError": False,
+                    "progress": "Inventory resync in progress",
+                },
+                "version": "1.0",
+            })
+        if not task["applied"]:
+            task["applied"] = True
+            stamp = _iso(state["clock"])[:19].replace("T", " ")
+            target = set(task["deviceIds"])
+            for d in devs:
+                if d["id"] in target:
+                    d["lastUpdated"] = stamp
+        return json_response(200, {
+            "response": {
+                "id": task["id"],
+                "startTime": task["startTime"],
+                "endTime": int((task["createdAt"] + 4) * 1000),
+                "isError": False,
+                "progress": f"Device resync succeeded for {len(task['deviceIds'])} device(s)",
+            },
+            "version": "1.0",
+        })
+    if req.method != "GET":
+        return err(405, f"{req.method} is not allowed on {req.path}")
     if seg == ["network-device"]:
         rows = devs
         for field in ("hostname", "managementIpAddress", "family", "role", "reachabilityStatus", "platformId", "softwareVersion"):

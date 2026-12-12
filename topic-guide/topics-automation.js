@@ -182,6 +182,42 @@
     links: ['id:au-tdd', 'id:au-unittest'],
     sources: [{ title: 'Python: unittest', url: PY + 'unittest.html' }]
   },
+  {
+    id: 'auto-oop-mvc', group: 'Data formats and Python', title: 'Classes, OOP and the MVC pattern',
+    summary: 'Bundle state and methods in Python classes, and separate Model, View and Controller layers.',
+    keywords: ['class', 'oop', 'object-oriented', 'self', '__init__', 'method', 'mvc', 'model view controller', 'observer', 'design pattern'],
+    what: [
+      '**Object-oriented programming (OOP)** groups data (attributes) and functions that operate on it (methods) inside a `class`.',
+      'Software **design patterns** structure larger scripts: **Model-View-Controller (MVC)** separates data and business rules (**Model**), user output formatting (**View**), and flow coordination (**Controller**), while **Observer** lets interested components subscribe to state-change events.'
+    ],
+    how: [
+      '- Define a Python class with `class Device:` and set initial attributes inside `def __init__(self, ...):` on `self`.',
+      '- Add methods taking `self` (such as `is_healthy(self)` and `summary(self)`) so callers do not dig into raw dictionary keys everywhere.',
+      '- Keep the Model independent of `print()`: let `load_devices()` return `Device` objects, `format_unhealthy()` format them, and `run_report()` wire the two together.'
+    ],
+    steps: [
+      '```',
+      'class Device:',
+      '    def __init__(self, hostname, status):',
+      '        self.hostname = hostname',
+      '        self.status = status',
+      '    def is_healthy(self):',
+      '        return self.status == "online"',
+      '```',
+      'Test each layer on its own: construct `Device(...)` instances in unit tests without needing files or API servers.'
+    ],
+    why: [
+      'Passing untyped dicts across five scripts spreads key-name typos and formatting changes everywhere. Clean classes and MVC layers isolate formatting changes from data loading and API calls.'
+    ],
+    pitfalls: [
+      'Forgetting `self` as the first parameter of a method raises a `TypeError` when called.',
+      'Printing inside Model or loader functions ties presentation to I/O and prevents unit testing.',
+      'Default mutable arguments such as `tags=[]` in `__init__` get shared across instances; use `None` instead.'
+    ],
+    related: ['auto-functions', 'auto-unit-tests'],
+    links: ['id:au-oop'],
+    sources: [{ title: 'Python tutorial: Classes', url: 'https://docs.python.org/3/tutorial/classes.html' }]
+  },
   // ---------------- Git ----------------
   {
     id: 'auto-git-basics', group: 'Version control with Git', title: 'Git basics: repository, staging and commits',
@@ -217,7 +253,7 @@
       'Write commit messages that say why, not just what.'
     ],
     related: ['auto-git-branches', 'auto-git-remotes', 'auto-secrets'],
-    links: ['id:au-git-first'],
+    links: ['id:au-git-first', 'id:au-git-rollback'],
     sources: [{ title: 'Pro Git: Recording changes to the repository', url: 'https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository' }, { title: 'gitignore reference', url: 'https://git-scm.com/docs/gitignore' }]
   },
   {
@@ -328,7 +364,7 @@
       'URLs are case-sensitive in the path; a wrong ID usually gives 404.'
     ],
     related: ['auto-http-status', 'auto-api-auth', 'auto-requests'],
-    links: ['id:au-first-get', 'id:au-post', 'id:au-tags'],
+    links: ['id:au-first-get', 'id:au-post', 'id:au-tags', 'id:au-meraki-vlans', 'id:au-restconf-crud'],
     sources: [{ title: 'RFC 9110: HTTP Semantics', url: 'https://www.rfc-editor.org/rfc/rfc9110' }, { title: 'MDN: HTTP request methods', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods' }]
   },
   {
@@ -440,8 +476,8 @@
       '`data=` sends form encoding, `json=` sends JSON. APIs that expect JSON usually reject a form body with 400 or 415.',
       '`r.json()` raises an error if the body is not JSON (for example an HTML error page).'
     ],
-    related: ['auto-rest', 'auto-http-status', 'auto-pagination', 'auto-curl'],
-    links: ['id:au-first-get', 'id:au-troubleshoot', 'id:au-clients'],
+    related: ['auto-rest', 'auto-http-status', 'auto-pagination', 'auto-curl', 'auto-concurrency'],
+    links: ['id:au-first-get', 'id:au-troubleshoot', 'id:au-clients', 'id:au-concurrent'],
     sources: [{ title: 'Requests: Quickstart', url: 'https://requests.readthedocs.io/en/latest/user/quickstart/' }]
   },
   {
@@ -575,7 +611,7 @@
       'Check the final status and any per-item errors, not just that the job finished.'
     ],
     related: ['auto-http-status', 'auto-sequence-diagrams', 'auto-catalyst-center'],
-    links: ['id:au-async', 'id:au-sequence'],
+    links: ['id:au-async', 'id:au-sequence', 'id:au-catc-task'],
     sources: [{ title: 'MDN: 202 Accepted', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/202' }]
   },
   {
@@ -607,7 +643,7 @@
       'Header names are case-insensitive in HTTP; look them up that way.'
     ],
     related: ['auto-webex', 'auto-secrets', 'auto-sequence-diagrams'],
-    links: ['id:au-webhook', 'id:au-sequence'],
+    links: ['id:au-webhook', 'id:au-webex-webhook', 'id:au-sequence'],
     sources: [
       { title: 'Webex developer blog: Using a webhook secret', url: 'https://developer.webex.com/blog/using-a-webhook-secret' },
       { title: 'Python: hmac module', url: PY + 'hmac.html' }
@@ -640,8 +676,8 @@
       'Write operations act on production networks; test against a sandbox first.',
       'Respect the shared rate limit in bulk scripts.'
     ],
-    related: ['auto-api-auth', 'auto-pagination', 'auto-rate-limit'],
-    links: ['id:au-first-get', 'id:au-paging', 'id:au-ratelimit', 'id:au-clients', 'id:au-tags'],
+    related: ['auto-api-auth', 'auto-pagination', 'auto-rate-limit', 'auto-concurrency'],
+    links: ['id:au-first-get', 'id:au-paging', 'id:au-ratelimit', 'id:au-clients', 'id:au-tags', 'id:au-meraki-vlans', 'id:au-concurrent'],
     sources: [{ title: 'Meraki Dashboard API v1', url: 'https://developer.cisco.com/meraki/api-v1/' }]
   },
   {
@@ -671,7 +707,7 @@
       'Older releases used `/api/system/v1/auth/token`; check the version you target.'
     ],
     related: ['auto-api-auth', 'auto-async-jobs', 'auto-planes'],
-    links: ['id:au-catc'],
+    links: ['id:au-catc', 'id:au-catc-task'],
     sources: [{ title: 'Catalyst Center API: Authentication', url: 'https://developer.cisco.com/docs/catalyst-center/authentication/' }]
   },
   {
@@ -703,9 +739,37 @@
       'Room titles are not unique; prefer storing the room ID once found.',
       'Do not post secrets or customer data to chat spaces.'
     ],
-    related: ['auto-webhooks', 'auto-rest'],
-    links: ['id:au-webex', 'id:au-webhook'],
+    related: ['auto-webhooks', 'auto-rest', 'auto-cisco-apis'],
+    links: ['id:au-webex', 'id:au-webhook', 'id:au-webex-webhook'],
     sources: [{ title: 'Webex for Developers: REST API basics', url: 'https://developer.webex.com/docs/basics' }]
+  },
+  {
+    id: 'auto-cisco-apis', group: 'Cisco platforms', title: 'Cisco domain APIs, SDKs and DevNet resources',
+    summary: 'Compute, Collaboration and Security APIs, vendor SDKs, and where DevNet lets you test them.',
+    keywords: ['cisco', 'sdk', 'devnet', 'sandbox', 'learning labs', 'code exchange', 'intersight', 'ucsm', 'axl', 'uds', 'xapi', 'ise', 'ers', 'pxgrid', 'fmc', 'umbrella'],
+    what: [
+      'Beyond campus networking, Cisco exposes domain-specific APIs across Compute (**Intersight** SaaS REST API and on-prem **UCS Manager** XML API), Collaboration (**CUCM AXL** SOAP provisioning, **UDS** REST directory, **Webex REST** and **RoomOS xAPI**), and Security (**ISE ERS** CRUD, **pxGrid** context exchange, **FMC** firewall REST API, **Umbrella** and **XDR**).'
+    ],
+    how: [
+      '- **Vendor SDKs** (such as `meraki`, `dnacentersdk`, `webexpythonsdk`) wrap the exact same HTTPS APIs in Python objects, handling pagination links, token refresh and 429 retries—you still supply valid credentials and network reachability.',
+      '- **Cisco DevNet Sandbox** provides free live and virtual testbeds; **Learning Labs** offer guided walkthroughs; **Code Exchange** curates open-source sample repositories.'
+    ],
+    steps: [
+      '1. Match the requirement to the domain API (for example AXL to add CUCM phones, ISE ERS to update endpoint groups, pxGrid to share threat events).',
+      '2. Pick an official SDK if one reduces paging/retry boilerplate, or `requests` when you need thin control.',
+      '3. Reserve a DevNet Sandbox before running write scripts against production.'
+    ],
+    why: [
+      'Picking the wrong API or rebuilding pagination and backoff by hand wastes time and invites bugs against shared controllers.'
+    ],
+    pitfalls: [
+      'Confusing CUCM AXL (SOAP/XML provisioning writes) with UDS (REST user directory reads).',
+      'Assuming an SDK bypasses HTTPS, authentication or controller rate limits.',
+      'Treating DevNet Code Exchange samples as production-ready without security review.'
+    ],
+    related: ['auto-meraki', 'auto-catalyst-center', 'auto-webex', 'auto-requests'],
+    links: ['id:au-cisco-apis', 'id:au-concurrent'],
+    sources: [{ title: 'Cisco DevNet Developer Center', url: 'https://developer.cisco.com/' }]
   },
   {
     id: 'auto-restconf', group: 'Model-driven programmability', title: 'RESTCONF',
@@ -717,7 +781,7 @@
     how: [
       'Resources live under `/restconf/data/`, with the path following the YANG model, e.g. `/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet1`.',
       'The media types are `application/yang-data+json` and `application/yang-data+xml`; send them in `Accept` (and `Content-Type` for bodies). Wrong ones give 406 or 415.',
-      'Per RFC 8040: a plain PATCH merges your fields and returns 200 (with a body) or 204 (without); PUT creates (201) or replaces (204) a resource; POST creates a child resource (201). Errors come back in an `ietf-restconf:errors` structure.'
+      'Per RFC 8040: a plain PATCH merges your fields and returns 200 (with a body) or 204 (without); PUT creates (201) or replaces (204) a resource; POST creates a child resource (201) or answers 409 (`data-exists`). Errors come back in an `ietf-restconf:errors` structure.'
     ],
     steps: [
       '```',
@@ -736,7 +800,7 @@
       'The JSON body’s top-level key includes the module name (`ietf-interfaces:interface`).'
     ],
     related: ['auto-yang', 'auto-netconf', 'auto-http-status'],
-    links: ['id:au-restconf-get', 'id:au-restconf-patch', 'id:au-yang'],
+    links: ['id:au-restconf-get', 'id:au-restconf-patch', 'id:au-restconf-crud', 'id:au-yang'],
     sources: [{ title: 'RFC 8040: RESTCONF Protocol', url: 'https://www.rfc-editor.org/rfc/rfc8040' }]
   },
   {
@@ -1247,6 +1311,155 @@
     related: ['auto-ports', 'auto-catalyst-center'],
     links: ['id:au-ports'],
     sources: [{ title: 'RFC 7426: SDN Layers and Architecture Terminology', url: 'https://www.rfc-editor.org/rfc/rfc7426' }]
+  },
+  {
+    id: 'auto-sdlc', group: 'Deploying safely', title: 'Software delivery: Waterfall, Agile and Lean',
+    summary: 'Compare sequential Waterfall planning, iterative Agile sprints, and waste-cutting Lean flow.',
+    keywords: ['agile', 'lean', 'waterfall', 'sdlc', 'software development', 'sprint', 'iteration', 'waste', 'feedback'],
+    what: [
+      'Software delivery frameworks shape how NetOps teams build and ship automation:',
+      '- **Waterfall**: sequential phases (requirements → design → implementation → verification) decided upfront.',
+      '- **Agile**: short iterations shipping working increments with frequent stakeholder feedback.',
+      '- **Lean**: focuses on smooth end-to-end flow by eliminating waste (queues, handoffs, unused features).'
+    ],
+    how: [
+      '- Pick **Agile** when requirements evolve or APIs need live feedback every sprint.',
+      '- Apply **Lean** principles to find bottlenecks in change pipelines—such as weeks spent waiting for manual approvals.',
+      '- Reserve strict sequential gates for fixed regulatory deliverables where scope never changes mid-flight.'
+    ],
+    steps: [
+      '1. Deliver a thin vertical slice (e.g. read-only report) in the first sprint against a sandbox.',
+      '2. Automate testing and review in CI so feedback arrives in minutes rather than release week.',
+      '3. Measure wait queues between commit and production to trim Lean waste.'
+    ],
+    why: [
+      'Building four months of automation against assumptions before calling a router API leads to painful cutover surprises.'
+    ],
+    pitfalls: [
+      'Confusing Agile sprints with skipping design, Git review or unit tests.',
+      'Measuring code volume instead of working increments shipped to operators.'
+    ],
+    related: ['auto-cicd', 'auto-edge-cloud'],
+    links: ['id:au-hosting', 'id:au-cicd'],
+    sources: [{ title: 'Agile Manifesto', url: 'https://agilemanifesto.org/' }]
+  },
+  {
+    id: 'auto-edge-cloud', group: 'Deploying safely', title: 'Edge compute and cloud hosting models',
+    summary: 'Place workloads at the network edge (Cisco IOx), in private, public or hybrid cloud.',
+    keywords: ['edge computing', 'iox', 'app hosting', 'hybrid cloud', 'private cloud', 'public cloud', 'container', 'vm', 'deployment'],
+    what: [
+      '**Edge computing** executes code close to data sources—such as **Cisco IOx** app-hosting containers directly on Catalyst switches or IR routers—to reduce WAN bandwidth and latency.',
+      'Cloud deployment models determine who owns and operates infrastructure: **private** (single-organisation), **public** (multi-tenant cloud), or **hybrid** (connecting both).'
+    ],
+    how: [
+      '- Run lightweight collectors and pre-filters in an edge container on a branch switch before forwarding summaries.',
+      '- Keep sensitive compliance/PII workloads on private infrastructure while running burst analytics in public cloud over VPN/SD-WAN (**hybrid cloud**).',
+      '- Containers share the host kernel (compact, fast start for edge nodes); VMs boot separate guest OS kernels.'
+    ],
+    steps: [
+      '1. Check latency and WAN cost: filter raw camera/scanner frames at the edge.',
+      '2. Map compliance boundaries: private on-premises vs elastic public cloud.',
+      '3. Package services cleanly in containers so they run identically in CI and edge/cloud targets.'
+    ],
+    why: [
+      'Streaming raw branch telemetry over 4G WAN links saturates uplinks; placing workloads in the right tier controls both cost and reliability.'
+    ],
+    pitfalls: [
+      'Forgetting switch/router CPU and flash limits when deploying containers onto Cisco IOx.',
+      'Treating edge hosts as unmanaged boxes instead of patching them through CI/CD.'
+    ],
+    related: ['auto-docker', 'auto-sdlc'],
+    links: ['id:au-hosting', 'id:au-dockerfile'],
+    sources: [{ title: 'Cisco IOS XE App Hosting & IOx', url: 'https://developer.cisco.com/docs/iox/' }]
+  },
+  {
+    id: 'auto-cml-telemetry', group: 'Model-driven programmability', title: 'CML simulation, pyATS and streaming telemetry',
+    summary: 'Validate topology changes in Cisco Modeling Labs + pyATS, and stream YANG operational data.',
+    keywords: ['cml', 'cisco modeling labs', 'pyats', 'genie', 'telemetry', 'mdt', 'gnmi', 'grpc', 'dial-out', 'dial-in', 'config false'],
+    what: [
+      '**Cisco Modeling Labs (CML)** runs virtual IOS XE/NX-OS topologies so CI pipelines can test automation before touching production. **pyATS / Genie** turns device output into structured Python state and diffs before/after snapshots.',
+      '**Model-driven telemetry (MDT)** streams YANG operational data (`config false` / `ro` leaves) over gRPC/gNMI instead of heavy SSH or SNMP polling.'
+    ],
+    how: [
+      '- In CI: spin up the CML virtual lab via API, capture a `pyATS` baseline (`learn bgp interface`), push automation changes, and assert no unexpected diff.',
+      '- In **dial-out** telemetry, routers initiate connections to the telemetry collector and push data on a sample cadence or on-change.',
+      '- In **dial-in** telemetry (such as gNMI `Subscribe`), the collector connects into the router.'
+    ],
+    steps: [
+      '1. Check the YANG tree: `rw` nodes accept config writes; `ro` (`config false`) nodes report telemetry counters.',
+      '2. Test template/RESTCONF changes in CML + pyATS before approving merge-to-main deploys.'
+    ],
+    why: [
+      'Sub-minute SNMP or SSH scraping overloads device CPUs, while untested routing changes cause site outages.'
+    ],
+    pitfalls: [
+      'Confusing dial-out (device → collector) with dial-in (collector → device).',
+      'Attempting to write `config false` (`+--ro`) telemetry counters over RESTCONF.'
+    ],
+    related: ['auto-yang', 'auto-netconf', 'auto-cicd'],
+    links: ['id:au-telemetry'],
+    sources: [{ title: 'Cisco Modeling Labs API & pyATS', url: 'https://developer.cisco.com/docs/modeling-labs/' }]
+  },
+  {
+    id: 'auto-concurrency', group: 'Infrastructure as code', title: 'Batch endpoints, sessions and parallel execution',
+    summary: 'Cut chatty N-call loops using bulk endpoints, Session pooling and bounded concurrency.',
+    keywords: ['concurrency', 'parallel', 'sequential', 'threadpool', 'asyncio', 'session', 'requests.session', 'batch', 'latency', '429'],
+    what: [
+      'Looping sequentially over N devices or networks multiplies round-trip latency (`N * RTT`). You reduce total runtime by calling bulk org-wide endpoints first, reusing HTTP connections with `requests.Session()`, and overlapping remaining independent waits via **bounded** parallel execution (`ThreadPoolExecutor` / `asyncio`).'
+    ],
+    how: [
+      '- Replace per-network loops with org-level collection endpoints (e.g. `GET /organizations/{id}/devices?perPage=50`).',
+      '- Instantiate one `requests.Session()` with shared auth headers so TCP/TLS handshakes are reused.',
+      '- Against shared cloud controllers (Meraki), cap parallel worker count and obey `429 Retry-After` so concurrent bursts do not fail.'
+    ],
+    steps: [
+      '```',
+      'class MerakiClient:',
+      '    def __init__(self, key):',
+      '        self.s = requests.Session()',
+      '        self.s.headers["Authorization"] = f"Bearer {key}"',
+      '```',
+      '1. Consolidate N calls into paged org endpoints where available. 2. Reuse a `Session()`. 3. Bound concurrency against independent device endpoints.'
+    ],
+    why: [
+      'A script making 120 sequential requests over a WAN link stalls for seconds or triggers rate-limit errors needlessly.'
+    ],
+    pitfalls: [
+      'Launching unbounded threads against a 10 req/s Meraki org instantly triggers 429 failures.',
+      'Using parallel requests when call B depends on the response from call A.'
+    ],
+    related: ['auto-requests', 'auto-rate-limit', 'auto-meraki'],
+    links: ['id:au-concurrent'],
+    sources: [{ title: 'Requests: Session objects', url: 'https://requests.readthedocs.io/en/latest/user/advanced/' }]
+  },
+  {
+    id: 'auto-switching-mac', group: 'Network fundamentals', title: 'Ethernet MAC addresses, OUIs and 802.1Q trunks',
+    summary: 'Audit 48-bit MAC OUIs and trunk native or allowed VLAN mismatches between switches.',
+    keywords: ['mac', 'mac address', 'oui', 'vlan', 'trunk', '802.1q', 'native vlan', 'allowed vlans', 'switch', 'layer 2'],
+    what: [
+      'An **Ethernet MAC address** is 48 bits (12 hex digits); its first 24 bits (first 3 bytes, such as `a4:5e:60`) form the vendor **OUI**.',
+      'An **802.1Q trunk** carries frames for multiple VLANs over one switch link; both switches must match on the untagged **native VLAN** and the **allowed VLAN list**.'
+    ],
+    how: [
+      '- Normalise MAC spellings (`AABB.CCDD.EEFF`, `aa-bb-cc-dd-ee-ff`, `aa:bb:cc:dd:ee:ff`) to lowercase hex digits before validating length (12) and slicing the 24-bit OUI.',
+      '- On trunks, compare `set(a_allowed) ^ set(b_allowed)` (symmetric difference) and `a_native != b_native` across link pairs.'
+    ],
+    steps: [
+      '```',
+      'diff = sorted(set(link["a_allowed"]) ^ set(link["b_allowed"]))',
+      'oui = ":".join(digits[i:i+2] for i in range(0, 6, 2))',
+      '```'
+    ],
+    why: [
+      'An allowed-VLAN omission silently drops traffic on one VLAN across an otherwise up link, and native VLAN mismatches leak traffic between VLANs.'
+    ],
+    pitfalls: [
+      'Different vendors print MACs with dots, hyphens or colons; strip separators and validate all hex digits before grouping by OUI.',
+      'Treating a link as healthy just because Layer 1/interface status is up.'
+    ],
+    related: ['auto-subnets', 'auto-functions'],
+    links: ['id:au-trunks', 'id:au-functions'],
+    sources: [{ title: 'IEEE 802.1Q VLAN Bridges Standard', url: 'https://1.ieee802.org/tsn/802-1q/' }]
   }
   ];
   if (typeof module !== 'undefined' && module.exports) module.exports = T; else g.TopicGuide.register('automation', T);

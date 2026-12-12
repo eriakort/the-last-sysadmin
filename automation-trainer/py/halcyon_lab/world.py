@@ -240,7 +240,7 @@ def catalyst_world():
             "type": "Cisco Catalyst 9500 Switch" if platform.startswith("C9500") else platform,
             "series": "Cisco Catalyst 9000 Series" if platform.startswith("C9") else "Cisco Catalyst 8300 Series Edge Platforms",
         })
-    return {"devices": devices, "tokens": {}}
+    return {"devices": devices, "tokens": {}, "tasks": {}, "next_task": 1}
 
 
 def restconf_world():
@@ -307,4 +307,20 @@ def build(scenario=None):
 def apply_scenario(state, scenario):
     """Scenario flags change the world for one mission, e.g. {"meraki.statuses_429": 2}."""
     state["scenario"] = copy.deepcopy(scenario)
+    if state["scenario"].get("restconf.stale_loopback"):
+        ifs = state["restconf"]["interfaces"]
+        if not any(i["name"] == "Loopback99" for i in ifs):
+            ifs.append({
+                "name": "Loopback99",
+                "description": "Old test loopback",
+                "type": "iana-if-type:softwareLoopback",
+                "enabled": True,
+                "ietf-ip:ipv4": {"address": [{"ip": "10.255.99.1", "netmask": "255.255.255.255"}]},
+                "ietf-ip:ipv6": {},
+            })
+            state["restconf"]["stats"]["Loopback99"] = {"oper-status": "up", "in-errors": 0, "out-errors": 0}
+    if state["scenario"].get("meraki.stale_lin_vlan"):
+        lin_vlans = state["meraki"]["vlans"].setdefault("N_668105202", [])
+        if not any(v["id"] == "99" for v in lin_vlans):
+            lin_vlans.append({"id": "99", "networkId": "N_668105202", "name": "Temp-Guest", "subnet": "10.12.99.0/24", "applianceIp": "10.12.99.1"})
     return state

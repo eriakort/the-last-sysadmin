@@ -61,6 +61,9 @@ const QUESTIONS = {
     ['how do I keep my API key out of git', 'auto-secrets'],
     ['RESTCONF PATCH', 'auto-restconf'],
     ['what port does NETCONF use', 'auto-netconf'],
+    ['what is the MVC pattern in Python', 'auto-oop-mvc'],
+    ['Cisco Modeling Labs and dial-out telemetry', 'auto-cml-telemetry'],
+    ['CUCM AXL vs UDS and DevNet Sandbox', 'auto-cisco-apis'],
   ],
   linux: [
     ['What does chmod 755 do?', 'lx-permissions'],

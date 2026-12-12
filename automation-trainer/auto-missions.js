@@ -322,6 +322,67 @@
       check: 'au-git-teammate',
       debrief: 'The server has Marco\'s owners file and your TRN line, joined by a merge commit. Pull before you start work and push small changes often, and this happens less.',
     },
+    {
+      id: 'au-oop', ch: 'au-c1', topics: ['1.5', '1.6'], kind: 'code',
+      title: 'Model devices with classes and MVC',
+      ticket: { id: 'AUT-110', from: 'Priya Nair · CTO', priority: 'P3', symptom: 'Every script passes raw JSON dicts around and breaks on a typo. Split the inventory code into a clean Device class and MVC layers.' },
+      story: 'The Model-View-Controller (MVC) pattern separates data and rules (Model), output formatting (View), and workflow coordination (Controller). Using a Python `Device` class gives every record predictable attributes and methods.',
+      objective: 'Complete `device_mvc.py`: finish the `Device` class (`hostname`, `site`, `role`, `status`, plus `is_healthy()` returning `True` only when `status == "online"`, and `summary()` returning `"HOSTNAME (SITE, ROLE): STATUS"`), `load_devices(path)` returning `[Device(...), ...]` (Model), `format_unhealthy(devices)` returning sorted summary lines for non-online devices (View), and `run_report(path)` printing them (Controller).',
+      learn: {
+        concept: 'A Python `class` bundles state (attributes on `self` set in `__init__`) with behaviour (methods taking `self`). Software design patterns describe reusable ways to split responsibilities: **MVC** separates Model (data and domain logic), View (presentation) and Controller (coordination); **Observer** lets subscribers receive notifications when state changes (like webhooks).',
+        example: 'class Interface:\n    def __init__(self, name, enabled):\n        self.name = name\n        self.enabled = enabled\n\n    def status_label(self):\n        return "up" if self.enabled else "admin-down"',
+      },
+      diagnose: {
+        q: 'In the Model-View-Controller (MVC) pattern, which component formats output strings for the user without owning database queries or API calls?',
+        options: ['The View', 'The Model', 'The Controller', 'The Transport'],
+        answer: 0,
+        because: 'The View presents data supplied by the Controller; the Model owns data structure and domain rules; the Controller coordinates input, model updates and views.',
+      },
+      hints: [
+        '`is_healthy(self)` should return `self.status == "online"`. `summary(self)` returns `f"{self.hostname} ({self.site}, {self.role}): {self.status}"`.',
+        'In `load_devices(path)`, open `path`, parse JSON with `json.load(f)`, and build `Device(d["hostname"], d["site"], d["role"], d["status"])` for each row.',
+        'In `format_unhealthy(devices)`, keep `d for d in devices if not d.is_healthy()`, sort by `d.hostname`, and return `[d.summary() for d in ...]`.',
+      ],
+      files: {
+        'device_mvc.py': '"""Inventory report split cleanly into Model (Device), View and Controller."""\nimport json\n\n\nclass Device:\n    """Model representing one managed network device."""\n\n    def __init__(self, hostname: str, site: str, role: str, status: str):\n        self.hostname = hostname\n        self.site = site\n        self.role = role\n        self.status = status\n\n    def is_healthy(self) -> bool:\n        # TODO: return True only when status == "online"\n        return True\n\n    def summary(self) -> str:\n        # TODO: return "HOSTNAME (SITE, ROLE): STATUS"\n        return ""\n\n\ndef load_devices(path: str) -> list[Device]:\n    """Model loader: read JSON inventory into Device objects."""\n    # TODO: read path with json.load() and return a list of Device instances\n    return []\n\n\ndef format_unhealthy(devices: list[Device]) -> list[str]:\n    """View: render sorted summary lines for devices that are not online."""\n    # TODO: filter with is_healthy(), sort by hostname, call .summary()\n    return []\n\n\ndef run_report(path: str = "devices.json") -> None:\n    """Controller: coordinate loading the model and printing the view."""\n    for line in format_unhealthy(load_devices(path)):\n        print(line)\n\n\nif __name__ == "__main__":\n    run_report()\n',
+        'devices.json': JSON.stringify([
+          { hostname: 'mxp-core-01', site: 'MXP', role: 'core', status: 'online' },
+          { hostname: 'bgy-ms-02', site: 'BGY', role: 'switch', status: 'offline' },
+          { hostname: 'lin-ms-02', site: 'LIN', role: 'switch', status: 'alerting' },
+          { hostname: 'fco-mr-04', site: 'FCO', role: 'ap', status: 'offline' },
+          { hostname: 'mxp-dist-01', site: 'MXP', role: 'distribution', status: 'online' },
+        ], null, 2) + '\n',
+      },
+      open: 'device_mvc.py',
+      check: 'au-oop',
+      debrief: 'Three unhealthy devices printed cleanly, and changing how the table renders means editing only `format_unhealthy()` without touching `load_devices()` or `Device`. Separating Model, View and Controller keeps automation code testable.',
+    },
+    {
+      id: 'au-git-rollback', ch: 'au-c1', topics: ['1.7', '1.8'], kind: 'git',
+      title: 'Inspect history and undo a broken push',
+      ticket: { id: 'AUT-111', from: 'Elena Conti · Security', priority: 'P1', symptom: 'Someone pushed an "emergency" permit-any rule to edge-acls on main. Find out which commit did it and revert acl.cfg safely.' },
+      story: 'You have a clone of `edge-acls` in `~/lab/edge-acls`. Earlier, Marco added the monitoring host cleanly, then a later commit introduced a dangerous `5 permit ip any any` rule and pushed it to `main`. Never rewrite shared history on `main`: restore the known-good file into a new commit and push.',
+      objective: 'In `edge-acls`: inspect history with `git log -p`, restore `acl.cfg` from the parent commit (`HEAD~1`) while preserving Marco\'s monitoring rule (`10.0.0.51`), commit the fix on `main` and `git push`.',
+      learn: {
+        concept: '`git log -p` shows every commit\'s diff. `git diff HEAD~1` compares the previous commit with the current state. When a bad commit is already pushed to a shared branch, keep the audit trail intact by restoring the earlier file (`git restore --source HEAD~1 file`) and making a new forward commit, rather than rewriting history with `git reset --hard` and `push --force`.',
+        example: '$ cd edge-acls\n$ git log --oneline -p\n$ git restore --source HEAD~1 acl.cfg\n$ git commit -am "Restore safe management ACL"\n$ git push',
+      },
+      diagnose: {
+        q: 'Why restore the good file in a new commit instead of running `git reset --hard HEAD~1` and `git push --force` on main?',
+        options: ['Resetting shared branches deletes history for everyone else; a forward revert commit repairs main while preserving the audit trail', 'git restore deletes the Git repository', 'A new commit is compressed smaller than reset', 'git log stops working after a commit'],
+        answer: 0,
+        because: 'Rewriting published history breaks every teammate\'s clone and erases who approved what. Fixing forward keeps the history linear and auditable.',
+      },
+      hints: [
+        '`cd edge-acls` then run `git log -p` to see the three commits and spot which one added `5 permit ip any any`.',
+        'Run `git restore --source HEAD~1 acl.cfg` (or edit out the bad rule cleanly) and verify with `git diff`.',
+        'Run `git commit -am "Remove emergency permit-any rule"` and then `git push`.',
+      ],
+      files: {},
+      git: 'acl-history',
+      check: 'au-git-rollback',
+      debrief: 'Main is clean again with 4 commits in the audit log: baseline, Marco\'s SNMP addition, the mistake, and your fix. Inspecting `git log -p` and restoring from an earlier revision is how version control turns a P1 outage into a 30-second recovery.',
+    },
 
     // ---------------- Chapter 2: Understanding and Using APIs ----------------
     {
@@ -660,6 +721,35 @@ Content-Type: application/json
       check: 'au-webhook',
       debrief: 'Valid signatures pass, tampered bodies and missing prefixes fail, and only core devices page someone. Webex and Meraki webhooks use the same idea: Webex signs with HMAC-SHA1 in `X-Spark-Signature` when you set a secret on the webhook.',
     },
+    {
+      id: 'au-webex-webhook', ch: 'au-c2', topics: ['2.2', '3.4', '2.9'], kind: 'code',
+      title: 'Register the ChatOps webhook once',
+      ticket: { id: 'AUT-210', from: 'Priya Nair · CTO', priority: 'P3', symptom: 'Instead of polling Webex for slash commands, register our bot webhook with a signing secret—and make sure re-running the script doesn\'t make duplicates.' },
+      story: 'The Webex REST API manages webhooks at `https://webexapis.com/v1/webhooks`. Passing a `secret` lets the bot verify incoming deliveries, while listing existing webhooks before creating one keeps setup scripts idempotent.',
+      objective: 'Complete `register_webhook.py`: `GET /v1/webhooks`, check whether a webhook named `Halcyon NOC Messages` already exists; if missing, `POST /v1/webhooks` with `name`, `targetUrl` (`https://bot.halcyon-freight.example/hooks/webex`), `resource` (`messages`), `event` (`created`) and `secret` from `WEBHOOK_SECRET`. Print `created <id>` when created or `exists <id>` when already present.',
+      learn: {
+        concept: 'Registering a webhook replaces polling loops with event-driven pushes. Because `POST` creates a new subscription each time it is called, automated setup scripts list existing resources (`GET`) first so running twice does not fire duplicate alerts.',
+        example: 'hooks = requests.get("https://webexapis.com/v1/webhooks", headers=H).json()["items"]\nhit = next((w for w in hooks if w["name"] == NAME), None)\nif not hit:\n    hit = requests.post("https://webexapis.com/v1/webhooks", headers=H, json=payload).json()',
+      },
+      diagnose: {
+        q: 'What happens if a deployment script blindly runs `POST /v1/webhooks` on every CI deploy without checking `GET /v1/webhooks` first?',
+        options: ['Webex creates another webhook each time, so every user message triggers duplicate callbacks', 'Webex updates the existing webhook automatically with HTTP 204', 'POST webhooks is idempotent by default', 'The bot token is revoked'],
+        answer: 0,
+        because: 'POST on a collection creates a new webhook object each run; duplicate webhooks make your ChatOps bot reply multiple times to the same event.',
+      },
+      hints: [
+        'Use `Authorization: Bearer <WEBEX_TOKEN>` on both `GET` and `POST`.',
+        'Lookup: `hit = next((h for h in r.json()["items"] if h["name"] == HOOK_NAME), None)`.',
+        'If `hit` exists print `f"exists {hit[\'id\']}"`; otherwise `POST`, `raise_for_status()`, and print `f"created {created[\'id\']}"`.',
+      ],
+      files: {
+        'register_webhook.py': '"""Idempotently register the Webex webhook for Halcyon NOC messages."""\nimport os\n\nimport requests\n\nWEBEX = "https://webexapis.com/v1"\nHOOK_NAME = "Halcyon NOC Messages"\nTARGET_URL = "https://bot.halcyon-freight.example/hooks/webex"\n\n# TODO: GET {WEBEX}/webhooks; if HOOK_NAME exists print "exists <id>",\n# otherwise POST {WEBEX}/webhooks with resource="messages", event="created",\n# secret=os.environ["WEBHOOK_SECRET"] and print "created <id>".\n',
+      },
+      env: ['WEBEX_TOKEN', 'WEBHOOK_SECRET'],
+      open: 'register_webhook.py',
+      check: 'au-webex-webhook',
+      debrief: 'First run registers the signed webhook; second run prints `exists <id>` and makes zero writes. Combined with the receiver verification from AUT-209, your ChatOps pipeline is event-driven end to end.',
+    },
 
     // ---------------- Chapter 3: Cisco Platforms and Development ----------------
     {
@@ -929,6 +1019,136 @@ Content-Type: application/json
       check: 'au-yang',
       debrief: 'Your payload matches the model: three-letter key, the mandatory name, two ordered IPv4 NTP servers, and status left to its default. Tools such as NSO, pyang and the YANG Suite use the same model to validate payloads before they reach a device.',
     },
+    {
+      id: 'au-catc-task', ch: 'au-c3', topics: ['3.2', '3.9', '2.8'], kind: 'code',
+      title: 'Resync unreachable switches via Catalyst Center tasks',
+      ticket: { id: 'AUT-308', from: 'NOC', priority: 'P2', symptom: 'fco-access-01 and edge-rtr2 came back online after the fiber repair, but Catalyst Center still marks them Unreachable. Trigger an inventory resync and wait for the task.' },
+      story: 'Many write and operational actions on Cisco Catalyst Center are asynchronous: you send the IDs, get back `202 Accepted` with a `taskId`, and poll `GET /dna/intent/api/v1/task/{taskId}` until `endTime` is populated.',
+      objective: 'Complete `catc_resync.py`: authenticate once (`X-Auth-Token`), `GET /dna/intent/api/v1/network-device?reachabilityStatus=Unreachable`, `PUT /dna/intent/api/v1/network-device/sync` with a JSON list of their sorted device `id`s, poll `/dna/intent/api/v1/task/{taskId}` every 2 seconds (`time.sleep(2)`) until `endTime` is present and `isError` is false, then print each synced `hostname` (sorted) followed by the final task `progress` line.',
+      learn: {
+        concept: 'Catalyst Center asynchronous workflows return `{"response": {"taskId": "...", "url": "/dna/intent/api/v1/task/..."}, "version": "1.0"}`. Poll `/task/{taskId}` with a sleep between attempts until `"endTime"` appears on `response` (not `None`), then inspect `"isError"` and `"progress"`.',
+        example: 'r = requests.put(f"{BASE}/dna/intent/api/v1/network-device/sync", headers=H, json=ids)\ntid = r.json()["response"]["taskId"]\nfor _ in range(10):\n    t = requests.get(f"{BASE}/dna/intent/api/v1/task/{tid}", headers=H).json()["response"]\n    if t.get("endTime") is not None:\n        break\n    time.sleep(2)',
+      },
+      diagnose: {
+        q: 'In Catalyst Center\'s Task API response, which field tells you the asynchronous task has finished running?',
+        options: ['endTime is present and not null', 'taskId becomes empty', 'HTTP status changes from 202 to 201', 'startTime equals zero'],
+        answer: 0,
+        because: 'A running task returns 200 OK with startTime and progress, while endTime only appears once execution completes; isError tells you whether it succeeded or failed.',
+      },
+      hints: [
+        'Sort the unreachable devices by hostname before building `ids = [d["id"] for d in devs]`.',
+        '`PUT /dna/intent/api/v1/network-device/sync` takes `json=ids` (a plain JSON array of UUID strings, not a dict) and returns `202`.',
+        'Poll `GET /dna/intent/api/v1/task/{taskId}`, sleeping `2` seconds if `task.get("endTime") is None`, then print each hostname and finally `task["progress"]`.',
+      ],
+      files: {
+        'catc_resync.py': '"""Trigger and await a Catalyst Center device resync task."""\nimport os\nimport time\n\nimport requests\n\nBASE = "https://catalyst.halcyon-freight.example"\nAUTH = (os.environ["CATC_USERNAME"], os.environ["CATC_PASSWORD"])\n\n# TODO: 1) authenticate, 2) GET Unreachable devices, 3) PUT /dna/intent/api/v1/network-device/sync\n# with sorted device IDs, 4) poll /dna/intent/api/v1/task/{taskId} until endTime appears,\n# 5) print each sorted hostname, then task["progress"].\n',
+      },
+      env: ['CATC_USERNAME', 'CATC_PASSWORD'],
+      open: 'catc_resync.py',
+      check: 'au-catc-task',
+      debrief: 'Both unreachable devices resynced through Catalyst Center\'s asynchronous Task API. Notice how the `url` field inside the `202` payload points straight to the status resource so you never have to hard-code the polling path.',
+    },
+    {
+      id: 'au-meraki-vlans', ch: 'au-c3', topics: ['3.2', '3.9', '2.1'], kind: 'code',
+      title: 'Reconcile LIN depot appliance VLANs',
+      ticket: { id: 'AUT-309', from: 'Marco · Network engineering', priority: 'P2', symptom: 'LIN Depot\'s VLAN 10 should be called Corporate, VLAN 20 Scanners is missing, and a temporary lab VLAN 99 keeps creeping back.' },
+      story: 'Meraki exposes per-network MX appliance VLANs at `/networks/{networkId}/appliance/vlans`: `GET` lists them, `POST` creates a new VLAN, `PUT .../vlans/{vlanId}` updates an existing one, and `DELETE .../vlans/{vlanId}` removes an unwanted one.',
+      objective: 'Complete `lin_vlans.py`: look up `LIN Depot` under org `804137` dynamically, read `lin_target.yaml`, and converge LIN\'s appliance VLANs with `GET`/`PUT`/`POST`/`DELETE` (create missing, update changed `name`/`subnet`/`applianceIp`, delete any extra VLAN not in the target). Print `created ID`, `updated ID`, `deleted ID` or `ok ID` sorted by VLAN ID. A second run must make zero writes.',
+      learn: {
+        concept: 'Full resource reconciliation maps collection state by key (here `str(vlan["id"])`): keys only in desired → `POST`; keys in both that differ → `PUT`; keys only in actual → `DELETE`; identical keys → do nothing. Looking up the network ID by name avoids hard-coding environment-specific IDs.',
+        example: 'nets = requests.get(f"{BASE}/organizations/804137/networks", headers=H).json()\nnet_id = next(n["id"] for n in nets if n["name"] == "LIN Depot")\nactual = {v["id"]: v for v in requests.get(f"{BASE}/networks/{net_id}/appliance/vlans", headers=H).json()}',
+      },
+      diagnose: {
+        q: 'Which HTTP method and URL updates the name of VLAN 10 on network `N_668105202` in Meraki Dashboard API v1?',
+        options: ['PUT /networks/N_668105202/appliance/vlans/10', 'POST /networks/N_668105202/appliance/vlans', 'PATCH /organizations/804137/vlans/10', 'DELETE /networks/N_668105202/appliance/vlans/10'],
+        answer: 0,
+        because: 'Meraki updates a single VLAN via PUT on `/appliance/vlans/{vlanId}`. POST to the collection creates a new VLAN and fails with 400 if ID 10 already exists.',
+      },
+      hints: [
+        'Convert target YAML IDs with `str(v["id"])` to match Meraki\'s string `"id"` field.',
+        'Compare `name`, `subnet` and `applianceIp` to decide whether an existing VLAN needs a `PUT` to `.../appliance/vlans/{vid}`.',
+        'Also check `set(actual) - set(desired)`: delete any extra VLAN with `DELETE .../appliance/vlans/{vid}`.',
+      ],
+      files: {
+        'lin_vlans.py': '"""Reconcile LIN Depot appliance VLANs against lin_target.yaml."""\nimport os\n\nimport requests\nimport yaml\n\nBASE = "https://api.meraki.com/api/v1"\nHEADERS = {"Authorization": f"Bearer {os.environ[\'MERAKI_DASHBOARD_API_KEY\']}"}\n\n# TODO: load lin_target.yaml, find LIN Depot networkId, GET existing VLANs,\n# POST missing ones, PUT changed ones, DELETE extra ones, print actions sorted by VLAN id.\n',
+        'lin_target.yaml': 'network: LIN Depot\nvlans:\n  - {id: 10, name: Corporate, subnet: 10.12.10.0/24, applianceIp: 10.12.10.1}\n  - {id: 20, name: Scanners, subnet: 10.12.20.0/24, applianceIp: 10.12.20.1}\n',
+      },
+      env: MERAKI,
+      scenario: { 'meraki.stale_lin_vlan': true },
+      open: 'lin_vlans.py',
+      check: 'au-meraki-vlans',
+      debrief: 'VLAN 10 updated, VLAN 20 created, stale VLAN 99 deleted, and re-running prints `ok 10` / `ok 20` with zero HTTP writes. Full CRUD reconciliation in ~30 lines of Python.',
+    },
+    {
+      id: 'au-restconf-crud', ch: 'au-c3', topics: ['3.6', '3.8', '2.1', '2.4'], kind: 'code',
+      title: 'Create, replace and delete a RESTCONF loopback',
+      ticket: { id: 'AUT-310', from: 'Marco · Network engineering', priority: 'P3', symptom: 'Automation needs an idempotent probe Loopback50 on edge-rtr1, and we must retire any leftover Loopback99 across routers.' },
+      story: 'RFC 8040 distinguishes `POST` on the interfaces collection (create child, returns `201 Created` + `Location` or `409 data-exists` if already present), `PUT` on a single entry (create or replace, `201`/`204`), and `DELETE` (`204` or `404` if already absent).',
+      objective: 'Complete `loopback.py`: `POST` `Loopback50` (`description: "NetOps Probe"`, `enabled: true`, IP `10.255.50.1`, netmask `255.255.255.255`) to `/restconf/data/ietf-interfaces:interfaces`; if that returns `409`, `PUT` the same payload to `.../interface=Loopback50` instead. Then `DELETE` `.../interface=Loopback99` (accepting `204` or `404`), and finish with a `GET` of `Loopback50` printing `Loopback50 <enabled> <ip>`.',
+      learn: {
+        concept: 'In RESTCONF, `POST` to a parent collection fails with `409 Conflict` (`error-tag: data-exists`) when the key already exists. Falling back to `PUT` on the item URI makes creation idempotent. Send `Content-Type: application/yang-data+json` on writes and `Accept: application/yang-data+json` on reads.',
+        example: 'payload = {"ietf-interfaces:interface": {"name": "Loopback50", "description": "Probe", "type": "iana-if-type:softwareLoopback", "enabled": True, "ietf-ip:ipv4": {"address": [{"ip": "10.255.50.1", "netmask": "255.255.255.255"}]}}}\nr = requests.post(f"{BASE}/ietf-interfaces:interfaces", auth=AUTH, headers=H, json=payload)\nif r.status_code == 409:\n    requests.put(f"{BASE}/ietf-interfaces:interfaces/interface=Loopback50", auth=AUTH, headers=H, json=payload)',
+      },
+      diagnose: {
+        q: 'You `POST` a new `Loopback50` to `/restconf/data/ietf-interfaces:interfaces`, and it already exists on the router. Which HTTP status does RFC 8040 specify?',
+        options: ['409 Conflict (with error-tag data-exists)', '204 No Content', '302 Found', '415 Unsupported Media Type'],
+        answer: 0,
+        because: 'RFC 8040 returns 409 Conflict with error-tag data-exists when POST tries to create a list entry whose key already exists. PUT replaces or creates it cleanly.',
+      },
+      hints: [
+        'Set `"type": "iana-if-type:softwareLoopback"`, `"enabled": True`, and `"ietf-ip:ipv4": {"address": [{"ip": "10.255.50.1", "netmask": "255.255.255.255"}]}`.',
+        'Check `if r.status_code == 409:` then `PUT` to `f"{BASE}/ietf-interfaces:interfaces/interface=Loopback50"`; otherwise call `r.raise_for_status()`.',
+        'For `DELETE .../interface=Loopback99`, call `raise_for_status()` only when `del_resp.status_code != 404`.',
+      ],
+      files: {
+        'loopback.py': '"""Idempotently provision Loopback50 and clean up Loopback99 over RESTCONF."""\nimport os\n\nimport requests\n\nBASE = "https://edge-rtr1.halcyon-freight.example/restconf/data"\nAUTH = (os.environ["RESTCONF_USERNAME"], os.environ["RESTCONF_PASSWORD"])\nYJ = "application/yang-data+json"\nHEADERS = {"Accept": YJ, "Content-Type": YJ}\n\n# TODO: POST Loopback50 (10.255.50.1 / 255.255.255.255, "NetOps Probe"),\n# fall back to PUT on 409, DELETE Loopback99 (allowing 204 or 404),\n# then GET Loopback50 and print "Loopback50 <enabled> <ip>".\n',
+      },
+      env: ['RESTCONF_USERNAME', 'RESTCONF_PASSWORD'],
+      scenario: { 'restconf.stale_loopback': true },
+      open: 'loopback.py',
+      check: 'au-restconf-crud',
+      debrief: 'On the first run, POST returned 201 and DELETE removed the stale Loopback99 (204). On a dirty router where Loopback50 already exists, POST gets 409 and falls back to PUT (204), while DELETE handles 404 gracefully.',
+    },
+    {
+      id: 'au-cisco-apis', ch: 'au-c3', topics: ['3.1', '3.3', '3.4', '3.5', '3.7'], kind: 'interpret',
+      title: 'Choose the right Cisco API, SDK and DevNet lab',
+      ticket: { id: 'AUT-311', from: 'Priya Nair · CTO', priority: 'P3', symptom: 'Before we green-light next quarter\'s automation projects, match each requirement to the right Cisco API, SDK and DevNet resource.' },
+      story: 'Exam questions expect you to pick the right Cisco API across Networking, Compute, Collaboration and Security, explain when vendor SDKs beat raw HTTP, and choose the right DevNet learning or sandbox tool. Review `api-catalog.txt` and answer the questions.',
+      objective: 'Read `api-catalog.txt` and answer every question correctly.',
+      learn: {
+        concept: 'Know the Cisco platform APIs by domain: Collaboration uses **CUCM AXL** (SOAP/XML provisioning), **UDS** (REST directory) and **Webex REST / RoomOS xAPI**; Security uses **ISE ERS** (identity/endpoint CRUD) & **pxGrid** (context sharing), **FMC REST API** (Firepower policy), **Umbrella** (DNS security) and **Secure Malware Analytics / XDR**; Compute uses **Intersight** (cloud SaaS REST API) and **UCS Manager** (on-prem XML API); DevNet offers **Sandbox** (real/virtual gear), **Learning Labs** (tutorials) and **Code Exchange** (curated GitHub repos).',
+        example: '# Raw HTTP vs SDK:\n# Raw requests: explicit URLs, auth, paging loops, 429 retries\n# Official SDK (e.g. meraki, dnacentersdk): wraps auth, rate-limit backoff & typed methods',
+      },
+      diagnose: {
+        q: 'Which statement accurately compares calling a vendor Python SDK against calling the REST API directly with `requests`?',
+        options: ['The SDK wraps the same HTTP calls in Python methods and handles boilerplate such as auth, paging and retries, while still requiring credentials and network access', 'An SDK bypasses HTTPS and talks directly to switch ASICs', 'An SDK removes the need for rate limits or API keys', 'Vendor APIs can only be called through an SDK'],
+        answer: 0,
+        because: 'An SDK sits on top of the vendor REST API—saving boilerplate—not around authentication or network transport.',
+      },
+      hints: [
+        'In CUCM, AXL writes/provisions phones and lines over SOAP/XML, while UDS reads user/directory info over REST.',
+        'For 802.1X endpoints and network devices, ISE exposes ERS; for sharing security telemetry context, pxGrid.',
+        'Sandbox provides live labs to run code against real or virtual gear; Code Exchange curates sample code.',
+      ],
+      files: {
+        'api-catalog.txt': `Halcyon Freight — Q1 Platform Automation Requirements
+
+1. Onboarding automation: create new IP phones, extensions and device profiles in Cisco Unified Communications Manager (CUCM), plus control Webex Room Kits in the MXP boardroom.
+2. NAC & firewall automation: quarantine compromised warehouse scanners in Cisco Identity Services Engine (ISE), share threat context across tools, and update access rules on Firepower firewalls.
+3. Server lifecycle: manage UCS blades across depots from a cloud SaaS console versus managing Fabric Interconnects locally on premises.
+4. Developer workflow: replace 40 lines of custom pagination and 429-retry boilerplate with a Cisco-supported Python library, and test scripts safely against free real/virtual Cisco gear before buying hardware.
+`,
+      },
+      open: 'api-catalog.txt',
+      questions: [
+        { q: 'For requirement 1, which combination of APIs matches provisioning CUCM phones/lines and sending commands to a Webex Room Kit?', options: ['CUCM AXL (Administrative XML) for provisioning phones/lines, and Webex xAPI for controlling RoomOS devices', 'CUCM UDS for provisioning phones, and Catalyst Center Intent API for RoomOS', 'NETCONF for phones, and SNMP for Webex rooms', 'Meraki Dashboard API for CUCM, and AXL for Webex'], answer: 0, because: 'AXL is CUCM\'s SOAP/XML provisioning interface; UDS is read-oriented REST user directory data. Webex hardware devices expose xAPI for commands and status.' },
+        { q: 'For requirement 2, which Cisco security APIs handle ISE endpoint/policy CRUD, context exchange and central Firepower policy?', options: ['ISE ERS API, pxGrid, and Firepower Management Center (FMC) REST API', 'CUCM AXL, Webex webhooks, and Intersight', 'UCS Manager XML API and NSO NEDs', 'Cisco Modeling Labs and pyATS'], answer: 0, because: 'ISE ERS manages identity objects over REST, pxGrid shares real-time context between security tools, and FMC\'s REST API automates Firepower Threat Defense policy.' },
+        { q: 'For requirement 3, how do Cisco\'s two UCS compute APIs differ?', options: ['Intersight provides a cloud SaaS REST API across distributed infrastructure, while UCS Manager exposes a local XML API on each domain\'s Fabric Interconnects', 'Intersight only supports NETCONF, while UCS Manager uses JSON-RPC', 'Both require a Catalyst Center licence and have no API of their own', 'UCS Manager is cloud-only, while Intersight runs locally on each blade'], answer: 0, because: 'Intersight is SaaS management via REST/JSON (with OpenAPI schema); UCS Manager runs on the on-premises Fabric Interconnects and exposes an XML object model.' },
+        { q: 'For requirement 4, which DevNet resource gives you free access to real or virtual Cisco environments to test your SDK scripts?', options: ['Cisco DevNet Sandbox (alongside DevNet Learning Labs for guided tutorials)', 'Cisco Code Exchange alone', 'The Meraki billing portal', 'Only purchasing physical hardware'], answer: 0, because: 'DevNet Sandbox provides always-on and reservable live/virtual testbeds; Learning Labs give structured walkthroughs; Code Exchange indexes community and Cisco GitHub sample repositories.' },
+      ],
+      check: null,
+      debrief: 'Every platform follows the same rule: pick the controller or service API that owns that domain, wrap boilerplate in a clean client or vendor SDK, and test against a DevNet Sandbox before touching production.',
+    },
 
     // ---------------- Chapter 4: Application Deployment and Security ----------------
     {
@@ -1167,6 +1387,49 @@ find /srv/backups -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
       ],
       check: null,
       debrief: 'A careful script: strict mode, quoted variables, per-router failure handling and retention. The one thing to change is the credentials in environment variables on a shared jump host; a vault or a controller-based backup would be better.',
+    },
+    {
+      id: 'au-hosting', ch: 'au-c4', topics: ['4.1', '4.2', '4.3', '1.4'], kind: 'interpret',
+      title: 'Edge compute, cloud models and Agile delivery',
+      ticket: { id: 'AUT-407', from: 'Elena Conti · Architecture & Delivery', priority: 'P3', symptom: 'Review our deployment RFP: where should the depot collector run, which cloud model fits our split workload, and how should the team deliver releases?' },
+      story: 'Deploying an automation app is not only writing a Dockerfile: you also decide **where** the workload lives (edge, private cloud, public cloud, or hybrid) and **how** the engineering team iterates on features.',
+      objective: 'Read `deployment-rfp.txt` and answer every question correctly.',
+      learn: {
+        concept: '**Edge computing** runs workloads close to where data originates (e.g. Cisco IOx / Docker app hosting directly on a Catalyst 9300 switch or IR router) to cut WAN bandwidth and latency. **Cloud models**: private (single organisation), public (multi-tenant provider), **hybrid** (combining private on-premises and public cloud). **Delivery methods**: **Waterfall** locks sequential phases upfront; **Agile** ships working increments in short iterations with frequent feedback; **Lean** focuses on eliminating waste and shortening flow.',
+        example: '# Hybrid deployment:\n# - PII / customs ledger -> on-prem private cluster\n# - Burst telemetry analytics -> public cloud\n# - Barcode pre-filter -> edge container on depot switch (IOx)',
+      },
+      diagnose: {
+        q: 'Why run a lightweight telemetry filter directly on a depot switch (Cisco IOx / edge compute) instead of streaming raw frames over the 4G WAN to headquarters?',
+        options: ['Edge processing reduces latency and WAN backhaul by filtering or acting on data close to its source', 'Switches have unlimited disk space compared with cloud object storage', 'Edge containers do not need security patches', 'Edge computing replaces IP routing'],
+        answer: 0,
+        because: 'Processing near the source drops unnecessary WAN traffic and cuts round-trip latency—vital for depots on cellular or constrained links.',
+      },
+      hints: [
+        'Hybrid combines on-premises/private infrastructure with public cloud services.',
+        'Waterfall finishes requirements, design and coding sequentially before testing; Agile works in short feedback loops.',
+        'Lean specifically targets waste (idle queues, unnecessary handoffs, over-production) across the delivery stream.',
+      ],
+      files: {
+        'deployment-rfp.txt': `Halcyon Architecture & Delivery Notes
+
+Workload placement:
+- Depot scanner & camera pre-aggregation: runs in an app-hosting container directly on the MXP/BGY Catalyst 9300 switches (Cisco IOx) before sending compact JSON summaries.
+- Core customs & PII records: stay inside Halcyon's private VMware cluster in Milan; burst route-optimisation jobs run on public cloud instances connected over VPN.
+
+Software delivery cadence:
+- Earlier NetOps projects spent 4 months writing specs before anyone ran code against a router (Waterfall), only to discover API mismatches during cutover.
+- Today the team works in 2-week sprints demonstrating working scripts to NOC stakeholders (Agile) while trimming manual approval queues (Lean).
+`,
+      },
+      open: 'deployment-rfp.txt',
+      questions: [
+        { q: 'Which cloud deployment model describes keeping customs/PII in Milan\'s private cluster while bursting analytics into a public cloud provider?', options: ['Hybrid cloud', 'Private cloud only', 'Public cloud only', 'Bare-metal single host'], answer: 0, because: 'Hybrid cloud links private (on-premises or dedicated) infrastructure with public cloud services so each workload sits where compliance or elasticity requires.' },
+        { q: 'Why did switching from Waterfall to Agile help Halcyon\'s NetOps automation scripts?', options: ['Short iterations test against real APIs early and adapt to NOC feedback instead of discovering assumptions months later', 'Agile eliminates the need for version control or testing', 'Waterfall cannot produce Python code', 'Agile skips design and security reviews completely'], answer: 0, because: 'Agile trades long closed phases for frequent working increments and stakeholder feedback, catching API and operational surprises early.' },
+        { q: 'Which practice specifically focuses on removing wasted steps, waiting queues and unnecessary handoffs from delivery?', options: ['Lean software development', 'Waterfall phase-gating', 'Bare-metal hosting', 'Monolithic architecture'], answer: 0, because: 'Lean optimises end-to-end flow by cutting waste (unneeded work, waiting and slow handoffs) so value reaches users faster.' },
+        { q: 'What distinguishes running that depot collector in a container (Docker/IOx) vs a traditional virtual machine?', options: ['The container shares the host Linux kernel and starts quickly with low memory overhead, whereas a VM boots its own guest OS kernel', 'A container includes a separate hardware BIOS and full OS kernel', 'Containers can only run in a public cloud', 'VMs cannot run Python applications'], answer: 0, because: 'Containers virtualise at the OS process level on a shared kernel, making them compact enough for switch app-hosting like Cisco IOx.' },
+      ],
+      check: null,
+      debrief: 'Architecture and process fit together: edge app hosting saves WAN bandwidth, hybrid cloud balances control and scale, and Agile + Lean keep automation aligned with operations.',
     },
 
     // ---------------- Chapter 5: Infrastructure and Automation ----------------
@@ -1495,6 +1758,89 @@ Plan: 2 to add, 1 to change, 1 to destroy.
       check: null,
       debrief: 'Trigger, acknowledge, authenticate, look up, notify. Reading flows like this is how you spot missing error handling before writing code.',
     },
+    {
+      id: 'au-telemetry', ch: 'au-c5', topics: ['5.3', '5.1', '5.10', '5.11'], kind: 'interpret',
+      title: 'Validate in CML and stream telemetry',
+      ticket: { id: 'AUT-507', from: 'Marco · Network engineering', priority: 'P3', symptom: 'NOC wants sub-minute interface counters without killing router CPUs with SNMP polling, and wants every BGP change tested in simulation first.' },
+      story: 'Modern NetDevOps pairs **Cisco Modeling Labs (CML)** and **pyATS** for pre-production topology testing with **model-driven telemetry** (gRPC/gNMI) streaming YANG `config false` operational state instead of periodic CLI or SNMP polling.',
+      objective: 'Read `cml-validation.txt` and answer every question correctly.',
+      learn: {
+        concept: '**Cisco Modeling Labs (CML)** runs virtual IOS XE, NX-OS and ASA nodes to simulate multi-router topologies before production changes. **pyATS / Genie** parses device state into structured Python data and compares before/after snapshots in CI. **Model-driven telemetry** pushes YANG-modelled operational data (`config false` nodes) on a cadence or on-change via gRPC/gNMI instead of heavy SNMP polling loops.',
+        example: '# Telemetry subscription (gNMI / MDT):\n#   xpath: /ietf-interfaces:interfaces/interface/statistics\n#   sample-interval: 10000 ms (dial-out gRPC push to collector)',
+      },
+      diagnose: {
+        q: 'Why does a switch or router handle model-driven telemetry at 10-second intervals better than SNMP `snmpwalk` or CLI screen-scraping every 10 seconds?',
+        options: ['The device streams structured YANG operational data directly on a schedule or on-change without spawning SSH logins or repeatedly parsing text/MIB trees', 'Telemetry disables TCP congestion control', 'SNMP is encrypted only on UDP 22', 'Screen-scraping uses gRPC underneath'],
+        answer: 0,
+        because: 'Model-driven telemetry avoids SSH session churn and unstructured CLI text parsing, streaming typed YANG counters efficiently over persistent gRPC/gNMI sessions.',
+      },
+      hints: [
+        'Look at the two pre-change steps in `cml-validation.txt`: topology simulation vs structured state assertion.',
+        'In YANG, `ro` (`config false`) identifies operational counters you can read or subscribe to, not configure.',
+        'Dial-out telemetry means the router initiates a connection to the collector; dial-in means the collector subscribes to the router.',
+      ],
+      files: {
+        'cml-validation.txt': `NetDevOps Pre-Change & Telemetry Standard
+
+1. Pre-flight lab (CI stage: validate)
+   - Spin up 4-node topology in Cisco Modeling Labs (CML): C8000v + Cat9000v images via CML REST API.
+   - Run pyATS "learn bgp interface" baseline -> push RESTCONF delta -> run pyATS diff test suite.
+   - Tear down virtual lab automatically if all pyATS assertions pass.
+
+2. Production telemetry subscription (YANG tree excerpt)
+   module: ietf-interfaces
+     +--rw interfaces
+        +--rw interface* [name]
+           +--rw name          string
+           +--rw enabled?      boolean
+           +--ro oper-status   enumeration   <-- config false (operational state)
+           +--ro statistics
+              +--ro in-errors?   yang:counter64
+`,
+      },
+      open: 'cml-validation.txt',
+      questions: [
+        { q: 'What role does Cisco Modeling Labs (CML) play in that CI pipeline?', options: ['It boots virtual IOS XE/NX-OS network topologies so configs and automation are validated before production', 'It replaces Git as the source of truth', 'It deploys containers to Meraki APs', 'It acts as an external DNS resolver'], answer: 0, because: 'CML provides virtual Cisco images and an API so CI pipelines can verify routing and config changes on a realistic simulated topology.' },
+        { q: 'What is `pyATS` (with Genie) doing after the config is applied in the virtual lab?', options: ['Capturing structured device operational state and running automated pass/fail assertions comparing before and after', 'Compiling YANG modules into Docker images', 'Acting as a Webex bot listener', 'Signing RESTCONF TLS certificates'], answer: 0, because: 'pyATS + Genie turns CLI/NETCONF outputs into Python objects and diffs state automatically to catch missing peers or downed links.' },
+        { q: 'In the YANG tree, what do `+--rw` and `+--ro` mean on `enabled` versus `oper-status`?', options: ['enabled is read-write configuration (config true); oper-status is read-only operational state (config false)', 'Both can be modified over RESTCONF PATCH', 'ro means route-only; rw means restart-required', 'enabled is a telemetry-only counter'], answer: 0, because: 'In `pyang -f tree`, `rw` marks writable config leaves while `ro` (`config false`) marks runtime state reported by the device or telemetry.' },
+        { q: 'Which direction does a **dial-out** model-driven telemetry session open its connection?', options: ['From the network device outward to the telemetry collector', 'From the collector polling each switch via SSH every 10 seconds', 'From Catalyst Center to Webex over webhooks', 'Over UDP 161 from an NMS poller'], answer: 0, because: 'With dial-out MDT, routers initiate the transport session to the configured collector; with dial-in (such as gNMI Subscribe), the collector dials the device.' },
+      ],
+      check: null,
+      debrief: 'Simulate the topology in CML, assert the operational state with pyATS, and stream `+--ro` counters continuously via model-driven telemetry. You test changes like software before packets touch production.',
+    },
+    {
+      id: 'au-concurrent', ch: 'au-c5', topics: ['5.7', '3.1', '2.3', '6.9'], kind: 'code',
+      title: 'Tame chatty API loops with sessions and batching',
+      ticket: { id: 'AUT-508', from: 'NOC', priority: 'P2', symptom: 'inventory_report.py takes 125 HTTP round trips sequentially just to count models across our 12 Meraki networks. Clean it up into a reusable client class and answer the concurrency questions.' },
+      story: 'Making N separate per-device or per-network `requests.get()` calls in a loop adds N network round-trip latencies and exhausts rate limits. The first fix is **batching / bulk endpoints** plus reusing one `requests.Session()` inside a small client wrapper (the same idea behind vendor SDKs); the second is knowing when **parallel execution** helps versus when it trips rate limits.',
+      objective: 'Rewrite `fast_inventory.py`: build a tiny `MerakiClient` wrapper backed by `requests.Session()` (setting the `Bearer` header once), fetch all devices for organization `804137` using the org-wide `GET /organizations/804137/devices` endpoint with `perPage=50` (following `Link` headers instead of querying each network/device one by one!), and print `MODEL COUNT` sorted by model name (3 HTTP calls total instead of 13+!). Also answer the API execution strategy questions.',
+      learn: {
+        concept: '**Sequential** API loops wait for one round trip before starting the next (`N * RTT`). **Parallel** execution (`concurrent.futures.ThreadPoolExecutor` or `asyncio`) overlaps waits across workers, cutting wall-clock time on independent requests—but still obeys the server\'s rate limit (e.g. Meraki\'s 10 req/s cap). Best of all: call a **bulk/collection endpoint** with a persistent `requests.Session()` so TCP/TLS and headers are reused across few requests.',
+        example: 'class MerakiClient:\n    def __init__(self, key):\n        self.s = requests.Session()\n        self.s.headers["Authorization"] = f"Bearer {key}"\n\n    def get_all(self, url, params=None):\n        rows = []\n        while url:\n            r = self.s.get(url, params=params, timeout=10)\n            r.raise_for_status()\n            rows += r.json()\n            url, params = r.links.get("next", {}).get("url"), None\n        return rows',
+      },
+      diagnose: {
+        q: 'Why does reusing a single `requests.Session()` improve a multi-request automation script over calling `requests.get()` in a loop?',
+        options: ['Session reuses the underlying TCP/TLS connection and stores shared headers across requests', 'Session automatically runs every request on a separate CPU thread', 'Session disables rate limiting on Meraki', 'requests.get() ignores HTTP status codes'],
+        answer: 0,
+        because: 'Plain `requests.get()` opens and tears down a connection (TCP + TLS handshake) each call; `Session()` pools connections and applies default headers once.',
+      },
+      hints: [
+        'Use `self.session = requests.Session()` inside `MerakiClient.__init__` and use it for every `GET`.',
+        'Call `GET /organizations/804137/devices` with `perPage=50` and follow `r.links.get("next", {}).get("url")` — NOT per-network `/networks/{id}/devices` calls.',
+        'Count with `collections.Counter(d["model"] for d in devices)` and print `f"{model} {count}"` sorted by model name.',
+      ],
+      files: {
+        'fast_inventory.py': '"""Replace chatty sequential per-network calls with a Session-based org query."""\nfrom collections import Counter\nimport os\n\nimport requests\n\nBASE = "https://api.meraki.com/api/v1"\n\n# Slow starter: fetches org networks, then fetches /networks/{id}/devices one by one!\nclass MerakiClient:\n    def __init__(self, api_key: str):\n        self.api_key = api_key\n        # TODO: create self.session = requests.Session() with Bearer header\n\n    def org_devices(self, org_id: str) -> list[dict]:\n        # TODO: use GET /organizations/{org_id}/devices with perPage=50 and Link paging\n        headers = {"Authorization": f"Bearer {self.api_key}"}\n        nets = requests.get(f"{BASE}/organizations/{org_id}/networks", headers=headers).json()\n        devices = []\n        for net in nets:\n            devices += requests.get(f"{BASE}/networks/{net[\'id\']}/devices", headers=headers).json()\n        return devices\n\n\nif __name__ == "__main__":\n    client = MerakiClient(os.environ["MERAKI_DASHBOARD_API_KEY"])\n    counts = Counter(d["model"] for d in client.org_devices("804137"))\n    for model, n in sorted(counts.items()):\n        print(f"{model} {n}")\n',
+      },
+      env: MERAKI,
+      open: 'fast_inventory.py',
+      questions: [
+        { q: 'You must call 40 independent RESTCONF routers that have 150 ms round-trip latency and no shared rate limit. Which execution strategy finishes soonest?', options: ['Bounded parallel requests (for example a thread pool or async tasks) overlapping the network waits', 'Pure sequential calls with an extra 1-second sleep after each', 'Using HTTP GET inside a shell loop without timeouts', 'Dropping Session reuse so each call uses a fresh TCP port'], answer: 0, because: 'Independent I/O waits overlap in parallel execution, cutting total wait from `40 * 150ms` (~6s) to a fraction of a second.' },
+        { q: 'Why must parallel API workers against a cloud controller like Meraki use a **bounded** pool (and respect 429 Retry-After)?', options: ['Firing hundreds of concurrent requests at once exhausts the shared per-organization rate limit and causes cascading 429 failures', 'Python lists cannot store responses from more than 5 threads', 'TLS breaks above 4 parallel connections', 'Meraki returns 404 when two requests run in the same second'], answer: 0, because: 'Parallel calls burst fast through rate limits; bounding concurrency (plus 429 backoff) balances throughput and stability.' },
+      ],
+      check: 'au-concurrent',
+      debrief: 'From 13 sequential requests down to 3 paged calls sharing one `requests.Session()` inside `MerakiClient`. Reduce call count first, reuse connections second, and use bounded parallelism with rate-limit backoff when independent device calls remain.',
+    },
 
     // ---------------- Chapter 6: Network Fundamentals ----------------
     {
@@ -1566,12 +1912,44 @@ Plan: 2 to add, 1 to change, 1 to destroy.
       check: null,
       debrief: 'One missing rule (830), one missing service (RESTCONF on 10.0.4.2), one missing DNS record, a forgotten return path for syslog, and a latency problem. Most "the API is broken" tickets are network fundamentals.',
     },
+    {
+      id: 'au-trunks', ch: 'au-c6', topics: ['6.1', '6.4', '6.3'], kind: 'code',
+      title: 'Audit trunks and MAC tables',
+      ticket: { id: 'AUT-603', from: 'Luca · Operations', priority: 'P2', symptom: 'Scanners at BGY lose connectivity across one distribution trunk, and an unknown MAC vendor showed up on a dock port. Audit topology.yaml.' },
+      story: 'An 802.1Q trunk carries multiple VLANs across a single link, tagging frames with a 12-bit VLAN ID—unless the native VLAN or `allowed_vlans` differ between the two switches. Meanwhile, the first 24 bits (3 octets) of a 48-bit Ethernet MAC address identify the hardware vendor (OUI).',
+      objective: 'Complete `switch_audit.py` so it reads `topology.yaml` and prints: for each trunk link in order, `LINK_ID: native mismatch (A vs B)` if `a_native != b_native`, and `LINK_ID: allowed mismatch (V1,V2)` (sorted comma-separated symmetric difference of VLANs) if `set(a_allowed) != set(b_allowed)`. Then check every `mac_table` entry: normalize valid 48-bit MACs (reject invalid ones with `INVALID MAC: PORT RAW`), count OUIs matching `a4:5e:60` (clients/scanners), `70:1f:53` (Cisco switches), or `other`, and print `OUI 70:1f:53: N`, `OUI a4:5e:60: N`, `OUI other: N`.',
+      learn: {
+        concept: 'An **Ethernet MAC address** is 48 bits (12 hex digits); the leading 24 bits (first 3 bytes, e.g. `a4:5e:60`) form the vendor **OUI**. An **802.1Q trunk** adds a 4-byte tag carrying a 12-bit VLAN ID. Both ends of a trunk should agree on the untagged **native VLAN** and the **allowed VLAN list**—an allowed-VLAN mismatch silently blackholes traffic for the missing VLAN.',
+        example: 'a = {10, 20, 30}; b = {10, 30}\nprint(sorted(a ^ b))  # [20] -> asymmetric VLAN missing on one end\noui = ":".join(digits[i:i+2] for i in range(0, 6, 2))',
+      },
+      diagnose: {
+        q: 'In an 802.1Q trunk topology diagram, `SwitchA Gi1/0/48` allows VLANs `10,20,30` (native 1) and `SwitchB Gi1/0/24` allows VLANs `10,30` (native 1). What happens to VLAN 20 frames?',
+        options: ['SwitchB drops tagged VLAN 20 frames on that trunk even though the link is physically up', 'SwitchB translates VLAN 20 into VLAN 10 automatically', 'Only untagged frames use VLAN 20', 'The MAC addresses shorten from 48 to 32 bits'],
+        answer: 0,
+        because: 'A switch only forwards or accepts a VLAN on a trunk if it is in the allowed list on that port; a mismatch on either end drops that VLAN\'s frames.',
+      },
+      hints: [
+        'Use Python sets: `diff = sorted(set(link["a_allowed"]) ^ set(link["b_allowed"]))` gives VLANs allowed on only one side.',
+        'Normalize a MAC by removing `:`, `-`, `.` and lowercasing: valid if length is 12 and all characters are hex digits.',
+        'Slice `norm[:8]` (for example `"a4:5e:60"`) to check the 24-bit OUI, and print the three `OUI ...: N` lines at the end.',
+      ],
+      files: {
+        'switch_audit.py': '"""Audit trunk native/allowed VLAN mismatches and switch MAC OUIs."""\nimport yaml\n\n# TODO: read topology.yaml, print trunk native/allowed mismatches,\n# flag any invalid MAC as "INVALID MAC: PORT RAW",\n# and finish with "OUI 70:1f:53: N", "OUI a4:5e:60: N", "OUI other: N".\n',
+        'topology.yaml': 'trunks:\n  - id: LNK-MXP-01\n    a_port: mxp-core-01 Gi1/0/48\n    a_native: 1\n    a_allowed: [10, 20, 30]\n    b_port: mxp-dist-01 Te1/1/1\n    b_native: 1\n    b_allowed: [10, 20, 30]\n  - id: LNK-BGY-01\n    a_port: bgy-dist-01 Gi1/0/24\n    a_native: 99\n    a_allowed: [10, 20, 40]\n    b_port: bgy-access-01 Gi1/0/48\n    b_native: 1\n    b_allowed: [10, 40]\n  - id: LNK-LIN-01\n    a_port: lin-core-01 Gi1/0/1\n    a_native: 10\n    a_allowed: [10, 20, 30]\n    b_port: lin-ms-02 Gi1/0/24\n    b_native: 10\n    b_allowed: [10, 20]\nmac_table:\n  - {port: bgy-access-01 Gi1/0/2, vlan: 20, mac: A45E.6011.2233}\n  - {port: bgy-access-01 Gi1/0/3, vlan: 20, mac: a4-5e-60-44-55-66}\n  - {port: bgy-access-01 Gi1/0/48, vlan: 10, mac: 70:1f:53:aa:bb:cc}\n  - {port: bgy-access-01 Gi1/0/12, vlan: 10, mac: 00:50:56:99:88:77}\n  - {port: bgy-access-01 Gi1/0/14, vlan: 20, mac: zz:11:22:33:44:55}\n',
+      },
+      open: 'switch_audit.py',
+      check: 'au-trunks',
+      debrief: 'LNK-BGY-01 had both a native VLAN mismatch (99 vs 1) and missing VLAN 20, and LNK-LIN-01 was missing VLAN 30—plus one malformed dock MAC flagged before hitting production logs. That closes all 6 domains of the 200-901 CCNAAUTO exam blueprint.',
+    },
   ];
 
 
   // Git set-ups: the lab's Git server and the learner's clones before a mission starts.
   const BGY_YAML = 'site: BGY\nname: BGY Warehouse\nvlans:\n  - {id: 10, name: Corp, subnet: 10.13.10.0/24}\n  - {id: 20, name: Scanners, subnet: 10.13.20.0/24}\n';
   const BASE_CFG = 'hostname {{ hostname }}\n!\nservice timestamps log datetime msec\n!\nntp server 10.0.0.1\nntp server 10.0.0.2\n!\nlogging host 10.0.0.50\n';
+  const ACL_BASE = 'ip access-list extended MGMT-IN\n 10 permit tcp 10.0.10.0 0.0.0.255 any eq 443\n 20 permit tcp 10.0.10.0 0.0.0.255 any eq 22\n 30 deny ip any any log\n';
+  const ACL_GOOD = 'ip access-list extended MGMT-IN\n 10 permit tcp 10.0.10.0 0.0.0.255 any eq 443\n 20 permit tcp 10.0.10.0 0.0.0.255 any eq 22\n 25 permit udp host 10.0.0.51 any eq 161\n 30 deny ip any any log\n';
+  const ACL_BAD = 'ip access-list extended MGMT-IN\n 5 permit ip any any\n 10 permit tcp 10.0.10.0 0.0.0.255 any eq 443\n 20 permit tcp 10.0.10.0 0.0.0.255 any eq 22\n 25 permit udp host 10.0.0.51 any eq 161\n 30 deny ip any any log\n';
   const GIT_SETUPS = {
     empty() { /* no repository yet: the learner runs git init */ },
     'site-configs'(world, files) {
@@ -1591,6 +1969,13 @@ Plan: 2 to add, 1 to change, 1 to destroy.
       world.server(url, { 'sites.yaml': 'sites:\n  - MXP\n  - LIN\n  - BGY\n  - FCO\n' }, 'Start the site list', DANA);
       world.cloneInto(files, 'site-list', url);
       world.teammatePush(url, { 'owners.txt': 'MXP: Dana Ricci\nLIN: Marco Bellini\nBGY: Marco Bellini\nFCO: Luca Romano\n' }, 'Add site owners', MARCO);
+    },
+    'acl-history'(world, files) {
+      const url = ROOT + 'edge-acls.git';
+      world.server(url, { 'README.md': '# Edge ACLs\n\nManagement ACLs pushed to edge routers.\n', 'acl.cfg': ACL_BASE }, 'Add baseline management ACL', DANA);
+      world.teammatePush(url, { 'acl.cfg': ACL_GOOD }, 'Allow monitoring host 10.0.0.51 for SNMP', MARCO, 'main');
+      world.teammatePush(url, { 'acl.cfg': ACL_BAD }, 'Allow emergency lab access', MARCO, 'main');
+      world.cloneInto(files, 'edge-acls', url);
     },
   };
 

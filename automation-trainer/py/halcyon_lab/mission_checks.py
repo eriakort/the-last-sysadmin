@@ -901,3 +901,280 @@ def au_subnets(ctx):
     ok2, d2 = lines_match(r2, _plan_problems(other), "With another plan, the output")
     out.append((ok2, "works on another plan too (nothing hard-coded)", d2 or crash_detail(r2)))
     return out
+
+
+# ---------------- Expansion Missions (Exam Blueprint Coverage) ----------------
+
+@check("au-oop")
+def au_oop(ctx):
+    mod = ctx.load_module("device_mvc.py", "device_mvc")
+    if isinstance(mod, BaseException):
+        return [(False, "device_mvc.py imports without an error", repr(mod))]
+    out = []
+    cls = getattr(mod, "Device", None)
+    loader = getattr(mod, "load_devices", None)
+    formatter = getattr(mod, "format_unhealthy", None)
+    out.append((isinstance(cls, type) and callable(loader) and callable(formatter),
+                "device_mvc.py defines Device, load_devices() and format_unhealthy()", ""))
+    if isinstance(cls, type):
+        try:
+            d_ok = cls("sw1", "MXP", "switch", "online")
+            d_bad = cls("sw2", "LIN", "switch", "offline")
+            methods_ok = (
+                d_ok.is_healthy() is True
+                and d_bad.is_healthy() is False
+                and d_bad.summary() == "sw2 (LIN, switch): offline"
+            )
+            detail = "" if methods_ok else f"is_healthy={d_ok.is_healthy()!r}/{d_bad.is_healthy()!r}, summary={d_bad.summary()!r}"
+        except Exception as e:  # noqa: BLE001
+            methods_ok, detail = False, repr(e)
+        out.append((methods_ok, "Device.is_healthy() and Device.summary() return the expected values", detail))
+    if isinstance(cls, type) and callable(formatter):
+        try:
+            sample = [cls("z-ok", "MXP", "core", "online"), cls("b-ap", "LIN", "ap", "offline"), cls("a-sw", "BGY", "switch", "alerting")]
+            got = formatter(sample)
+            want = ["a-sw (BGY, switch): alerting", "b-ap (LIN, ap): offline"]
+            fmt_ok = got == want
+            detail = "" if fmt_ok else f"expected {want!r}, got {got!r}"
+        except Exception as e:  # noqa: BLE001
+            fmt_ok, detail = False, repr(e)
+        out.append((fmt_ok, "format_unhealthy() filters unhealthy Device objects and sorts by hostname", detail))
+    r1 = ctx.run("device_mvc.py")
+    want1 = [
+        "bgy-ms-02 (BGY, switch): offline",
+        "fco-mr-04 (FCO, ap): offline",
+        "lin-ms-02 (LIN, switch): alerting",
+    ]
+    out.append(ran(r1, "device_mvc.py"))
+    ok1, d1 = lines_match(r1, want1)
+    out.append((ok1, "prints sorted summaries for the unhealthy devices in devices.json", d1))
+    other = json.dumps([
+        {"hostname": "vce-ap-02", "site": "VCE", "role": "ap", "status": "offline"},
+        {"hostname": "mxp-ok-01", "site": "MXP", "role": "core", "status": "online"},
+        {"hostname": "trn-rtr-01", "site": "TRN", "role": "core", "status": "degraded"},
+    ])
+    r2 = ctx.run("device_mvc.py", files={"devices.json": other})
+    ok2, d2 = lines_match(r2, ["trn-rtr-01 (TRN, core): degraded", "vce-ap-02 (VCE, ap): offline"], "With another devices.json, the output")
+    out.append((ok2 and not r2.crashed(), "works on a different inventory file too", d2 or crash_detail(r2)))
+    return out
+
+
+@check("au-git-rollback")
+def au_git_rollback(ctx):
+    srv = _server(ctx, "edge-acls.git")
+    repo = _repo(ctx, "edge-acls")
+    log = srv["log"]["main"] if srv else []
+    out = [(len(log) >= 4, "main on the server has a new forward commit (history not rewritten)", f"{len(log)} commit(s) on main")]
+    tip_cfg = log[0]["files"].get("acl.cfg", "") if log else ""
+    out.append(("permit ip any any" not in tip_cfg, "acl.cfg on main no longer allows 'permit ip any any'", "5 permit ip any any is still present." if "permit ip any any" in tip_cfg else ""))
+    has_base = (
+        "10 permit tcp 10.0.10.0 0.0.0.255 any eq 443" in tip_cfg
+        and "20 permit tcp 10.0.10.0 0.0.0.255 any eq 22" in tip_cfg
+        and "25 permit udp host 10.0.0.51 any eq 161" in tip_cfg
+        and "30 deny ip any any log" in tip_cfg
+    )
+    out.append((has_base, "Marco's SNMP rule (10.0.0.51) and baseline rules are preserved in acl.cfg", ""))
+    msgs = [c["message"].split("\n")[0] for c in log]
+    audit_ok = (
+        "Add baseline management ACL" in msgs
+        and "Allow monitoring host 10.0.0.51 for SNMP" in msgs
+        and "Allow emergency lab access" in msgs
+    )
+    out.append((audit_ok, "earlier commits remain intact in main's audit log", ""))
+    clean = False
+    if repo and log:
+        head_files = log[0]["files"]
+        work_acl = ctx.files.get("edge-acls/acl.cfg")
+        idx_acl = repo["index"].get("acl.cfg")
+        clean = repo["head"] == srv["branches"]["main"] and work_acl == head_files.get("acl.cfg") and idx_acl == head_files.get("acl.cfg")
+    out.append((clean, "local edge-acls repo matches origin/main with a clean working tree", "Commit and git push after restoring acl.cfg."))
+    return out
+
+
+@check("au-webex-webhook")
+def au_webex_webhook(ctx):
+    r1 = ctx.run("register_webhook.py")
+    out = [ran(r1, "register_webhook.py")]
+    hooks = r1.state["webex"]["webhooks"]
+    target = next((h for h in hooks if h.get("name") == "Halcyon NOC Messages"), None)
+    posts = r1.calls(method="POST", host="webexapis.com", path="/v1/webhooks")
+    out.append((len(posts) == 1 and posts[0]["status"] == 200, "creates the webhook on the first run (POST /v1/webhooks -> 200)",
+                f"{len(posts)} POST(s); statuses {[p['status'] for p in posts]}"))
+    fields_ok = (
+        target is not None
+        and target.get("targetUrl") == "https://bot.halcyon-freight.example/hooks/webex"
+        and target.get("resource") == "messages"
+        and target.get("event") == "created"
+        and target.get("secret") == K["WEBHOOK_SECRET"]
+    )
+    out.append((fields_ok, "webhook targets the bot URL for messages/created with WEBHOOK_SECRET", json.dumps(target) if target else "Webhook not found."))
+    ok1, d1 = lines_match(r1, [f"created {target['id']}"] if target else ["created <id>"])
+    out.append((ok1, "first run prints created <id>", d1))
+    before = len(r1.requests)
+    r2 = ctx.run("register_webhook.py", keep=True)
+    again_posts = [q for q in r2.requests[before:] if q["method"] == "POST"]
+    ok2, d2 = lines_match(r2, [f"exists {target['id']}"] if target else ["exists <id>"], "Second run output")
+    out.append((not r2.crashed() and not again_posts and ok2, "second run makes no POST and prints exists <id> (idempotent)",
+                d2 or (f"{len(again_posts)} duplicate POST(s)" if again_posts else crash_detail(r2))))
+    out.append(no_secrets(ctx, "register_webhook.py"))
+    return out
+
+
+@check("au-catc-task")
+def au_catc_task(ctx):
+    unreach = sorted([d for d in world.catalyst_world()["devices"] if d["reachabilityStatus"] == "Unreachable"], key=lambda d: d["hostname"])
+    want_ids = [d["id"] for d in unreach]
+    want_lines = [d["hostname"] for d in unreach] + [f"Device resync succeeded for {len(unreach)} device(s)"]
+    r = ctx.run("catc_resync.py")
+    out = [ran(r, "catc_resync.py")]
+    toks = r.calls(method="POST", host=CATC, path="/dna/system/api/v1/auth/token")
+    out.append((len(toks) == 1 and toks[0]["status"] == 200, "requests one auth token with Basic auth", ""))
+    syncs = r.calls(method="PUT", host=CATC, path="/dna/intent/api/v1/network-device/sync")
+    out.append((len(syncs) == 1 and syncs[0]["status"] == 202 and syncs[0]["json"] == want_ids,
+                f"sends PUT /network-device/sync with the {len(want_ids)} sorted Unreachable device IDs (202)",
+                f"PUT payload: {syncs[0]['json'] if syncs else '(none)'}"))
+    polls = [q for q in r.calls(method="GET", host=CATC) if q["path"].startswith("/dna/intent/api/v1/task/")]
+    out.append((len(polls) >= 2 and sum(r.sleeps) >= 4 and polls[-1]["status"] == 200,
+                "polls /dna/intent/api/v1/task/{taskId} with sleep until endTime is set",
+                f"{len(polls)} poll(s), slept {sum(r.sleeps):g}s"))
+    ok, d = lines_match(r, want_lines)
+    out.append((ok, "prints sorted hostnames and the completed task progress message", d))
+    out.append(no_secrets(ctx, "catc_resync.py"))
+    return out
+
+
+@check("au-meraki-vlans")
+def au_meraki_vlans(ctx):
+    lin_net = "N_668105202"
+    target = yaml.safe_load(ctx.text("lin_target.yaml"))["vlans"]
+    r1 = ctx.run("lin_vlans.py")
+    out = [ran(r1, "lin_vlans.py")]
+    out.append((bool(meraki_calls(r1, f"/organizations/{ORG}/networks", "GET")), "looks up LIN Depot's network ID dynamically via /organizations/804137/networks", ""))
+    final_vl = {v["id"]: v for v in r1.state["meraki"]["vlans"][lin_net]}
+    want_vl = {str(v["id"]): v for v in target}
+    matched = (
+        set(final_vl) == set(want_vl)
+        and all(final_vl[k]["name"] == want_vl[k]["name"] and final_vl[k]["subnet"] == want_vl[k]["subnet"] and final_vl[k]["applianceIp"] == want_vl[k]["applianceIp"] for k in want_vl)
+    )
+    out.append((matched, "LIN Depot VLANs now match lin_target.yaml (10 Corporate, 20 Scanners, stale 99 removed)", "Final VLANs: " + json.dumps(list(final_vl.values()))))
+    puts = meraki_calls(r1, f"/networks/{lin_net}/appliance/vlans/10", "PUT")
+    posts = meraki_calls(r1, f"/networks/{lin_net}/appliance/vlans", "POST")
+    dels = meraki_calls(r1, f"/networks/{lin_net}/appliance/vlans/99", "DELETE")
+    out.append((any(p["status"] == 200 for p in puts) and any(p["status"] == 201 for p in posts) and any(p["status"] == 204 for p in dels),
+                "uses PUT on VLAN 10, POST on VLAN 20, and DELETE on VLAN 99",
+                f"PUT={len(puts)} POST={len(posts)} DELETE={len(dels)}"))
+    ok1, d1 = lines_match(r1, ["updated 10", "created 20", "deleted 99"])
+    out.append((ok1, "prints updated 10, created 20, deleted 99 sorted by VLAN ID", d1))
+    before = len(r1.requests)
+    r2 = ctx.run("lin_vlans.py", keep=True)
+    again = r2.requests[before:]
+    writes = [q for q in again if q["method"] in ("POST", "PUT", "DELETE")]
+    ok2, d2 = lines_match(r2, ["ok 10", "ok 20"], "Second run output")
+    out.append((not r2.crashed() and not writes and ok2, "second run makes zero writes and prints ok 10, ok 20",
+                d2 or (f"{len(writes)} write(s)" if writes else crash_detail(r2))))
+    out.append(no_secrets(ctx, "lin_vlans.py"))
+    return out
+
+
+@check("au-restconf-crud")
+def au_restconf_crud(ctx):
+    r1 = ctx.run("loopback.py")
+    out = [ran(r1, "loopback.py")]
+    ifs = {i["name"]: i for i in r1.state["restconf"]["interfaces"]}
+    lo50 = ifs.get("Loopback50")
+    addrs = (lo50 or {}).get("ietf-ip:ipv4", {}).get("address", [])
+    lo50_ok = (
+        lo50 is not None
+        and lo50.get("enabled") is True
+        and lo50.get("description") == "NetOps Probe"
+        and addrs == [{"ip": "10.255.50.1", "netmask": "255.255.255.255"}]
+    )
+    out.append((lo50_ok and "Loopback99" not in ifs, "Loopback50 exists with IP 10.255.50.1/255.255.255.255 and Loopback99 is deleted", json.dumps(lo50) if lo50 else "No Loopback50"))
+    posts1 = r1.calls(method="POST", host=RTR, path="/restconf/data/ietf-interfaces:interfaces")
+    dels1 = [q for q in r1.calls(method="DELETE", host=RTR) if q["path"].endswith("interface=Loopback99")]
+    out.append((any(p["status"] == 201 for p in posts1) and any(d["status"] == 204 for d in dels1),
+                "first run POSTs Loopback50 (201) and DELETEs Loopback99 (204)",
+                f"POST={[p['status'] for p in posts1]} DELETE={[d['status'] for d in dels1]}"))
+    ok1, d1 = lines_match(r1, ["Loopback50 True 10.255.50.1"])
+    out.append((ok1, "prints Loopback50 True 10.255.50.1 from the final GET", d1))
+    before = len(r1.requests)
+    r2 = ctx.run("loopback.py", keep=True)
+    again = r2.requests[before:]
+    posts2 = [q for q in again if q["method"] == "POST"]
+    puts2 = [q for q in again if q["method"] == "PUT" and q["path"].endswith("interface=Loopback50")]
+    dels2 = [q for q in again if q["method"] == "DELETE" and q["path"].endswith("interface=Loopback99")]
+    ok2, d2 = lines_match(r2, ["Loopback50 True 10.255.50.1"], "Second run output")
+    out.append((not r2.crashed() and any(p["status"] == 409 for p in posts2) and any(p["status"] in (200, 204) for p in puts2) and any(d["status"] == 404 for d in dels2) and ok2,
+                "second run handles POST 409 -> PUT fallback and DELETE 404 without crashing",
+                d2 or (crash_detail(r2) if r2.crashed() else f"POST={[p['status'] for p in posts2]} PUT={[p['status'] for p in puts2]} DELETE={[d['status'] for d in dels2]}")))
+    out.append(no_secrets(ctx, "loopback.py"))
+    return out
+
+
+@check("au-concurrent")
+def au_concurrent(ctx):
+    from collections import Counter
+    mod = ctx.load_module("fast_inventory.py", "fast_inventory")
+    if isinstance(mod, BaseException):
+        return [(False, "fast_inventory.py imports without an error", repr(mod))]
+    out = [(isinstance(getattr(mod, "MerakiClient", None), type), "defines the MerakiClient class", "")]
+    t = ctx.tree("fast_inventory.py")
+    out.append((uses_call(t, "Session") or uses_call(t, "requests.Session"), "uses requests.Session() inside MerakiClient", "Instantiate self.session = requests.Session() in MerakiClient."))
+    r = ctx.run("fast_inventory.py")
+    out.append(ran(r, "fast_inventory.py"))
+    org_gets = [q for q in meraki_calls(r, f"/organizations/{ORG}/devices", "GET") if not q["path"].endswith("/statuses")]
+    net_gets = [q for q in meraki_calls(r, "/networks/", "GET") if q["path"].endswith("/devices")]
+    first_pp = org_gets[0]["query"].get("perPage", [""])[0] if org_gets else ""
+    out.append((len(org_gets) == 3 and first_pp == "50" and not net_gets,
+                "uses org-wide GET /organizations/804137/devices?perPage=50 (3 paged calls, 0 per-network calls)",
+                f"org calls={len(org_gets)} (first perPage={first_pp!r}), per-network calls={len(net_gets)}"))
+    counts = Counter(d["model"] for d in world.meraki_world()["devices"])
+    want = [f"{model} {n}" for model, n in sorted(counts.items())]
+    ok, d = lines_match(r, want)
+    out.append((ok, f"prints MODEL COUNT for all {len(world.meraki_world()['devices'])} devices sorted by model", d))
+    out.append(no_secrets(ctx, "fast_inventory.py"))
+    return out
+
+
+def _trunk_audit(text):
+    data = yaml.safe_load(text)
+    out = []
+    for link in data.get("trunks", []):
+        if link["a_native"] != link["b_native"]:
+            out.append(f"{link['id']}: native mismatch ({link['a_native']} vs {link['b_native']})")
+        diff = sorted(set(link["a_allowed"]) ^ set(link["b_allowed"]))
+        if diff:
+            out.append(f"{link['id']}: allowed mismatch ({','.join(str(v) for v in diff)})")
+    counts = {"701f53": 0, "a45e60": 0, "other": 0}
+    for row in data.get("mac_table", []):
+        raw = str(row["mac"])
+        digits = raw.replace(":", "").replace("-", "").replace(".", "").lower()
+        if len(digits) == 12 and all(ch in "0123456789abcdef" for ch in digits):
+            oui = digits[:6]
+            counts[oui if oui in ("701f53", "a45e60") else "other"] += 1
+        else:
+            out.append(f"INVALID MAC: {row['port']} {raw}")
+    out.append(f"OUI 70:1f:53: {counts['701f53']}")
+    out.append(f"OUI a4:5e:60: {counts['a45e60']}")
+    out.append(f"OUI other: {counts['other']}")
+    return out
+
+
+@check("au-trunks")
+def au_trunks(ctx):
+    r1 = ctx.run("switch_audit.py")
+    out = [ran(r1, "switch_audit.py")]
+    ok1, d1 = lines_match(r1, _trunk_audit(ctx.text("topology.yaml")))
+    out.append((ok1, "reports every trunk mismatch, invalid MAC, and OUI total on topology.yaml", d1))
+    other = (
+        "trunks:\n"
+        "  - {id: LNK-TRN-01, a_port: trn-1 Gi1/0/1, a_native: 10, a_allowed: [10, 20], b_port: trn-2 Gi1/0/2, b_native: 20, b_allowed: [10, 30]}\n"
+        "mac_table:\n"
+        "  - {port: trn-2 Gi1/0/5, vlan: 10, mac: 701f.5311.2233}\n"
+        "  - {port: trn-2 Gi1/0/6, vlan: 10, mac: bad-mac}\n"
+    )
+    r2 = ctx.run("switch_audit.py", files={"topology.yaml": other})
+    ok2, d2 = lines_match(r2, _trunk_audit(other), "With another topology.yaml, the output")
+    out.append((ok2 and not r2.crashed(), "works on a different topology.yaml too (nothing hard-coded)", d2 or crash_detail(r2)))
+    return out
+
