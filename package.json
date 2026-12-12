@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "postinstall": "node tools/vendor-pglite.js",
+    "postinstall": "node tools/vendor-pglite.js && node tools/vendor-pyodide.js",
     "lint": "node --check server.js && node --check build.js && node verify.js",
     "build": "node build.js",
     "verify": "node verify.js",
@@ -34,6 +34,7 @@
   "license": "MIT",
   "dependencies": {
     "@electric-sql/pglite": "0.6.2",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "pyodide": "314.0.8"
   }
 }
