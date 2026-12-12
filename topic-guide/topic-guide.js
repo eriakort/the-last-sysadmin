@@ -158,7 +158,7 @@
   // ---------- browser ----------
   const doc = root.document;
   const me = doc.currentScript;
-  const pageTrack = (me && TRACKS[me.dataset.track]) ? me.dataset.track : 'linux';
+  const pageTrack = (me && TRACK_IDS.find(x => x === me.dataset.track)) || 'linux';
   // Script URLs are built only from constants: the guide folder relative to each
   // workspace's page (Linux sits at the site root, the others one level down),
   // fixed file names, and a version that must be a short hex or decimal string.
@@ -179,7 +179,9 @@
     });
     return loading[file];
   }
-  const loadTrack = t => Promise.all([load('topics-' + t + '.js'), load('mission-index.js')]);
+  // File names come from the constant track list, never from the scope picker's value itself.
+  const knownTrack = t => TRACK_IDS.find(x => x === t) || pageTrack;
+  const loadTrack = t => Promise.all([load('topics-' + knownTrack(t) + '.js'), load('mission-index.js')]);
   const loadScope = scope => scope === 'all' ? Promise.all(TRACK_IDS.map(loadTrack)) : loadTrack(scope);
 
   // Every theme keeps --ink on --bg at 4.5:1 or better, while --muted and --panel/--raise
