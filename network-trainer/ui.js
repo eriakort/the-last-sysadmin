@@ -1011,6 +1011,7 @@ function renderBrief() {
     <h1>${esc(m.title)}</h1>
     ${m.mode === 'design' ? renderRequirements(m) : renderTicket(m)}
     <div class="label">What you know</div><p class="story">${esc(m.story)}</p>
+    <p><button class="btn" type="button" data-topic-guide-mission="${esc(m.id)}" title="Notes on the subject of this mission: what it does, how it works, how and why to do it">Read about this</button></p>
     ${renderDeviceExplorer()}
     ${body}
     <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>`;
@@ -2580,6 +2581,7 @@ function renderKnowledgeCenter() {
   const root = $('#knowledgeView'); if (!root) return;
   root.innerHTML = `
     <div class="knowledge-page-heading"><div><div class="eyebrow">Field reference · network operations</div><h1>Network knowledge</h1><p>Practical command references and repeatable troubleshooting workflows. Select a command to send it to the active Workbench console, or open the coach to understand when and why to use it.</p></div><span class="help-key">L1 / L2 FIELD GUIDE</span></div>
+    <section class="knowledge-topic-guide"><div class="knowledge-section-head"><div><h2>Topic guide</h2><p>Notes on each subject in the missions: what it does, how it works, how to do it and why. Search with a question such as “Why is my OSPF neighbor stuck?”.</p></div><button class="btn primary" type="button" data-topic-guide>Open the topic guide</button></div></section>
     ${renderNetworkLearningPlan()}
     ${networkRecallPanelMarkup()}
     <section class="knowledge-playbooks"><div class="knowledge-section-head"><h2>Troubleshooting playbooks</h2><span>Work methodically · capture evidence</span></div><div class="knowledge-playbook-grid">${KNOWLEDGE_PLAYBOOKS.map((p,i)=>`<article class="knowledge-playbook"><div class="eyebrow">PLAYBOOK 0${i+1}</div><h3>${esc(p.title)}</h3><ol>${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></article>`).join('')}</div></section>

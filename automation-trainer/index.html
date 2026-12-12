@@ -319,6 +319,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <summary class="btn" title="Terminal reference, appearance settings and information about this workspace">Help &amp; settings</summary>
         <div class="top-menu-list" aria-label="Help and settings">
           <button class="btn" id="btnConsoleRef" type="button" title="Commands, APIs and shortcuts this lab supports">Lab reference</button>
+          <button class="btn" type="button" data-topic-guide title="Search notes on each subject: what it does, how it works, how and why to do it">Topic guide</button>
           <button class="btn" id="btnSettings" type="button" title="Change the theme (shared with the other workspaces)">⚙ Settings</button>
           <button class="btn" id="btnAbout" type="button" title="What runs for real here, what is simulated, and where to practise on real gear">About this workspace</button>
         </div>
@@ -391,6 +392,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="auto-quiz.js"></script>
 <script src="git-sim.js"></script>
 <script src="auto-shell.js"></script>
+<script src="../topic-guide/topic-guide.js" data-track="automation" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

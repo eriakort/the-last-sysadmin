@@ -462,7 +462,7 @@ function renderBrief(m) {
     ${first ? `<div class="chapter-intro"><span class="label">Chapter ${chapter.n} · ${esc(chapter.topic)}</span>${rich(chapter.intro)}</div>` : chapter ? `<p class="continues">Continues from the previous ticket: everything fixed earlier in this chapter is already in place.</p>` : ''}
     <p class="story">${rich(m.story)}</p>
     <div class="ticket"><span class="label">The ticket</span><q>${esc(m.ticket.symptom)}</q></div>
-    <div class="box objective"><span class="label">Objective</span>${rich(m.objective)}</div>
+    <div class="box objective"><span class="label">Objective</span>${rich(m.objective)}<p style="margin:8px 0 0"><button class="btn" type="button" data-topic-guide-mission="${esc(m.id)}" title="Notes on the subject of this mission: what it does, how it works, how and why to do it">Read about this</button></p></div>
     ${m.learn ? `<details class="box learn"${m.level === 0 ? ' open' : ''}><summary>Learn more · concept and example</summary><p>${rich(m.learn.concept)}</p><pre class="example">${esc(m.learn.example)}</pre></details>` : ''}
     <div class="box" id="diagnose">
       <div class="diag-head"><h2 class="box-title">Diagnose first · prove your understanding</h2><span class="diag-badge" id="diagBadge"></span></div>
