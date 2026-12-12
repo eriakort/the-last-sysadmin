@@ -49,11 +49,9 @@ nav.apptabs .apptab:hover .apptab-ico{background:rgba(var(--tab-rgb),.24)}
 nav.apptabs .apptab.on{color:var(--ink);border-color:rgba(var(--tab-rgb),.5);background:linear-gradient(180deg,rgba(var(--tab-rgb),.22),rgba(var(--tab-rgb),.07));box-shadow:inset 0 -2px 0 var(--tab),0 8px 20px -12px rgba(var(--tab-rgb),.9)}
 nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
 nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
-/* Four full names ("… Sysadmin") only fit beside each page's header controls on very wide screens;
-   below that the short names keep every header on its usual rows. aria-label and title keep the full name. */
+/* Short names below 1920px; aria-label keeps the full name. */
 @media(max-width:1919.98px){nav.apptabs .apptab-long{display:none}}
 @media(max-width:640px){
-  /* A grid of equal columns shrinks reliably however many tabs there are (a flex row did not). */
   nav.apptabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%}
   nav.apptabs .apptab{justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
   nav.apptabs .apptab-long{display:none}
