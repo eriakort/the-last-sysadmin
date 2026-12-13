@@ -34,10 +34,16 @@ console.log('  ✓ each track has its own colour');
   const ids = src => { const m = src.match(/const THEMES = \[([\s\S]*?)\];/); assert.ok(m, 'THEMES list missing'); return [...m[1].matchAll(/id: '([^']*)', name: '([^']*)'/g)].map(x => x[1] + '=' + x[2]); };
   assert.deepEqual(ids(read('sql-trainer/app.js')), ids(read('src/app.js')), 'the SQL theme list differs from the Linux one');
   assert.deepEqual(ids(read('automation-trainer/app.js')), ids(read('src/app.js')), 'the Automation theme list differs from the Linux one');
-  assert.ok(/THEME_KEY = 'lsa-theme'/.test(read('automation-trainer/app.js')) && /localStorage\.getItem\('lsa-theme'\)/.test(read('automation-trainer/index.html')), 'Automation uses the same theme key, applied before first paint');
+  // Each workspace keeps its own saved theme: Linux 'lsa-theme', SQL 'lsa-theme-sql',
+  // Automation 'lsa-theme-automation', Network inside its own progress record.
   const linux = read('src/app.js'), sqlApp = read('sql-trainer/app.js'), sqlHtml = read('sql-trainer/index.html');
+  const autoApp = read('automation-trainer/app.js'), autoHtml = read('automation-trainer/index.html');
   assert.ok(/localStorage\.getItem\('lsa-theme'\)/.test(linux) && /localStorage\.setItem\('lsa-theme'/.test(linux), 'Linux saves its theme under lsa-theme');
-  assert.ok(/THEME_KEY = 'lsa-theme'/.test(sqlApp) && /localStorage\.getItem\('lsa-theme'\)/.test(sqlHtml), 'SQL uses the same key, applied before first paint');
-  console.log('  ✓ the SQL and Automation pages share the Linux themes (palettes, list and saved choice)');
+  assert.ok(/THEME_KEY = 'lsa-theme-sql'/.test(sqlApp) && /var k='lsa-theme-sql'/.test(sqlHtml), 'SQL saves its own theme, applied before first paint');
+  assert.ok(/THEME_KEY = 'lsa-theme-automation'/.test(autoApp) && /var k='lsa-theme-automation'/.test(autoHtml), 'Automation saves its own theme, applied before first paint');
+  assert.ok(!/THEME_KEY = 'lsa-theme';/.test(sqlApp + autoApp), 'SQL and Automation no longer write the Linux key');
+  assert.ok(/PROG\.theme = t/.test(read('network-trainer/ui.js')) && !/lsa-theme/.test(read('network-trainer/ui.js')), 'Network keeps its theme in its own progress');
+  assert.ok(!/shared with the/.test(sqlApp + autoApp + sqlHtml + autoHtml), 'no settings text still says the theme is shared');
+  console.log('  ✓ the SQL and Automation pages offer the Linux themes, and every workspace saves its own choice');
 }
 console.log('App tab tests passed.');

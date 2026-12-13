@@ -3,6 +3,12 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Each workspace keeps its own theme
+- Changing the theme on one tab no longer changes the others: Linux keeps its choice under `lsa-theme`, SQL under `lsa-theme-sql`, Automation under `lsa-theme-automation`, and Network (as before) in its own progress.
+- The first time SQL or Automation opens after this change it starts from the theme you were already using, then keeps its own from there.
+- Settings now says "this workspace only"; two windows of the same workspace still stay in step.
+- Cache version bumped so the updated scripts reach offline copies.
+
 ## Unreleased — Automation Sysadmin: 57 missions, OpenAPI/OAuth 2.0, JSON-RPC, Jinja2 & GraphQL labs, coach and spaced recall
 - **Expanded CCNA Automation (200-901 CCNAAUTO v1.1) campaign (`39 -> 57` missions):** adds hands-on missions for OOP/MVC & **Observer `EventBus` (`au-observer`)**, Git rollback, Webex webhooks, Catalyst Center task polling, Meraki VLAN configuration, RESTCONF CRUD, multi-platform Cisco API orchestration, CI/CD, Terraform state, streaming telemetry, concurrent execution, **Jinja2 router configuration templating (`au-jinja`)**, **GraphQL single-endpoint nested queries (`au-graphql`)**, **OpenAPI-driven OAuth 2.0 client credentials (`au-openapi-oauth`)**, **batched JSON-RPC 2.0 diagnostics (`au-rpc`)**, **parameterized `sqlite3` SQL injection & `html.escape` XSS remediation (`au-sqli`)**, and **dual-stack IPv6 validation (`au-ipv6`)**, paired with **197 Topic guide** entries (48 Automation) across all 595 campaign missions.
 - **New Python packages & mock OAuth 2.0 / JSON-RPC 2.0 / GraphQL endpoints:** bundles unmodified pure-Python `Jinja2 3.1.6` and `MarkupSafe 3.0.3` alongside `PyYAML` and `requests` in Pyodide, and adds `POST /api/v2/graphql`, `POST /api/v2/rpc` (single and batch JSON-RPC 2.0 dispatch), and OAuth 2.0 `POST /api/v2/oauth/token` (`client_credentials` + 60s expiry) + `GET /api/v2/oauth/deployments` inside the mock Halcyon API.

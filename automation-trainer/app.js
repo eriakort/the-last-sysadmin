@@ -959,7 +959,8 @@ const THEMES = [
   { id: 'latte', name: 'Catppuccin Latte', bg: '#eff1f5', dot: '#8839ef' },
   { id: 'solarized-light', name: 'Solarized Light', bg: '#fdf6e3', dot: '#b58900' }
 ];
-const THEME_KEY = 'lsa-theme';
+// Each workspace keeps its own theme; the Linux workspace uses 'lsa-theme'.
+const THEME_KEY = 'lsa-theme-automation';
 const currentTheme = () => { try { return localStorage.getItem(THEME_KEY) || ''; } catch (_) { return ''; } };
 function applyTheme(id) {
   if (id) document.documentElement.setAttribute('data-theme', id); else document.documentElement.removeAttribute('data-theme');
@@ -967,7 +968,7 @@ function applyTheme(id) {
 }
 $('btnSettings').addEventListener('click', () => {
   const cur = currentTheme();
-  openDialog('Settings', `<p><b>Theme</b> <span class="muted">· shared with the other workspaces</span></p>
+  openDialog('Settings', `<p><b>Theme</b> <span class="muted">· this workspace only</span></p>
     <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
     <p><b>Learning mode</b></p><label class="choice"><input type="checkbox" id="setRequireDiagnose" ${state.requireDiagnose ? 'checked' : ''}> Require answering Concept check first before checking your work</label>
     <p><b>Speed tracker</b></p><label class="choice"><input type="checkbox" id="setTimer" ${state.timer ? 'checked' : ''}> Time each mission and keep my best solve times</label>

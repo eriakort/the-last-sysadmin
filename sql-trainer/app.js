@@ -862,7 +862,8 @@ const THEMES = [
   { id: 'latte', name: 'Catppuccin Latte', bg: '#eff1f5', dot: '#8839ef' },
   { id: 'solarized-light', name: 'Solarized Light', bg: '#fdf6e3', dot: '#b58900' }
 ];
-const THEME_KEY = 'lsa-theme';
+// Each workspace keeps its own theme; the Linux workspace uses 'lsa-theme'.
+const THEME_KEY = 'lsa-theme-sql';
 const currentTheme = () => { try { return localStorage.getItem(THEME_KEY) || ''; } catch (_) { return ''; } };
 function applyTheme(id) {
   if (id) document.documentElement.setAttribute('data-theme', id); else document.documentElement.removeAttribute('data-theme');
@@ -870,7 +871,7 @@ function applyTheme(id) {
 }
 function settingsBody() {
   const cur = currentTheme();
-  return `<p><b>Theme</b> <span class="muted">· shared with the Linux workspace</span></p>
+  return `<p><b>Theme</b> <span class="muted">· this workspace only</span></p>
     <div class="tm-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t =>
       `<button class="tm-row${t.id === cur ? ' sel' : ''}" type="button" role="radio" aria-checked="${t.id === cur}" data-th="${esc(t.id)}"><span class="tm-sw" style="background:${t.bg}"><i style="background:${t.dot}"></i></span>${esc(t.name)}</button>`).join('')}</div>
     <p><b>Learning mode</b></p>
@@ -896,7 +897,7 @@ $('dlgBody').addEventListener('change', ev => {
   state.timer = ev.target.checked; save(); updateStats();
   if (current) startClock(current);
 });
-// Another tab (for example the Linux workspace) changed the theme.
+// Another window of this workspace changed the theme.
 window.addEventListener('storage', ev => { if (ev.key === THEME_KEY) applyTheme(ev.newValue || ''); });
 
 // Console reference: searchable SQL & DBA cheatsheet, console help, and keyboard shortcuts.
