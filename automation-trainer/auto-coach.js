@@ -170,6 +170,24 @@
         lastReqs.length ? { label: 'Inspect 429 headers', tab: 'api' } : undefined
       );
     }
+    if (/token_expired|invalid_token|unsupported_grant_type|invalid_client/.test(low)) {
+      return tip(
+        'auth',
+        'OAuth 2.0 token or client-credentials error',
+        'The OAuth server rejected the token request or expired Bearer token (`token_expired` after 60s, or wrong `grant_type=client_credentials` / client credentials).',
+        'POST form data `data={"grant_type": "client_credentials", "client_id": ..., "client_secret": ...}` to `/oauth/token`, and refresh the Bearer token automatically when `/oauth/deployments` returns 401.',
+        lastReqs.length ? { label: 'Inspect OAuth traffic', tab: 'api' } : undefined
+      );
+    }
+    if (/(?:-32700|-32600|-32601|-32602|-32001|-32002)/.test(msg) || (/jsonrpc/.test(low) && /\berror\b/.test(low))) {
+      return tip(
+        'rpc',
+        'JSON-RPC 2.0 procedure or envelope error',
+        'JSON-RPC returns HTTP 200 even when a method returns an `"error"` object (for example -32601 unknown method, -32602 bad params, or -32002 unknown port).',
+        'Check `if "error" in item:` on each response object correlated by `"id"`, and ensure requests carry `"jsonrpc": "2.0"` and `"method"`.',
+        lastReqs.length ? { label: 'Inspect RPC response', tab: 'api' } : undefined
+      );
+    }
 
     // 4. Git simulator errors
     if (/not a git repository/i.test(msg)) {
@@ -364,7 +382,7 @@ for room in rooms.get("items", []):
       id: 'blank-lab',
       name: 'Clean Python & Git Scratchpad',
       summary: 'Empty lab workspace with all mock API keys exported into the environment and Git ready for `git init`.',
-      env: ['MERAKI_DASHBOARD_API_KEY', 'CATALYST_USER', 'CATALYST_PASSWORD', 'RESTCONF_USER', 'RESTCONF_PASSWORD', 'WEBEX_ACCESS_TOKEN', 'HALCYON_API_KEY'],
+      env: ['MERAKI_DASHBOARD_API_KEY', 'CATALYST_USER', 'CATALYST_PASSWORD', 'RESTCONF_USER', 'RESTCONF_PASSWORD', 'WEBEX_ACCESS_TOKEN', 'HALCYON_API_KEY', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'],
       open: 'scratch.py',
       files: {
         'scratch.py': `# Experiment freely with Python, requests, PyYAML, unittest, or Git.\nprint("Ready in ~/lab")\n`
@@ -522,6 +540,43 @@ vlan = ipaddress.ip_network("2001:db8:11:10::/64")
 nh = ipaddress.ip_address("fe80::1")
 assert vlan.prefixlen == 64 and vlan.subnet_of(site) and nh.is_link_local`,
       note: 'IPv6 LANs use /64 prefixes, routers often use fe80::/10 link-local next-hops, and IPv6 has no broadcast address.'
+    },
+    {
+      id: 'oauth-token',
+      category: 'HTTP & Limits',
+      kind: 'python',
+      title: 'Exchange OAuth 2.0 client credentials and refresh on 401',
+      code: `BASE = "https://api.halcyon-freight.example/api/v2"
+tok = requests.post(f"{BASE}/oauth/token", data={
+    "grant_type": "client_credentials",
+    "client_id": os.environ["OAUTH_CLIENT_ID"],
+    "client_secret": os.environ["OAUTH_CLIENT_SECRET"],
+}).json()["access_token"]
+r = requests.get(f"{BASE}/oauth/deployments", headers={"Authorization": f"Bearer {tok}"})`,
+      note: 'OAuth 2.0 token endpoints expect form-encoded grant_type=client_credentials; refresh and retry when a token expires (401).'
+    },
+    {
+      id: 'json-rpc',
+      category: 'GraphQL / API Styles',
+      kind: 'python',
+      title: 'Send batched JSON-RPC 2.0 calls and correlate by id',
+      code: `batch = [
+    {"jsonrpc": "2.0", "method": "device.checkPort", "params": {"device": "bgy-dist-01", "port": "Gi1/0/24"}, "id": 1}
+]
+r = requests.post("https://api.halcyon-freight.example/api/v2/rpc", headers={"X-API-Key": os.environ["HALCYON_API_KEY"]}, json=batch)
+for item in r.json():
+    print(item.get("result") or item.get("error"))`,
+      note: 'JSON-RPC wraps outcomes inside HTTP 200 envelopes: match responses by "id" and check "error" before reading "result".'
+    },
+    {
+      id: 'sqlite-param',
+      category: 'Security',
+      kind: 'python',
+      title: 'Prevent SQL injection and XSS in Python handlers',
+      code: `import html, sqlite3
+rows = conn.execute("SELECT hostname, description FROM devices WHERE site = ?", (site,)).fetchall()
+html_rows = [f"<tr><td>{html.escape(h, quote=True)}</td><td>{html.escape(d, quote=True)}</td></tr>" for h, d in rows]`,
+      note: 'Never format untrusted input into SQL queries or HTML strings: bind SQL parameters (?, %s) and escape HTML output.'
     }
   ];
 

@@ -1344,3 +1344,190 @@ def au_ipv6(ctx):
     return out
 
 
+@check("au-observer")
+def au_observer(ctx):
+    mod = ctx.load_module("observer.py", "observer")
+    if isinstance(mod, BaseException):
+        return [(False, "observer.py imports without an error", repr(mod))]
+    bus_cls = getattr(mod, "EventBus", None)
+    if not isinstance(bus_cls, type):
+        return [(False, "defines the EventBus class", "Keep class EventBus in observer.py.")]
+    out = [(True, "defines the EventBus class", "")]
+    bus = bus_cls()
+    seen_a, seen_b, other_topic = [], [], []
+    ha = lambda p: seen_a.append(p["n"])  # noqa: E731
+    hb = lambda p: seen_b.append(p["n"])  # noqa: E731
+    hc = lambda p: other_topic.append(p["n"])  # noqa: E731
+    try:
+        bus.subscribe("link.up", ha)
+        bus.subscribe("link.up", hb)
+        bus.subscribe("link.up", ha)  # duplicate
+        bus.subscribe("bgp.down", hc)
+        bus.publish("link.up", {"n": 1})
+        bus.unsubscribe("link.up", hb)
+        bus.unsubscribe("link.up", hb)  # removing twice must not fail
+        bus.publish("link.up", {"n": 2})
+        bus.publish("unregistered", {"n": 99})
+        behavior_ok = (seen_a == [1, 2] and seen_b == [1] and other_topic == [])
+        detail = "" if behavior_ok else f"got seen_a={seen_a}, seen_b={seen_b}, other={other_topic}"
+    except Exception as e:  # noqa: BLE001
+        behavior_ok = False
+        detail = repr(e)
+    out.append((behavior_ok, "subscribe (deduplicated), publish (per event topic), and unsubscribe work cleanly", detail))
+    r = ctx.run("observer.py")
+    out.append(ran(r, "observer.py"))
+    want = [
+        "LOG mxp-core-01 Te1/1/1 -> LOS",
+        "PAGE on-call for mxp-core-01 (LOS)",
+        "LOG bgy-dist-01 Gi1/0/48 -> admin-down",
+    ]
+    ok, d = lines_match(r, want)
+    out.append((ok, "the sample script notifies deduplicated subscribers then stops paging after unsubscribe", d))
+    return out
+
+
+OAUTH_EXPIRY_PROBE = """import os, time
+from oauth_sync import OAuthDeploymentClient
+c = OAuthDeploymentClient(os.environ["OAUTH_CLIENT_ID"], os.environ["OAUTH_CLIENT_SECRET"])
+d1 = [x["id"] for x in sorted(c.get_deployments(status="drifted"), key=lambda r: r["id"])]
+time.sleep(65)
+d2 = [x["id"] for x in sorted(c.get_deployments(status="synced"), key=lambda r: r["id"])]
+print("DRIFTED:", ",".join(d1))
+print("SYNCED:", ",".join(d2))
+"""
+
+
+@check("au-openapi-oauth")
+def au_openapi_oauth(ctx):
+    r1 = ctx.run("oauth_sync.py")
+    out = [ran(r1, "oauth_sync.py")]
+    t = ctx.tree("oauth_sync.py")
+    out.append((imports(t, "yaml") and uses_call(t, "safe_load"), "parses openapi.yaml with yaml.safe_load()", "Read tokenUrl and paths from openapi.yaml using yaml.safe_load()."))
+    want_drifted = [
+        f"{d['id']} {d['site']} {d['template']} {d['version']} {d['status']}"
+        for d in sorted(world.internal_world()["deployments"], key=lambda x: x["id"])
+        if d["status"] == "drifted"
+    ]
+    ok1, d1 = lines_match(r1, want_drifted)
+    out.append((ok1, "prints all drifted deployments sorted by ID", d1))
+    toks1 = r1.calls(method="POST", host="api.halcyon-freight.example", path="/api/v2/oauth/token")
+    deps1 = r1.calls(method="GET", host="api.halcyon-freight.example", path="/api/v2/oauth/deployments")
+    out.append((any(q["status"] == 200 for q in toks1) and any(q["status"] == 200 and q["headers"].get("authorization", "").startswith("Bearer ") for q in deps1),
+                "fetches an OAuth 2.0 Bearer token and calls GET /oauth/deployments",
+                f"token calls={len(toks1)} {[q['status'] for q in toks1]}, deployment calls={len(deps1)} {[q['status'] for q in deps1]}"))
+    swapped = [
+        {"id": "dep-vce-wan", "site": "VCE", "template": "iosxe-edge-v4", "version": "17.12.4", "status": "drifted"},
+        {"id": "dep-nap-core", "site": "NAP", "template": "cat-dist-v3", "version": "17.12.4", "status": "synced"},
+    ]
+    r2 = ctx.run("hidden_oauth.py", files={"hidden_oauth.py": OAUTH_EXPIRY_PROBE}, scenario={"internal.deployments": swapped})
+    toks2 = r2.calls(method="POST", host="api.halcyon-freight.example", path="/api/v2/oauth/token")
+    deps2 = r2.calls(method="GET", host="api.halcyon-freight.example", path="/api/v2/oauth/deployments")
+    expired_seen = any(q["status"] == 401 for q in deps2)
+    ok2, d2 = lines_match(r2, ["DRIFTED: dep-vce-wan", "SYNCED: dep-nap-core"], "After token expiry, output")
+    out.append((not r2.crashed() and ok2 and len([q for q in toks2 if q["status"] == 200]) >= 2 and expired_seen,
+                "handles 401 token expiry by requesting a new token and retrying against dynamic deployments",
+                d2 or crash_detail(r2) if r2.crashed() else f"tokens={len(toks2)}, 401_seen={expired_seen}"))
+    out.append(no_secrets(ctx, "oauth_sync.py"))
+    return out
+
+
+def _expected_rpc_lines(targets_yaml, port_checks):
+    targets = yaml.safe_load(targets_yaml)["targets"]
+    lines = []
+    for t in targets:
+        dev, port = t["device"], t["port"]
+        if dev not in port_checks:
+            lines.append(f"{dev} {port}: ERROR -32001 Unknown device {dev!r}")
+        elif port not in port_checks[dev]:
+            lines.append(f"{dev} {port}: ERROR -32002 Unknown port {port!r} on {dev}")
+        else:
+            info = port_checks[dev][port]
+            st = "up" if info["up"] else "down"
+            lines.append(f"{dev} {port}: {st} crc={info['crcErrors']} speed={info['speedMbps']}")
+    return lines
+
+
+@check("au-rpc")
+def au_rpc(ctx):
+    r1 = ctx.run("rpc_probe.py")
+    out = [ran(r1, "rpc_probe.py")]
+    rpcs = r1.calls(method="POST", host="api.halcyon-freight.example", path="/api/v2/rpc")
+    ping_ok = any(isinstance(q.get("json"), dict) and q["json"].get("method") == "system.ping" and q["status"] == 200 for q in rpcs)
+    batch_reqs = [q for q in rpcs if isinstance(q.get("json"), list)]
+    out.append((ping_ok and len(batch_reqs) == 1 and len(rpcs) <= 2,
+                "calls system.ping then sends all port checks in ONE JSON-RPC 2.0 batch POST",
+                f"rpc posts={len(rpcs)}, ping_ok={ping_ok}, batch_calls={len(batch_reqs)}"))
+    ok1, d1 = lines_match(r1, _expected_rpc_lines(ctx.text("targets.yaml"), world.internal_world()["port_checks"]))
+    out.append((ok1, "prints port status lines and handles JSON-RPC error objects cleanly", d1))
+    other_targets = "targets:\n  - device: vce-edge-01\n    port: Gi0/0/1\n  - device: mxp-core-01\n    port: Te1/1/1\n  - device: vce-edge-01\n    port: missing\n"
+    other_checks = {
+        "vce-edge-01": {"Gi0/0/1": {"up": True, "crcErrors": 7, "speedMbps": 1000}},
+        "mxp-core-01": {"Te1/1/1": {"up": False, "crcErrors": 0, "speedMbps": 0}},
+    }
+    r2 = ctx.run("rpc_probe.py", files={"targets.yaml": other_targets}, scenario={"internal.port_checks": other_checks})
+    ok2, d2 = lines_match(r2, _expected_rpc_lines(other_targets, other_checks), "With different targets, the output")
+    out.append((not r2.crashed() and ok2, "adapts dynamically to different targets.yaml and RPC responses", d2 or crash_detail(r2)))
+    out.append(no_secrets(ctx, "rpc_probe.py"))
+    return out
+
+
+@check("au-sqli")
+def au_sqli(ctx):
+    import sqlite3
+    mod = ctx.load_module("portal_db.py", "portal_db")
+    if isinstance(mod, BaseException):
+        return [(False, "portal_db.py imports without an error", repr(mod))]
+    search = getattr(mod, "search_devices", None)
+    render = getattr(mod, "render_status_table", None)
+    if not callable(search) or not callable(render):
+        return [(False, "defines search_devices() and render_status_table()", "")]
+    out = []
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE devices (site TEXT, hostname TEXT, ip TEXT, description TEXT)")
+    conn.executemany(
+        "INSERT INTO devices (site, hostname, ip, description) VALUES (?, ?, ?, ?)",
+        [
+            ("VCE", "vce-ms-02", "10.16.0.12", "Floor <img src=x onerror=\"alert(1)\"> & 'test'"),
+            ("VCE", "vce-core-01", "10.16.0.1", "Uplink"),
+            ("NAP", "nap-edge-01", "10.17.0.1", "WAN"),
+        ],
+    )
+    try:
+        good = search(conn, "VCE")
+        inj1 = search(conn, "x' OR '1'='1")
+        inj2 = search(conn, "VCE'; DROP TABLE devices;--")
+        nap = search(conn, "NAP")
+        sqli_ok = (
+            good == [("vce-core-01", "10.16.0.1", "Uplink"), ("vce-ms-02", "10.16.0.12", "Floor <img src=x onerror=\"alert(1)\"> & 'test'")]
+            and inj1 == []
+            and inj2 == []
+            and len(nap) == 1
+        )
+        sqli_detail = "" if sqli_ok else f"good={good!r}, inj1={inj1!r}, inj2={inj2!r}, nap={nap!r}"
+    except Exception as e:  # noqa: BLE001
+        sqli_ok = False
+        sqli_detail = f"search_devices raised {e!r} (parameterized queries never choke on quotes)"
+    out.append((sqli_ok, "search_devices() uses parameterized SQL so quotes and ' OR '1'='1 return zero rows", sqli_detail))
+
+    try:
+        html_out = render(good if sqli_ok else [("h1", "1.1.1.1", "<script>alert(1)</script>")])
+        xss_ok = (
+            "<script" not in html_out.lower()
+            and "<img" not in html_out.lower()
+            and "&lt;img" in html_out
+            and "&amp;" in html_out
+            and html_out.startswith("<tr><td>vce-core-01</td>")
+        )
+        xss_detail = "" if xss_ok else f"Rendered HTML was not safely escaped: {html_out[:120]!r}"
+    except Exception as e:  # noqa: BLE001
+        xss_ok = False
+        xss_detail = repr(e)
+    out.append((xss_ok, "render_status_table() HTML-escapes cell content with html.escape(..., quote=True)", xss_detail))
+
+    r = ctx.run("portal_db.py")
+    out.append(ran(r, "portal_db.py"))
+    out.append(("MXP rows: 2" in r.lines and "SQLi rows: 0" in r.lines and "&lt;script&gt;" in r.out and "<script>" not in r.out,
+                "__main__ prints MXP rows: 2, SQLi rows: 0, and escaped HTML", r.out.strip()))
+    return out
+
+

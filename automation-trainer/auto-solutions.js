@@ -912,5 +912,197 @@ for p in problems:
     print(p)
 print(f"{len(problems)} problems found")
 ` } }, { sh: 'python check_ipv6.py' }],
+
+  'au-observer': [{ write: { 'observer.py': S`"""Decoupled NetOps event bus implementing the Observer pattern."""
+from __future__ import annotations
+
+
+class EventBus:
+    """Subject that manages event subscribers and notifies them on publish."""
+
+    def __init__(self):
+        self._handlers: dict[str, list] = {}
+
+    def subscribe(self, event_type: str, handler) -> None:
+        """Register handler for event_type (ignore duplicates)."""
+        lst = self._handlers.setdefault(event_type, [])
+        if handler not in lst:
+            lst.append(handler)
+
+    def unsubscribe(self, event_type: str, handler) -> None:
+        """Detach handler from event_type without failing if not registered."""
+        lst = self._handlers.get(event_type)
+        if lst and handler in lst:
+            lst.remove(handler)
+
+    def publish(self, event_type: str, payload: dict) -> None:
+        """Notify every handler registered for event_type in order."""
+        for handler in list(self._handlers.get(event_type, [])):
+            handler(payload)
+
+
+def log_alert(payload: dict) -> None:
+    print(f"LOG {payload['device']} {payload['port']} -> {payload['reason']}")
+
+
+def page_oncall(payload: dict) -> None:
+    if payload.get("severity") == "critical":
+        print(f"PAGE on-call for {payload['device']} ({payload['reason']})")
+
+
+if __name__ == "__main__":
+    bus = EventBus()
+    bus.subscribe("link.down", log_alert)
+    bus.subscribe("link.down", page_oncall)
+    bus.subscribe("link.down", log_alert)  # duplicate subscribe must not double-log
+    bus.publish("link.down", {"device": "mxp-core-01", "port": "Te1/1/1", "reason": "LOS", "severity": "critical"})
+    bus.unsubscribe("link.down", page_oncall)
+    bus.publish("link.down", {"device": "bgy-dist-01", "port": "Gi1/0/48", "reason": "admin-down", "severity": "critical"})
+` } }, { sh: 'python observer.py' }],
+
+  'au-openapi-oauth': [{ write: { 'oauth_sync.py': S`"""OAuth 2.0 client-credentials consumer configured from openapi.yaml."""
+from __future__ import annotations
+
+import os
+
+import requests
+import yaml
+
+
+class OAuthDeploymentClient:
+    def __init__(self, client_id: str, client_secret: str, spec_path: str = "openapi.yaml"):
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.token: str | None = None
+        with open(spec_path) as f:
+            spec = yaml.safe_load(f)
+        base = spec["servers"][0]["url"].rstrip("/")
+        oauth = spec["components"]["securitySchemes"]["halcyonOAuth2"]["flows"]["clientCredentials"]
+        tok_path = oauth["tokenUrl"]
+        self.token_url = tok_path if tok_path.startswith("http") else f"{base}{tok_path}"
+        dep_path = next(p for p in spec["paths"] if "deployment" in p)
+        self.deployments_url = dep_path if dep_path.startswith("http") else f"{base}{dep_path}"
+
+    def fetch_token(self) -> str:
+        """Request a fresh Bearer token with grant_type=client_credentials."""
+        r = requests.post(
+            self.token_url,
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+            },
+        )
+        r.raise_for_status()
+        self.token = r.json()["access_token"]
+        return self.token
+
+    def get_deployments(self, status: str | None = None) -> list[dict]:
+        """GET deployments filtered by optional status; refresh token once on 401."""
+        if not self.token:
+            self.fetch_token()
+        params = {"status": status} if status else {}
+        r = requests.get(self.deployments_url, headers={"Authorization": f"Bearer {self.token}"}, params=params)
+        if r.status_code == 401:
+            self.fetch_token()
+            r = requests.get(self.deployments_url, headers={"Authorization": f"Bearer {self.token}"}, params=params)
+        r.raise_for_status()
+        return r.json()["items"]
+
+
+if __name__ == "__main__":
+    client = OAuthDeploymentClient(os.environ["OAUTH_CLIENT_ID"], os.environ["OAUTH_CLIENT_SECRET"])
+    rows = sorted(client.get_deployments(status="drifted"), key=lambda d: d["id"])
+    for d in rows:
+        print(f"{d['id']} {d['site']} {d['template']} {d['version']} {d['status']}")
+` } }, { sh: 'python oauth_sync.py' }],
+
+  'au-rpc': [{ write: { 'rpc_probe.py': S`"""Batch uplink diagnostics over Halcyon JSON-RPC 2.0."""
+from __future__ import annotations
+
+import os
+
+import requests
+import yaml
+
+URL = "https://api.halcyon-freight.example/api/v2/rpc"
+HEADERS = {"X-API-Key": os.environ["HALCYON_API_KEY"]}
+
+ping = requests.post(URL, headers=HEADERS, json={"jsonrpc": "2.0", "method": "system.ping", "id": 1})
+ping.raise_for_status()
+assert ping.json()["result"]["ok"] is True
+
+with open("targets.yaml") as f:
+    targets = yaml.safe_load(f)["targets"]
+
+batch = [
+    {"jsonrpc": "2.0", "method": "device.checkPort", "params": {"device": t["device"], "port": t["port"]}, "id": i}
+    for i, t in enumerate(targets, start=1)
+]
+r = requests.post(URL, headers=HEADERS, json=batch)
+r.raise_for_status()
+by_id = {item["id"]: item for item in r.json()}
+
+for i, t in enumerate(targets, start=1):
+    item = by_id[i]
+    dev, port = t["device"], t["port"]
+    if "error" in item:
+        err = item["error"]
+        print(f"{dev} {port}: ERROR {err['code']} {err['message']}")
+    else:
+        res = item["result"]
+        state = "up" if res["up"] else "down"
+        print(f"{dev} {port}: {state} crc={res['crcErrors']} speed={res['speedMbps']}")
+` } }, { sh: 'python rpc_probe.py' }],
+
+  'au-sqli': [{ write: { 'portal_db.py': S`"""NetOps intranet inventory query and HTML table renderer (PATCHED)."""
+from __future__ import annotations
+
+import html
+import sqlite3
+
+
+def init_sample_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE devices (site TEXT, hostname TEXT, ip TEXT, description TEXT)")
+    conn.executemany(
+        "INSERT INTO devices (site, hostname, ip, description) VALUES (?, ?, ?, ?)",
+        [
+            ("MXP", "mxp-core-01", "10.0.0.1", "Core uplink"),
+            ("MXP", "mxp-ms-01", "10.11.0.2", "<script>alert('xss')</script>"),
+            ("BGY", "bgy-dist-01", "10.0.3.1", "Dock & Staging \"A\""),
+        ],
+    )
+    return conn
+
+
+def search_devices(conn: sqlite3.Connection, site: str) -> list[tuple[str, str, str]]:
+    """Return sorted (hostname, ip, description) rows matching site cleanly."""
+    return conn.execute(
+        "SELECT hostname, ip, description FROM devices WHERE site = ? ORDER BY hostname",
+        (site,),
+    ).fetchall()
+
+
+def render_status_table(rows: list[tuple[str, str, str]]) -> str:
+    """Render rows into safe HTML table rows without XSS."""
+    trs = []
+    for hostname, ip, desc in rows:
+        trs.append(
+            f"<tr><td>{html.escape(str(hostname), quote=True)}</td>"
+            f"<td>{html.escape(str(ip), quote=True)}</td>"
+            f"<td>{html.escape(str(desc), quote=True)}</td></tr>"
+        )
+    return "\n".join(trs)
+
+
+if __name__ == "__main__":
+    db = init_sample_db()
+    mxp = search_devices(db, "MXP")
+    sqli = search_devices(db, "x' OR '1'='1")
+    print(f"MXP rows: {len(mxp)}")
+    print(f"SQLi rows: {len(sqli)}")
+    print(render_status_table(mxp))
+` } }, { sh: 'python portal_db.py' }],
 };
 

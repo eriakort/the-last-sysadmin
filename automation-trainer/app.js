@@ -1014,7 +1014,7 @@ $('btnConsoleRef').addEventListener('click', () => {
     <li><code>https://catalyst.halcyon-freight.example</code> · Catalyst Center: <code>/dna/system/api/v1/auth/token</code> (Basic), <code>/dna/intent/api/v1/network-device</code>, <code>/network-device/sync</code> and <code>/task/{id}</code> (X-Auth-Token).</li>
     <li><code>https://edge-rtr1.halcyon-freight.example/restconf/data</code> · IOS XE RESTCONF: <code>ietf-interfaces:interfaces</code> and <code>Cisco-IOS-XE-native:native/hostname</code>. Basic auth.</li>
     <li><code>https://webexapis.com/v1</code> · Webex: rooms, messages, memberships, people/me, webhooks. Bearer token.</li>
-    <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs, graphql. X-API-Key.</li>
+    <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs, graphql, rpc (X-API-Key), oauth/token &amp; oauth/deployments (OAuth 2.0 client credentials).</li>
   </ul>
   <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>. Newer Git releases word a few hints differently.</p>
   <p><b>Keyboard</b></p>

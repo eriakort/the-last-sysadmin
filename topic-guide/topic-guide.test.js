@@ -64,6 +64,8 @@ const QUESTIONS = {
     ['what is the MVC pattern in Python', 'auto-oop-mvc'],
     ['Cisco Modeling Labs and dial-out telemetry', 'auto-cml-telemetry'],
     ['CUCM AXL vs UDS and DevNet Sandbox', 'auto-cisco-apis'],
+    ['OpenAPI openapi.yaml OAuth 2.0 client_credentials token', 'auto-openapi-oauth'],
+    ['JSON-RPC 2.0 batch method params id', 'auto-rpc'],
   ],
   linux: [
     ['What does chmod 755 do?', 'lx-permissions'],

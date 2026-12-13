@@ -24,6 +24,8 @@ t(diagnoseAutomationError('! [rejected] main -> main (non-fast-forward)').action
 t(diagnoseAutomationError('CONFLICT (content): Merge conflict in hosts.yml\nAutomatic merge failed; fix conflicts and then commit the result.').category === 'git', 'diagnoses merge conflict');
 t(diagnoseAutomationError('You are in \'detached HEAD\' state.').category === 'git', 'diagnoses detached HEAD');
 t(diagnoseAutomationError('api.example.com is outside this lab').category === 'network', 'diagnoses OutsideLab');
+t(diagnoseAutomationError('{"error": "token_expired"}').category === 'auth', 'diagnoses OAuth token expiry');
+t(diagnoseAutomationError('{"jsonrpc": "2.0", "error": {"code": -32002, "message": "Unknown port"}}').category === 'rpc', 'diagnoses JSON-RPC error envelope');
 
 // 2. curl command reconstruction
 const cmd = buildCurlCommand({

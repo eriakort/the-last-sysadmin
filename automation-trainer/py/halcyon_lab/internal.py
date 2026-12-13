@@ -6,9 +6,12 @@ asynchronous export job (202 Accepted + Location, then polling).
 """
 from __future__ import annotations
 
+import base64
 import csv
+import hashlib
 import io
 import re
+from urllib.parse import parse_qs
 
 from .http import Response, json_response, segments
 from .world import KEYS
@@ -27,6 +30,12 @@ def handle(state, req):
     seg = segments(req.path, "/api/v2")
     if seg is None:
         return err(404, "not_found", "This API lives under /api/v2")
+
+    if seg == ["oauth", "token"]:
+        return _handle_oauth_token(state, req)
+    if seg == ["oauth", "deployments"]:
+        return _handle_oauth_deployments(state, req)
+
     key = req.headers.get("x-api-key")
     if not key:
         return err(401, "missing_api_key", "Send your key in the X-API-Key header")
@@ -34,7 +43,7 @@ def handle(state, req):
         return err(401, "invalid_api_key", "The API key is not valid")
     m = req.method
     writes = m in ("POST", "PUT", "PATCH", "DELETE")
-    if writes and seg != ["graphql"] and key == KEYS["HALCYON_READONLY_KEY"]:
+    if writes and seg not in (["graphql"], ["rpc"]) and key == KEYS["HALCYON_READONLY_KEY"]:
         return err(403, "forbidden", "This key is read-only: it can GET but not change anything")
 
     def body():
@@ -56,6 +65,18 @@ def handle(state, req):
         if e:
             return e
         return _handle_graphql(state, b, is_readonly=(key == KEYS["HALCYON_READONLY_KEY"]))
+
+    if seg == ["rpc"]:
+        if m != "POST":
+            return err(405, "method_not_allowed", f"{m} is not allowed on /rpc", {"Allow": "POST"})
+        if req.content_type != "application/json":
+            return err(415, "unsupported_media_type",
+                       f"Send JSON-RPC with Content-Type: application/json (got {req.content_type or 'no Content-Type'})")
+        try:
+            raw_b = req.json()
+        except ValueError:
+            return json_response(400, {"jsonrpc": "2.0", "error": {"code": -32700, "message": "Parse error: invalid JSON"}, "id": None})
+        return _handle_rpc(state, raw_b)
 
     if seg == ["sites"]:
         if m == "GET":
@@ -437,4 +458,120 @@ def _handle_graphql(state, payload, is_readonly=False):
         return json_response(200, {"data": data})
     except _GqlError as exc:
         return json_response(200, {"errors": [{"message": str(exc)}]})
+
+
+def _handle_oauth_token(state, req):
+    if req.method != "POST":
+        return err(405, "method_not_allowed", f"{req.method} is not allowed on /oauth/token", {"Allow": "POST"})
+    form = {}
+    if req.content_type == "application/x-www-form-urlencoded":
+        raw_text = req.body.decode("utf-8", errors="replace") if isinstance(req.body, (bytes, bytearray)) else (req.body or "")
+        parsed = parse_qs(raw_text, keep_blank_values=True)
+        form = {k: vals[-1] for k, vals in parsed.items()}
+    elif req.content_type == "application/json":
+        try:
+            j = req.json()
+            if isinstance(j, dict):
+                form = j
+        except ValueError:
+            return err(400, "invalid_request", "Body must be form-encoded or valid JSON")
+    else:
+        return err(415, "unsupported_media_type",
+                   "Send application/x-www-form-urlencoded (e.g. data={'grant_type': 'client_credentials'})")
+
+    grant = form.get("grant_type")
+    if grant != "client_credentials":
+        return err(400, "unsupported_grant_type", "grant_type must be 'client_credentials'")
+
+    cid = form.get("client_id")
+    csec = form.get("client_secret")
+    auth = req.headers.get("authorization") or ""
+    if auth.lower().startswith("basic "):
+        try:
+            raw = base64.b64decode(auth.split(" ", 1)[1].strip()).decode("utf-8")
+            cid, csec = raw.split(":", 1)
+        except Exception:
+            return err(401, "invalid_client", "Malformed HTTP Basic authorization header")
+
+    if cid != KEYS["OAUTH_CLIENT_ID"] or csec != KEYS["OAUTH_CLIENT_SECRET"]:
+        return err(401, "invalid_client", "Invalid client_id or client_secret")
+
+    w = state["internal"]
+    seq = len(w["oauth_tokens"]) + 1
+    digest = hashlib.sha256(f"{cid}:{state['clock']}:{seq}".encode()).hexdigest()[:24]
+    token = f"hf_oauth_{digest}"
+    expires_in = 60
+    w["oauth_tokens"][token] = {"issuedAt": state["clock"], "expiresAt": state["clock"] + expires_in, "scope": "deployments:read"}
+    return json_response(200, {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": expires_in,
+        "scope": "deployments:read",
+    })
+
+
+def _handle_oauth_deployments(state, req):
+    if req.method != "GET":
+        return err(405, "method_not_allowed", f"{req.method} is not allowed on /oauth/deployments", {"Allow": "GET"})
+    auth = req.headers.get("authorization") or ""
+    if not auth.lower().startswith("bearer "):
+        return err(401, "invalid_token", "Send your OAuth 2.0 token as Authorization: Bearer <access_token>")
+    tok = auth.split(" ", 1)[1].strip()
+    rec = state["internal"]["oauth_tokens"].get(tok)
+    if not rec:
+        return err(401, "invalid_token", "OAuth access token is unknown or invalid")
+    if state["clock"] >= rec["expiresAt"]:
+        return err(401, "token_expired", "OAuth access token has expired: request a fresh token from /oauth/token")
+    rows = state["internal"]["deployments"]
+    if req.q("status"):
+        rows = [r for r in rows if r["status"] == req.q("status")]
+    return json_response(200, {"items": rows, "count": len(rows)})
+
+
+def _rpc_dispatch(state, call):
+    if not isinstance(call, dict):
+        return {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": None}
+    req_id = call.get("id")
+    if call.get("jsonrpc") != "2.0" or not isinstance(call.get("method"), str):
+        return {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Request must include jsonrpc='2.0' and string method"}, "id": req_id}
+    method = call["method"]
+    params = call.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "error": {"code": -32602, "message": "params must be a JSON object when provided"}, "id": req_id}
+
+    w = state["internal"]
+    if method == "system.ping":
+        return {"jsonrpc": "2.0", "result": {"ok": True, "server": "halcyon-rpc"}, "id": req_id}
+    if method == "sites.list":
+        status_f = params.get("status")
+        rows = w["sites"]
+        if status_f is not None:
+            rows = [s for s in rows if s["status"] == status_f]
+        return {"jsonrpc": "2.0", "result": [s["code"] for s in rows], "id": req_id}
+    if method == "device.checkPort":
+        dev = params.get("device")
+        port = params.get("port")
+        if not dev or not port:
+            return {"jsonrpc": "2.0", "error": {"code": -32602, "message": "device and port parameters are required"}, "id": req_id}
+        devs = w["port_checks"]
+        if dev not in devs:
+            return {"jsonrpc": "2.0", "error": {"code": -32001, "message": f"Unknown device {dev!r}"}, "id": req_id}
+        if port not in devs[dev]:
+            return {"jsonrpc": "2.0", "error": {"code": -32002, "message": f"Unknown port {port!r} on {dev}"}, "id": req_id}
+        info = devs[dev][port]
+        return {"jsonrpc": "2.0", "result": {"device": dev, "port": port, **info}, "id": req_id}
+    return {"jsonrpc": "2.0", "error": {"code": -32601, "message": f"Method not found: {method}"}, "id": req_id}
+
+
+def _handle_rpc(state, payload):
+    if isinstance(payload, list):
+        if not payload:
+            return json_response(400, {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Empty JSON-RPC batch"}, "id": None})
+        return json_response(200, [_rpc_dispatch(state, c) for c in payload])
+    if not isinstance(payload, dict):
+        return json_response(400, {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid Request"}, "id": None})
+    return json_response(200, _rpc_dispatch(state, payload))
+
 

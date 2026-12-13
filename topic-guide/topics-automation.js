@@ -215,7 +215,7 @@
       'Default mutable arguments such as `tags=[]` in `__init__` get shared across instances; use `None` instead.'
     ],
     related: ['auto-functions', 'auto-unit-tests'],
-    links: ['id:au-oop'],
+    links: ['id:au-oop', 'id:au-observer'],
     sources: [{ title: 'Python tutorial: Classes', url: 'https://docs.python.org/3/tutorial/classes.html' }]
   },
   // ---------------- Git ----------------
@@ -650,6 +650,77 @@
     ]
   },
   {
+    id: 'auto-openapi-oauth', group: 'REST APIs', title: 'OpenAPI specifications and OAuth 2.0 client credentials',
+    summary: 'Read machine-readable openapi.yaml contracts and authenticate with short-lived Bearer tokens.',
+    keywords: ['openapi', 'swagger', 'openapi.yaml', 'oauth', 'oauth2', 'client_credentials', 'access_token', 'bearer', 'token_expired', 'refresh', '401'],
+    what: [
+      'An **OpenAPI** file (`openapi.yaml` / JSON) documents an API’s server base URLs, endpoints, parameters, response schemas and security schemes in a format both humans and scripts can parse.',
+      '**OAuth 2.0 Client Credentials** lets an automation script exchange its `client_id` and `client_secret` at `tokenUrl` for a short-lived `access_token`, then refresh automatically when the server answers `401`.'
+    ],
+    how: [
+      '- Parse `openapi.yaml` with `yaml.safe_load()` to extract `servers[0]["url"]`, security scheme `tokenUrl`, and path templates rather than hard-coding URLs.',
+      '- `POST` form-encoded `grant_type=client_credentials`, `client_id`, and `client_secret` (`data={...}`, not JSON if the auth server expects form data) to receive `{"access_token": ..., "expires_in": ...}`.',
+      '- Cache the token across requests and wrap `GET`/`POST` calls so a `401` refreshes the token once and retries cleanly.'
+    ],
+    steps: [
+      '```',
+      'spec = yaml.safe_load(open("openapi.yaml"))',
+      'tok = requests.post(token_url, data={"grant_type": "client_credentials", "client_id": cid, "client_secret": csec}).json()["access_token"]',
+      'r = requests.get(deployments_url, headers={"Authorization": f"Bearer {tok}"})',
+      'if r.status_code == 401:',
+      '    # refresh token and retry once',
+      '```',
+      'Keep `client_id` and `client_secret` in environment variables (`os.environ`), never in `openapi.yaml` or Python files.'
+    ],
+    why: [
+      'Short-lived OAuth tokens limit damage if leaked, while OpenAPI contracts keep client URLs and parameter names aligned with API changes.'
+    ],
+    pitfalls: [
+      'Sending `json={...}` to a token endpoint that expects `application/x-www-form-urlencoded` (`data={...}`) causes HTTP 415 or 400.',
+      'Not handling token expiry (`401 token_expired`) makes cron jobs and daemons fail halfway through a run.'
+    ],
+    related: ['auto-api-auth', 'auto-yaml', 'auto-requests'],
+    links: ['id:au-openapi-oauth'],
+    sources: [
+      { title: 'OpenAPI Specification v3', url: 'https://spec.openapis.org/oas/latest.html' },
+      { title: 'RFC 6749: OAuth 2.0 Client Credentials Grant', url: 'https://www.rfc-editor.org/rfc/rfc6749#section-4.4' }
+    ]
+  },
+  {
+    id: 'auto-rpc', group: 'REST APIs', title: 'JSON-RPC 2.0 and RPC batch calls',
+    summary: 'Invoke remote methods over one POST endpoint, batch requests, and match answers by id.',
+    keywords: ['rpc', 'json-rpc', 'jsonrpc', 'grpc', 'xml-rpc', 'protobuf', 'batch', 'method', 'params', 'error object', 'system.ping'],
+    what: [
+      'An **RPC** (Remote Procedure Call) API sends a `method` name and `params` to a single endpoint instead of navigating REST resource URLs. **JSON-RPC 2.0** sends lightweight JSON envelopes over HTTP, while **gRPC** sends binary **Protocol Buffers** over HTTP/2.'
+    ],
+    how: [
+      '- Each JSON-RPC 2.0 request carries `{"jsonrpc": "2.0", "method": "device.checkPort", "params": {...}, "id": 1}`.',
+      '- Send a JSON **array** of request objects to execute a **batch** in one HTTP `POST`, matching responses by `"id"`.',
+      '- Transport vs. procedure status: JSON-RPC returns **HTTP 200** when the envelope parses cleanly—always inspect `"error"` vs. `"result"` on every response item.'
+    ],
+    steps: [
+      '```',
+      'batch = [{"jsonrpc": "2.0", "method": "device.checkPort", "params": {"device": "bgy-dist-01", "port": "Gi1/0/24"}, "id": 1}]',
+      'r = requests.post(URL, headers={"X-API-Key": key}, json=batch)',
+      'for item in r.json():',
+      '    print(item["error"] if "error" in item else item["result"])',
+      '```'
+    ],
+    why: [
+      'Batching RPC diagnostics checks dozens of ports or controller actions in a single round trip without brittle URL proliferation.'
+    ],
+    pitfalls: [
+      'Assuming HTTP 200 means every call in a batch succeeded—always check `"error" in item` (for instance `-32002 Unknown port`).',
+      'Omitting `"jsonrpc": "2.0"` or reusing non-unique `"id"` values in a batch.'
+    ],
+    related: ['auto-graphql', 'auto-rest', 'auto-concurrency'],
+    links: ['id:au-rpc'],
+    sources: [
+      { title: 'JSON-RPC 2.0 Specification', url: 'https://www.jsonrpc.org/specification' },
+      { title: 'gRPC Introduction', url: 'https://grpc.io/docs/what-is-grpc/introduction/' }
+    ]
+  },
+  {
     id: 'auto-graphql', group: 'REST APIs', title: 'GraphQL vs. REST and RPC',
     summary: 'Query the exact fields and nested relationships you need from one endpoint.',
     keywords: ['graphql', 'query', 'schema', 'over-fetching', 'under-fetching', 'variables', 'rest', 'rpc', 'json-rpc', 'grpc'],
@@ -1037,7 +1108,7 @@
       'The list is reissued every few years (the 2025 edition is current as these notes were written); check for a newer one.'
     ],
     related: ['auto-secrets', 'auto-webhooks'],
-    links: ['id:au-owasp'],
+    links: ['id:au-owasp', 'id:au-sqli'],
     sources: [{ title: 'OWASP Top 10', url: 'https://owasp.org/www-project-top-ten/' }, { title: 'OWASP Top 10:2025', url: 'https://top10.owasp.org/2025/' }]
   },
   {

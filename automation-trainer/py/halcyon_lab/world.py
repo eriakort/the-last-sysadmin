@@ -23,6 +23,8 @@ KEYS = {
     "RESTCONF_PASSWORD": "Rtr-Conf!2026",
     "HALCYON_API_KEY": "hfk_rw_3d9a51c0e7b24f88",
     "HALCYON_READONLY_KEY": "hfk_ro_77c2e0a14b9d3f51",
+    "OAUTH_CLIENT_ID": "halcyon-sync-svc",
+    "OAUTH_CLIENT_SECRET": "hfsec_oauth_9c4e18b2d5a0",
     "WEBHOOK_SECRET": "whsec_halcyon_6f2b9e41d8a7",
 }
 
@@ -285,7 +287,18 @@ def internal_world():
     for code, net_name, city, *_ in SITES:
         if code in ("MXP", "LIN", "BGY", "FCO", "VCE", "NAP"):
             sites.append({"code": code, "name": net_name, "city": city, "country": "IT", "status": "active"})
-    return {"sites": sites, "jobs": {}, "next_job": 1}
+    deployments = [
+        {"id": "dep-mxp-core", "site": "MXP", "template": "iosxe-edge-v4", "version": "17.12.4", "status": "synced"},
+        {"id": "dep-bgy-dist", "site": "BGY", "template": "cat-dist-v3", "version": "17.9.5", "status": "drifted"},
+        {"id": "dep-lin-edge", "site": "LIN", "template": "iosxe-edge-v4", "version": "17.9.5", "status": "drifted"},
+        {"id": "dep-fco-wan", "site": "FCO", "template": "iosxe-edge-v4", "version": "17.12.4", "status": "synced"},
+    ]
+    port_checks = {
+        "mxp-core-01": {"Gi1/0/48": {"up": True, "crcErrors": 0, "speedMbps": 10000}, "Te1/1/1": {"up": True, "crcErrors": 2, "speedMbps": 10000}},
+        "bgy-dist-01": {"Gi1/0/24": {"up": True, "crcErrors": 41, "speedMbps": 1000}, "Gi1/0/48": {"up": False, "crcErrors": 0, "speedMbps": 0}},
+        "lin-core-01": {"Gi1/0/1": {"up": True, "crcErrors": 0, "speedMbps": 1000}, "Gi1/0/2": {"up": False, "crcErrors": 18, "speedMbps": 0}},
+    }
+    return {"sites": sites, "jobs": {}, "next_job": 1, "deployments": deployments, "oauth_tokens": {}, "port_checks": port_checks}
 
 
 def build(scenario=None):
@@ -328,4 +341,10 @@ def apply_scenario(state, scenario):
         want_off = set(offline_override)
         for s in state["meraki"]["statuses"]:
             s["status"] = "offline" if s["name"] in want_off else "online"
+    rpc_override = state["scenario"].get("internal.port_checks")
+    if isinstance(rpc_override, dict):
+        state["internal"]["port_checks"] = copy.deepcopy(rpc_override)
+    dep_override = state["scenario"].get("internal.deployments")
+    if isinstance(dep_override, list):
+        state["internal"]["deployments"] = copy.deepcopy(dep_override)
     return state

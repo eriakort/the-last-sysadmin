@@ -383,6 +383,34 @@
       check: 'au-git-rollback',
       debrief: 'Main is clean again with 4 commits in the audit log: baseline, Marco\'s SNMP addition, the mistake, and your fix. Inspecting `git log -p` and restoring from an earlier revision is how version control turns a P1 outage into a 30-second recovery.',
     },
+    {
+      id: 'au-observer', ch: 'au-c1', topics: ['1.6', '1.5', '1.3'], kind: 'code',
+      title: 'Broadcast telemetry with the Observer pattern',
+      ticket: { id: 'AUT-112', from: 'Priya Nair · CTO', priority: 'P3', symptom: 'Our polling loop hard-codes Slack alerts, pager hooks, and log writes in one giant if/else block. Build an Observer EventBus so features subscribe cleanly.' },
+      story: 'Beyond **MVC**, the **Observer pattern** lets one publisher broadcast events to any number of independent subscribers without knowing what each subscriber does. When a link flaps, the telemetry collector emits `"link.down"` and every registered listener reacts automatically.',
+      objective: 'Complete `EventBus` in `observer.py`: `subscribe(event_type, handler)` adds `handler` once per `event_type` (preserving order without duplicates); `unsubscribe(event_type, handler)` removes `handler` cleanly (no error if missing); `publish(event_type, payload)` calls every subscriber for `event_type` in subscription order with `payload`. Keep the sample wiring in `__main__` working.',
+      learn: {
+        concept: 'In the **Observer pattern**, a subject keeps a list of callback functions (observers) keyed by event name. Publishers call `publish(event, data)` without hard-coding callers; observers can attach (`subscribe`) and detach (`unsubscribe`) at runtime. This mirrors how message brokers, Cisco Webex webhooks, and GUI callbacks decouple emitters from listeners.',
+        example: 'class Notifier:\n    def __init__(self):\n        self._subs = {}\n\n    def subscribe(self, topic, fn):\n        lst = self._subs.setdefault(topic, [])\n        if fn not in lst:\n            lst.append(fn)\n\n    def publish(self, topic, msg):\n        for fn in list(self._subs.get(topic, [])):\n            fn(msg)',
+      },
+      diagnose: {
+        q: 'Which problem does the Observer pattern solve compared with calling slack_alert(), email_ops(), and write_audit() directly inside check_links()?',
+        options: ['It decouples event producers from consumers so new reactions can subscribe or unsubscribe without editing check_links()', 'It compiles Python functions into C', 'It replaces TCP sockets with UDP multicast', 'It removes the need for error handling in handlers'],
+        answer: 0,
+        because: 'The link checker just publishes "link.down"; alert sinks come and go via subscribe/unsubscribe without modifying the publisher.',
+      },
+      hints: [
+        'Store subscribers in `self._handlers: dict[str, list]` initialised in `__init__`.',
+        'In `subscribe`, check `if handler not in handlers: handlers.append(handler)`; in `unsubscribe`, remove only if present (`if handler in handlers: handlers.remove(handler)`).',
+        'In `publish`, iterate over `list(self._handlers.get(event_type, []))` and invoke `handler(payload)` for each subscriber.',
+      ],
+      files: {
+        'observer.py': '"""Decoupled NetOps event bus implementing the Observer pattern."""\nfrom __future__ import annotations\n\n\nclass EventBus:\n    """Subject that manages event subscribers and notifies them on publish."""\n\n    def __init__(self):\n        self._handlers: dict[str, list] = {}\n\n    def subscribe(self, event_type: str, handler) -> None:\n        """Register handler for event_type (ignore duplicates)."""\n        # TODO: store handler under self._handlers[event_type]\n        pass\n\n    def unsubscribe(self, event_type: str, handler) -> None:\n        """Detach handler from event_type without failing if not registered."""\n        # TODO: remove handler from self._handlers[event_type] if present\n        pass\n\n    def publish(self, event_type: str, payload: dict) -> None:\n        """Notify every handler registered for event_type in order."""\n        # TODO: invoke each subscriber with payload\n        pass\n\n\ndef log_alert(payload: dict) -> None:\n    print(f"LOG {payload[\'device\']} {payload[\'port\']} -> {payload[\'reason\']}")\n\n\ndef page_oncall(payload: dict) -> None:\n    if payload.get("severity") == "critical":\n        print(f"PAGE on-call for {payload[\'device\']} ({payload[\'reason\']})")\n\n\nif __name__ == "__main__":\n    bus = EventBus()\n    bus.subscribe("link.down", log_alert)\n    bus.subscribe("link.down", page_oncall)\n    bus.subscribe("link.down", log_alert)  # duplicate subscribe must not double-log\n    bus.publish("link.down", {"device": "mxp-core-01", "port": "Te1/1/1", "reason": "LOS", "severity": "critical"})\n    bus.unsubscribe("link.down", page_oncall)\n    bus.publish("link.down", {"device": "bgy-dist-01", "port": "Gi1/0/48", "reason": "admin-down", "severity": "critical"})\n',
+      },
+      open: 'observer.py',
+      check: 'au-observer',
+      debrief: 'Two events fired cleanly: duplicate registration was ignored on the first event, and detaching `page_oncall` stopped the page on the second event without touching any event producer code.',
+    },
 
     // ---------------- Chapter 2: Understanding and Using APIs ----------------
     {
@@ -779,6 +807,108 @@ Content-Type: application/json
       open: 'register_webhook.py',
       check: 'au-webex-webhook',
       debrief: 'First run registers the signed webhook; second run prints `exists <id>` and makes zero writes. Combined with the receiver verification from AUT-209, your ChatOps pipeline is event-driven end to end.',
+    },
+    {
+      id: 'au-openapi-oauth', ch: 'au-c2', topics: ['2.1', '2.7', '2.6'], kind: 'code',
+      title: 'Follow an OpenAPI spec with OAuth 2.0',
+      ticket: { id: 'AUT-212', from: 'Elena Conti · Security', priority: 'P2', symptom: 'We retired static keys on the deployment tracker in favour of short-lived OAuth 2.0 client credentials. Read openapi.yaml and fetch every drifted site.' },
+      story: 'Machine-to-machine APIs frequently describe their paths and authentication in an **OpenAPI** specification (`openapi.yaml`) and issue short-lived bearer tokens via **OAuth 2.0 Client Credentials** (`POST /oauth/token`). When a token expires (60 seconds here) and a call returns `401`, the client automatically refreshes the token and retries.',
+      objective: 'Complete `OAuthDeploymentClient` in `oauth_sync.py`: parse `openapi.yaml` (`servers[0].url`, `tokenUrl`, and the deployments path) with `yaml.safe_load`, implement `fetch_token()` (`POST` `grant_type=client_credentials` using `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`), and implement `get_deployments(status=None)` sending `Authorization: Bearer <token>` and refreshing once automatically on `401`. Running the script prints drifted deployments sorted by `id`: `ID SITE TEMPLATE VERSION STATUS`.',
+      learn: {
+        concept: 'An **OpenAPI 3.0** YAML/JSON file is a machine-readable contract listing servers, security schemes, paths, parameters, and response schemas. In **OAuth 2.0 Client Credentials**, your script exchanges `client_id` and `client_secret` (`application/x-www-form-urlencoded`, `grant_type=client_credentials`) at `tokenUrl` for a temporary `access_token`, caches it until expiry (`401`), then requests another.',
+        example: 'r = requests.post(token_url, data={\n    "grant_type": "client_credentials",\n    "client_id": cid,\n    "client_secret": csec,\n})\nr.raise_for_status()\ntoken = r.json()["access_token"]',
+      },
+      diagnose: {
+        q: 'In an OAuth 2.0 client-credentials flow, what happens after `expires_in` seconds pass and your script reuses the old `access_token`?',
+        options: ['The resource server rejects the call with 401 Unauthorized, so the client requests a fresh token from tokenUrl and retries', 'The client extends expires_in locally without contacting the auth server', 'The server switches to Basic auth automatically', 'OpenAPI rewrites the password in YAML'],
+        answer: 0,
+        because: 'Short-lived bearer tokens expire on the server; catching 401 and calling /oauth/token keeps long-running automation resilient.',
+      },
+      hints: [
+        'Read `openapi.yaml` with `yaml.safe_load`: `base = spec["servers"][0]["url"].rstrip("/")`, `token_path = spec["components"]["securitySchemes"]["halcyonOAuth2"]["flows"]["clientCredentials"]["tokenUrl"]`, and pick the deployments path from `spec["paths"]`.',
+        'In `fetch_token()`, `requests.post(self.token_url, data={"grant_type": "client_credentials", "client_id": self.client_id, "client_secret": self.client_secret})` sets `self.token = r.json()["access_token"]`.',
+        'In `get_deployments(status=None)`, call `self.fetch_token()` if `self.token is None`, then `GET` with `params={"status": status}` when set; if `r.status_code == 401`, refresh `self.fetch_token()` and retry the `GET` once.',
+      ],
+      files: {
+        'openapi.yaml': `openapi: "3.0.3"
+info:
+  title: Halcyon Deployment Tracker API
+  version: "2.1.0"
+servers:
+  - url: https://api.halcyon-freight.example/api/v2
+components:
+  securitySchemes:
+    halcyonOAuth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: /oauth/token
+          scopes:
+            deployments:read: Read device config deployment drift
+paths:
+  /oauth/deployments:
+    get:
+      summary: List router/switch template deployment statuses
+      security:
+        - halcyonOAuth2: [deployments:read]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [synced, drifted]
+      responses:
+        "200":
+          description: Matching deployments wrapped in {items, count}
+        "401":
+          description: Missing, invalid, or expired bearer access token
+`,
+        'oauth_sync.py': '"""OAuth 2.0 client-credentials consumer configured from openapi.yaml."""\nfrom __future__ import annotations\n\nimport os\n\nimport requests\nimport yaml\n\n\nclass OAuthDeploymentClient:\n    def __init__(self, client_id: str, client_secret: str, spec_path: str = "openapi.yaml"):\n        self.client_id = client_id\n        self.client_secret = client_secret\n        self.token: str | None = None\n        with open(spec_path) as f:\n            spec = yaml.safe_load(f)\n        base = spec["servers"][0]["url"].rstrip("/")\n        # TODO: read tokenUrl and the deployments path from spec\n        self.token_url = f"{base}/wrong-token-path"\n        self.deployments_url = f"{base}/wrong-deployments-path"\n\n    def fetch_token(self) -> str:\n        """Request a fresh Bearer token with grant_type=client_credentials."""\n        # TODO: POST self.token_url and store self.token\n        return ""\n\n    def get_deployments(self, status: str | None = None) -> list[dict]:\n        """GET deployments filtered by optional status; refresh token once on 401."""\n        # TODO: ensure token exists, GET self.deployments_url, refresh and retry on 401\n        return []\n\n\nif __name__ == "__main__":\n    client = OAuthDeploymentClient(os.environ["OAUTH_CLIENT_ID"], os.environ["OAUTH_CLIENT_SECRET"])\n    rows = sorted(client.get_deployments(status="drifted"), key=lambda d: d["id"])\n    for d in rows:\n        print(f"{d[\'id\']} {d[\'site\']} {d[\'template\']} {d[\'version\']} {d[\'status\']}")\n',
+      },
+      env: ['OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'],
+      open: 'oauth_sync.py',
+      check: 'au-openapi-oauth',
+      debrief: 'Every endpoint came straight from `openapi.yaml`, the token cached cleanly across calls, and the hidden expiry check saw your client transparently catch HTTP 401 and mint a new token.',
+    },
+    {
+      id: 'au-rpc', ch: 'au-c2', topics: ['2.8', '3.6', '2.1'], kind: 'code',
+      title: 'Batch port diagnostics over JSON-RPC 2.0',
+      ticket: { id: 'AUT-213', from: 'Marco · Network engineering', priority: 'P3', symptom: 'Checking uplink CRC errors across three hubs with one REST request per port takes too long. Use the new /api/v2/rpc batch endpoint.' },
+      story: 'Whereas REST exposes nouns at separate URLs, **RPC** (Remote Procedure Call—such as JSON-RPC 2.0, XML-RPC, or gRPC/Protocol Buffers) sends a `method` name and `params` to a single endpoint. Note that JSON-RPC returns **HTTP 200** even when individual procedures return an `"error"` object (just like GraphQL errors or gRPC status codes).',
+      objective: 'Complete `rpc_probe.py`: send one `system.ping` JSON-RPC 2.0 call to `POST https://api.halcyon-freight.example/api/v2/rpc` (header `X-API-Key: HALCYON_API_KEY`), verify `result["ok"]` is `True`, then send **one batch array** of `device.checkPort` JSON-RPC requests for every entry in `targets.yaml`. Correlate results by `id` in `targets.yaml` order: print `DEVICE PORT: STATE crc=N speed=M` (`STATE` is `"up"` or `"down"`) on `"result"`, or `DEVICE PORT: ERROR CODE MESSAGE` on `"error"`.',
+      learn: {
+        concept: 'Every **JSON-RPC 2.0** request object carries `{"jsonrpc": "2.0", "method": "...", "params": {...}, "id": 1}`. A server responds with `{"jsonrpc": "2.0", "result": ..., "id": 1}` OR `{"jsonrpc": "2.0", "error": {"code": -32002, "message": "..."}, "id": 1}`. Sending an array of requests invokes them in one HTTP round trip; responses are matched via `"id"`. In **gRPC**, the same RPC concept runs over HTTP/2 with binary **Protocol Buffers** contracts.',
+        example: 'batch = [\n    {"jsonrpc": "2.0", "method": "device.checkPort", "params": t, "id": idx}\n    for idx, t in enumerate(targets, start=10)\n]\nr = requests.post(URL, headers={"X-API-Key": key}, json=batch)\nby_id = {item["id"]: item for item in r.json()}',
+      },
+      diagnose: {
+        q: 'Why must your client inspect `"error" in item` on a JSON-RPC 2.0 batch response even when `r.status_code == 200`?',
+        options: ['The HTTP transport succeeded (200), while individual RPC calls in the batch report procedure failures inside each JSON item\'s "error" object', 'HTTP 200 means every batch call succeeded', 'requests converts JSON-RPC errors into ConnectionError automatically', 'JSON-RPC only uses HTTP 404 for unknown ports'],
+        answer: 0,
+        because: 'RPC layers sit on top of HTTP: HTTP 200 delivers the JSON-RPC envelope, and each procedure response either holds "result" or "error".',
+      },
+      hints: [
+        'Use `requests.post(URL, headers=HEADERS, json=...)`: check `ping = requests.post(..., json={"jsonrpc": "2.0", "method": "system.ping", "id": 1}).json()["result"]["ok"]`.',
+        'Build `batch = [{"jsonrpc": "2.0", "method": "device.checkPort", "params": {"device": t["device"], "port": t["port"]}, "id": i} for i, t in enumerate(targets, 1)]`.',
+        'Map `by_id = {resp["id"]: resp for resp in r.json()}` and branch on `if "error" in resp:` vs `res = resp["result"]`.',
+      ],
+      files: {
+        'targets.yaml': `targets:
+  - device: mxp-core-01
+    port: Gi1/0/48
+  - device: bgy-dist-01
+    port: Gi1/0/24
+  - device: lin-core-01
+    port: Gi1/0/2
+  - device: mxp-core-01
+    port: Gi9/9/9
+`,
+        'rpc_probe.py': '"""Batch uplink diagnostics over Halcyon JSON-RPC 2.0."""\nfrom __future__ import annotations\n\nimport os\n\nimport requests\nimport yaml\n\nURL = "https://api.halcyon-freight.example/api/v2/rpc"\nHEADERS = {"X-API-Key": os.environ["HALCYON_API_KEY"]}\n\n# TODO:\n# 1) POST single JSON-RPC call {"jsonrpc": "2.0", "method": "system.ping", "id": 1} and assert result["ok"] is True.\n# 2) Read targets.yaml and POST ONE JSON-RPC batch list of "device.checkPort" calls.\n# 3) Match each response by id and print:\n#    "DEVICE PORT: STATE crc=N speed=M"  (STATE = "up" if up else "down")\n#    or "DEVICE PORT: ERROR CODE MESSAGE" when "error" is present.\n',
+      },
+      env: ['HALCYON_API_KEY'],
+      open: 'rpc_probe.py',
+      check: 'au-rpc',
+      debrief: 'Four port checks plus an unknown-port error completed in one batch HTTP POST. Notice how JSON-RPC keeps transport errors (HTTP 401/415) separate from application errors (-32002 Unknown port)—just like GraphQL and gRPC.',
     },
 
     // ---------------- Chapter 3: Cisco Platforms and Development ----------------
@@ -1361,6 +1491,78 @@ def delete_site(request, db):
       ],
       check: null,
       debrief: 'Injection, XSS, SSRF and broken access control: four of the most common web risks, all from treating input as trustworthy. The proxy in front helps with TLS and load, but it does not fix any of them.',
+    },
+    {
+      id: 'au-sqli', ch: 'au-c4', topics: ['4.10', '4.8', '4.5'], kind: 'code',
+      title: 'Patch SQL injection and XSS in the portal DB',
+      ticket: { id: 'AUT-408', from: 'Elena Conti · Security', priority: 'P1', symptom: 'Pen-testers dumped all devices with `\' OR \'1\'=\'1` and popped an alert box from a switch port description. Fix portal_db.py before deploy.' },
+      story: 'Understanding OWASP risks is step one; shipping the fix in code is step two. `portal_db.py` backs Halcyon\'s intranet inventory page with Python\'s built-in `sqlite3`, and currently formats untrusted user and SNMP strings straight into SQL queries and HTML markup.',
+      objective: 'Remediate both vulnerabilities in `portal_db.py`: update `search_devices(conn, site)` to execute a **parameterized** `sqlite3` query (`WHERE site = ?`, returning sorted `(hostname, ip, description)` tuples) so quotes and SQL metacharacters are treated strictly as data; and update `render_status_table(rows)` to HTML-escape every cell (`hostname`, `ip`, `description`) with `html.escape(..., quote=True)` inside `<tr><td>...</td><td>...</td><td>...</td></tr>`. Keep `__main__` printing the benign search, SQLi attempt row count, and escaped table.',
+      learn: {
+        concept: 'In **SQLite** (`sqlite3`), placeholders use `?` and a tuple of parameters: `conn.execute("SELECT ... WHERE site = ?", (site,))` (PostgreSQL/psycopg uses `%s`). Never build SQL with `+` or f-strings. For **XSS**, call `html.escape(text, quote=True)` (or use Jinja2 autoescaping) before placing untrusted strings into HTML tags so `<script>` becomes inert `&lt;script&gt;`.',
+        example: 'import html, sqlite3\n\nrows = conn.execute("SELECT hostname, ip, description FROM devices WHERE site = ? ORDER BY hostname", (site,)).fetchall()\nfor h, ip, desc in rows:\n    print(f"<tr><td>{html.escape(h, quote=True)}</td><td>{html.escape(ip, quote=True)}</td><td>{html.escape(desc, quote=True)}</td></tr>")',
+      },
+      diagnose: {
+        q: 'If you strip single quotes `site.replace("\'", "")` instead of using parameterized queries (`WHERE site = ?`), what can still go wrong?',
+        options: ['Numeric fields, encodings, and backslash/comment tricks can still break out—whereas placeholders separate SQL code from data structurally', 'Quotes are the only characters SQL parsers use', 'sqlite3 refuses queries containing ?', 'html.escape prevents SQL injection inside sqlite3'],
+        answer: 0,
+        because: 'Ad-hoc string sanitization misses edge cases and corrupts valid inputs; bound parameters ensure the database driver never parses parameter values as SQL.',
+      },
+      hints: [
+        'In `search_devices(conn, site)`, use `conn.execute("SELECT hostname, ip, description FROM devices WHERE site = ? ORDER BY hostname", (site,)).fetchall()`.',
+        'Import `html` at the top and escape each column with `html.escape(str(val), quote=True)` in `render_status_table(rows)`.',
+        'Return `rows` ordered by hostname cleanly so the self-test in `__main__` sees `SQLi rows: 0` and `&lt;script&gt;` in the HTML output.',
+      ],
+      files: {
+        'portal_db.py': `"""NetOps intranet inventory query and HTML table renderer (PATCH VULNERABILITIES)."""
+from __future__ import annotations
+
+import html
+import sqlite3
+
+
+def init_sample_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE devices (site TEXT, hostname TEXT, ip TEXT, description TEXT)")
+    conn.executemany(
+        "INSERT INTO devices (site, hostname, ip, description) VALUES (?, ?, ?, ?)",
+        [
+            ("MXP", "mxp-core-01", "10.0.0.1", "Core uplink"),
+            ("MXP", "mxp-ms-01", "10.11.0.2", "<script>alert('xss')</script>"),
+            ("BGY", "bgy-dist-01", "10.0.3.1", "Dock & Staging \"A\""),
+        ],
+    )
+    return conn
+
+
+def search_devices(conn: sqlite3.Connection, site: str) -> list[tuple[str, str, str]]:
+    """Return sorted (hostname, ip, description) rows matching site cleanly."""
+    # VULNERABLE: f-string SQL injection! Replace with parameterized query (? placeholder).
+    sql = f"SELECT hostname, ip, description FROM devices WHERE site = '{site}' ORDER BY hostname"
+    return conn.execute(sql).fetchall()
+
+
+def render_status_table(rows: list[tuple[str, str, str]]) -> str:
+    """Render rows into safe HTML table rows without XSS."""
+    # VULNERABLE: raw interpolation allows <script> XSS! Escape each cell with html.escape(..., quote=True).
+    trs = []
+    for hostname, ip, desc in rows:
+        trs.append(f"<tr><td>{hostname}</td><td>{ip}</td><td>{desc}</td></tr>")
+    return "\\n".join(trs)
+
+
+if __name__ == "__main__":
+    db = init_sample_db()
+    mxp = search_devices(db, "MXP")
+    sqli = search_devices(db, "x' OR '1'='1")
+    print(f"MXP rows: {len(mxp)}")
+    print(f"SQLi rows: {len(sqli)}")
+    print(render_status_table(mxp))
+`,
+      },
+      open: 'portal_db.py',
+      check: 'au-sqli',
+      debrief: 'Bound parameters neutralized `\' OR \'1\'=\'1` and `DROP TABLE` attacks completely, and `html.escape(..., quote=True)` converted `<script>` into harmless text. Elena signed off for production.',
     },
     {
       id: 'au-bash', ch: 'au-c4', topics: ['4.11', '5.9'], kind: 'interpret',
