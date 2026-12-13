@@ -9,6 +9,8 @@ const PYLIB = [
   'urllib3-2.6.3-py3-none-any.whl',
   'requests-2.33.1-py3-none-any.whl',
   'pyyaml-6.0.3-pure.zip',
+  'markupsafe-3.0.3-pure.zip',
+  'jinja2-3.1.6-py3-none-any.whl',
 ];
 const LAB_PACKAGE = ['__init__.py', 'http.py', 'world.py', 'meraki.py', 'catalyst.py', 'restconf.py', 'webex.py', 'internal.py', 'checks.py', 'mission_checks.py'];
 const PUBLIC = [

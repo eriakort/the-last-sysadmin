@@ -649,6 +649,42 @@
       { title: 'Python: hmac module', url: PY + 'hmac.html' }
     ]
   },
+  {
+    id: 'auto-graphql', group: 'REST APIs', title: 'GraphQL vs. REST and RPC',
+    summary: 'Query the exact fields and nested relationships you need from one endpoint.',
+    keywords: ['graphql', 'query', 'schema', 'over-fetching', 'under-fetching', 'variables', 'rest', 'rpc', 'json-rpc', 'grpc'],
+    what: [
+      '**GraphQL** is an API query language over HTTP (`POST /graphql`) backed by a strongly typed schema. Instead of exposing separate URLs per resource like **REST** or calling remote action verbs like **RPC** (`JSON-RPC`, `gRPC`), a GraphQL client sends a query describing the exact JSON tree it wants back.'
+    ],
+    how: [
+      '- Ask only for the fields you actually use—no **over-fetching** unused attributes.',
+      '- Traverse nested relationships (`sites { code devices(status: "offline") { name model } }`) in **one** request—no **under-fetching** N+1 follow-up calls.',
+      '- Pass dynamic filter arguments using typed `$variables` in the POST payload (`{"query": ..., "variables": {...}}`).',
+      '- Remember GraphQL usually returns **HTTP 200** even when a query fails validation or resolution; always check whether `"errors"` is present in the JSON body alongside `"data"`.'
+    ],
+    steps: [
+      '```',
+      'query = "query ($st: String) { sites { code devices(status: $st) { name model } } }"',
+      'r = requests.post(f"{BASE}/graphql", headers=H,',
+      '                  json={"query": query, "variables": {"st": "offline"}}, timeout=10)',
+      'r.raise_for_status()',
+      'payload = r.json()',
+      'if payload.get("errors"):',
+      '    raise RuntimeError(payload["errors"])',
+      '```',
+      '1. Pick REST for resource CRUD & caching, RPC for command verbs, and GraphQL when nested graph reads would otherwise take many REST round trips.'
+    ],
+    why: [
+      'Combining site ownership and per-device operational health in REST often takes multiple paged calls (`under-fetching`) returning huge payloads (`over-fetching`). GraphQL collapses those lookups into one tailored response.'
+    ],
+    pitfalls: [
+      'Checking only `r.raise_for_status()` and forgetting to check `payload.get("errors")` on a `200 OK` GraphQL response.',
+      'Interpolating Python f-strings directly into a GraphQL query string instead of passing typed `variables`.'
+    ],
+    related: ['auto-rest', 'auto-requests', 'auto-http-status'],
+    links: ['id:au-graphql'],
+    sources: [{ title: 'GraphQL: Introduction to queries', url: 'https://graphql.org/learn/queries/' }]
+  },
   // ---------------- Cisco platforms ----------------
   {
     id: 'auto-meraki', group: 'Cisco platforms', title: 'Meraki Dashboard API',
@@ -1111,9 +1147,44 @@
       'A raw command module (`command`, `shell`) is not idempotent; it reports `changed` every time.',
       'Tasks run on all hosts of the play; check the `hosts:` pattern.'
     ],
-    related: ['auto-yaml', 'auto-iac', 'auto-terraform'],
+    related: ['auto-yaml', 'auto-iac', 'auto-terraform', 'auto-jinja2'],
     links: ['id:au-ansible'],
     sources: [{ title: 'Ansible playbooks', url: 'https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_intro.html' }]
+  },
+  {
+    id: 'auto-jinja2', group: 'Infrastructure as code', title: 'Jinja2 configuration templates',
+    summary: 'Combine structured YAML variables with reusable `.j2` templates in Python and Ansible.',
+    keywords: ['jinja', 'jinja2', 'template', 'render', 'variable', 'filter', 'for', 'if', 'trim_blocks', 'lstrip_blocks', 'ansible template'],
+    what: [
+      '**Jinja2** is the templating engine used by Python automation scripts and Ansible (`ansible.builtin.template`) to generate consistent CLI configurations or YAML/JSON payloads from structured data.'
+    ],
+    how: [
+      '- `{{ expr }}` evaluates an expression and inserts its value (`{{ hostname }}`).',
+      '- `{% ... %}` runs control statements such as `{% for srv in ntp_servers %}...{% endfor %}` and `{% if uplink.shutdown %}...{% else %}...{% endif %}`.',
+      '- `{# ... #}` writes comments omitted from the rendered output.',
+      '- Pipe values through **filters** such as `{{ v.name | upper }}` or `{{ items | length }}`.',
+      '- Configure `Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)` so `{% ... %}` control lines do not emit blank lines or stray spaces.'
+    ],
+    steps: [
+      '```',
+      'from jinja2 import Environment, FileSystemLoader',
+      'env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)',
+      'tpl = env.get_template("router.j2")',
+      'cfg = tpl.render(**router_vars)',
+      '```',
+      'Keep variables in YAML/Git (`host_vars` / `sites.yaml`) and rendering logic in `.j2` files so every router follows the exact same baseline.'
+    ],
+    why: [
+      'Copy-pasting router configs from spreadsheets invites missing `no shutdown` commands and inconsistent NTP or VLAN blocks across sites.'
+    ],
+    pitfalls: [
+      'Confusing `{{ }}` (print value) with `{% %}` (loops and conditionals).',
+      'Leaving `trim_blocks` and `lstrip_blocks` off creates jagged indentation and extra blank lines in rendered IOS configs.',
+      'Skipping checks for unrendered tags or missing variables when a template fails silently (or using `StrictUndefined` in Python).'
+    ],
+    related: ['auto-yaml', 'auto-ansible', 'auto-iac'],
+    links: ['id:au-jinja'],
+    sources: [{ title: 'Jinja2 Template Designer Documentation', url: 'https://jinja.palletsprojects.com/en/stable/templates/' }]
   },
   {
     id: 'auto-terraform', group: 'Infrastructure as code', title: 'Terraform plans',
@@ -1247,9 +1318,43 @@
       'Compare networks as `ip_network` objects, not as strings.',
       'IPv6 uses the same module (`ip_network("2001:db8::/64")`).'
     ],
-    related: ['auto-ports', 'auto-planes'],
+    related: ['auto-ports', 'auto-planes', 'auto-ipv6'],
     links: ['id:au-subnets'],
     sources: [{ title: 'Python: ipaddress module', url: PY + 'ipaddress.html' }, { title: 'RFC 1918: Address Allocation for Private Internets', url: 'https://www.rfc-editor.org/rfc/rfc1918' }]
+  },
+  {
+    id: 'auto-ipv6', group: 'Network fundamentals', title: 'IPv6 addressing and dual-stack validation',
+    summary: 'Validate /48 site blocks, /64 LAN prefixes, fe80::/10 link-local next-hops and overlaps in Python.',
+    keywords: ['ipv6', 'dual-stack', 'slaac', '/64', '/48', 'fe80', 'link-local', 'subnet_of', 'is_link_local', 'ipaddress', 'anycast'],
+    what: [
+      'IPv6 expands addresses to 128 bits written in eight 16-bit hex groups (`::` compresses consecutive zero groups once). Enterprise designs commonly assign a `/48` block per site and **`/64`** prefixes to every VLAN so **SLAAC** (64-bit interface IDs) works.'
+    ],
+    how: [
+      '- `fe80::/10`: **link-local unicast**—automatically assigned on every IPv6 interface, non-routable off the link, and standard as routing next-hops.',
+      '- `fc00::/7` (mostly `fd00::/8`): Unique Local Addresses (ULA); `ff00::/8`: multicast; `2001:db8::/32`: documentation.',
+      '- IPv6 has **no broadcast address** (Neighbor Discovery uses multicast instead), though the all-zeros interface ID (`prefix::`) is reserved as the **subnet-router anycast** address.',
+      '- Python’s `ipaddress` validates IPv6 identically: `vlan.prefixlen == 64`, `vlan.subnet_of(site_block)`, `gw != vlan.network_address`, `nh.is_link_local`, and `vlan.overlaps(other)`.'
+    ],
+    steps: [
+      '```',
+      'import ipaddress',
+      'site = ipaddress.ip_network("2001:db8:11::/48")',
+      'vlan = ipaddress.ip_network("2001:db8:11:10::/64")',
+      'nh = ipaddress.ip_address("fe80::1")',
+      'assert vlan.prefixlen == 64 and vlan.subnet_of(site) and nh.is_link_local',
+      '```',
+      'Always audit `/64` prefix boundaries and host-bit cleanliness before generating router interfaces.'
+    ],
+    why: [
+      'Mis-typed `/62` VLAN prefixes break SLAAC, prefixes outside a site’s `/48` break summarization, and overlapping `/64`s cause silent blackholes across dual-stack sites.'
+    ],
+    pitfalls: [
+      'Checking `.broadcast_address` on IPv6—IPv6 subnets have no broadcast address, whereas `net.network_address` (`::`) is the reserved subnet-router anycast address.',
+      'Putting host bits in a prefix definition such as `2001:db8:15:20::/56` raises `ValueError` in `ip_network()`.'
+    ],
+    related: ['auto-subnets', 'auto-ports', 'auto-planes'],
+    links: ['id:au-ipv6'],
+    sources: [{ title: 'Python: ipaddress module', url: PY + 'ipaddress.html' }, { title: 'RFC 4291: IPv6 Addressing Architecture', url: 'https://www.rfc-editor.org/rfc/rfc4291' }]
   },
   {
     id: 'auto-ports', group: 'Network fundamentals', title: 'Ports, protocols and why a script cannot connect',

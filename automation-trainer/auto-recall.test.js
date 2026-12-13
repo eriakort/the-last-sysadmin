@@ -19,7 +19,7 @@ const {
 let n = 0;
 const t = (cond, msg) => { assert.ok(cond, msg); n++; };
 
-// 1. Mission cards cover all 50 missions cleanly.
+// 1. Mission cards cover all missions cleanly.
 const cards = missionCards(missions, CHAPTERS);
 assert.equal(cards.length, missions.length, 'every automation mission generates a recall card'); n++;
 t(cards.every(c => c.id.startsWith('m:') && c.domain && c.options.length >= 2 && Number.isInteger(c.answer)), 'every card has domain, options, and answer');

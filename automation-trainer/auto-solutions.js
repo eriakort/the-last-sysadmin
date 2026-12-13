@@ -802,5 +802,115 @@ print(f"OUI 70:1f:53: {counts['701f53']}")
 print(f"OUI a4:5e:60: {counts['a45e60']}")
 print(f"OUI other: {counts['other']}")
 ` } }, { sh: 'python switch_audit.py' }],
+
+  'au-graphql': [{ write: { 'offline_gql.py': S`import os
+
+import requests
+
+URL = "https://api.halcyon-freight.example/api/v2/graphql"
+HEADERS = {"X-API-Key": os.environ["HALCYON_API_KEY"]}
+QUERY = """
+{
+  sites {
+    code
+    devices(status: "offline") {
+      name
+      model
+    }
+  }
+}
+"""
+
+r = requests.post(URL, headers=HEADERS, json={"query": QUERY})
+r.raise_for_status()
+body = r.json()
+rows = []
+for site in body["data"]["sites"]:
+    for dev in site["devices"]:
+        rows.append((site["code"], dev["name"], dev["model"]))
+for code, name, model in sorted(rows):
+    print(f"{code}: {name} ({model})")
+` } }, { sh: 'python offline_gql.py' }],
+
+  'au-jinja': [{ write: {
+    'templates/router.j2': S`hostname {{ hostname }}
+!
+{% for srv in ntp_servers %}
+ntp server {{ srv }}
+{% endfor %}
+!
+interface Loopback0
+ ip address {{ loopback }} 255.255.255.255
+!
+interface {{ uplink.name }}
+ description {{ uplink.desc }}
+ ip address {{ uplink.ip }} {{ uplink.mask }}
+ {% if uplink.shutdown %}
+ shutdown
+ {% else %}
+ no shutdown
+ {% endif %}
+!
+{% for v in vlans %}
+vlan {{ v.id }}
+ name {{ v.name | upper }}
+!
+{% endfor %}
+end
+`,
+    'render_configs.py': S`import os
+
+from jinja2 import Environment, FileSystemLoader
+import yaml
+
+with open("sites.yaml") as f:
+    routers = yaml.safe_load(f)["routers"]
+
+env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)
+tpl = env.get_template("router.j2")
+os.makedirs("out", exist_ok=True)
+
+for router in routers:
+    cfg = tpl.render(**router)
+    with open(f"out/{router['hostname']}.cfg", "w") as out:
+        out.write(cfg)
+    print(f"rendered {router['hostname']}")
+` } }, { sh: 'python render_configs.py' }],
+
+  'au-ipv6': [{ write: { 'check_ipv6.py': S`import ipaddress
+
+import yaml
+
+with open("ipv6_plan.yaml") as f:
+    sites = yaml.safe_load(f)["sites"]
+
+problems = []
+seen = []
+for site, cfg in sites.items():
+    site_net = ipaddress.ip_network(cfg["site_block"])
+    for v in cfg["vlans"]:
+        vid = v["id"]
+        net = ipaddress.ip_network(v["prefix"])
+        gw = ipaddress.ip_address(v["gateway"])
+        nh = ipaddress.ip_address(v["next_hop"])
+        if net.version != 6 or net.prefixlen != 64:
+            problems.append(f"{site} VLAN {vid}: prefix {net} is not a /64")
+        if net.version == 6 and not net.subnet_of(site_net):
+            problems.append(f"{site} VLAN {vid}: prefix {net} is outside site block {site_net}")
+        if gw not in net:
+            problems.append(f"{site} VLAN {vid}: gateway {gw} is outside {net}")
+        elif gw == net.network_address:
+            problems.append(f"{site} VLAN {vid}: gateway {gw} is the subnet-router address of {net}")
+        if not nh.is_link_local:
+            problems.append(f"{site} VLAN {vid}: next_hop {nh} must be link-local (fe80::/10)")
+        for other, ovid, onet in seen:
+            if net.overlaps(onet):
+                problems.append(f"{site} VLAN {vid}: {net} overlaps {other} (VLAN {ovid})")
+        seen.append((site, vid, net))
+
+for p in problems:
+    print(p)
+print(f"{len(problems)} problems found")
+` } }, { sh: 'python check_ipv6.py' }],
 };
 

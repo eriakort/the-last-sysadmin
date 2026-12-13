@@ -69,6 +69,14 @@
         'Verify opening and closing tags match cleanly and check whether NETCONF/XML namespaces (`{uri}tag`) are needed when querying elements.'
       );
     }
+    if (/jinja2\.exceptions\.(templatesyntaxerror|templatenotfound|undefinederror)/i.test(msg)) {
+      return tip(
+        'parsing',
+        'Jinja2 template error',
+        'Jinja2 hit an unclosed `{% ... %}`/`{{ ... }}` block, a missing template file under `FileSystemLoader("templates")`, or an undefined variable.',
+        'Match every `{% for %}`/`{% endfor %}` and `{% if %}`/`{% endif %}`, pass all context keys to `.render(...)`, and verify `templates/<name>.j2` path.'
+      );
+    }
     if (/keyerror:/i.test(msg)) {
       const m = /KeyError:\s*(.+)/.exec(msg);
       return tip(
@@ -477,6 +485,43 @@ class TestValidator(unittest.TestCase):
       title: 'Fetch, inspect upstream, and pull cleanly',
       code: `git fetch && git status && git pull`,
       note: 'Download remote updates first before merging into your branch to avoid non-fast-forward push errors.'
+    },
+    {
+      id: 'jinja2-render',
+      category: 'Templates & IaC',
+      kind: 'python',
+      title: 'Render IOS CLI config cleanly with Jinja2',
+      code: `from jinja2 import Environment, FileSystemLoader
+env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)
+cfg = env.get_template("router.j2").render(hostname="mxp-rtr-01")`,
+      note: 'trim_blocks and lstrip_blocks remove blank lines left behind by {% for %} and {% if %} tags.'
+    },
+    {
+      id: 'graphql-query',
+      category: 'GraphQL / API Styles',
+      kind: 'python',
+      title: 'Request exact nested fields with GraphQL',
+      code: `q = '{ sites { code devices(status: "offline") { name model } } }'
+r = requests.post(
+    "https://api.halcyon-freight.example/api/v2/graphql",
+    headers={"X-API-Key": os.environ["HALCYON_API_KEY"]},
+    json={"query": q},
+)
+r.raise_for_status()
+sites = r.json()["data"]["sites"]`,
+      note: 'GraphQL avoids over-fetching unused fields and collapses multi-endpoint REST loops into one POST query.'
+    },
+    {
+      id: 'ipv6-validation',
+      category: 'IPv6 & Subnets',
+      kind: 'python',
+      title: 'Validate /64 prefixes and fe80:: link-local next-hops',
+      code: `import ipaddress
+site = ipaddress.ip_network("2001:db8:11::/48")
+vlan = ipaddress.ip_network("2001:db8:11:10::/64")
+nh = ipaddress.ip_address("fe80::1")
+assert vlan.prefixlen == 64 and vlan.subnet_of(site) and nh.is_link_local`,
+      note: 'IPv6 LANs use /64 prefixes, routers often use fe80::/10 link-local next-hops, and IPv6 has no broadcast address.'
     }
   ];
 

@@ -663,6 +663,36 @@ Content-Type: application/json
       debrief: 'The job went queued → running → succeeded and the CSV has all 120 devices. 202 + Location is how many controllers run long tasks; Catalyst Center\'s Intent API returns a task ID for changes in the same spirit.',
     },
     {
+      id: 'au-graphql', ch: 'au-c2', topics: ['2.8', '2.1', '2.9'], kind: 'code',
+      title: 'Query exact fields with GraphQL',
+      ticket: { id: 'AUT-211', from: 'Priya Nair · CTO', priority: 'P3', symptom: 'Our morning offline-device check makes multiple REST calls and discards 90% of every JSON object. Use Halcyon\'s GraphQL endpoint to fetch only the fields we need in one call.' },
+      story: 'Unlike REST—where each resource lives at its own URL and returns fixed fields—**GraphQL** sends a structured query to a single endpoint (`POST https://api.halcyon-freight.example/api/v2/graphql`) and asks for the exact nested shape and fields needed, avoiding both **over-fetching** and **under-fetching** round trips. Read `schema.graphql` for the available fields and arguments.',
+      objective: 'Complete `offline_gql.py`: send **one** `POST https://api.halcyon-freight.example/api/v2/graphql` request with `X-API-Key` (`HALCYON_API_KEY`) querying `sites` for only `code` and nested `devices(status: "offline")` for only `name` and `model` (do not over-fetch extra fields like `serial`, `mac`, `firmware`, or `city`). Print `SITE_CODE: NAME (MODEL)` for every offline device, sorted by site code then hostname.',
+      learn: {
+        concept: 'Compare API architectural styles: **REST** models resources at URLs with HTTP verbs; **RPC** (JSON-RPC, XML-RPC, gRPC) invokes named procedures; **GraphQL** exposes one endpoint where the client sends `{"query": "..."}` via `POST` specifying the exact fields and nested relationships to return inside `{"data": ...}` (or `{"errors": [...]}`).',
+        example: 'q = """{\n  sites(code: "MXP") {\n    code\n    devices(status: "online") { name model }\n  }\n}"""\nr = requests.post(f"{BASE}/graphql", headers=HEADERS, json={"query": q})\ndata = r.json()["data"]["sites"]',
+      },
+      diagnose: {
+        q: 'Which problem does GraphQL solve compared with querying several fixed REST endpoints?',
+        options: ['Over-fetching unused fields and under-fetching across multiple HTTP round trips, because the client requests exact nested fields in one query', 'GraphQL replaces HTTPS encryption and removes authentication', 'GraphQL forces every API to return XML over SSH port 830', 'GraphQL eliminates HTTP status codes completely'],
+        answer: 0,
+        because: 'A GraphQL query returns only the requested fields across related objects (such as sites and their offline devices) in a single POST.',
+      },
+      hints: [
+        'Send `requests.post("https://api.halcyon-freight.example/api/v2/graphql", headers=HEADERS, json={"query": query})`.',
+        'Ask only for `sites { code devices(status: "offline") { name model } }` so unused fields are never transmitted.',
+        'Collect `(site["code"], dev["name"], dev["model"])`, sort them, and print `f"{code}: {name} ({model})"`.',
+      ],
+      files: {
+        'offline_gql.py': '"""Fetch only offline device hostnames and models per site in one GraphQL call."""\nimport os\n\nimport requests\n\nURL = "https://api.halcyon-freight.example/api/v2/graphql"\nHEADERS = {"X-API-Key": os.environ["HALCYON_API_KEY"]}\n\n# TODO: send ONE POST with a GraphQL query requesting only sites.code and\n# nested devices(status: "offline") { name model }, then print "SITE: NAME (MODEL)" sorted.\n',
+        'schema.graphql': '# Halcyon Freight internal GraphQL schema (POST /api/v2/graphql)\n\ntype Query {\n  sites(status: String, code: String): [Site!]!\n  devices(site: String, status: String, productType: String): [Device!]!\n}\n\ntype Site {\n  code: String!\n  name: String!\n  city: String!\n  country: String!\n  status: String!\n  deviceCount(status: String, productType: String): Int!\n  devices(status: String, productType: String): [Device!]!\n}\n\ntype Device {\n  name: String!\n  serial: String!\n  model: String!\n  mac: String!\n  lanIp: String\n  firmware: String!\n  productType: String!\n  status: String!\n  site: String!\n}\n',
+      },
+      env: ['HALCYON_API_KEY'],
+      open: 'offline_gql.py',
+      check: 'au-graphql',
+      debrief: 'One POST returned six offline devices across BGY and FCO with zero wasted `serial`, `mac`, or `firmware` fields—and the checker swapped offline devices to verify your query handles live state dynamically. REST still excels for cacheable resource CRUD and HTTP semantics, RPC suits remote actions, and GraphQL shines for tailored client queries.',
+    },
+    {
       id: 'au-troubleshoot', ch: 'au-c2', topics: ['2.5', '2.6', '2.7'], kind: 'code',
       title: 'Three errors in a row',
       ticket: { id: 'AUT-208', from: 'Luca · Operations', priority: 'P2', symptom: 'add_site.py fails when I add TRN. First it said 403, now something else.' },
@@ -1841,6 +1871,36 @@ Plan: 2 to add, 1 to change, 1 to destroy.
       check: 'au-concurrent',
       debrief: 'From 13 sequential requests down to 3 paged calls sharing one `requests.Session()` inside `MerakiClient`. Reduce call count first, reuse connections second, and use bounded parallelism with rate-limit backoff when independent device calls remain.',
     },
+    {
+      id: 'au-jinja', ch: 'au-c5', topics: ['5.5', '5.8', '1.2'], kind: 'code',
+      title: 'Render device configs with Jinja2',
+      ticket: { id: 'AUT-509', from: 'Marco · Network engineering', priority: 'P2', symptom: 'Hand-editing router configs from spreadsheets always leaves a typo. Render each router configuration from sites.yaml using templates/router.j2.' },
+      story: 'Tools such as Ansible and Nornir rely on **Jinja2** templates to combine a reusable text skeleton with structured YAML variables (`host_vars` / `group_vars`). In Jinja2, `{{ expr }}` prints a value, `{% ... %}` runs control statements (`for`, `if`), `{# ... #}` is a comment, and `|` applies filters such as `upper`.',
+      objective: 'Fix `templates/router.j2` and complete `render_configs.py`: read `sites.yaml` with `yaml.safe_load()`, configure `jinja2.Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)`, render `router.j2` for every router into `out/<hostname>.cfg`, and print `rendered <hostname>` in file order. In `templates/router.j2`: loop over `ntp_servers`, render the interface `ip address` and either `shutdown` (if `uplink.shutdown` is true) or `no shutdown` (otherwise), and render each VLAN block (`vlan ID` and ` name NAME|upper`).',
+      learn: {
+        concept: 'Jinja2 turns structured YAML/JSON data into consistent CLI configurations cleanly: `{{ var }}` substitutes variables, `{% for item in list %}...{% endfor %}` repeats stanzas, `{% if cond %}...{% else %}...{% endif %}` toggles blocks, and filters (`{{ name | upper }}`) format values. Setting `trim_blocks=True` and `lstrip_blocks=True` on `Environment` strips stray blank lines left by `{% ... %}` tags.',
+        example: 'from jinja2 import Environment, FileSystemLoader\n\nenv = Environment(loader=FileSystemLoader("templates"), trim_blocks=True, lstrip_blocks=True)\ntpl = env.get_template("router.j2")\ncfg = tpl.render(hostname="mxp-rtr-01", ntp_servers=["10.0.0.123"])',
+      },
+      diagnose: {
+        q: 'In a Jinja2 template (used directly in Python or inside an Ansible `template` task), what do `{{ }}` versus `{% %}` mean?',
+        options: ['{{ }} evaluates an expression and outputs its value; {% %} runs control flow such as for-loops and if-statements', '{{ }} runs Python statements; {% %} outputs JSON comments', 'Both render literal curly braces to Cisco IOS CLI', '{% %} only works on integer variables'],
+        answer: 0,
+        because: 'Double braces `{{ ... }}` output expressions; `{% ... %}` encloses statements like `{% for %}` and `{% if %}`; `{# ... #}` writes comments.',
+      },
+      hints: [
+        'In `render_configs.py`: `os.makedirs("out", exist_ok=True)`, load `sites.yaml`, load `"router.j2"` once, and write `out/{r["hostname"]}.cfg`.',
+        'In `templates/router.j2`: wrap `{% if uplink.shutdown %}` / ` shutdown` / `{% else %}` / ` no shutdown` / `{% endif %}` inside the interface stanza.',
+        'For VLANs, use `{% for v in vlans %}` followed by `vlan {{ v.id }}` and ` name {{ v.name | upper }}`.',
+      ],
+      files: {
+        'render_configs.py': '"""Render per-router CLI configs from sites.yaml using Jinja2."""\nimport os\n\nfrom jinja2 import Environment, FileSystemLoader\nimport yaml\n\n# TODO: load sites.yaml with yaml.safe_load(), set up Jinja2 FileSystemLoader("templates")\n# with trim_blocks=True and lstrip_blocks=True, render router.j2 for each entry in routers,\n# write out/<hostname>.cfg, and print "rendered <hostname>".\n',
+        'templates/router.j2': 'hostname {{ hostname }}\n!\n{% for srv in ntp_servers %}\nntp server {{ srv }}\n{% endfor %}\n!\ninterface Loopback0\n ip address {{ loopback }} 255.255.255.255\n!\ninterface {{ uplink.name }}\n description {{ uplink.desc }}\n ip address {{ uplink.ip }} {{ uplink.mask }}\n {# TODO: render "shutdown" if uplink.shutdown else "no shutdown" #}\n!\n{# TODO: loop over vlans and render "vlan ID" then " name NAME" (uppercase with | upper) #}\nend\n',
+        'sites.yaml': 'routers:\n  - hostname: mxp-rtr-01\n    loopback: 10.255.0.11\n    ntp_servers: [10.0.0.123, 10.0.0.124]\n    uplink:\n      name: GigabitEthernet0/0/1\n      desc: WAN to Milan Core\n      ip: 10.0.255.1\n      mask: 255.255.255.252\n      shutdown: false\n    vlans:\n      - {id: 10, name: Corp}\n      - {id: 20, name: Scanners}\n  - hostname: bgy-rtr-01\n    loopback: 10.255.0.13\n    ntp_servers: [10.0.0.123, 10.0.0.124]\n    uplink:\n      name: GigabitEthernet0/0/1\n      desc: WAN to Bergamo Depot\n      ip: 10.0.255.5\n      mask: 255.255.255.252\n      shutdown: false\n    vlans:\n      - {id: 10, name: Corp}\n      - {id: 40, name: Cameras}\n  - hostname: trn-rtr-01\n    loopback: 10.255.0.15\n    ntp_servers: [10.0.0.123]\n    uplink:\n      name: GigabitEthernet0/0/1\n      desc: Staging WAN\n      ip: 10.0.255.9\n      mask: 255.255.255.252\n      shutdown: true\n    vlans:\n      - {id: 10, name: Corp}\n',
+      },
+      open: 'templates/router.j2',
+      check: 'au-jinja',
+      debrief: 'Three clean router configs generated in `out/` from one template and one YAML file—and the checker re-ran your code against a brand-new router definition to confirm zero hardcoding. Ansible `template` tasks work on the exact same Jinja2 engine.',
+    },
 
     // ---------------- Chapter 6: Network Fundamentals ----------------
     {
@@ -1939,7 +1999,36 @@ Plan: 2 to add, 1 to change, 1 to destroy.
       },
       open: 'switch_audit.py',
       check: 'au-trunks',
-      debrief: 'LNK-BGY-01 had both a native VLAN mismatch (99 vs 1) and missing VLAN 20, and LNK-LIN-01 was missing VLAN 30—plus one malformed dock MAC flagged before hitting production logs. That closes all 6 domains of the 200-901 CCNAAUTO exam blueprint.',
+      debrief: 'LNK-BGY-01 had both a native VLAN mismatch (99 vs 1) and missing VLAN 20, and LNK-LIN-01 was missing VLAN 30—plus one malformed dock MAC flagged before hitting production logs. That rounds out our Layer 2 audit toolkit.',
+    },
+    {
+      id: 'au-ipv6', ch: 'au-c6', topics: ['6.2', '6.3'], kind: 'code',
+      title: 'Audit the dual-stack IPv6 plan',
+      ticket: { id: 'AUT-604', from: 'Marco · Network engineering', priority: 'P2', symptom: 'We are allocating /48 site blocks and /64 VLAN prefixes across Halcyon depots. Validate ipv6_plan.yaml before provisioning.' },
+      story: 'Each depot gets a `/48` site block (giving 65,536 `/64` subnets), and each VLAN receives a `/64` prefix, a default gateway inside that `/64`, and a link-local (`fe80::/10`) next-hop toward the core. Unlike IPv4, IPv6 has **no broadcast address**, and LAN segments standardize on `/64` so SLAAC works.',
+      objective: 'Complete `check_ipv6.py`: read `ipv6_plan.yaml` and validate each site and VLAN in file order, checking in this exact order: (1) `SITE VLAN ID: prefix P is not a /64` if `net.version != 6 or net.prefixlen != 64`; (2) `SITE VLAN ID: prefix P is outside site block BLOCK` if `not net.subnet_of(site_net)` (for IPv6 prefixes); (3) `SITE VLAN ID: gateway GW is outside P` if `gw not in net`, or `SITE VLAN ID: gateway GW is the subnet-router address of P` if `gw == net.network_address`; (4) `SITE VLAN ID: next_hop NH must be link-local (fe80::/10)` if `not nh.is_link_local`; (5) `SITE VLAN ID: P overlaps OTHER (VLAN OID)` against earlier VLANs. Finish with `N problems found`.',
+      learn: {
+        concept: 'Python\'s `ipaddress` handles IPv6 identically to IPv4: `ipaddress.ip_network("2001:db8:11::/48")` and `ipaddress.ip_address("fe80::1")` give `.prefixlen`, `.subnet_of(parent)`, `.overlaps(other)`, and `.is_link_local` (`fe80::/10`). Note `net.network_address` (all-zeros host ID) is the reserved IPv6 Subnet-Router Anycast address, while IPv6 has no `.broadcast_address`.',
+        example: 'import ipaddress\nsite = ipaddress.ip_network("2001:db8:11::/48")\nvlan = ipaddress.ip_network("2001:db8:11:10::/64")\nnh = ipaddress.ip_address("fe80::1")\nprint(vlan.subnet_of(site), vlan.prefixlen, nh.is_link_local)  # True 64 True',
+      },
+      diagnose: {
+        q: 'Which IPv6 address block is reserved exclusively for link-local unicast addresses used automatically for neighbor discovery and next-hops?',
+        options: ['fe80::/10', 'ff00::/8', '2001:db8::/32', 'fc00::/7'],
+        answer: 0,
+        because: '`fe80::/10` is IPv6 link-local unicast (non-routable off the link). `ff00::/8` is multicast, `fc00::/7` is Unique Local (ULA), and `2001:db8::/32` is reserved for documentation.',
+      },
+      hints: [
+        'Parse `site_net = ipaddress.ip_network(s["site_block"])` for each site, and for each VLAN parse `net = ipaddress.ip_network(v["prefix"])`, `gw = ipaddress.ip_address(v["gateway"])`, and `nh = ipaddress.ip_address(v["next_hop"])`.',
+        'Check `net.version != 6 or net.prefixlen != 64` first, then `not net.subnet_of(site_net)` whenever `net.version == 6`.',
+        'Keep a list `seen` of `(site, vid, net)` tuples and append problems in order so overlaps list earlier conflicts cleanly.',
+      ],
+      files: {
+        'check_ipv6.py': '"""Validate Halcyon\'s dual-stack IPv6 site allocations and VLAN prefixes."""\nimport ipaddress\n\nimport yaml\n\n# TODO: read ipv6_plan.yaml and print each prefix/gateway/next_hop/overlap problem\n# in the documented order, finishing with "N problems found".\n',
+        'ipv6_plan.yaml': 'sites:\n  MXP:\n    site_block: 2001:db8:11::/48\n    vlans:\n      - {id: 10, name: Corp, prefix: "2001:db8:11:10::/64", gateway: "2001:db8:11:10::1", next_hop: "fe80::1"}\n      - {id: 20, name: Scanners, prefix: "2001:db8:11:20::/64", gateway: "2001:db8:11:20::", next_hop: "fe80::1"}\n  BGY:\n    site_block: 2001:db8:13::/48\n    vlans:\n      - {id: 10, name: Corp, prefix: "2001:db8:13:10::/64", gateway: "2001:db8:13:99::1", next_hop: "2001:db8:13::1"}\n      - {id: 40, name: Cameras, prefix: "2001:db8:14:40::/64", gateway: "2001:db8:14:40::1", next_hop: "fe80::2"}\n  LIN:\n    site_block: 2001:db8:12::/48\n    vlans:\n      - {id: 10, name: Corp, prefix: "2001:db8:12:10::/64", gateway: "2001:db8:12:10::1", next_hop: "fe80::1"}\n      - {id: 30, name: Voice, prefix: "2001:db8:12:30::/62", gateway: "2001:db8:12:30::1", next_hop: "fe80::1"}\n      - {id: 50, name: Guest, prefix: "2001:db8:12:10::/64", gateway: "2001:db8:12:10::1", next_hop: "fe80::1"}\n',
+      },
+      open: 'check_ipv6.py',
+      check: 'au-ipv6',
+      debrief: 'Six IPv6 bugs caught before touching a router: MXP VLAN 20 used the subnet-router all-zeros address, BGY VLAN 10 pointed its gateway outside its `/64` and used a global next-hop instead of `fe80::/10`, BGY VLAN 40 escaped its `/48` block, LIN VLAN 30 was a `/62` instead of `/64`, and LIN VLAN 50 reused VLAN 10\'s prefix. That completes all 6 domains of the 200-901 CCNAAUTO blueprint.',
     },
   ];
 

@@ -1014,7 +1014,7 @@ $('btnConsoleRef').addEventListener('click', () => {
     <li><code>https://catalyst.halcyon-freight.example</code> · Catalyst Center: <code>/dna/system/api/v1/auth/token</code> (Basic), <code>/dna/intent/api/v1/network-device</code>, <code>/network-device/sync</code> and <code>/task/{id}</code> (X-Auth-Token).</li>
     <li><code>https://edge-rtr1.halcyon-freight.example/restconf/data</code> · IOS XE RESTCONF: <code>ietf-interfaces:interfaces</code> and <code>Cisco-IOS-XE-native:native/hostname</code>. Basic auth.</li>
     <li><code>https://webexapis.com/v1</code> · Webex: rooms, messages, memberships, people/me, webhooks. Bearer token.</li>
-    <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs. X-API-Key.</li>
+    <li><code>https://api.halcyon-freight.example/api/v2</code> · Halcyon inventory: sites, exports, jobs, graphql. X-API-Key.</li>
   </ul>
   <p><b>Git</b> · a simulator with the messages of Git 2.43 and real object ids; this lab is configured with <code>init.defaultBranch=main</code> and <code>pull.rebase=false</code>. Newer Git releases word a few hints differently.</p>
   <p><b>Keyboard</b></p>
@@ -1033,7 +1033,7 @@ $('btnConsoleRef').addEventListener('click', () => {
       btn.addEventListener('click', () => {
         const pat = AUTOMATION_PATTERNS.find(x => x.id === btn.dataset.tryPattern);
         if (!pat) return;
-        const needImports = !/^import /m.test(pat.code) ? 'import os\nimport time\nimport requests\n\n' : '';
+        const needImports = !/^(?:import|from) /m.test(pat.code) ? 'import os\nimport time\nimport requests\n\n' : '';
         closeDialog();
         openSandbox('blank-lab', { name: `pattern_${pat.id.replace(/[^a-z0-9_-]/gi, '_')}.py`, content: `# Pattern: ${pat.title}\n${needImports}${pat.code}\n` });
         code.focus();
@@ -1053,7 +1053,7 @@ $('btnConsoleRef').addEventListener('click', () => {
 
 $('btnAbout').addEventListener('click', () => openDialog('About Automation Sysadmin', `
   <p>Practice for the <b>CCNA Automation (200-901 CCNAAUTO v1.1)</b> exam, formerly Cisco DevNet Associate: ${missions.length} missions across the six exam domains, plus spaced recall and an exam practice quiz. It is an independent trainer, not affiliated with Cisco.</p>
-  <p><b>What runs for real:</b> Python ${esc(py ? py.version : '3.14')} compiled to WebAssembly (Pyodide), with the unmodified <code>requests</code>, <code>urllib3</code> and <code>PyYAML</code> libraries and the standard library. Your code, its tests and its errors are real Python.</p>
+  <p><b>What runs for real:</b> Python ${esc(py ? py.version : '3.14')} compiled to WebAssembly (Pyodide), with the unmodified <code>requests</code>, <code>urllib3</code>, <code>PyYAML</code> and <code>Jinja2</code> libraries and the standard library. Your code, its tests and its errors are real Python.</p>
   <p><b>What is simulated:</b> the APIs. Requests to the lab hostnames are answered by mock servers inside this page, following each platform's public documentation for URLs, authentication, status codes, headers, paging and JSON shapes; the wording of error messages is the trainer's own. Git is a simulator that prints Git 2.43's messages. Nothing is sent to Cisco or anywhere else.</p>
   <p><b>What a browser cannot do:</b> open SSH or raw sockets (so no NETCONF sessions, Netmiko or pyATS against devices), run Ansible, Terraform or Docker, or call real Cisco APIs directly (browsers block most cross-site API calls). Those topics are taught by reading and predicting real files, which is also how the exam tests them.</p>
   <p><b>Practise on real gear next:</b></p>
@@ -1063,7 +1063,7 @@ $('btnAbout').addEventListener('click', () => openDialog('About Automation Sysad
     <li>API documentation: <a href="https://developer.cisco.com/meraki/api-v1/" target="_blank" rel="noopener">Meraki Dashboard API</a>, <a href="https://developer.cisco.com/docs/catalyst-center/" target="_blank" rel="noopener">Catalyst Center</a>, <a href="https://developer.webex.com/docs/api/getting-started" target="_blank" rel="noopener">Webex</a>, <a href="https://www.rfc-editor.org/rfc/rfc8040" target="_blank" rel="noopener">RFC 8040 RESTCONF</a>.</li>
     <li><a href="https://learningcontent.cisco.com/documents/marketing/exam-topics/200-901-CCNAAUTO_v.1.1.pdf" target="_blank" rel="noopener">The official 200-901 exam topics (PDF)</a>.</li>
   </ul>
-  <p class="muted">Pyodide is licensed under MPL-2.0; requests (Apache-2.0), urllib3, PyYAML and charset-normalizer (MIT), idna (BSD-3-Clause) and certifi (MPL-2.0) are used unmodified.</p>`));
+  <p class="muted">Pyodide is licensed under MPL-2.0; requests (Apache-2.0), urllib3, PyYAML and charset-normalizer (MIT), idna, Jinja2 and MarkupSafe (BSD-3-Clause), and certifi (MPL-2.0) are used unmodified.</p>`));
 
 $('btnResetProgress').addEventListener('click', () => {
   openDialog('Reset progress', '<p>This erases solved missions, answers, best times, quiz scores and your saved files for every mission. It cannot be undone.</p>',

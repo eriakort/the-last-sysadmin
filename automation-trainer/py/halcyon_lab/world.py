@@ -323,4 +323,9 @@ def apply_scenario(state, scenario):
         lin_vlans = state["meraki"]["vlans"].setdefault("N_668105202", [])
         if not any(v["id"] == "99" for v in lin_vlans):
             lin_vlans.append({"id": "99", "networkId": "N_668105202", "name": "Temp-Guest", "subnet": "10.12.99.0/24", "applianceIp": "10.12.99.1"})
+    offline_override = state["scenario"].get("meraki.offline")
+    if isinstance(offline_override, list):
+        want_off = set(offline_override)
+        for s in state["meraki"]["statuses"]:
+            s["status"] = "offline" if s["name"] in want_off else "online"
     return state

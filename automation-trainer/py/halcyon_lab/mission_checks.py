@@ -1178,3 +1178,169 @@ def au_trunks(ctx):
     out.append((ok2 and not r2.crashed(), "works on a different topology.yaml too (nothing hard-coded)", d2 or crash_detail(r2)))
     return out
 
+
+def _gql_offline_lines(state):
+    nets = {n["id"]: n["name"].split()[0] for n in state["meraki"]["networks"]}
+    site_codes = {s["code"] for s in state["internal"]["sites"]}
+    off = {s["serial"] for s in state["meraki"]["statuses"] if s["status"] == "offline"}
+    rows = []
+    for d in state["meraki"]["devices"]:
+        code = nets.get(d["networkId"], "")
+        if code in site_codes and d["serial"] in off:
+            rows.append((code, d["name"], d["model"]))
+    return [f"{c}: {n} ({m})" for c, n, m in sorted(rows)]
+
+
+@check("au-graphql")
+def au_graphql(ctx):
+    r1 = ctx.run("offline_gql.py")
+    out = [ran(r1, "offline_gql.py")]
+    gql_calls = r1.calls(method="POST", host="api.halcyon-freight.example", path="/api/v2/graphql")
+    other_calls = [q for q in r1.requests if not (q["host"] == "api.halcyon-freight.example" and q["path"] == "/api/v2/graphql")]
+    out.append((len(gql_calls) == 1 and gql_calls[0]["status"] == 200 and not other_calls,
+                "sends one POST /api/v2/graphql request (200) and zero extra REST calls",
+                f"graphql calls={len(gql_calls)}, other calls={len(other_calls)}"))
+    no_overfetch = False
+    if gql_calls:
+        try:
+            body = json.loads(gql_calls[0]["responseBody"])
+        except ValueError:
+            body = {}
+        sites = (body.get("data") or {}).get("sites")
+        if isinstance(sites, list) and not body.get("errors"):
+            site_keys = {k for s in sites if isinstance(s, dict) for k in s}
+            dev_keys = {k for s in sites if isinstance(s, dict) for d in (s.get("devices") or []) if isinstance(d, dict) for k in d}
+            no_overfetch = (
+                bool(dev_keys)
+                and site_keys <= {"code", "devices"}
+                and dev_keys <= {"name", "model"}
+            )
+    out.append((no_overfetch, "selects only code and nested devices { name model } (no over-fetching)",
+                "Query only sites { code devices(status: \"offline\") { name model } } without unused fields."))
+    ok1, d1 = lines_match(r1, _gql_offline_lines(r1.state))
+    out.append((ok1, "prints sorted SITE: NAME (MODEL) lines for every offline device", d1))
+    r2 = ctx.run("offline_gql.py", scenario={"meraki.offline": ["mxp-ms-01", "vce-mr-02"]})
+    ok2, d2 = lines_match(r2, ["MXP: mxp-ms-01 (MS390-48UX)", "VCE: vce-mr-02 (MR46)"], "With different offline devices, the output")
+    out.append((not r2.crashed() and ok2, "adapts to changing device statuses dynamically (nothing hard-coded)", d2 or crash_detail(r2)))
+    out.append(no_secrets(ctx, "offline_gql.py"))
+    return out
+
+
+def _expected_router_lines(r):
+    lines = [f"hostname {r['hostname']}", "!"]
+    for srv in r["ntp_servers"]:
+        lines.append(f"ntp server {srv}")
+    lines += [
+        "!",
+        "interface Loopback0",
+        f" ip address {r['loopback']} 255.255.255.255",
+        "!",
+        f"interface {r['uplink']['name']}",
+        f" description {r['uplink']['desc']}",
+        f" ip address {r['uplink']['ip']} {r['uplink']['mask']}",
+        " shutdown" if r["uplink"]["shutdown"] else " no shutdown",
+        "!",
+    ]
+    for v in r["vlans"]:
+        lines += [f"vlan {v['id']}", f" name {str(v['name']).upper()}", "!"]
+    lines.append("end")
+    return lines
+
+
+@check("au-jinja")
+def au_jinja(ctx):
+    routers = yaml.safe_load(ctx.text("sites.yaml"))["routers"]
+    r1 = ctx.run("render_configs.py")
+    out = [ran(r1, "render_configs.py")]
+    t = ctx.tree("render_configs.py")
+    out.append((imports(t, "jinja2") and imports(t, "yaml"), "render_configs.py imports jinja2 and yaml", "Use jinja2 Environment + FileSystemLoader and yaml.safe_load."))
+    ok1, d1 = lines_match(r1, [f"rendered {r['hostname']}" for r in routers])
+    out.append((ok1, "prints rendered <hostname> in sites.yaml order", d1))
+    bad_cfgs = []
+    for router in routers:
+        txt = read_lab(f"out/{router['hostname']}.cfg")
+        if txt is None:
+            bad_cfgs.append(f"out/{router['hostname']}.cfg missing")
+            continue
+        if "{{" in txt or "{%" in txt or "{#" in txt:
+            bad_cfgs.append(f"out/{router['hostname']}.cfg still contains unrendered Jinja tags")
+            continue
+        got_lines = [line.rstrip() for line in txt.splitlines() if line.strip()]
+        want_lines = _expected_router_lines(router)
+        if got_lines != want_lines:
+            diff_idx = next((i for i, (g, w) in enumerate(zip(got_lines, want_lines)) if g != w), min(len(got_lines), len(want_lines)))
+            g_ex = got_lines[diff_idx] if diff_idx < len(got_lines) else "<EOF>"
+            w_ex = want_lines[diff_idx] if diff_idx < len(want_lines) else "<EOF>"
+            bad_cfgs.append(f"out/{router['hostname']}.cfg line {diff_idx + 1}: expected {w_ex!r}, got {g_ex!r}")
+    out.append((not bad_cfgs, "renders every out/<hostname>.cfg cleanly with NTP, no/shutdown, and uppercase VLAN names", "; ".join(bad_cfgs[:2])))
+    other_yaml = (
+        "routers:\n"
+        "  - hostname: vce-rtr-01\n"
+        "    loopback: 10.255.0.16\n"
+        "    ntp_servers: [10.0.0.124]\n"
+        "    uplink:\n"
+        "      name: GigabitEthernet0/0/2\n"
+        "      desc: WAN to Venice\n"
+        "      ip: 10.0.255.13\n"
+        "      mask: 255.255.255.252\n"
+        "      shutdown: true\n"
+        "    vlans:\n"
+        "      - {id: 90, name: Yard}\n"
+    )
+    r2 = ctx.run("render_configs.py", files={"sites.yaml": other_yaml})
+    vce_cfg = read_lab("out/vce-rtr-01.cfg")
+    vce_ok = not r2.crashed() and vce_cfg is not None and [l.rstrip() for l in vce_cfg.splitlines() if l.strip()] == _expected_router_lines(yaml.safe_load(other_yaml)["routers"][0])
+    out.append((vce_ok, "renders a different sites.yaml dynamically (nothing hard-coded)", crash_detail(r2) if r2.crashed() else ("out/vce-rtr-01.cfg mismatch" if not vce_ok else "")))
+    ctx.run("render_configs.py")
+    return out
+
+
+def _ipv6_problems(text):
+    import ipaddress
+    sites = yaml.safe_load(text)["sites"]
+    problems, seen = [], []
+    for site, cfg in sites.items():
+        site_net = ipaddress.ip_network(cfg["site_block"])
+        for v in cfg["vlans"]:
+            vid = v["id"]
+            net = ipaddress.ip_network(v["prefix"])
+            gw = ipaddress.ip_address(v["gateway"])
+            nh = ipaddress.ip_address(v["next_hop"])
+            if net.version != 6 or net.prefixlen != 64:
+                problems.append(f"{site} VLAN {vid}: prefix {net} is not a /64")
+            if net.version == 6 and not net.subnet_of(site_net):
+                problems.append(f"{site} VLAN {vid}: prefix {net} is outside site block {site_net}")
+            if gw not in net:
+                problems.append(f"{site} VLAN {vid}: gateway {gw} is outside {net}")
+            elif gw == net.network_address:
+                problems.append(f"{site} VLAN {vid}: gateway {gw} is the subnet-router address of {net}")
+            if not nh.is_link_local:
+                problems.append(f"{site} VLAN {vid}: next_hop {nh} must be link-local (fe80::/10)")
+            for other, ovid, onet in seen:
+                if net.overlaps(onet):
+                    problems.append(f"{site} VLAN {vid}: {net} overlaps {other} (VLAN {ovid})")
+            seen.append((site, vid, net))
+    return problems + [f"{len(problems)} problems found"]
+
+
+@check("au-ipv6")
+def au_ipv6(ctx):
+    r1 = ctx.run("check_ipv6.py")
+    out = [ran(r1, "check_ipv6.py")]
+    out.append((imports(ctx.tree("check_ipv6.py"), "ipaddress"), "uses Python's ipaddress module", "Import ipaddress to parse IPv6Network and IPv6Address."))
+    ok1, d1 = lines_match(r1, _ipv6_problems(ctx.text("ipv6_plan.yaml")))
+    out.append((ok1, "reports every prefix size, block boundary, gateway, link-local, and overlap error", d1))
+    other = (
+        "sites:\n"
+        "  TRN:\n"
+        "    site_block: 2001:db8:15::/48\n"
+        "    vlans:\n"
+        "      - {id: 10, name: Corp, prefix: '2001:db8:15:10::/64', gateway: '2001:db8:15:10::1', next_hop: 'fe80::1'}\n"
+        "      - {id: 20, name: Dock, prefix: '2001:db8:15:2000::/56', gateway: '2001:db8:15:2000::1', next_hop: 'fc00::1'}\n"
+    )
+    r2 = ctx.run("check_ipv6.py", files={"ipv6_plan.yaml": other})
+    ok2, d2 = lines_match(r2, _ipv6_problems(other), "With another ipv6_plan.yaml, the output")
+    out.append((not r2.crashed() and ok2, "works on a different ipv6_plan.yaml too (nothing hard-coded)", d2 or crash_detail(r2)))
+    return out
+
+

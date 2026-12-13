@@ -17,6 +17,8 @@ export const PYLIB = [
   { file: 'urllib3-2.6.3-py3-none-any.whl', format: 'wheel', name: 'urllib3', version: '2.6.3' },
   { file: 'requests-2.33.1-py3-none-any.whl', format: 'wheel', name: 'requests', version: '2.33.1' },
   { file: 'pyyaml-6.0.3-pure.zip', format: 'zip', name: 'PyYAML', version: '6.0.3' },
+  { file: 'markupsafe-3.0.3-pure.zip', format: 'zip', name: 'MarkupSafe', version: '3.0.3' },
+  { file: 'jinja2-3.1.6-py3-none-any.whl', format: 'wheel', name: 'Jinja2', version: '3.1.6' },
 ];
 
 export const LAB_PACKAGE = ['__init__.py', 'http.py', 'world.py', 'meraki.py', 'catalyst.py', 'restconf.py', 'webex.py', 'internal.py', 'checks.py', 'mission_checks.py'];
