@@ -276,6 +276,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .dlg-body{padding:16px 18px;overflow:auto;max-height:calc(86vh - 120px)}
 .dlg-body p{margin:0 0 10px;line-height:1.55}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.dlg-body .err{color:var(--red)}
 .ref{margin:0 0 12px;padding:10px 12px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 6px;font-size:14px}
 .tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:6px 0 12px}
@@ -377,6 +378,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
           <button class="btn" id="btnSandbox" type="button" title="Experiment freely in a PostgreSQL or SQL Server lab without altering mission progress">Practice sandbox</button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
+          <button class="btn" id="btnBackupSync" type="button" title="Export or import progress JSON and sync across devices">Backup &amp; cloud sync</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions and times. You will be asked to confirm.">Reset progress…</button>
         </div>
       </details>
@@ -474,6 +476,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="mssql-sim.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="sql" defer></script>
 <script src="../daily-practice.js" defer></script>
+<script src="../track-sync.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

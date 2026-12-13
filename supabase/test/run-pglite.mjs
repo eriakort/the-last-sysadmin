@@ -24,6 +24,7 @@ const migrations = [
   'supabase/m10-authored-delivery.sql',
   'supabase/net-scenarios.sql',
   'supabase/m14-ai-assist-rate-limits.sql',
+  'supabase/m15-multi-track-progress-sync.sql',
 ];
 
 const testFiles = [
@@ -36,6 +37,7 @@ const testFiles = [
   'supabase/test/m11-progress-sync-test.sql',
   'supabase/test/net-scenarios-test.sql',
   'supabase/test/m14-ai-assist-rate-limits-test.sql',
+  'supabase/test/m15-multi-track-progress-test.sql',
 ];
 
 function preprocessPsql(sql, vars) {

@@ -98,6 +98,13 @@ run "$REPO/supabase/m14-ai-assist-rate-limits.sql" >/dev/null 2>&1
 echo "Running AI assistant rate-limit tests..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m14-ai-assist-rate-limits-test.sql"
 
+echo "Applying m15-multi-track-progress-sync.sql..."
+run "$REPO/supabase/m15-multi-track-progress-sync.sql" >/dev/null
+echo "Re-applying m15-multi-track-progress-sync.sql (idempotency check)..."
+run "$REPO/supabase/m15-multi-track-progress-sync.sql" >/dev/null 2>&1
+echo "Running multi-track progress sync tests (M15)..."
+"${PSQL[@]}" -d "$DB" -f "$HERE/m15-multi-track-progress-test.sql"
+
 echo "Cleaning up..."
 "${ADMIN[@]}" -c "drop database if exists $DB with (force);" >/dev/null
 echo "Done."

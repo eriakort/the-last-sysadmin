@@ -298,6 +298,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .dlg-body ul{margin:0 0 12px;padding-left:20px}
 .dlg-body li{margin:3px 0}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.dlg-body .err{color:var(--red)}
 .ref{margin:0 0 12px;padding:10px 12px;background:var(--term);color:var(--term-ink);border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:12.5px;white-space:pre-wrap}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 6px;font-size:14px}
 .tm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:6px 0 12px}
@@ -376,6 +377,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
           <button class="btn" id="btnSandbox" type="button" title="Experiment freely with Python, curl, Git, and all mock Cisco APIs">Practice sandbox</button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
+          <button class="btn" id="btnBackupSync" type="button" title="Export or import progress JSON and sync across devices">Backup &amp; cloud sync</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions, answers and saved work. You will be asked to confirm.">Reset progress…</button>
         </div>
       </details>
@@ -495,6 +497,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="auto-shell.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="automation" defer></script>
 <script src="../daily-practice.js" defer></script>
+<script src="../track-sync.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

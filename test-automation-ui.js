@@ -4,6 +4,7 @@
 // be stopped, work survives a reload, the exam quiz works, and the layout fits
 // a phone. Served through server.js because module workers need http(s).
 'use strict';
+const fs = require('fs');
 const http = require('http');
 const { launchBrowser } = require('./tools/playwright-launch');
 const app = require('./server');
@@ -237,6 +238,46 @@ const plain = s => s.replace(/`/g, '');
     if ((await page.textContent('#portfolioDialog')).includes('CCNA 200-901')) ok('Skill portfolio opens from Daily practice inside Automation workspace');
     else fail('Skill portfolio missing CCNA 200-901 section');
     await page.click('[data-portfolio-close]');
+
+    // Progress Backup (Export/Import) & Cloud Sync inside Automation workspace.
+    const autoSolvedBefore = Number((await page.textContent('#solved')).split('/')[0]);
+    await page.click('#menuProgress > summary');
+    await page.click('#btnBackupSync');
+    await page.waitForSelector('#dlg[open] #syncExportBtn');
+    const [autoDl] = await Promise.all([page.waitForEvent('download'), page.click('#syncExportBtn')]);
+    const autoDlPath = await autoDl.path();
+    const autoBackupObj = JSON.parse(fs.readFileSync(autoDlPath, 'utf8'));
+    const hasSecret = Object.values(autoBackupObj.data.work || {}).some(w => w && w.env && w.env.MERAKI_DASHBOARD_API_KEY);
+    if (autoDl.suggestedFilename() === 'the-last-sysadmin-automation-backup.json' && autoBackupObj.track === 'automation' && !hasSecret) {
+      ok('Automation Backup downloads valid JSON and scrubs mock API keys');
+    } else fail('Automation Backup download invalid or leaked env keys');
+    await page.setInputFiles('#syncImportFile', {
+      name: 'wrong-track.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ app: 'the-last-sysadmin', schemaVersion: 1, track: 'sql', data: { solved: { 'pg-join': true } } }))
+    });
+    await page.waitForFunction(() => (document.getElementById('syncImportMsg').textContent || '').includes('SQL Sysadmin'));
+    ok('Automation Backup import rejects backups from other tracks');
+    await page.setInputFiles('#syncImportFile', {
+      name: 'auto-merge.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        app: 'the-last-sysadmin',
+        schemaVersion: 1,
+        track: 'automation',
+        data: { solved: { 'au-restconf-patch': true }, diagnosed: { 'au-restconf-patch': 'right' } }
+      }))
+    });
+    await page.waitForFunction(() => (document.getElementById('syncImportMsg').textContent || '').includes('Merged backup'));
+    await page.click('#dlgClose');
+    const autoSolvedAfter = Number((await page.textContent('#solved')).split('/')[0]);
+    if (autoSolvedAfter === autoSolvedBefore + 1) ok('Automation Backup merge import updates solved mission count (' + autoSolvedBefore + ' -> ' + autoSolvedAfter + ')');
+    else fail('Automation Backup merge import count mismatch: ' + autoSolvedBefore + ' -> ' + autoSolvedAfter);
+    await page.click('#tabProgress');
+    await page.click('#progress [data-open-backup-sync]');
+    await page.waitForSelector('#dlg[open] #cloudSigninBtn');
+    await page.click('#dlgClose');
+    ok('Automation Progress overview opens Backup & cloud sync dialog cleanly');
 
     // Phone layout: nothing wider than the screen, editor and terminal usable.
     await page.setViewportSize({ width: 390, height: 844 });

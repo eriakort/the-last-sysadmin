@@ -40,7 +40,12 @@ const state = (() => {
     return raw;
   } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), quizHistory: [], current: null, timer: false, times: {} }; }
 })();
-const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ } };
+let sqlSyncClient = null;
+const save = () => {
+  state.syncUpdatedAt = new Date().toISOString();
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ }
+  if (sqlSyncClient) sqlSyncClient.pushSoon();
+};
 
 // The database has a single connection, so all work is serialised.
 const serial = fn => (queue = queue.then(fn, fn));
@@ -393,6 +398,10 @@ function renderProgress() {
     .map(t => ({ topic: t, ms: list.filter(m => topicForMission(m) === t.id) }))
     .filter(x => x.ms.length > 0);
   const others = ENGINES.filter(e => e.id !== state.engine);
+  const syncUser = sqlSyncClient && sqlSyncClient.getUser();
+  const syncSummary = syncUser
+    ? `Cloud sync active as <b>${esc(syncUser.email || 'signed-in user')}</b> (shared session across all workspaces).`
+    : 'Progress is saved in this browser. Export a JSON backup anytime or sign in to sync across devices.';
   $('progress').innerHTML = `
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
     <p class="big">${done}<small> / ${list.length} missions solved · ${diagDone}/${list.length} diagnosed</small></p>
@@ -405,9 +414,15 @@ function renderProgress() {
     ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
     <div class="box"><span class="label">Other engines</span>
       ${others.map(e => row(e.label, missions[e.id] || [])).join('')}</div>
-    <p class="muted">Progress is saved in this browser only. Clearing site data resets it.</p>`;
+    <div class="box">
+      <div class="label-row"><span class="label">Backup &amp; cloud sync</span><span class="count">${syncUser ? 'Cloud active' : 'Local'}</span></div>
+      <p class="muted" style="margin:0 0 8px">${syncSummary}</p>
+      <button class="btn" type="button" data-open-backup-sync>Open Backup &amp; cloud sync…</button>
+    </div>`;
   const prBtn = $('btnProgressRecall');
   if (prBtn) prBtn.onclick = () => openRecallDialog(dueCount ? 'due' : 'quiz');
+  const syncBtn = $('progress').querySelector('[data-open-backup-sync]');
+  if (syncBtn) syncBtn.onclick = openBackupSyncDialog;
 }
 
 $('missions').addEventListener('click', ev => {
@@ -1475,10 +1490,73 @@ $('btnResetProgress').addEventListener('click', () => {
   });
 });
 
+function applySqlSyncState(next, meta) {
+  if (!next || typeof next !== 'object') return;
+  const prevEngine = state.engine;
+  Object.assign(state, {
+    engine: next.engine === 'mssql' ? 'mssql' : 'postgres',
+    solved: next.solved && typeof next.solved === 'object' ? next.solved : {},
+    diagnosed: next.diagnosed && typeof next.diagnosed === 'object' ? next.diagnosed : {},
+    requireDiagnose: Boolean(next.requireDiagnose),
+    recall: next.recall && next.recall.cards ? next.recall : defaultSchedule(),
+    quizHistory: Array.isArray(next.quizHistory) ? next.quizHistory : [],
+    current: next.current || null,
+    timer: Boolean(next.timer),
+    times: next.times && typeof next.times === 'object' ? next.times : {},
+    syncUpdatedAt: next.syncUpdatedAt || null
+  });
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ }
+  if (sqlSyncClient && meta && meta.source === 'import') sqlSyncClient.pushSoon();
+  renderEngines();
+  renderMissionList();
+  if (meta && meta.source !== 'cloud-silent') {
+    if (state.engine !== prevEngine) {
+      current = null;
+      sandboxPreset = null;
+      syncActionBar();
+      setPrompt();
+      setConsoleEnabled(engineReady());
+      if (ready || isMs()) openStartMission();
+    } else if (meta.source === 'import' && meta.mode === 'replace' && state.current && state.current !== (current && current.id) && (ready || isMs())) {
+      openMission(state.current);
+    } else if (current && !sandboxPreset) {
+      renderBrief(current);
+    }
+  } else if (current && !sandboxPreset) {
+    updateDiagBadge(current);
+  }
+  updateStats();
+}
+
+sqlSyncClient = window.TrackSync
+  ? window.TrackSync.createClient({
+      track: 'sql',
+      getState: () => state,
+      applyState: applySqlSyncState,
+      onAuthChange: () => { renderProgress(); }
+    })
+  : null;
+
+function openBackupSyncDialog() {
+  if (!window.TrackSync) return;
+  window.TrackSync.renderBackupSyncModal({
+    track: 'sql',
+    label: 'SQL Sysadmin',
+    getState: () => state,
+    applyState: applySqlSyncState,
+    client: sqlSyncClient,
+    openDialog,
+    closeDialog,
+    esc
+  });
+}
+if ($('btnBackupSync')) $('btnBackupSync').addEventListener('click', openBackupSyncDialog);
+
 (async function boot() {
   renderEngines();
   renderMissionList();
   setPrompt();
+  if (sqlSyncClient) sqlSyncClient.init();
   if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {
     openRecallDialog('due');
     const u = new URL(window.location.href);

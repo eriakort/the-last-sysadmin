@@ -4,6 +4,7 @@
 // the layout fits a phone. Served through server.js because module workers and
 // WebAssembly need http(s).
 'use strict';
+const fs = require('fs');
 const http = require('http');
 const { launchBrowser } = require('./tools/playwright-launch');
 const app = require('./server');
@@ -385,6 +386,44 @@ const app = require('./server');
     if ((await page.textContent('#portfolioDialog')).includes('SQL database administration')) ok('Skill portfolio opens cleanly from SQL Sysadmin');
     else fail('Skill portfolio missing SQL section');
     await page.click('[data-portfolio-close]');
+
+    // Progress Backup (Export/Import) & Cloud Sync dialog inside SQL Sysadmin.
+    const solvedBeforeSync = Number((await page.textContent('#solved')).split('/')[0]);
+    await page.click('#menuProgress > summary'); await page.click('#btnBackupSync');
+    await page.waitForSelector('#dlg[open] #syncExportBtn');
+    const [sqlDl] = await Promise.all([page.waitForEvent('download'), page.click('#syncExportBtn')]);
+    const sqlDlPath = await sqlDl.path();
+    const sqlBackupObj = JSON.parse(fs.readFileSync(sqlDlPath, 'utf8'));
+    if (sqlDl.suggestedFilename() === 'the-last-sysadmin-sql-backup.json' && sqlBackupObj.track === 'sql' && sqlBackupObj.data.solved['pg-savepoint-repair']) {
+      ok('SQL Backup downloads valid track-specific JSON progress');
+    } else fail('SQL Backup download malformed: ' + sqlDl.suggestedFilename());
+    await page.setInputFiles('#syncImportFile', {
+      name: 'wrong-track.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ app: 'the-last-sysadmin', schemaVersion: 1, track: 'automation', data: { solved: { 'au-json': true } } }))
+    });
+    await page.waitForFunction(() => (document.getElementById('syncImportMsg').textContent || '').includes('Automation Sysadmin'));
+    ok('SQL Backup import rejects backups from other tracks');
+    await page.setInputFiles('#syncImportFile', {
+      name: 'sql-merge.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        app: 'the-last-sysadmin',
+        schemaVersion: 1,
+        track: 'sql',
+        data: { solved: { 'pg-left-join': true }, diagnosed: { 'pg-left-join': 'right' }, recall: { cards: {} }, quizHistory: [] }
+      }))
+    });
+    await page.waitForFunction(() => (document.getElementById('syncImportMsg').textContent || '').includes('Merged backup'));
+    await page.click('#dlgClose');
+    const solvedAfterSync = Number((await page.textContent('#solved')).split('/')[0]);
+    if (solvedAfterSync === solvedBeforeSync + 1) ok('SQL Backup merge import updates solved mission count (' + solvedBeforeSync + ' -> ' + solvedAfterSync + ')');
+    else fail('SQL Backup merge import count mismatch: before=' + solvedBeforeSync + ' after=' + solvedAfterSync);
+    await page.click('#tabProgress');
+    await page.click('#progress [data-open-backup-sync]');
+    await page.waitForSelector('#dlg[open] #cloudSigninBtn');
+    await page.click('#dlgClose');
+    ok('Progress overview launches Backup & cloud sync dialog cleanly');
 
     // MSSQL Schema & backup inspector check.
     await page.selectOption('#engine', 'mssql');

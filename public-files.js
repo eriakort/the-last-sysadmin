@@ -36,6 +36,7 @@ const PUBLIC_FILES = [
   'manifest.webmanifest',
   'questions.json',
   'daily-practice.js',
+  'track-sync.js',
   'src/feedback.js',
   'icon.svg',
   'icon-192.png',

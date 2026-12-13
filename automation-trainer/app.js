@@ -33,9 +33,12 @@ const state = (() => {
   } catch (_) { return empty(); }
 })();
 let saveWarned = false;
+let autoSyncClient = null;
 function save() {
+  state.syncUpdatedAt = new Date().toISOString();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
   catch (_) { if (!saveWarned) { saveWarned = true; print('Your browser would not store more data: recent edits may not survive a reload.', 'err'); } }
+  if (autoSyncClient) autoSyncClient.pushSoon();
 }
 
 // ---------- Python worker ----------
@@ -718,8 +721,12 @@ function renderProgress() {
           <div class="weak-actions"><button class="btn sm" type="button" data-study-topic="${esc(mt.topic)}">Study in Topic guide</button>${mt.missions.slice(0, 2).map(ms => `<button class="btn sm" type="button" data-open-mission="${esc(ms.id)}" title="${esc(ms.title)}">${esc(ms.ticketId)}: ${esc(ms.title)}</button>`).join('')}</div></div>`).join('')}
         <div class="actions"><button class="btn sm primary" type="button" id="progMissedQuiz">Review ${r.missedCount} missed question${r.missedCount === 1 ? '' : 's'}</button></div></div>`
     : '';
+  const syncUser = autoSyncClient && autoSyncClient.getUser();
+  const syncSummary = syncUser
+    ? `Cloud sync active as <b>${esc(syncUser.email || 'signed-in user')}</b> (shared session across all workspaces).`
+    : 'Progress, answers and files are saved in this browser. Export a JSON backup anytime or sign in to sync across devices.';
   $('progress').innerHTML = `<div class="big">${r.solved}<small> / ${r.total} missions</small></div>
-    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)} · ${r.diagnosed}/${r.total} concept checks verified. Progress, answers and files are saved in this browser only.</p>
+    <p class="muted">${totalXp()} XP · rank ${esc($('rank').textContent)} · ${r.diagnosed}/${r.total} concept checks verified.</p>
     <div class="box">
       <div class="label-row"><span class="label">Spaced recall</span><span class="count">${r.dueCount} due</span></div>
       <p class="muted" style="margin:0 0 8px">Solved mission concept checks rotate on a 1d → 3d → 7d → 14d → 30d review schedule.</p>
@@ -727,10 +734,17 @@ function renderProgress() {
     </div>
     ${weakHtml}
     <span class="label">By exam domain (200-901 CCNAAUTO v1.1)</span>${rows}
+    <div class="box" style="margin-top:12px">
+      <div class="label-row"><span class="label">Backup &amp; cloud sync</span><span class="count">${syncUser ? 'Cloud active' : 'Local'}</span></div>
+      <p class="muted" style="margin:0 0 8px">${syncSummary}</p>
+      <button class="btn sm" type="button" data-open-backup-sync>Open Backup &amp; cloud sync…</button>
+    </div>
     <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button><button class="btn" type="button" id="progSandbox">Practice sandbox</button></div>`;
   $('progQuiz').addEventListener('click', () => openQuiz());
   $('progRecall').addEventListener('click', () => openRecall());
   $('progSandbox').addEventListener('click', () => openSandbox());
+  const syncBtn = $('progress').querySelector('[data-open-backup-sync]');
+  if (syncBtn) syncBtn.addEventListener('click', openBackupSyncDialog);
   if ($('progMissedQuiz')) $('progMissedQuiz').addEventListener('click', () => openQuiz('missed'));
   $('progress').querySelectorAll('[data-open-mission]').forEach(b => b.addEventListener('click', () => { openMission(b.dataset.openMission); showView('mission', false); }));
   $('progress').querySelectorAll('[data-study-topic]').forEach(b => b.addEventListener('click', () => {
@@ -1408,11 +1422,97 @@ function renderQuiz() {
 }
 $('btnQuiz').addEventListener('click', () => openQuiz());
 
+function snapshotAutoState() {
+  if (activeTarget() && ws) {
+    flushEditor();
+    const t = activeTarget();
+    const env = {};
+    const base = missionEnv(t);
+    for (const [k, v] of Object.entries(ws.env)) if (base[k] !== v) env[k] = v;
+    const snap = { files: ws.files, dirs: [...ws.dirs], cwd: ws.cwd, env, history: ws.history.slice(-50), git: git.toJSON(), open: openFile };
+    if (sandboxPreset) state.sandbox.work[sandboxPreset.id] = snap;
+    else if (current) state.work[current.id] = snap;
+  }
+  return state;
+}
+
+function applyAutoSyncState(next, meta) {
+  if (!next || typeof next !== 'object') return;
+  Object.assign(state, {
+    solved: next.solved && typeof next.solved === 'object' ? next.solved : {},
+    answers: next.answers && typeof next.answers === 'object' ? next.answers : {},
+    diagnosed: next.diagnosed && typeof next.diagnosed === 'object' ? next.diagnosed : {},
+    current: next.current || null,
+    timer: Boolean(next.timer),
+    requireDiagnose: Boolean(next.requireDiagnose),
+    times: next.times && typeof next.times === 'object' ? next.times : {},
+    work: next.work && typeof next.work === 'object' ? next.work : {},
+    sandbox: next.sandbox && typeof next.sandbox === 'object'
+      ? { preset: next.sandbox.preset || null, work: next.sandbox.work || {} }
+      : { preset: null, work: {} },
+    quiz: next.quiz && typeof next.quiz === 'object'
+      ? {
+          best: next.quiz.best || {},
+          last: next.quiz.last || null,
+          missed: Array.isArray(next.quiz.missed) ? next.quiz.missed : [],
+          history: Array.isArray(next.quiz.history) ? next.quiz.history : []
+        }
+      : { best: {}, last: null, missed: [], history: [] },
+    recall: next.recall && next.recall.cards ? next.recall : defaultSchedule(),
+    syncUpdatedAt: next.syncUpdatedAt || null
+  });
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* ignore */ }
+  if (autoSyncClient && meta && meta.source === 'import') autoSyncClient.pushSoon();
+  updateStats();
+  renderMissionList();
+  renderProgress();
+  if (!busy && meta && meta.source !== 'cloud-silent') {
+    if (!sandboxPreset && current) {
+      const targetId = (meta.source === 'import' && meta.mode === 'replace' && state.current && byId[state.current])
+        ? state.current
+        : current.id;
+      current = null;
+      openMission(targetId);
+    } else if (sandboxPreset) {
+      loadWork(sandboxPreset, state.sandbox.work, sandboxPreset.id);
+      refreshFiles();
+    }
+  } else if (current && !sandboxPreset) {
+    updateDiagBadge(current);
+    updateQBadge(current);
+  }
+}
+
+autoSyncClient = window.TrackSync
+  ? window.TrackSync.createClient({
+      track: 'automation',
+      getState: snapshotAutoState,
+      applyState: applyAutoSyncState,
+      onAuthChange: () => { renderProgress(); }
+    })
+  : null;
+
+function openBackupSyncDialog() {
+  if (!window.TrackSync) return;
+  window.TrackSync.renderBackupSyncModal({
+    track: 'automation',
+    label: 'Automation Sysadmin',
+    getState: snapshotAutoState,
+    applyState: applyAutoSyncState,
+    client: autoSyncClient,
+    openDialog,
+    closeDialog,
+    esc
+  });
+}
+if ($('btnBackupSync')) $('btnBackupSync').addEventListener('click', openBackupSyncDialog);
+
 // ---------- boot ----------
 window.addEventListener('beforeunload', () => { flushEditor(); storeWork(); });
 updateStats();
 startWorker();
 openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+if (autoSyncClient) autoSyncClient.init();
 if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {
   openRecall('all');
   const u = new URL(window.location.href);
