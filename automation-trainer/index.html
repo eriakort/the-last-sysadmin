@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f141c">
 <title>Automation Sysadmin · The Last Sysadmin</title>
-<script>try{var t=localStorage.getItem('lsa-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<script>/* This workspace's own theme (lsa-theme is Linux's); seeded once from the old shared choice. */try{var k='lsa-theme-automation',t=localStorage.getItem(k);if(t===null){t=localStorage.getItem('lsa-theme')||'';localStorage.setItem(k,t)}if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -313,7 +313,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .quiz-mode-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
 .quiz-mode-btn{display:flex;flex-direction:column;gap:2px;text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font:inherit}
 .quiz-mode-btn strong{font-size:13.5px}
-.quiz-mode-btn span{font-size:12px;color:var(--muted)}
+.quiz-mode-btn span{font-size:12px;color:var(--ink)}
 .quiz-mode-btn[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
 .quiz-meta,.recall-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
 .quiz-timer{font-family:var(--f-mono);font-size:12.5px;font-weight:600;padding:2px 8px;border:1px solid var(--line);border-radius:999px;background:var(--raise);color:var(--ink);font-variant-numeric:tabular-nums}
@@ -386,7 +386,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <div class="top-menu-list" aria-label="Help and settings">
           <button class="btn" id="btnConsoleRef" type="button" title="Commands, APIs and shortcuts this lab supports">Lab reference</button>
           <button class="btn" type="button" data-topic-guide title="Search notes on each subject: what it does, how it works, how and why to do it">Topic guide</button>
-          <button class="btn" id="btnSettings" type="button" title="Change the theme (shared with the other workspaces)">⚙ Settings</button>
+          <button class="btn" id="btnSettings" type="button" title="Change the theme of this workspace (each workspace keeps its own)">⚙ Settings</button>
           <button class="btn" id="btnAbout" type="button" title="What runs for real here, what is simulated, and where to practise on real gear">About this workspace</button>
         </div>
       </details>

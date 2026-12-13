@@ -216,16 +216,22 @@ const app = require('./server');
       if (await page.locator('#dlg .tm-row').count() === 12) ok('Settings offers the same 12 themes as the Linux workspace');
       else fail('theme list size wrong');
       await page.click('#dlg .tm-row[data-th="latte"]');
-      const stored = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('lsa-theme')]);
-      if (stored[0] === 'latte' && stored[1] === 'latte') ok('choosing a theme applies it and saves it under the Linux workspace\'s key');
-      else fail('theme not applied/saved: ' + stored);
+      const stored = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('lsa-theme-sql'), localStorage.getItem('lsa-theme')]);
+      if (stored[0] === 'latte' && stored[1] === 'latte' && stored[2] !== 'latte') ok('choosing a theme applies it and saves it for this workspace only');
+      else fail('theme not applied/saved separately: ' + stored);
       await page.click('#dlg [data-close]');
-      // The Linux workspace saves its choice under the same key (test-app-tabs.js checks the source).
+      // Another workspace's theme (Linux: lsa-theme) must not change this one.
       await page.evaluate(() => localStorage.setItem('lsa-theme', 'dracula'));
       await page.goto(BASE, { waitUntil: 'load' });
-      if (await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dracula') ok('SQL Sysadmin opens in the theme chosen in the Linux workspace, before first paint');
-      else fail('SQL page did not pick up the Linux theme');
-      await page.evaluate(() => localStorage.removeItem('lsa-theme'));
+      if (await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'latte') ok('a theme chosen in the Linux workspace does not change SQL Sysadmin');
+      else fail('SQL page followed the Linux theme');
+      // First visit after the change: the old shared choice is copied once, before first paint.
+      await page.evaluate(() => localStorage.removeItem('lsa-theme-sql'));
+      await page.goto(BASE, { waitUntil: 'load' });
+      const seeded = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('lsa-theme-sql')]);
+      if (seeded[0] === 'dracula' && seeded[1] === 'dracula') ok('on first visit SQL Sysadmin starts from the previously shared theme, then keeps its own');
+      else fail('first-visit seeding wrong: ' + seeded);
+      await page.evaluate(() => { localStorage.removeItem('lsa-theme'); localStorage.removeItem('lsa-theme-sql'); });
       await page.waitForFunction(() => document.getElementById('status').classList.contains('ready'), null, { timeout: 90000 });
 
       await page.click('#menuHelp > summary'); await page.click('#btnConsoleRef');
