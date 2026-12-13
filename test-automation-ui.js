@@ -195,7 +195,7 @@ const plain = s => s.replace(/`/g, '');
       await page.waitForSelector('#checkBtn:not([hidden])');
     } else fail('Lab reference pattern filter failed');
 
-    // Exam practice quiz.
+    // Exam practice quiz + Timed mock exam mode.
     await page.click('#menuProgress > summary');
     await page.click('#btnQuiz');
     await page.click('#qzStart');
@@ -203,6 +203,40 @@ const plain = s => s.replace(/`/g, '');
     if (await page.isVisible('#qzWhy') && /Correct|Not quite/.test(await page.textContent('#qzWhy'))) ok('the exam practice quiz explains each answer');
     else fail('quiz feedback missing');
     await page.click('#dlgClose');
+
+    await page.click('#menuProgress > summary');
+    await page.click('#btnQuiz');
+    await page.click('[data-qz-mode="exam"]');
+    await page.selectOption('#qzCount', '10');
+    await page.click('#qzStart');
+    await page.waitForSelector('#qzTimer');
+    const timerTxt = (await page.textContent('#qzTimer')).trim();
+    if (/^\d+:\d\d$/.test(timerTxt)) ok('Automation timed mock exam starts with countdown timer: ' + timerTxt);
+    else fail('Automation timed mock exam timer missing: ' + timerTxt);
+    await page.locator('#qzOpts .opt').first().click();
+    if ((await page.locator('#qzWhy').count()) === 0) ok('Automation timed mock exam delays grading until submit');
+    else fail('Automation timed mock exam revealed answer before submit');
+    await page.click('#qzFlag');
+    if ((await page.textContent('#qzFlag')).includes('Flagged')) ok('Automation timed mock exam flags questions for review');
+    else fail('Automation mock exam flag button did not update');
+    await page.click('#qzSubmitTop');
+    await page.waitForSelector('#dlg .dom-row');
+    if (await page.locator('#dlg [data-qz-rev="flagged"]').count() === 1 && await page.locator('#dlg [data-qz-guide]').count() >= 1) {
+      ok('Automation timed mock exam scores by domain with Flagged review filter and Topic guide link');
+    } else fail('Automation timed mock exam results missing review filter or Topic guide link');
+    await page.click('#dlgClose');
+
+    // Unified Daily Practice & Skill Portfolio from Automation workspace.
+    await page.click('#menuProgress > summary');
+    await page.click('#btnDailyPractice');
+    await page.waitForSelector('#dailyPracticeDialog [role="dialog"]');
+    if ((await page.textContent('#dailyPracticeDialog')).includes('Network automation')) ok('Daily practice opens from Automation workspace');
+    else fail('Daily practice dialog missing Network automation node');
+    await page.click('[data-dp-portfolio]');
+    await page.waitForSelector('#portfolioDialog [role="dialog"]');
+    if ((await page.textContent('#portfolioDialog')).includes('CCNA 200-901')) ok('Skill portfolio opens from Daily practice inside Automation workspace');
+    else fail('Skill portfolio missing CCNA 200-901 section');
+    await page.click('[data-portfolio-close]');
 
     // Phone layout: nothing wider than the screen, editor and terminal usable.
     await page.setViewportSize({ width: 390, height: 844 });

@@ -33,11 +33,12 @@ let schemaCache = { tables: [], columns: [], roles: [] };
 
 const state = (() => {
   try {
-    const raw = Object.assign({ engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    const raw = Object.assign({ engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), quizHistory: [], current: null, timer: false, times: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
     if (!raw.diagnosed || typeof raw.diagnosed !== 'object') raw.diagnosed = {};
     if (!raw.recall || typeof raw.recall !== 'object' || !raw.recall.cards) raw.recall = defaultSchedule();
+    if (!Array.isArray(raw.quizHistory)) raw.quizHistory = [];
     return raw;
-  } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), current: null, timer: false, times: {} }; }
+  } catch (_) { return { engine: 'postgres', solved: {}, diagnosed: {}, requireDiagnose: false, recall: defaultSchedule(), quizHistory: [], current: null, timer: false, times: {} }; }
 })();
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ } };
 
@@ -827,7 +828,7 @@ function openDialog(title, body, foot) {
   if (!$('dlg').open) $('dlg').showModal();
 }
 function closeDialog() { if ($('dlg').open) $('dlg').close(); }
-$('dlg').addEventListener('close', () => { if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
+$('dlg').addEventListener('close', () => { stopSqlQuizTimer(); if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
 $('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') || ev.target.closest('[data-close]')) closeDialog(); });
 $('dlgClose').addEventListener('click', closeDialog);
 
@@ -945,8 +946,66 @@ $('btnAbout').addEventListener('click', async () => {
     <p>Nothing you type leaves your browser. Progress, solve times and settings are stored locally in this browser.</p>`);
 });
 
-// ---------- Recall & Quiz + Schema & Plan Inspector ----------
-let recallUi = { mode: 'due', topic: 'all', engine: 'all', deck: [], idx: 0, score: 0, answered: false };
+// ---------- Recall & Quiz (Practice + Timed Mock) ----------
+let recallUi = { mode: 'due', quizStyle: 'practice', topic: 'all', engine: 'all', count: 6, deck: [], idx: 0, score: 0, answered: false, answers: {}, flagged: new Set(), submitted: false, startedAt: 0, remainingSec: 0, elapsedSec: 0, reviewFilter: 'all' };
+let sqlQuizTimer = null;
+function stopSqlQuizTimer() {
+  if (sqlQuizTimer) { clearInterval(sqlQuizTimer); sqlQuizTimer = null; }
+}
+function fmtSqlClock(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+function startSqlQuizDeck() {
+  stopSqlQuizTimer();
+  const limit = Number(recallUi.count) || 6;
+  recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit });
+  recallUi.idx = 0;
+  recallUi.score = 0;
+  recallUi.answered = false;
+  recallUi.answers = {};
+  recallUi.flagged = new Set();
+  recallUi.submitted = false;
+  recallUi.startedAt = Date.now();
+  recallUi.elapsedSec = 0;
+  recallUi.reviewFilter = 'all';
+  recallUi.remainingSec = recallUi.quizStyle === 'mock' ? Math.max(180, recallUi.deck.length * 60) : 0;
+  if (recallUi.quizStyle === 'mock' && recallUi.deck.length) {
+    sqlQuizTimer = setInterval(() => {
+      if (recallUi.mode !== 'quiz' || recallUi.quizStyle !== 'mock' || recallUi.submitted) { stopSqlQuizTimer(); return; }
+      recallUi.remainingSec = Math.max(0, recallUi.remainingSec - 1);
+      const tEl = $('sqlQzTimer');
+      if (tEl) {
+        tEl.textContent = fmtSqlClock(recallUi.remainingSec);
+        tEl.classList.toggle('warn', recallUi.remainingSec <= 60);
+      }
+      if (recallUi.remainingSec <= 0) submitSqlMock();
+    }, 1000);
+  }
+}
+function submitSqlMock() {
+  if (recallUi.submitted) return;
+  stopSqlQuizTimer();
+  recallUi.submitted = true;
+  recallUi.elapsedSec = Math.max(1, Math.round((Date.now() - recallUi.startedAt) / 1000));
+  let score = 0;
+  for (const card of recallUi.deck) {
+    const pick = recallUi.answers[card.id];
+    const ok = Number.isInteger(pick) && pick === card.answer;
+    if (ok) score++;
+    if (state.recall && state.recall.cards && state.recall.cards[card.id] && Number.isInteger(pick)) {
+      state.recall = recordReview(state.recall, card.id, ok, Date.now());
+    }
+  }
+  recallUi.score = score;
+  recallUi.idx = recallUi.deck.length;
+  recallUi.reviewFilter = score < recallUi.deck.length ? 'missed' : 'all';
+  const pct = recallUi.deck.length ? Math.round((score / recallUi.deck.length) * 100) : 0;
+  state.quizHistory = [{ mode: 'mock', topic: recallUi.topic, engine: recallUi.engine, score, total: recallUi.deck.length, pct, elapsedSec: recallUi.elapsedSec, at: Date.now() }, ...(state.quizHistory || [])].slice(0, 15);
+  save();
+  updateRecallBadge();
+  renderRecallDialog();
+}
 
 function stageLabel(entry) {
   if (!entry || !entry.stage) return 'New review';
@@ -959,16 +1018,18 @@ function renderRecallDialog() {
   const tabsHtml = `
     <div class="dlg-tabs" role="tablist" aria-label="Recall modes">
       <button class="btn sm" id="tabRecallDue" type="button" aria-pressed="${recallUi.mode === 'due'}">Due recall (${dueList.length})</button>
-      <button class="btn sm" id="tabRecallQuiz" type="button" aria-pressed="${recallUi.mode === 'quiz'}">Topic quiz</button>
+      <button class="btn sm" id="tabRecallQuiz" type="button" aria-pressed="${recallUi.mode === 'quiz' && recallUi.quizStyle !== 'mock'}">Topic quiz</button>
+      <button class="btn sm" id="tabRecallMock" type="button" aria-pressed="${recallUi.mode === 'quiz' && recallUi.quizStyle === 'mock'}">Timed mock exam</button>
     </div>`;
 
   let inner = '';
   if (recallUi.mode === 'due') {
+    stopSqlQuizTimer();
     if (!dueList.length) {
       inner = `
         <p>No solved-mission cards are due for spaced review right now.</p>
-        <p class="muted">As you solve missions, their concept checks join your review queue on a 1d → 3d → 7d → 14d → 30d schedule. You can also drill anytime in Topic quiz.</p>
-        <button class="btn primary" id="switchQuizBtn" type="button">Open Topic quiz</button>`;
+        <p class="muted">As you solve missions, their concept checks join your review queue on a 1d → 3d → 7d → 14d → 30d schedule. You can also drill anytime in Topic quiz or Timed mock exam.</p>
+        <div class="actions"><button class="btn primary" id="switchQuizBtn" type="button">Open Topic quiz</button><button class="btn" id="switchMockBtn" type="button">Start Timed mock exam</button></div>`;
     } else {
       const card = dueList[0];
       const entry = (state.recall && state.recall.cards && state.recall.cards[card.id]) || { stage: 0, lapses: 0 };
@@ -984,9 +1045,8 @@ function renderRecallDialog() {
         <div class="actions" id="recallNextWrap" hidden><button class="btn primary" id="recallNextBtn" type="button">Next due card →</button></div>`;
     }
   } else {
-    if (!recallUi.deck.length && !recallUi.answered && recallUi.idx === 0) {
-      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
-    }
+    if (!recallUi.deck.length && !recallUi.answered && recallUi.idx === 0) startSqlQuizDeck();
+    const isMock = recallUi.quizStyle === 'mock';
     const controls = `
       <div class="quiz-bar">
         <select id="quizTopic" aria-label="Quiz topic">${QUIZ_TOPICS.map(t => `<option value="${esc(t.id)}"${t.id === recallUi.topic ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
@@ -995,14 +1055,70 @@ function renderRecallDialog() {
           <option value="postgres"${recallUi.engine === 'postgres' ? ' selected' : ''}>PostgreSQL</option>
           <option value="mssql"${recallUi.engine === 'mssql' ? ' selected' : ''}>SQL Server</option>
         </select>
-        <button class="btn" id="quizNewBtn" type="button">New deck</button>
+        <select id="quizCount" aria-label="Question count">
+          <option value="6"${recallUi.count === 6 ? ' selected' : ''}>6 questions</option>
+          <option value="12"${recallUi.count === 12 ? ' selected' : ''}>12 questions</option>
+          <option value="20"${recallUi.count === 20 ? ' selected' : ''}>20 questions</option>
+        </select>
+        <button class="btn" id="quizNewBtn" type="button">${isMock ? 'Restart mock' : 'New deck'}</button>
       </div>`;
     if (!recallUi.deck.length) {
       inner = controls + `<p class="muted">No quiz questions match that filter yet. Pick "Both engines" or "All DBA topics".</p>`;
-    } else if (recallUi.idx >= recallUi.deck.length) {
+    } else if (recallUi.idx >= recallUi.deck.length || recallUi.submitted) {
+      stopSqlQuizTimer();
+      const pct = Math.round((recallUi.score / recallUi.deck.length) * 100);
+      let reviewHtml = '';
+      if (isMock) {
+        const items = recallUi.deck.map((c, idx) => ({ c, idx, pick: recallUi.answers[c.id], ok: Number.isInteger(recallUi.answers[c.id]) && recallUi.answers[c.id] === c.answer }));
+        const filtered = items.filter(it => recallUi.reviewFilter === 'missed' ? !it.ok : recallUi.reviewFilter === 'flagged' ? recallUi.flagged.has(it.c.id) : true);
+        reviewHtml = `
+          <div class="actions" style="margin-top:10px">
+            <button class="btn sm${recallUi.reviewFilter === 'all' ? ' primary' : ''}" type="button" data-sql-rev="all">All (${items.length})</button>
+            <button class="btn sm${recallUi.reviewFilter === 'missed' ? ' primary' : ''}" type="button" data-sql-rev="missed">Missed (${items.filter(x => !x.ok).length})</button>
+            <button class="btn sm${recallUi.reviewFilter === 'flagged' ? ' primary' : ''}" type="button" data-sql-rev="flagged">Flagged (${recallUi.flagged.size})</button>
+          </div>
+          ${filtered.map(({ c, idx, pick, ok }) => `
+            <div class="quiz-rev-card ${ok ? 'is-good' : 'is-bad'}">
+              <div class="recall-meta"><span>${ok ? '✓ Correct' : '✗ Incorrect'} · Q${idx + 1} · ${esc(c.title)}</span><span>${c.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL'}</span></div>
+              <p><b>${rich(c.q)}</b></p>
+              <p class="muted">Your answer: ${rich(Number.isInteger(pick) ? c.options[pick] : 'Unanswered')}</p>
+              ${!ok ? `<p class="muted">Correct answer: ${rich(c.options[c.answer])}</p>` : ''}
+              <p>${rich(c.because)}</p>
+            </div>`).join('')}`;
+      }
       inner = controls + `
-        <div class="solved"><b>Quiz complete.</b> You answered <b>${recallUi.score} of ${recallUi.deck.length}</b> correctly.</div>
-        <button class="btn primary" id="quizNewBtnDone" type="button">Start another deck</button>`;
+        <div class="solved"><b>${isMock ? 'Timed mock complete.' : 'Quiz complete.'}</b> You answered <b>${recallUi.score} of ${recallUi.deck.length} (${pct}%)</b> correctly${isMock ? ` in ${fmtSqlClock(recallUi.elapsedSec)}` : ''}.</div>
+        <div class="actions"><button class="btn primary" id="quizNewBtnDone" type="button">${isMock ? 'Start new mock exam' : 'Start another deck'}</button><button class="btn" id="quizStudyGuideBtn" type="button">Open SQL Topic guide</button></div>
+        ${reviewHtml}`;
+    } else if (isMock) {
+      const card = recallUi.deck[recallUi.idx];
+      const picked = Number.isInteger(recallUi.answers[card.id]) ? recallUi.answers[card.id] : null;
+      const isFlagged = recallUi.flagged.has(card.id);
+      const answeredCount = Object.keys(recallUi.answers).length;
+      const navHtml = recallUi.deck.map((item, idx) => {
+        const cls = [
+          idx === recallUi.idx ? 'is-current' : '',
+          Number.isInteger(recallUi.answers[item.id]) ? 'is-answered' : '',
+          recallUi.flagged.has(item.id) ? 'is-flagged' : ''
+        ].filter(Boolean).join(' ');
+        return `<button type="button" class="${cls}" data-sql-jump="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
+      }).join('');
+      inner = controls + `
+        <div class="recall-meta">
+          <span><span class="recall-pill">${card.engine === 'mssql' ? 'SQL Server' : 'PostgreSQL'}</span> <span class="recall-pill">${esc(card.title)}</span> (${answeredCount}/${recallUi.deck.length} answered)</span>
+          <span class="quiz-timer${recallUi.remainingSec <= 60 ? ' warn' : ''}" id="sqlQzTimer" aria-label="Time remaining">${fmtSqlClock(recallUi.remainingSec)}</span>
+        </div>
+        <p>${rich(card.q)}</p>
+        <div id="quizOpts">${card.options.map((o, i) => `<button class="opt${picked === i ? ' sel' : ''}" type="button" data-quiz-opt="${i}" aria-pressed="${picked === i}">${rich(o)}</button>`).join('')}</div>
+        <div class="actions">
+          <button class="btn" id="sqlMockPrev" type="button"${recallUi.idx === 0 ? ' disabled' : ''}>← Previous</button>
+          <button class="btn" id="sqlMockFlag" type="button">${isFlagged ? '★ Flagged' : '☆ Flag'}</button>
+          ${recallUi.idx + 1 < recallUi.deck.length
+            ? '<button class="btn primary" id="sqlMockNext" type="button">Next question →</button>'
+            : '<button class="btn primary" id="sqlMockSubmit" type="button">Submit mock</button>'}
+          <button class="btn" id="sqlMockFinish" type="button">Finish &amp; score</button>
+        </div>
+        <div class="quiz-nav" aria-label="Question navigator">${navHtml}</div>`;
     } else {
       const card = recallUi.deck[recallUi.idx];
       inner = controls + `
@@ -1021,13 +1137,19 @@ function renderRecallDialog() {
   $('tabRecallDue').onclick = () => { recallUi.mode = 'due'; renderRecallDialog(); };
   $('tabRecallQuiz').onclick = () => {
     recallUi.mode = 'quiz';
-    if (!recallUi.deck.length) {
-      recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
-      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
-    }
+    recallUi.quizStyle = 'practice';
+    startSqlQuizDeck();
+    renderRecallDialog();
+  };
+  $('tabRecallMock').onclick = () => {
+    recallUi.mode = 'quiz';
+    recallUi.quizStyle = 'mock';
+    if (recallUi.count < 12) recallUi.count = 12;
+    startSqlQuizDeck();
     renderRecallDialog();
   };
   if ($('switchQuizBtn')) $('switchQuizBtn').onclick = () => { $('tabRecallQuiz').click(); };
+  if ($('switchMockBtn')) $('switchMockBtn').onclick = () => { $('tabRecallMock').click(); };
 
   if (recallUi.mode === 'due' && dueList.length) {
     const card = dueList[0];
@@ -1057,49 +1179,68 @@ function renderRecallDialog() {
     const restart = () => {
       recallUi.topic = $('quizTopic') ? $('quizTopic').value : recallUi.topic;
       recallUi.engine = $('quizEngine') ? $('quizEngine').value : recallUi.engine;
-      recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
-      recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
+      recallUi.count = $('quizCount') ? Number($('quizCount').value) : recallUi.count;
+      startSqlQuizDeck();
       renderRecallDialog();
     };
     if ($('quizTopic')) $('quizTopic').onchange = restart;
     if ($('quizEngine')) $('quizEngine').onchange = restart;
+    if ($('quizCount')) $('quizCount').onchange = restart;
     if ($('quizNewBtn')) $('quizNewBtn').onclick = restart;
     if ($('quizNewBtnDone')) $('quizNewBtnDone').onclick = restart;
-    if (recallUi.deck.length && recallUi.idx < recallUi.deck.length) {
+    if ($('quizStudyGuideBtn')) $('quizStudyGuideBtn').onclick = () => {
+      closeDialog();
+      if (window.TopicGuide && window.TopicGuide.open) window.TopicGuide.open({});
+    };
+    $('dlgBody').querySelectorAll('[data-sql-rev]').forEach(btn => { btn.onclick = () => { recallUi.reviewFilter = btn.dataset.sqlRev; renderRecallDialog(); }; });
+    if (recallUi.deck.length && recallUi.idx < recallUi.deck.length && !recallUi.submitted) {
       const card = recallUi.deck[recallUi.idx];
-      let locked = false;
-      $('quizOpts').addEventListener('click', ev => {
-        const btn = ev.target.closest('[data-quiz-opt]');
-        if (!btn || locked) return;
-        locked = true;
-        recallUi.answered = true;
-        const pick = Number(btn.dataset.quizOpt);
-        const ok = pick === card.answer;
-        if (ok) recallUi.score += 1;
-        document.querySelectorAll('#quizOpts .opt').forEach((o, i) => {
-          o.classList.toggle('right', i === card.answer);
-          o.classList.toggle('wrong', i === pick && !ok);
+      if (recallUi.quizStyle === 'mock') {
+        $('quizOpts').addEventListener('click', ev => {
+          const btn = ev.target.closest('[data-quiz-opt]');
+          if (!btn) return;
+          recallUi.answers[card.id] = Number(btn.dataset.quizOpt);
+          renderRecallDialog();
         });
-        if (state.recall && state.recall.cards && state.recall.cards[card.id]) {
-          state.recall = recordReview(state.recall, card.id, ok, Date.now());
-          save();
-          updateRecallBadge();
-        }
-        $('quizWhy').hidden = false;
-        $('quizWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(card.because);
-        $('quizNextWrap').hidden = false;
-      });
-      $('quizNextBtn').onclick = () => { recallUi.idx += 1; recallUi.answered = false; renderRecallDialog(); };
+        if ($('sqlMockPrev')) $('sqlMockPrev').onclick = () => { if (recallUi.idx > 0) { recallUi.idx--; renderRecallDialog(); } };
+        if ($('sqlMockFlag')) $('sqlMockFlag').onclick = () => { if (recallUi.flagged.has(card.id)) recallUi.flagged.delete(card.id); else recallUi.flagged.add(card.id); renderRecallDialog(); };
+        if ($('sqlMockNext')) $('sqlMockNext').onclick = () => { recallUi.idx++; renderRecallDialog(); };
+        if ($('sqlMockSubmit')) $('sqlMockSubmit').onclick = submitSqlMock;
+        if ($('sqlMockFinish')) $('sqlMockFinish').onclick = submitSqlMock;
+        $('dlgBody').querySelectorAll('[data-sql-jump]').forEach(btn => { btn.onclick = () => { recallUi.idx = Number(btn.dataset.sqlJump); renderRecallDialog(); }; });
+      } else {
+        let locked = false;
+        $('quizOpts').addEventListener('click', ev => {
+          const btn = ev.target.closest('[data-quiz-opt]');
+          if (!btn || locked) return;
+          locked = true;
+          recallUi.answered = true;
+          const pick = Number(btn.dataset.quizOpt);
+          const ok = pick === card.answer;
+          if (ok) recallUi.score += 1;
+          document.querySelectorAll('#quizOpts .opt').forEach((o, i) => {
+            o.classList.toggle('right', i === card.answer);
+            o.classList.toggle('wrong', i === pick && !ok);
+          });
+          if (state.recall && state.recall.cards && state.recall.cards[card.id]) {
+            state.recall = recordReview(state.recall, card.id, ok, Date.now());
+            save();
+            updateRecallBadge();
+          }
+          $('quizWhy').hidden = false;
+          $('quizWhy').innerHTML = (ok ? '<b>Correct.</b> ' : '<b>Not quite.</b> ') + rich(card.because);
+          $('quizNextWrap').hidden = false;
+        });
+        $('quizNextBtn').onclick = () => { recallUi.idx += 1; recallUi.answered = false; renderRecallDialog(); };
+      }
     }
   }
 }
 
-function openRecallDialog(mode) {
+function openRecallDialog(mode, style) {
   recallUi.mode = mode || 'due';
-  if (recallUi.mode === 'quiz' && !recallUi.deck.length) {
-    recallUi.idx = 0; recallUi.score = 0; recallUi.answered = false;
-    recallUi.deck = buildQuizDeck({ topic: recallUi.topic, engine: recallUi.engine, missionsObj: missions, solvedMap: state.solved, schedule: state.recall, limit: 6 });
-  }
+  if (style) recallUi.quizStyle = style;
+  if (recallUi.mode === 'quiz' && !recallUi.deck.length) startSqlQuizDeck();
   renderRecallDialog();
 }
 
@@ -1338,6 +1479,12 @@ $('btnResetProgress').addEventListener('click', () => {
   renderEngines();
   renderMissionList();
   setPrompt();
+  if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {
+    openRecallDialog('due');
+    const u = new URL(window.location.href);
+    u.searchParams.delete('dailyReview');
+    history.replaceState({}, '', u);
+  }
   // The SQL Server simulator needs no download, so it can start immediately.
   if (isMs()) openStartMission();
   try {

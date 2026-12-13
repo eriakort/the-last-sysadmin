@@ -909,6 +909,7 @@
           </div>
           <div class="tq-header-actions">
             ${missedCount > 0 ? `<button class="btn primary" id="tqRetakeMissed" type="button">Retake ${missedCount} missed</button>` : ''}
+            ${report.domainBreakdown.length ? `<button class="btn" id="tqStudyGuide" type="button">Study ${esc(report.domainBreakdown[0].domain.replace(/^\d+\.\d+\s*/, ''))} in Topic guide</button>` : ''}
             <button class="btn" id="tqNewSet" type="button">New quiz set</button>
           </div>
         </header>
@@ -935,6 +936,11 @@
         state.session = null;
         state.screen = 'setup';
         render();
+      });
+
+      root.querySelector('#tqStudyGuide')?.addEventListener('click', () => {
+        const weakest = report.domainBreakdown[0] ? report.domainBreakdown[0].domain.replace(/^\d+\.\d+\s*/, '') : '';
+        if (global.TopicGuide && typeof global.TopicGuide.open === 'function') global.TopicGuide.open({ query: weakest });
       });
 
       root.querySelector('#tqRetakeMissed')?.addEventListener('click', () => {

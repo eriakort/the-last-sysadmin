@@ -74,6 +74,14 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   await page.waitForSelector('#quizView .tq-review-section');
   const titleText = await page.locator('#quizView .tq-title').innerText();
   if (!/\/ 10/.test(titleText)) throw new Error('Expected scored result out of 10, got: ' + titleText);
+  if (!(await page.locator('#tqStudyGuide').isVisible())) throw new Error('Expected #tqStudyGuide link on Network quiz results');
+  await page.click('#navKnowledge');
+  await page.waitForSelector('#knowledgeView [data-daily-practice]');
+  await page.click('#knowledgeView [data-daily-practice]');
+  await page.waitForSelector('#dailyPracticeDialog [role="dialog"]');
+  await page.click('[data-dp-portfolio]');
+  await page.waitForSelector('#portfolioDialog [role="dialog"]');
+  await page.click('[data-portfolio-close]');
 
   // CCNA exam-version toggle: the v1.1 view excludes the v2.0 delta bank, v2.0 adds it.
   // Totals come from the loaded banks so new question batches don't break the check.

@@ -309,7 +309,24 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 .choice{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px}
 .quiz-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
 .quiz-bar select{max-width:100%}
-.quiz-meta,.recall-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.quiz-mode-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.quiz-mode-btn{display:flex;flex-direction:column;gap:2px;text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);cursor:pointer;font:inherit}
+.quiz-mode-btn strong{font-size:13.5px}
+.quiz-mode-btn span{font-size:12px;color:var(--muted)}
+.quiz-mode-btn[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
+.quiz-meta,.recall-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.quiz-timer{font-family:var(--f-mono);font-size:12.5px;font-weight:600;padding:2px 8px;border:1px solid var(--line);border-radius:999px;background:var(--raise);color:var(--ink);font-variant-numeric:tabular-nums}
+.quiz-timer.warn{border-color:var(--amber);color:var(--amber)}
+.quiz-nav{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 12px}
+.quiz-nav button{min-width:30px;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink);font-family:var(--f-mono);font-size:11.5px;cursor:pointer}
+.quiz-nav button.is-answered{border-color:rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.12)}
+.quiz-nav button.is-flagged{border-color:var(--amber);box-shadow:inset 0 -2px 0 var(--amber)}
+.quiz-nav button.is-current{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
+.opt.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--raise))}
+.quiz-rev-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--raise)}
+.quiz-rev-card.is-good{border-left:3px solid var(--green)}
+.quiz-rev-card.is-bad{border-left:3px solid var(--red)}
+.quiz-rev-card p{margin:4px 0}
 .ref-filter{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .ref-filter input{flex:1 1 200px;min-width:0;font:inherit;font-size:13.5px;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
 .ref-cards{display:grid;gap:10px;margin:0 0 14px}
@@ -354,6 +371,8 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <div class="top-menu-list" aria-label="Progress and tools">
           <button class="btn" id="btnQuiz" type="button" title="Practise exam-style questions on every 200-901 domain">Exam practice quiz</button>
           <button class="btn" id="btnRecall" type="button" title="Review solved mission concepts on a spaced-repetition schedule">Spaced recall</button>
+          <button class="btn" id="btnDailyPractice" type="button" data-daily-practice title="Open your 4-track daily practice routine and skill map">Daily practice</button>
+          <button class="btn" id="btnSkillPortfolio" type="button" data-skill-portfolio title="Review and export your 4-track skill portfolio">Skill portfolio</button>
           <button class="btn" id="btnSandbox" type="button" title="Experiment freely with Python, curl, Git, and all mock Cisco APIs">Practice sandbox</button>
           <button class="btn" id="btnTimer" type="button" title="Time each mission and keep your best solve times">Speed tracker: off</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
@@ -475,6 +494,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="git-sim.js"></script>
 <script src="auto-shell.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="automation" defer></script>
+<script src="../daily-practice.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

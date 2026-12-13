@@ -18,14 +18,15 @@ const byId = Object.fromEntries(missions.map(m => [m.id, m]));
 
 // ---------- saved state ----------
 const state = (() => {
-  const empty = () => ({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, requireDiagnose: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] }, recall: defaultSchedule() });
+  const empty = () => ({ solved: {}, answers: {}, diagnosed: {}, current: null, timer: false, requireDiagnose: false, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [], history: [] }, recall: defaultSchedule() });
   try {
     const raw = Object.assign(empty(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
     for (const k of ['solved', 'answers', 'diagnosed', 'times', 'work']) if (!raw[k] || typeof raw[k] !== 'object') raw[k] = {};
     if (!raw.sandbox || typeof raw.sandbox !== 'object') raw.sandbox = { preset: null, work: {} };
     if (!raw.sandbox.work || typeof raw.sandbox.work !== 'object') raw.sandbox.work = {};
-    if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null, missed: [] };
+    if (!raw.quiz || typeof raw.quiz !== 'object') raw.quiz = { best: {}, last: null, missed: [], history: [] };
     if (!Array.isArray(raw.quiz.missed)) raw.quiz.missed = [];
+    if (!Array.isArray(raw.quiz.history)) raw.quiz.history = [];
     raw.requireDiagnose = Boolean(raw.requireDiagnose);
     raw.recall = syncSolvedToSchedule(raw.recall, raw.solved, Date.now());
     return raw;
@@ -925,7 +926,7 @@ function openDialog(title, body, foot) {
   if (!$('dlg').open) $('dlg').showModal();
 }
 function closeDialog() { if ($('dlg').open) $('dlg').close(); }
-$('dlg').addEventListener('close', () => { if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
+$('dlg').addEventListener('close', () => { stopQuizTimer(); if (dialogReturn && dialogReturn.focus) dialogReturn.focus(); });
 $('dlg').addEventListener('click', ev => { if (ev.target === $('dlg') || ev.target.closest('[data-close]')) closeDialog(); });
 $('dlgClose').addEventListener('click', closeDialog);
 
@@ -1069,7 +1070,7 @@ $('btnResetProgress').addEventListener('click', () => {
   openDialog('Reset progress', '<p>This erases solved missions, answers, best times, quiz scores and your saved files for every mission. It cannot be undone.</p>',
     '<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" type="button" id="resetAllOk">Reset progress</button>');
   $('resetAllOk').addEventListener('click', () => {
-    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [] }, recall: defaultSchedule() });
+    Object.assign(state, { solved: {}, answers: {}, diagnosed: {}, times: {}, work: {}, sandbox: { preset: null, work: {} }, quiz: { best: {}, last: null, missed: [], history: [] }, recall: defaultSchedule() });
     save(); closeDialog(); sandboxPreset = null; openMission(missions[0].id); renderMissionList();
   });
 });
@@ -1131,8 +1132,17 @@ function openRecall(domainFilter = 'all') {
 }
 if ($('btnRecall')) $('btnRecall').addEventListener('click', () => openRecall('all'));
 
-// ---------- exam practice quiz ----------
+// ---------- exam practice & timed mock exam ----------
 let quiz = null;
+let quizTimer = null;
+function stopQuizTimer() {
+  if (quizTimer) { clearInterval(quizTimer); quizTimer = null; }
+}
+function fmtExamDur(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60), r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function buildDeck(domain, n) {
   if (domain === 'missed') {
@@ -1148,33 +1158,115 @@ function buildDeck(domain, n) {
   for (const r of [...raw].sort((a, b) => (b.x - b.k) - (a.x - a.k) || Math.random() - 0.5)) { if (left-- > 0) r.k++; }
   return shuffle(raw.flatMap(r => shuffle(QUESTIONS.filter(q => q.d === r.d)).slice(0, r.k)));
 }
-function openQuiz(presetDomain) {
+function startQuizSession(domain, count, mode) {
+  stopQuizTimer();
+  const deck = buildDeck(domain, count);
+  if (!deck.length) return;
+  const remainingSec = mode === 'exam' ? Math.min(7200, Math.max(300, deck.length * 80)) : null;
+  quiz = {
+    mode: mode === 'exam' ? 'exam' : 'practice',
+    domain,
+    deck,
+    i: 0,
+    score: 0,
+    answered: false,
+    answers: {},
+    flagged: new Set(),
+    perDomain: {},
+    missedHere: [],
+    startedAt: Date.now(),
+    remainingSec,
+    elapsedSec: 0,
+    submitted: false,
+    reviewFilter: 'all'
+  };
+  if (quiz.mode === 'exam') {
+    quizTimer = setInterval(() => {
+      if (!quiz || quiz.mode !== 'exam' || quiz.submitted) { stopQuizTimer(); return; }
+      quiz.remainingSec = Math.max(0, quiz.remainingSec - 1);
+      const tEl = $('qzTimer');
+      if (tEl) {
+        tEl.textContent = fmtExamDur(quiz.remainingSec);
+        tEl.classList.toggle('warn', quiz.remainingSec <= 120);
+      }
+      if (quiz.remainingSec <= 0) submitExam();
+    }, 1000);
+  }
+  renderQuiz();
+}
+function submitExam() {
+  if (!quiz || quiz.submitted) return;
+  stopQuizTimer();
+  quiz.submitted = true;
+  quiz.elapsedSec = Math.max(1, Math.round((Date.now() - quiz.startedAt) / 1000));
+  quiz.score = 0;
+  quiz.perDomain = {};
+  quiz.missedHere = [];
+  const missedSet = new Set(state.quiz.missed || []);
+  for (const q of quiz.deck) {
+    const pick = quiz.answers[q.id];
+    const isAnswered = Number.isInteger(pick);
+    const ok = isAnswered && pick === q.answer;
+    const r = quiz.perDomain[q.d] || (quiz.perDomain[q.d] = { right: 0, total: 0 });
+    r.total++;
+    if (ok) {
+      r.right++;
+      quiz.score++;
+      missedSet.delete(q.id);
+    } else {
+      missedSet.add(q.id);
+      quiz.missedHere.push(q);
+    }
+  }
+  state.quiz.missed = [...missedSet];
+  quiz.reviewFilter = quiz.missedHere.length ? 'missed' : 'all';
+  quiz.i = quiz.deck.length;
+  renderQuiz();
+}
+function openQuiz(presetDomain, presetMode) {
   closeMenus();
+  stopQuizTimer();
   const counts = Object.fromEntries(DOMAINS.map(d => [d.id, QUESTIONS.filter(q => q.d === d.id).length]));
   const missedList = state.quiz.missed || [];
   const initDom = presetDomain === 'missed' && missedList.length ? 'missed' : (presetDomain || 'all');
-  openDialog('Exam practice', `
-    <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Choose a domain, review missed questions, or practise a mix weighted like the exam.</p>
+  let selectedMode = presetMode === 'exam' ? 'exam' : 'practice';
+  const hist = Array.isArray(state.quiz.history) ? state.quiz.history : [];
+  openDialog('Exam practice & mock exam', `
+    <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Practise with instant explanations or run a timed mock exam.</p>
+    <div class="quiz-mode-row" role="radiogroup" aria-label="Quiz session mode">
+      <button type="button" class="quiz-mode-btn" id="qzModePractice" data-qz-mode="practice" aria-pressed="${selectedMode === 'practice'}">
+        <strong>Practice mode</strong>
+        <span>Instant explanation after every question</span>
+      </button>
+      <button type="button" class="quiz-mode-btn" id="qzModeExam" data-qz-mode="exam" aria-pressed="${selectedMode === 'exam'}">
+        <strong>Timed mock exam</strong>
+        <span>Countdown timer, flag-for-review, report on submit</span>
+      </button>
+    </div>
     <div class="quiz-bar">
       <label for="qzDomain" class="sr-only">Domain</label>
       <select id="qzDomain"><option value="all"${initDom === 'all' ? ' selected' : ''}>All domains, weighted like the exam</option>${missedList.length ? `<option value="missed"${initDom === 'missed' ? ' selected' : ''}>Missed questions review (${missedList.length})</option>` : ''}${DOMAINS.map(d => `<option value="${d.id}"${initDom === d.id ? ' selected' : ''}>${d.id} ${esc(d.name)} (${counts[d.id]})</option>`).join('')}</select>
       <label for="qzCount" class="sr-only">Number of questions</label>
-      <select id="qzCount"><option>10</option><option>20</option><option>40</option></select>
+      <select id="qzCount"><option value="10">10 questions</option><option value="20">20 questions</option><option value="40">40 questions</option><option value="60">60 questions (80m mock)</option><option value="90">90 questions (120m mock)</option></select>
       <button class="btn primary" type="button" id="qzStart">Start</button>
     </div>
-    <div id="qzArea">${Object.keys(state.quiz.best).length ? `<p class="muted">Best scores: ${DOMAINS.filter(d => state.quiz.best[d.id] != null).map(d => `${d.id} ${state.quiz.best[d.id]}%`).join(' · ')}</p>` : ''}</div>`);
+    <div id="qzArea">${Object.keys(state.quiz.best).length ? `<p class="muted">Best scores: ${DOMAINS.filter(d => state.quiz.best[d.id] != null).map(d => `${d.id} ${state.quiz.best[d.id]}%`).join(' · ')}</p>` : ''}${hist.length ? `<p class="muted">Recent sessions: ${hist.slice(0, 3).map(h => `${h.mode === 'exam' ? 'Mock' : 'Practice'} ${h.pct}% (${h.score}/${h.total})`).join(' · ')}</p>` : ''}</div>`);
+  $('dlgBody').querySelectorAll('[data-qz-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedMode = btn.dataset.qzMode === 'exam' ? 'exam' : 'practice';
+      $('dlgBody').querySelectorAll('[data-qz-mode]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      if (selectedMode === 'exam' && Number($('qzCount').value) < 40 && $('qzDomain').value === 'all') $('qzCount').value = '40';
+    });
+  });
   $('qzStart').addEventListener('click', () => {
-    const domain = $('qzDomain').value;
-    const deck = buildDeck(domain, Number($('qzCount').value));
-    if (!deck.length) return;
-    quiz = { domain, deck, i: 0, score: 0, answered: false, perDomain: {}, missedHere: [] };
-    renderQuiz();
+    startQuizSession($('qzDomain').value, Number($('qzCount').value), selectedMode);
   });
 }
 function renderQuiz() {
   const area = $('qzArea');
   if (!quiz || !area) return;
-  if (quiz.i >= quiz.deck.length) {
+  if (quiz.i >= quiz.deck.length || quiz.submitted) {
+    stopQuizTimer();
     const pct = Math.round(quiz.score / quiz.deck.length * 100);
     if (quiz.domain !== 'missed') {
       const doms = quiz.domain === 'all' ? Object.keys(quiz.perDomain) : [quiz.domain];
@@ -1183,34 +1275,106 @@ function renderQuiz() {
         const p = Math.round(r.right / r.total * 100);
         if (quiz.domain !== 'all' || r.total >= 2) state.quiz.best[d] = Math.max(state.quiz.best[d] ?? 0, p);
       }
-      state.quiz.last = { domain: quiz.domain, pct, at: Date.now() };
+      state.quiz.last = { domain: quiz.domain, pct, mode: quiz.mode, at: Date.now() };
+      if (!quiz._savedResult) {
+        quiz._savedResult = true;
+        state.quiz.history = [{ mode: quiz.mode, domain: quiz.domain, score: quiz.score, total: quiz.deck.length, pct, elapsedSec: quiz.elapsedSec || Math.max(1, Math.round((Date.now() - quiz.startedAt) / 1000)), at: Date.now() }, ...(state.quiz.history || [])].slice(0, 15);
+      }
       save();
     }
     const stillMissed = (state.quiz.missed || []).length;
-    area.innerHTML = `<div class="big">${pct}%<small> · ${quiz.score} of ${quiz.deck.length}</small></div>
-      ${quiz.domain === 'all' ? `<p class="muted">${Object.entries(quiz.perDomain).sort().map(([d, r]) => `${d}: ${r.right}/${r.total}`).join(' · ')}</p>` : ''}
-      ${quiz.missedHere.length ? `<p class="muted">Topics missed in this round: ${[...new Set(quiz.missedHere.map(q => q.t))].sort().join(', ')}.</p>` : ''}
-      <p class="muted">Cisco does not publish a fixed pass mark; aim for consistently high scores across every domain, and use the missions for the hands-on topics.</p>
-      <div class="actions"><button class="btn primary" type="button" id="qzAgain">Another round</button>${stillMissed ? `<button class="btn" type="button" id="qzReviewMissed">Review missed (${stillMissed})</button>` : ''}</div>`;
-    $('qzAgain').addEventListener('click', () => {
-      const deck = buildDeck(quiz.domain, quiz.deck.length);
-      if (!deck.length) { openQuiz(); return; }
-      quiz = { ...quiz, deck, i: 0, score: 0, perDomain: {}, missedHere: [] };
-      renderQuiz();
-    });
-    if ($('qzReviewMissed')) {
-      $('qzReviewMissed').addEventListener('click', () => {
-        const deck = buildDeck('missed', 20);
-        if (!deck.length) { openQuiz(); return; }
-        quiz = { domain: 'missed', deck, i: 0, score: 0, perDomain: {}, missedHere: [] };
-        renderQuiz();
-      });
+    const missedTopics = [...new Set(quiz.missedHere.map(q => q.t))].sort();
+    const domRows = Object.entries(quiz.perDomain).sort().map(([d, r]) => {
+      const dom = DOMAINS.find(x => x.id === d);
+      const dpct = r.total ? Math.round(r.right / r.total * 100) : 0;
+      return `<div class="dom-row"><span><b>${esc(d)} ${esc(dom ? dom.name : '')}</b></span><span class="muted">${r.right}/${r.total} (${dpct}%)</span><div class="bar"><i style="width:${dpct}%"></i></div></div>`;
+    }).join('');
+    const elapsed = quiz.elapsedSec || Math.max(1, Math.round((Date.now() - quiz.startedAt) / 1000));
+    let reviewHtml = '';
+    if (quiz.mode === 'exam') {
+      const items = quiz.deck.map((q, idx) => ({ q, idx, pick: quiz.answers[q.id], ok: Number.isInteger(quiz.answers[q.id]) && quiz.answers[q.id] === q.answer }));
+      const filtered = items.filter(it => quiz.reviewFilter === 'missed' ? !it.ok : quiz.reviewFilter === 'flagged' ? quiz.flagged.has(it.q.id) : true);
+      reviewHtml = `
+        <div class="actions" style="margin-top:12px">
+          <button class="btn sm${quiz.reviewFilter === 'all' ? ' primary' : ''}" type="button" data-qz-rev="all">All (${items.length})</button>
+          <button class="btn sm${quiz.reviewFilter === 'missed' ? ' primary' : ''}" type="button" data-qz-rev="missed">Missed (${items.filter(x => !x.ok).length})</button>
+          <button class="btn sm${quiz.reviewFilter === 'flagged' ? ' primary' : ''}" type="button" data-qz-rev="flagged">Flagged (${quiz.flagged.size})</button>
+        </div>
+        <div id="qzReviewList">${filtered.length ? filtered.map(({ q, idx, pick, ok }) => {
+          const pickedText = Number.isInteger(pick) ? q.options[pick] : 'Unanswered';
+          return `<div class="quiz-rev-card ${ok ? 'is-good' : 'is-bad'}">
+            <div class="quiz-meta"><span>${ok ? '✓ Correct' : '✗ Incorrect'} · Q${idx + 1} · Topic ${esc(q.t)}</span>${quiz.flagged.has(q.id) ? '<span>★ Flagged</span>' : ''}</div>
+            <p><b>${rich(q.q)}</b></p>
+            <p class="muted">Your answer: ${rich(pickedText)}</p>
+            ${!ok ? `<p class="muted">Correct answer: ${rich(q.options[q.answer])}</p>` : ''}
+            <p>${rich(q.because)}</p>
+          </div>`;
+        }).join('') : '<p class="muted">No questions match this filter.</p>'}</div>`;
     }
+    area.innerHTML = `<div class="big">${pct}%<small> · ${quiz.score} of ${quiz.deck.length}${quiz.mode === 'exam' ? ` · ${fmtExamDur(elapsed)}` : ''}</small></div>
+      ${domRows ? `<div style="margin:0 0 10px">${domRows}</div>` : ''}
+      ${missedTopics.length ? `<div class="box"><span class="label">Weak topics from this round</span><div class="weak-actions">${missedTopics.slice(0, 5).map(t => `<button class="btn sm" type="button" data-qz-guide="${esc(t)}">Study ${esc(t)} in Topic guide</button>`).join('')}</div></div>` : ''}
+      <p class="muted">${quiz.mode === 'exam' ? (pct >= 75 ? '✓ Strong mock exam score (75%+ target). ' : '✗ Review missed topics below, then re-test. ') : ''}Cisco does not publish a fixed pass mark; aim for consistently high scores across every domain, and use the missions for the hands-on topics.</p>
+      <div class="actions"><button class="btn primary" type="button" id="qzAgain">${quiz.mode === 'exam' ? 'Another mock exam' : 'Another round'}</button>${stillMissed ? `<button class="btn" type="button" id="qzReviewMissed">Review missed (${stillMissed})</button>` : ''}</div>
+      ${reviewHtml}`;
+    $('qzAgain').addEventListener('click', () => startQuizSession(quiz.domain, quiz.deck.length, quiz.mode));
+    if ($('qzReviewMissed')) {
+      $('qzReviewMissed').addEventListener('click', () => startQuizSession('missed', Math.min(20, (state.quiz.missed || []).length || 20), 'practice'));
+    }
+    area.querySelectorAll('[data-qz-rev]').forEach(btn => btn.addEventListener('click', () => { quiz.reviewFilter = btn.dataset.qzRev; renderQuiz(); }));
+    area.querySelectorAll('[data-qz-guide]').forEach(btn => btn.addEventListener('click', () => {
+      closeDialog();
+      if (window.TopicGuide && window.TopicGuide.open) window.TopicGuide.open({ query: btn.dataset.qzGuide });
+    }));
     renderProgress();
     return;
   }
+
   const q = quiz.deck[quiz.i];
   const dom = DOMAINS.find(d => d.id === q.d);
+  if (quiz.mode === 'exam') {
+    const picked = Number.isInteger(quiz.answers[q.id]) ? quiz.answers[q.id] : null;
+    const isFlagged = quiz.flagged.has(q.id);
+    const answeredCount = Object.keys(quiz.answers).length;
+    const navHtml = quiz.deck.map((item, idx) => {
+      const cls = [
+        idx === quiz.i ? 'is-current' : '',
+        Number.isInteger(quiz.answers[item.id]) ? 'is-answered' : '',
+        quiz.flagged.has(item.id) ? 'is-flagged' : ''
+      ].filter(Boolean).join(' ');
+      return `<button type="button" class="${cls}" data-qz-jump="${idx}" aria-label="Question ${idx + 1}${quiz.flagged.has(item.id) ? ' (flagged)' : ''}">${idx + 1}</button>`;
+    }).join('');
+    area.innerHTML = `<div class="quiz-meta">
+        <span>Mock Exam · Question ${quiz.i + 1} of ${quiz.deck.length} (${answeredCount} answered)</span>
+        <span>${esc(q.t)} · ${esc(dom.name)}</span>
+        <span class="quiz-timer${quiz.remainingSec <= 120 ? ' warn' : ''}" id="qzTimer" aria-label="Time remaining">${fmtExamDur(quiz.remainingSec)}</span>
+      </div>
+      <p>${rich(q.q)}</p>
+      <div id="qzOpts">${order(q.id + ':' + quiz.i + ':' + quiz.deck.length, q.options.length).map(i => `<button class="opt${picked === i ? ' sel' : ''}" type="button" data-opt="${i}" aria-pressed="${picked === i}">${rich(q.options[i])}</button>`).join('')}</div>
+      <div class="actions">
+        <button class="btn" type="button" id="qzPrev"${quiz.i === 0 ? ' disabled' : ''}>← Previous</button>
+        <button class="btn" type="button" id="qzFlag">${isFlagged ? '★ Flagged' : '☆ Flag'}</button>
+        ${quiz.i + 1 < quiz.deck.length
+          ? '<button class="btn primary" type="button" id="qzNext">Next question →</button>'
+          : '<button class="btn primary" type="button" id="qzSubmit">Submit exam</button>'}
+        <button class="btn" type="button" id="qzSubmitTop">Finish &amp; score</button>
+      </div>
+      <div class="quiz-nav" id="qzNav" aria-label="Question navigator">${navHtml}</div>`;
+    $('qzOpts').addEventListener('click', ev => {
+      const b = ev.target.closest('[data-opt]');
+      if (!b) return;
+      quiz.answers[q.id] = Number(b.dataset.opt);
+      renderQuiz();
+    });
+    $('qzPrev').addEventListener('click', () => { if (quiz.i > 0) { quiz.i--; renderQuiz(); } });
+    $('qzFlag').addEventListener('click', () => { if (quiz.flagged.has(q.id)) quiz.flagged.delete(q.id); else quiz.flagged.add(q.id); renderQuiz(); });
+    if ($('qzNext')) $('qzNext').addEventListener('click', () => { quiz.i++; renderQuiz(); });
+    if ($('qzSubmit')) $('qzSubmit').addEventListener('click', submitExam);
+    $('qzSubmitTop').addEventListener('click', submitExam);
+    area.querySelectorAll('[data-qz-jump]').forEach(btn => btn.addEventListener('click', () => { quiz.i = Number(btn.dataset.qzJump); renderQuiz(); }));
+    return;
+  }
+
   quiz.answered = false;
   area.innerHTML = `<div class="quiz-meta"><span>Question ${quiz.i + 1} of ${quiz.deck.length}</span><span>${esc(q.t)} · ${esc(dom.name)}</span><span>Score ${quiz.score}</span></div>
     <p>${rich(q.q)}</p>
@@ -1249,6 +1413,12 @@ window.addEventListener('beforeunload', () => { flushEditor(); storeWork(); });
 updateStats();
 startWorker();
 openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {
+  openRecall('all');
+  const u = new URL(window.location.href);
+  u.searchParams.delete('dailyReview');
+  history.replaceState({}, '', u);
+}
 window.__autoSysadmin = {
   get ready() { return Boolean(py); }, get ws() { return ws; }, get git() { return git; },
   run: line => runCommand(line), check: () => checkMission(current), open: id => openMission(id), openSandbox: id => openSandbox(id), get busy() { return busy; },

@@ -359,7 +359,32 @@ const app = require('./server');
     if ((await page.textContent('#quizWhy')).length > 10 && Number(await page.textContent('#xp')) === xpBeforeRecall)
       ok('Topic quiz grades immediately and leaves mission XP invariant');
     else fail('Topic quiz feedback missing or altered XP');
+    await page.click('#tabRecallMock');
+    await page.waitForSelector('#sqlQzTimer');
+    const sqlTimer = (await page.textContent('#sqlQzTimer')).trim();
+    if (/^\d+:\d\d$/.test(sqlTimer)) ok('SQL timed mock exam starts countdown timer: ' + sqlTimer);
+    else fail('SQL timed mock exam timer missing: ' + sqlTimer);
+    await page.locator('#quizOpts .opt').first().click();
+    if ((await page.locator('#quizWhy').count()) === 0) ok('SQL timed mock exam delays grading until submit');
+    else fail('SQL timed mock exam graded early');
+    await page.click('#sqlMockFlag');
+    await page.click('#sqlMockFinish');
+    await page.waitForSelector('[data-sql-rev="flagged"]');
+    if (await page.locator('#quizStudyGuideBtn').isVisible() && Number(await page.textContent('#xp')) === xpBeforeRecall)
+      ok('SQL timed mock exam scores summary, supports review filters + Topic guide, and preserves mission XP');
+    else fail('SQL timed mock exam summary missing Study Guide button or altered XP');
     await page.keyboard.press('Escape');
+
+    // Unified Daily practice + Skill portfolio inside SQL Sysadmin workspace.
+    await page.click('#menuProgress > summary'); await page.click('#btnDailyPractice');
+    await page.waitForSelector('#dailyPracticeDialog [role="dialog"]');
+    if ((await page.textContent('#dailyPracticeDialog')).includes('SQL administration')) ok('Daily practice opens cleanly from SQL Sysadmin');
+    else fail('Daily practice missing SQL administration card');
+    await page.click('[data-dp-portfolio]');
+    await page.waitForSelector('#portfolioDialog [role="dialog"]');
+    if ((await page.textContent('#portfolioDialog')).includes('SQL database administration')) ok('Skill portfolio opens cleanly from SQL Sysadmin');
+    else fail('Skill portfolio missing SQL section');
+    await page.click('[data-portfolio-close]');
 
     // MSSQL Schema & backup inspector check.
     await page.selectOption('#engine', 'mssql');

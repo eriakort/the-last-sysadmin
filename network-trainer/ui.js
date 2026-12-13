@@ -2571,7 +2571,7 @@ function renderNetworkLearningPlan() {
   return `<section class="knowledge-playbooks" aria-label="Personal learning plan">
     <div class="knowledge-section-head"><div><h2>Your learning plan</h2><span>Evidence-led guidance from your saved missions and Workbench journal</span></div><span class="help-key">${plan.completed}/${plan.total} MISSIONS</span></div>
     <div class="knowledge-playbook-grid">
-      <article class="knowledge-playbook"><div class="eyebrow">YOUR PROGRESS</div><h3>${plan.completed} of ${plan.total} missions complete</h3><p>${plan.total ? Math.round(plan.completed / plan.total * 100) : 0}% of the current network mission path completed.</p><p class="dim">${plan.journalCount} journal entries · ${plan.commandCount} recorded commands</p></article>
+      <article class="knowledge-playbook"><div class="eyebrow">YOUR PROGRESS</div><h3>${plan.completed} of ${plan.total} missions complete</h3><p>${plan.total ? Math.round(plan.completed / plan.total * 100) : 0}% of the current network mission path completed.</p><p class="dim">${plan.journalCount} journal entries · ${plan.commandCount} recorded commands</p><div class="row"><button class="btn sm" type="button" data-daily-practice>Daily practice</button><button class="btn sm" type="button" data-skill-portfolio>Skill portfolio</button></div></article>
       <article class="knowledge-playbook"><div class="eyebrow">RECOMMENDED FOCUS</div><h3>${esc(plan.focus.title)}</h3><p>${esc(plan.focus.reason)}</p><p class="dim">Based on: ${esc(plan.focus.source)}</p><div class="row"><button class="btn primary sm" id="coachPracticeFocus" type="button">Practise ${esc(plan.focus.command)}</button></div></article>
       <article class="knowledge-playbook"><div class="eyebrow">INVESTIGATION HABIT</div><h3>Inspect → change → verify</h3><p>Capture the initial state, make one controlled change, then repeat the same check and record the result. A successful command is evidence of its own output, not proof of end-to-end recovery.</p><p class="dim">${plan.errorCount} recent command errors considered · no simulator state changed</p></article>
     </div>
@@ -2933,7 +2933,7 @@ function openStats() {
   wrap.innerHTML = `<div class="sheet"><h2>Stats</h2>
     <p class="dim">Solved ${solved}/${chapters.length} · ${PROG.xp} XP · rank ${rankFor(PROG.xp)}${times.length ? ` · avg ${fmtTime(avg)} · fastest ${fmtTime(fastest)}` : ''}</p>
     <table class="stats"><thead><tr><th>Ticket</th><th>Done</th><th>Time</th><th>Hints</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="row" style="margin-top:14px"><button class="btn primary" id="closeS">Done</button></div></div>`;
+    <div class="row" style="margin-top:14px"><button class="btn" type="button" data-daily-practice>Daily practice</button><button class="btn" type="button" data-skill-portfolio>Skill portfolio</button><button class="btn primary" id="closeS">Done</button></div></div>`;
   document.body.appendChild(wrap);
   wireModalDialog(wrap,'#closeS');
   wrap.addEventListener('click', e => { if (e.target === wrap) closeModal(); });
