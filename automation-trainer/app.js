@@ -739,7 +739,7 @@ function renderProgress() {
       <p class="muted" style="margin:0 0 8px">${syncSummary}</p>
       <button class="btn sm" type="button" data-open-backup-sync>Open Backup &amp; cloud sync…</button>
     </div>
-    <div class="actions"><button class="btn primary" type="button" id="progQuiz">Exam practice quiz</button><button class="btn" type="button" id="progSandbox">Practice sandbox</button></div>`;
+    <div class="actions"><button class="btn primary" type="button" id="progQuiz">Test knowledge</button><button class="btn" type="button" id="progSandbox">Practice sandbox</button></div>`;
   $('progQuiz').addEventListener('click', () => openQuiz());
   $('progRecall').addEventListener('click', () => openRecall());
   $('progSandbox').addEventListener('click', () => openSandbox());
@@ -1246,7 +1246,7 @@ function openQuiz(presetDomain, presetMode) {
   const initDom = presetDomain === 'missed' && missedList.length ? 'missed' : (presetDomain || 'all');
   let selectedMode = presetMode === 'exam' ? 'exam' : 'practice';
   const hist = Array.isArray(state.quiz.history) ? state.quiz.history : [];
-  openDialog('Exam practice & mock exam', `
+  openDialog('Test knowledge · Automation Sysadmin (200-901)', `
     <p>Exam-style questions on all six 200-901 domains (${QUESTIONS.length} in the bank). Practise with instant explanations or run a timed mock exam.</p>
     <div class="quiz-mode-row" role="radiogroup" aria-label="Quiz session mode">
       <button type="button" class="quiz-mode-btn" id="qzModePractice" data-qz-mode="practice" aria-pressed="${selectedMode === 'practice'}">

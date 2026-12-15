@@ -4322,6 +4322,20 @@ function boot(restored) {
   if(portfolioButton&&!portfolioButton.dataset.bound){portfolioButton.dataset.bound='true';portfolioButton.addEventListener('click',openSkillPortfolio);}
   const revisionButton=document.getElementById('btnRevisionReview');
   if(revisionButton&&!revisionButton.dataset.bound){revisionButton.dataset.bound='true';revisionButton.addEventListener('click',openRevisionReview);}
+  for (const id of ['btnTestKnowledge', 'btnProgressTestKnowledge']) {
+    const tkBtn = document.getElementById(id);
+    if (tkBtn && !tkBtn.dataset.bound) {
+      tkBtn.dataset.bound = 'true';
+      tkBtn.addEventListener('click', () => {
+        document.querySelectorAll('.top-menu[open]').forEach(d => d.removeAttribute('open'));
+        if (window.LinuxTestQuiz && typeof window.LinuxTestQuiz.open === 'function') {
+          window.LinuxTestQuiz.open({
+            onOpenGuide: q => { if (window.TopicGuide && typeof window.TopicGuide.open === 'function') window.TopicGuide.open({ query: q }); }
+          });
+        }
+      });
+    }
+  }
   revisionBackfill();
   if(new URLSearchParams(window.location.search).get('dailyReview')==='1'){openRevisionReview();const u=new URL(window.location.href);u.searchParams.delete('dailyReview');window.history.replaceState({},'',u);}
   const crossButton=document.getElementById('btnCrossTrackCase');

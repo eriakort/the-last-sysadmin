@@ -9,7 +9,7 @@ const { runChecks, resetDatabase, runSeed } = window.SQLChecks;
 const { translate } = window.SQLPsql;
 const { MssqlServer, runMssqlChecks } = window.MssqlSim;
 const { diagnoseSqlError, completeSqlInput, summarizePlan, SQL_PATTERNS, SANDBOX_PRESETS } = window.SQLCoach;
-const { QUIZ_TOPICS, defaultSchedule, syncSolvedToSchedule, dueCards, recordReview, buildQuizDeck, topicForMission } = window.SQLRecall;
+const { QUIZ_TOPICS, defaultSchedule, syncSolvedToSchedule, dueCards, recordReview, allCardsForTopic, buildQuizDeck, topicForMission } = window.SQLRecall;
 
 const STORE_KEY = 'lastSysadmin.sql.v1';
 const $ = id => document.getElementById(id);
@@ -406,9 +406,12 @@ function renderProgress() {
     <span class="eyebrow">${esc(eng ? eng.label : '')}</span>
     <p class="big">${done}<small> / ${list.length} missions solved · ${diagDone}/${list.length} diagnosed</small></p>
     <div class="box">
-      <div class="label-row"><span class="label">Spaced recall &amp; topic quiz</span><span class="count">${dueCount} due</span></div>
-      <p class="muted" style="margin:0 0 8px">Solved mission diagnose cards enter spaced review automatically (1d → 3d → 7d → 14d → 30d).</p>
-      <button class="btn" id="btnProgressRecall" type="button">${dueCount ? `Review ${dueCount} due card${dueCount === 1 ? '' : 's'} / topic quiz` : 'Practice topic quiz'}</button>
+      <div class="label-row"><span class="label">Spaced recall &amp; Test knowledge</span><span class="count">${dueCount} due</span></div>
+      <p class="muted" style="margin:0 0 8px">Solved mission diagnose cards enter spaced review automatically (1d → 3d → 7d → 14d → 30d), or drill ${allCardsForTopic('all', missions, 'all').length} PostgreSQL &amp; SQL Server DBA exam questions.</p>
+      <div class="actions">
+        <button class="btn primary" id="btnProgressTestKnowledge" type="button">Test knowledge</button>
+        <button class="btn" id="btnProgressRecall" type="button">${dueCount ? `Review ${dueCount} due card${dueCount === 1 ? '' : 's'}` : 'Recall &amp; quiz'}</button>
+      </div>
     </div>
     ${domainRows.length ? `<div class="box"><span class="label">DBA domain mastery</span>${domainRows.map(x => row(x.topic.name, x.ms)).join('')}</div>` : ''}
     ${['basics', 'campaign'].map(part => { const gs = missionGroups().filter(g => g.part === part); return gs.length ? `<div class="box"><span class="label">${esc(PART_TITLE[part])}</span>${gs.map(g => row(g.title, g.missions)).join('')}</div>` : ''; }).join('')}
@@ -419,6 +422,8 @@ function renderProgress() {
       <p class="muted" style="margin:0 0 8px">${syncSummary}</p>
       <button class="btn" type="button" data-open-backup-sync>Open Backup &amp; cloud sync…</button>
     </div>`;
+  const tkBtn = $('btnProgressTestKnowledge');
+  if (tkBtn) tkBtn.onclick = () => openRecallDialog('quiz', 'practice');
   const prBtn = $('btnProgressRecall');
   if (prBtn) prBtn.onclick = () => openRecallDialog(dueCount ? 'due' : 'quiz');
   const syncBtn = $('progress').querySelector('[data-open-backup-sync]');
@@ -1075,6 +1080,9 @@ function renderRecallDialog() {
           <option value="6"${recallUi.count === 6 ? ' selected' : ''}>6 questions</option>
           <option value="12"${recallUi.count === 12 ? ' selected' : ''}>12 questions</option>
           <option value="20"${recallUi.count === 20 ? ' selected' : ''}>20 questions</option>
+          <option value="25"${recallUi.count === 25 ? ' selected' : ''}>25 questions</option>
+          <option value="40"${recallUi.count === 40 ? ' selected' : ''}>40 questions</option>
+          <option value="60"${recallUi.count === 60 ? ' selected' : ''}>60 questions</option>
         </select>
         <button class="btn" id="quizNewBtn" type="button">${isMock ? 'Restart mock' : 'New deck'}</button>
       </div>`;
@@ -1260,6 +1268,7 @@ function openRecallDialog(mode, style) {
   renderRecallDialog();
 }
 
+if ($('btnTestKnowledge')) $('btnTestKnowledge').addEventListener('click', () => openRecallDialog('quiz', 'practice'));
 $('btnRecallReview').addEventListener('click', () => openRecallDialog('due'));
 
 function defaultPlanQuery(tables) {

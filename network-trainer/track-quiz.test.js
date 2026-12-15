@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 require('./track-quiz-bank-core');
+require('./track-quiz-bank-network-ext');
 require('./track-quiz-bank-ccnp');
 require('./track-quiz-bank-expansion');
 require('./track-quiz-bank-ccna-v2');
@@ -19,7 +20,7 @@ const TRACKS = ['network', 'ccna', 'ccna-sec', 'ccnp-ent', 'ccnp-sec'];
 // Minimum totals per track. CCNA includes the v1.1 bank, the v2.0 delta set and the
 // IPv6 IP Services counterparts, so a missing bank file fails here instead of
 // silently shrinking the quiz.
-const MINIMUMS = { network: 192, ccna: 255, 'ccna-sec': 135, 'ccnp-ent': 192, 'ccnp-sec': 236 };
+const MINIMUMS = { network: 302, ccna: 255, 'ccna-sec': 135, 'ccnp-ent': 192, 'ccnp-sec': 236 };
 
 for (const trackId of TRACKS) {
   const bank = Engine.getTrackBank(trackId);

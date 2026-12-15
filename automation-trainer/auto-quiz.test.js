@@ -9,8 +9,11 @@ const { DOMAINS } = require('./auto-missions.js');
 const labFiles = require('./lab-files.js');
 
 const ids = new Set();
+const prompts = new Set();
 for (const q of QUESTIONS) {
   assert.ok(!ids.has(q.id), `duplicate id ${q.id}`); ids.add(q.id);
+  const norm = q.q.trim().toLowerCase().replace(/\s+/g, ' ');
+  assert.ok(!prompts.has(norm), `duplicate prompt on ${q.id}`); prompts.add(norm);
   assert.ok(DOMAINS.some(d => d.id === q.d), `${q.id}: domain ${q.d}`);
   assert.ok(q.t.split('.')[0] === q.d.split('.')[0] && /^\d\.\d+$/.test(q.t), `${q.id}: topic ${q.t} is not in domain ${q.d}`);
   assert.ok(q.q.length > 10 && q.because.length > 15, `${q.id}: text`);
@@ -18,11 +21,12 @@ for (const q of QUESTIONS) {
   assert.equal(new Set(q.options).size, 4, `${q.id}: duplicate options`);
   assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4, `${q.id}: answer index`);
 }
+assert.ok(QUESTIONS.length >= 250, `expected at least 250 questions, got ${QUESTIONS.length}`);
 for (const d of DOMAINS) {
   const n = QUESTIONS.filter(q => q.d === d.id).length;
-  assert.ok(n >= 20, `domain ${d.id} has only ${n} questions`);
+  assert.ok(n >= 40, `domain ${d.id} has only ${n} questions`);
 }
-console.log(`  ✓ ${QUESTIONS.length} exam practice questions, at least 20 per domain, well formed`);
+console.log(`  ✓ ${QUESTIONS.length} exam practice questions, at least 40 per domain, well formed`);
 
 // lab-core.mjs (browser and Node) and lab-files.js (server) list the same files.
 const core = fs.readFileSync(path.join(__dirname, 'lab-core.mjs'), 'utf8');

@@ -743,6 +743,7 @@ body.practicing{padding-top:40px}
       <details class="top-menu" id="menuProgress">
         <summary class="btn" title="Review performance, server health and demonstrated skills">Progress &amp; tools</summary>
         <div class="top-menu-list" aria-label="Progress and utility tools">
+          <button class="btn" id="btnTestKnowledge" type="button" title="Test your Linux sysadmin knowledge with timed practice exams and explanations">Test knowledge</button>
           <button class="btn" id="btnTimer" type="button" title="Time each ticket and keep a performance log">Speed tracker</button>
           <button class="btn" id="btnHealthDashboard" type="button" title="Inspect the simulated server health and service relationships">Server health</button>
           <button class="btn" id="btnRevisionReview" type="button" title="Recall completed concepts using spaced practice">Recall review</button>
@@ -840,6 +841,7 @@ body.practicing{padding-top:40px}
           <div class="skill-progress-head"><div><h2 id="commandSkillTitle">Command skills</h2><p id="commandSkillSummary">Select any core command below to practise it in the terminal.</p></div><span id="commandSkillCount">0/7</span></div>
           <div class="skill-progress-track" role="progressbar" aria-label="Command skills practised" aria-valuemin="0" aria-valuemax="7" aria-valuenow="0"><span></span></div>
           <div class="skill-progress-grid" id="commandSkillGrid"></div>
+          <div class="row" style="margin-top:4px"><button class="btn primary" id="btnProgressTestKnowledge" type="button" title="Test your Linux sysadmin knowledge with timed practice exams and explanations">Test knowledge (120 questions)</button></div>
         </section>
         <section class="incident-challenge" id="commandIncidentChallenge" aria-labelledby="commandIncidentTitle">
           <h2 id="commandIncidentTitle">Apply · Service outage</h2>
@@ -929,6 +931,8 @@ body.practicing{padding-top:40px}
 
 <script src="src/feedback.js?v=104"></script>
 <script src="topic-guide/topic-guide.js?v=104" data-track="linux" defer></script>
+<script src="linux-quiz-bank.js?v=104" defer></script>
+<script src="linux-quiz.js?v=104" defer></script>
 <script>
 (function (root) {
 'use strict';
@@ -8258,6 +8262,20 @@ function boot(restored) {
   if(portfolioButton&&!portfolioButton.dataset.bound){portfolioButton.dataset.bound='true';portfolioButton.addEventListener('click',openSkillPortfolio);}
   const revisionButton=document.getElementById('btnRevisionReview');
   if(revisionButton&&!revisionButton.dataset.bound){revisionButton.dataset.bound='true';revisionButton.addEventListener('click',openRevisionReview);}
+  for (const id of ['btnTestKnowledge', 'btnProgressTestKnowledge']) {
+    const tkBtn = document.getElementById(id);
+    if (tkBtn && !tkBtn.dataset.bound) {
+      tkBtn.dataset.bound = 'true';
+      tkBtn.addEventListener('click', () => {
+        document.querySelectorAll('.top-menu[open]').forEach(d => d.removeAttribute('open'));
+        if (window.LinuxTestQuiz && typeof window.LinuxTestQuiz.open === 'function') {
+          window.LinuxTestQuiz.open({
+            onOpenGuide: q => { if (window.TopicGuide && typeof window.TopicGuide.open === 'function') window.TopicGuide.open({ query: q }); }
+          });
+        }
+      });
+    }
+  }
   revisionBackfill();
   if(new URLSearchParams(window.location.search).get('dailyReview')==='1'){openRevisionReview();const u=new URL(window.location.href);u.searchParams.delete('dailyReview');window.history.replaceState({},'',u);}
   const crossButton=document.getElementById('btnCrossTrackCase');

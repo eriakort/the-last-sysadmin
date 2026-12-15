@@ -504,7 +504,7 @@ function renderOverview() {
   const dueRecall = networkRecallDueCount();
   root.innerHTML = `
     <div class="overview-heading"><div><div class="eyebrow">Network operations · training lab</div><h1>Operations overview</h1><p>Start your shift here. Review the simulated network, take ownership of incidents and continue hands-on work.</p></div><div class="overview-live"><i></i> SIMULATION DATA · LIVE</div></div>
-    <div class="overview-actions"><button class="btn primary" id="overviewWorkbench">⌘ Open workbench</button><button class="btn" id="overviewIncidents">◈ Incident queue <span class="overview-count">${d.active.length}</span></button><button class="btn" id="overviewInfrastructure">▤ Infrastructure</button><button class="btn" id="overviewHelp">? Command help</button><button class="btn" id="overviewJournal">▧ Work journal</button>${dueRecall ? `<button class="btn" id="overviewRecall">↻ Recall review <span class="overview-count">${dueRecall}</span></button>` : ''}</div>
+    <div class="overview-actions"><button class="btn primary" id="overviewWorkbench">⌘ Open workbench</button><button class="btn" id="overviewQuiz">✎ Test knowledge</button><button class="btn" id="overviewIncidents">◈ Incident queue <span class="overview-count">${d.active.length}</span></button><button class="btn" id="overviewInfrastructure">▤ Infrastructure</button><button class="btn" id="overviewHelp">? Command help</button><button class="btn" id="overviewJournal">▧ Work journal</button>${dueRecall ? `<button class="btn" id="overviewRecall">↻ Recall review <span class="overview-count">${dueRecall}</span></button>` : ''}</div>
     <section class="overview-metrics" aria-label="Network summary">
       <article class="overview-metric"><span>Devices healthy</span><strong>${count('healthy')}<small> / ${d.devices.length}</small></strong><em>${count('degraded')} degraded · ${count('offline')} offline</em></article>
       <article class="overview-metric"><span>Links operational</span><strong>${d.linksUp}<small> / ${d.linksTotal}</small></strong><em>${d.linksTotal - d.linksUp} links down</em></article>
@@ -548,6 +548,7 @@ function renderOverview() {
   click('overviewInfrastructure', () => showWorkspaceView('infrastructure'));
   ['overviewHelp'].forEach(id => click(id, openHelp));
   ['overviewJournal','allJournal'].forEach(id => click(id, openJournal));
+  click('overviewQuiz', () => showWorkspaceView('quiz'));
   click('overviewRecall', () => { showWorkspaceView('knowledge'); startNetworkRecall(); });
   click('progressStats', openStats);
   click('curriculumResume', () => { if (recIndex >= 0) { showWorkspaceView('workbench'); reloadMission(recIndex); } });
