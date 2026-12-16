@@ -150,7 +150,7 @@ begin
   end if;
   if norm = '' then raise exception 'Enter a join code' using errcode = '22023'; end if;
 
-  select * into c from public.classes where join_code = norm;
+  select * into c from public.classes where join_code = norm for update;
   if not found then raise exception 'That join code is not valid' using errcode = '22023'; end if;
 
   select exists (select 1 from public.enrollments e
@@ -196,6 +196,7 @@ begin
   if not public.is_class_staff(p_class_id) then
     return jsonb_build_object('error', 'not staff of this class');
   end if;
+  perform 1 from public.classes c where c.id = p_class_id for update;
   select id into uid from auth.users where lower(email) = lower(trim(p_email)) limit 1;
   if uid is null then return jsonb_build_object('error', 'no user with that email'); end if;
 
