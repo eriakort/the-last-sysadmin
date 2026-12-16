@@ -3,6 +3,24 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Billing: works on GitHub Pages, and safer Stripe handling
+- **Billing runs on Supabase Edge Functions.** The live site is static, so `/api/billing` never existed there. The new `billing-api` function serves plans, Checkout and the customer portal; the page uses it on every host except a local Node server, which keeps `/api/billing`. Plan status comes from `get_my_entitlements()`.
+- **One shared billing core** (`supabase/functions/_shared/billing-core.mjs`) is used by both Edge Functions and the Express server, so the rules can't drift apart.
+- **Fixes in Stripe event handling:**
+  - Invoice events no longer change plans: they used to turn Team and annual subscribers into Pro Monthly.
+  - Team seats come from the paid quantity (25 per unit), not from the request.
+  - Unknown prices, and events from other products on the same Stripe account, are ignored instead of granting Pro.
+  - The renewal date is read from the subscription item, where Stripe API versions since 2025-03-31 put it.
+  - Statuses Stripe can send that the table didn't accept (`incomplete_expired`, `paused`) are mapped.
+- **Database (`m16`):**
+  - Events older than the stored state are ignored.
+  - An event for a user who can't be found yet is not marked processed, and the webhook answers 409 so Stripe retries.
+  - A late Checkout event no longer wipes the renewal date.
+  - Invalid plans and statuses are rejected.
+  - The test file's psql variables inside `DO` blocks, which broke CI, are fixed.
+- **Checkout** refuses a second subscription for the same account (use Manage billing to change plans).
+- **Docs:** Edge Function table and step-by-step Stripe sandbox setup in `supabase/README.md`; `m14` added to the apply order.
+
 ## Unreleased — AI Security Sysadmin: cloud sync
 - **AI Security progress now syncs** through the same **Backup & cloud sync** dialog as SQL and Automation: solved missions, worked solutions viewed, typed answers, read-and-answer choices, Python files and recent searches.
 - **One lab per account:** a browser that made its own lab ID switches to the account's lab when it syncs; choosing **New lab** replaces the account's lab on every device. Answers typed for one lab are never carried into another, and malformed lab IDs are ignored.

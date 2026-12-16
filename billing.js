@@ -255,10 +255,26 @@
     return window.location.protocol === 'http:' || window.location.protocol === 'https:';
   }
 
+  // Where the billing API lives. A page served by the Node server on this machine
+  // (server.js) has /api/billing; every other http(s) host, such as GitHub Pages, uses
+  // the Supabase Edge Function supabase/functions/billing-api.
+  function billingApi(route) {
+    const host = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(host)) return '/api/billing/' + route;
+    const cfg = supaConfig();
+    return cfg ? `${cfg.url}/functions/v1/billing-api/${route}` : '';
+  }
+  function billingHeaders(extra) {
+    const cfg = supaConfig();
+    return Object.assign({ Accept: 'application/json' }, cfg ? { apikey: cfg.key } : {}, extra || {});
+  }
+
   async function fetchServerCatalog() {
     if (!apiAvailable()) return null;
     try {
-      const res = await fetch('/api/billing/plans', { headers: { Accept: 'application/json' } });
+      const url = billingApi('plans');
+      if (!url) return null;
+      const res = await fetch(url, { headers: billingHeaders() });
       if (!res.ok) return null;
       serverCatalog = await res.json();
       return serverCatalog;
@@ -276,7 +292,7 @@
       return currentEntitlements;
     }
 
-    if (apiAvailable()) {
+    if (apiAvailable() && billingApi('entitlements').startsWith('/')) {
       try {
         const res = await fetch('/api/billing/entitlements', {
           headers: { Authorization: `Bearer ${session.access_token}` }
@@ -432,18 +448,18 @@
       return { ok: false, reason: 'auth_required' };
     }
     if (!apiAvailable()) {
-      billingFlash = JSON.stringify({ kind: 'warn', text: 'Checkout requires running over http(s) with the Node billing server active.' });
+      billingFlash = JSON.stringify({ kind: 'warn', text: 'Checkout needs the page to be opened over http(s), not as a local file.' });
       await renderModal();
       return { ok: false, reason: 'offline' };
     }
     try {
       const returnPath = (window.location.pathname || '/') + (window.location.search || '');
-      const resp = await fetch('/api/billing/checkout', {
+      const resp = await fetch(billingApi('checkout'), {
         method: 'POST',
-        headers: {
+        headers: billingHeaders({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`
-        },
+        }),
         body: JSON.stringify({ planId, returnPath })
       });
       const data = await resp.json().catch(() => ({}));
@@ -476,18 +492,18 @@
       return { ok: false };
     }
     if (!apiAvailable()) {
-      billingFlash = JSON.stringify({ kind: 'warn', text: 'Customer billing portal requires http(s) server hosting.' });
+      billingFlash = JSON.stringify({ kind: 'warn', text: 'The billing portal needs the page to be opened over http(s), not as a local file.' });
       await renderModal();
       return { ok: false };
     }
     try {
       const returnPath = (window.location.pathname || '/') + (window.location.search || '');
-      const resp = await fetch('/api/billing/portal', {
+      const resp = await fetch(billingApi('portal'), {
         method: 'POST',
-        headers: {
+        headers: billingHeaders({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`
-        },
+        }),
         body: JSON.stringify({ returnPath })
       });
       const data = await resp.json().catch(() => ({}));

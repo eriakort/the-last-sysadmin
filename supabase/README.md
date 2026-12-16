@@ -18,13 +18,60 @@ Run these **in order**. All are safe to re-run.
 9. **`m10-authored-delivery.sql`** — delivery: `get_class_missions()` so students can read (and play) the authored missions assigned to their class.
 10. **`net-scenarios.sql`** — Network Trainer classroom scenario storage and class-member-only delivery. Run after M10; it reuses the shared classroom assignments table.
 11. **`m11-transactional-progress-sync.sql`** — atomic `merge_progress()` RPC, recursive filesystem merge, deletion tombstones, and RPC-only progress writes.
-12. **`m15-multi-track-progress-sync.sql`** — `track_progress` table and atomic `merge_track_progress()` RPC for SQL, Automation and AI Security Sysadmin progress sync. **Already applied it before AI Security existed? Run it again:** it widens the track check to include `aisec` and replaces the function. Until then, AI Security sync reports an error and keeps progress in the browser.
-13. **`m16-subscriptions.sql`** — `billing_customers`, `subscriptions`, `billing_webhook_events`, and `ai_assist_monthly_usage` tables plus `get_my_entitlements()`, `consume_ai_assist_quota()`, and `apply_subscription_event()` RPCs for subscription billing and tiered AI quotas.
+12. **`m14-ai-assist-rate-limits.sql`** — per-user, per-minute limit for the AI assistant Edge Function (`consume_ai_assist_rate_limit()`). M16 builds its monthly quota on it.
+13. **`m15-multi-track-progress-sync.sql`** — `track_progress` table and atomic `merge_track_progress()` RPC for SQL, Automation and AI Security Sysadmin progress sync. **Already applied it before AI Security existed? Run it again:** it widens the track check to include `aisec` and replaces the function. Until then, AI Security sync reports an error and keeps progress in the browser.
+14. **`m16-subscriptions.sql`** — `billing_customers`, `subscriptions`, `billing_webhook_events`, and `ai_assist_monthly_usage` tables plus `get_my_entitlements()`, `consume_ai_assist_quota()`, and `apply_subscription_event()` RPCs for subscription billing and tiered AI quotas. Re-running it on a project that has the first version adds `subscriptions.provider_event_at` and replaces `apply_subscription_event()` (it now takes the Stripe event time as a 12th argument).
 
-Skipping any of 3–13 leaves the matching feature unavailable (reflections, learning evidence, join-by-code, add-by-email, the mission editor, the scenario builder, playing custom missions, Network Trainer classroom delivery, SQL/Automation/AI Security cloud sync, or subscription entitlements/quotas), since the function or table it needs won't exist. M3 (assignments) and M5 (feedback) need no new SQL — their tables ship in `m1-classroom.sql`. M12 and M13 are additive and do not change existing progress or attempt records.
+Skipping any of 3–14 leaves the matching feature unavailable (reflections, learning evidence, join-by-code, add-by-email, the mission editor, the scenario builder, playing custom missions, Network Trainer classroom delivery, SQL/Automation/AI Security cloud sync, or subscription entitlements/quotas), since the function or table it needs won't exist. M3 (assignments) and M5 (feedback) need no new SQL — their tables ship in `m1-classroom.sql`. M12 and M13 are additive and do not change existing progress or attempt records.
 
-There is no server code — the game talks to Supabase directly with the anon
-key, and RLS is what keeps tenants apart.
+Apart from the Edge Functions below, there is no server code: the game talks to
+Supabase directly with the anon key, and RLS is what keeps tenants apart.
+
+## Edge Functions
+
+| Function | JWT verification | Purpose |
+| --- | --- | --- |
+| `ai-assist` | on | AI learning assistant (`AI_API_KEY`; per-minute limit and monthly quota from M14/M16). |
+| `billing-api` | **off** (it checks the user's token itself; `plans` is public) | `GET plans`, `POST checkout`, `POST portal`. Allowed browser origins: `BILLING_ALLOWED_ORIGINS` (default: the GitHub Pages site and localhost:3000). |
+| `billing-webhook` | **off** (Stripe signs requests instead) | Stripe webhook: verifies `Stripe-Signature`, ignores other products on the Stripe account, applies events with `apply_subscription_event()`. |
+
+Both billing functions import `functions/_shared/billing-core.mjs`, which `billing-server.js`
+(Express, for self-hosting) uses too. Deploy with the Supabase CLI:
+
+```bash
+supabase functions deploy billing-api --no-verify-jwt
+supabase functions deploy billing-webhook --no-verify-jwt
+```
+
+## Billing setup (Stripe)
+
+Do this in a **Stripe sandbox** first; repeat it in live mode only when the sandbox flow works.
+
+1. **Products and prices** (Product catalog): create recurring USD prices for
+   Pro Monthly ($15 / month), Pro Annual ($120 / year) and Team & Classroom ($49 / month, quantity 1 = 25 seats).
+   Copy each price ID (`price_…`).
+2. **Customer portal** (Settings → Billing → Customer portal): save a configuration. Stripe keeps a separate portal
+   configuration per sandbox and for live mode, and portal sessions fail until one is saved. Allow cancellation and,
+   if you want, switching between the three prices.
+3. **Webhook** (Developers → Webhooks → Add destination): endpoint
+   `https://<project-ref>.supabase.co/functions/v1/billing-webhook`, events
+   `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`. Copy its signing secret (`whsec_…`).
+4. **Secrets** (Supabase Dashboard → Edge Functions → Secrets, or `supabase secrets set`):
+   `STRIPE_SECRET_KEY` (the sandbox's `sk_test_…`), `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_MONTHLY`,
+   `STRIPE_PRICE_PRO_ANNUAL`, `STRIPE_PRICE_TEAM_MONTHLY`. Until they are set, checkout and the portal answer
+   "not configured yet" and the webhook answers 503.
+5. **Test:** sign in on the site, open Plans, buy Pro Monthly with a Stripe test card, and check that
+   `public.subscriptions` gets a row and the Account tab shows Pro. Open Manage billing, cancel, and check the plan
+   drops back when Stripe ends the subscription.
+
+How events are handled: the webhook acts only on Checkout sessions this app created (tagged
+`metadata.app = the-last-sysadmin`) and on subscriptions whose price is one of the three configured
+prices, so other products on the same Stripe account are ignored. Team seats come from the paid
+quantity (25 per unit), never from the browser. The plan's renewal date is read from the subscription
+item (`items.data[].current_period_end`, where Stripe API versions from 2025-03-31 put it).
+Duplicate events are ignored, events older than the stored state are ignored, and an event for a
+user the database cannot find yet is answered with 409 so Stripe retries it.
 
 > **OAuth sign-in** (Google / Microsoft / GitHub) is configured in the Supabase
 > dashboard (**Authentication → Providers**), not in SQL. Email + magic-link work
