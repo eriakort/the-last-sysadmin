@@ -9,6 +9,8 @@ const BUILD = fs.readFileSync(path.join(process.cwd(), 'src/version.txt'), 'utf8
 (async () => {
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  // Navigation coverage needs the app workspace; opt in through the explicit test flag.
+  await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const ok = message => console.log('  ✓ ' + message);
