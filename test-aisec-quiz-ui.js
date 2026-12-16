@@ -142,8 +142,8 @@ const byId = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
     const atimer = await page.textContent('#qzTimer');
     if (am.ids.length === 90 && am.ids.every((id) => byId[id].exam === 'aaism') && aper.A3 >= 34 && /^(150:00|149:5\d)$/.test(atimer)) ok(`a full AAISM mock has 90 questions (${aper.A1}/${aper.A2}/${aper.A3}) in 150 minutes`);
     else fail('aaism mock ' + JSON.stringify(aper) + ' ' + atimer);
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.getElementById('dlg').open, null, { timeout: 5000 }).catch(() => {});
+    await page.click('#dlgClose');
+    await page.waitForFunction(() => !document.getElementById('dlg').open, null, { timeout: 5000 });
     if ((await quiz()) === null) ok('closing the dialog stops the session and its timer'); else fail('quiz still running after close');
 
     // Progress view and reload.
