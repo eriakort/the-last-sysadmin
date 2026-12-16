@@ -1,146 +1,48 @@
-// Supabase Edge Function: Stripe webhook handler for static/Edge deployments.
-// Verifies Stripe-Signature HMAC-SHA256 with timestamp replay protection,
-// then applies subscription changes idempotently via apply_subscription_event().
+// Supabase Edge Function: Stripe webhook for The Last Sysadmin.
+// Verifies the Stripe-Signature header (HMAC-SHA256, 5-minute tolerance), maps the event
+// with the shared billing core (which ignores other products on a shared Stripe account),
+// and applies it with apply_subscription_event(), which is idempotent and ignores events
+// older than the stored state.
 //
-// Required secrets: STRIPE_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
-// Optional secrets: STRIPE_PRICE_PRO_MONTHLY, STRIPE_PRICE_PRO_ANNUAL, STRIPE_PRICE_TEAM_MONTHLY.
+// Secrets: STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_PRO_MONTHLY, STRIPE_PRICE_PRO_ANNUAL,
+// STRIPE_PRICE_TEAM_MONTHLY. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
+// Deploy with JWT verification off (Stripe does not send a Supabase JWT); the signature is the check.
 
-import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { mapStripeEvent, priceIdsFromEnv, verifySignature, webhookStatusFor } from "../_shared/billing-core.mjs";
 
-function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
+const env = (k: string) => Deno.env.get(k) || "";
+const reply = (obj: unknown, status: number) =>
+  new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 
-function hexToBytes(hex: string): Uint8Array {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-
-async function verifyStripeSig(rawBody: string, header: string, secret: string): Promise<boolean> {
-  if (!header || !secret) return false;
-  let timestamp: number | null = null;
-  const sigs: string[] = [];
-  for (const part of header.split(",")) {
-    const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    const k = part.slice(0, eq).trim();
-    const v = part.slice(eq + 1).trim();
-    if (k === "t" && /^\d+$/.test(v)) timestamp = Number(v);
-    else if (k === "v1" && /^[0-9a-f]{64}$/i.test(v)) sigs.push(v.toLowerCase());
-  }
-  if (!timestamp || !sigs.length) return false;
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (Math.abs(nowSec - timestamp) > 300) return false;
-
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${timestamp}.${rawBody}`)));
-  return sigs.some((hex) => timingSafeEqualBytes(mac, hexToBytes(hex)));
-}
-
-serve(async (req) => {
-  if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-  const secret = Deno.env.get("STRIPE_WEBHOOK_SECRET") || "";
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!secret || !supabaseUrl || !serviceKey) {
-    return new Response(JSON.stringify({ error: "webhook is not configured" }), { status: 503 });
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return reply({ error: "method not allowed" }, 405);
+  const secret = env("STRIPE_WEBHOOK_SECRET");
+  if (!secret || !env("SUPABASE_URL") || !env("SUPABASE_SERVICE_ROLE_KEY")) {
+    return reply({ error: "webhook is not configured" }, 503);
   }
 
   const rawBody = await req.text();
-  const sig = req.headers.get("Stripe-Signature") || "";
-  if (!(await verifyStripeSig(rawBody, sig, secret))) {
-    return new Response(JSON.stringify({ error: "invalid signature" }), { status: 400 });
+  if (rawBody.length > 512 * 1024) return reply({ error: "payload too large" }, 413);
+  const check = await verifySignature(rawBody, req.headers.get("Stripe-Signature") || "", secret);
+  if (!check.ok) return reply({ error: "invalid signature" }, 400);
+
+  let event: unknown;
+  try { event = JSON.parse(rawBody); } catch { return reply({ error: "invalid json" }, 400); }
+
+  const mapped = mapStripeEvent(event, priceIdsFromEnv(env)) as Record<string, unknown>;
+  if (mapped.ignore) {
+    if (mapped.ignore === "unknown_price") console.warn("subscription event with an unconfigured price; check STRIPE_PRICE_* secrets");
+    return reply({ received: true, ignored: mapped.ignore }, 200);
   }
 
-  let event: Record<string, unknown>;
-  try {
-    event = JSON.parse(rawBody);
-  } catch {
-    return new Response(JSON.stringify({ error: "invalid json" }), { status: 400 });
-  }
-
-  const type = String(event.type || "");
-  const obj = ((event.data as Record<string, unknown>)?.object || {}) as Record<string, unknown>;
-  const meta = (obj.metadata || {}) as Record<string, unknown>;
-  const paidPlans = new Set(["pro_monthly", "pro_annual", "team"]);
-  const priceMap: Record<string, string> = {
-    [Deno.env.get("STRIPE_PRICE_PRO_MONTHLY") || ""]: "pro_monthly",
-    [Deno.env.get("STRIPE_PRICE_PRO_ANNUAL") || ""]: "pro_annual",
-    [Deno.env.get("STRIPE_PRICE_TEAM_MONTHLY") || ""]: "team",
-  };
-
-  let payload: Record<string, unknown> | null = null;
-  if (type === "checkout.session.completed") {
-    const planId = paidPlans.has(String(meta.plan_id || "")) ? String(meta.plan_id) : "pro_monthly";
-    payload = {
-      p_event_id: String(event.id || ""),
-      p_event_type: type,
-      p_user_id: String(obj.client_reference_id || meta.user_id || "") || null,
-      p_customer_id: typeof obj.customer === "string" ? obj.customer : "",
-      p_subscription_id: typeof obj.subscription === "string" ? obj.subscription : "",
-      p_plan_id: planId,
-      p_status: "active",
-      p_seat_limit: planId === "team" ? Math.max(5, Number(meta.seat_limit) || 25) : 1,
-      p_period_end: null,
-      p_cancel_at_period_end: false,
-      p_price_id: null,
-    };
-  } else if (type.startsWith("customer.subscription.")) {
-    const items = ((obj.items as Record<string, unknown>)?.data as Array<Record<string, unknown>>) || [];
-    const priceId = String((items[0]?.price as Record<string, unknown>)?.id || "");
-    const status = type === "customer.subscription.deleted" ? "canceled" : String(obj.status || "active");
-    const planId = status === "canceled"
-      ? "free"
-      : (priceMap[priceId] || (paidPlans.has(String(meta.plan_id || "")) ? String(meta.plan_id) : "pro_monthly"));
-    const periodSec = Number(obj.current_period_end);
-    payload = {
-      p_event_id: String(event.id || ""),
-      p_event_type: type,
-      p_user_id: String(meta.user_id || "") || null,
-      p_customer_id: typeof obj.customer === "string" ? obj.customer : "",
-      p_subscription_id: String(obj.id || ""),
-      p_plan_id: planId,
-      p_status: status,
-      p_seat_limit: planId === "team" ? Math.max(5, Number(meta.seat_limit) || 25) : 1,
-      p_period_end: Number.isFinite(periodSec) && periodSec > 0 ? new Date(periodSec * 1000).toISOString() : null,
-      p_cancel_at_period_end: Boolean(obj.cancel_at_period_end),
-      p_price_id: priceId || null,
-    };
-  }
-
-  if (!payload) {
-    return new Response(JSON.stringify({ received: true, ignored: true }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  const admin = createClient(supabaseUrl, serviceKey, {
+  const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data, error } = await admin.rpc("apply_subscription_event", payload);
+  const { data, error } = await admin.rpc("apply_subscription_event", mapped);
   if (error) {
-    return new Response(JSON.stringify({ error: "failed to apply subscription event" }), {
-      status: 502,
-      headers: { "Content-Type": "application/json" },
-    });
+    console.error("apply_subscription_event failed", error.code);
+    return reply({ error: "failed to apply subscription event" }, 500);
   }
-  return new Response(JSON.stringify({ received: true, ...(data as Record<string, unknown>) }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
+  return reply({ received: true, ...(data as Record<string, unknown>) }, webhookStatusFor(data));
 });

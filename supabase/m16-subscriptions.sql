@@ -281,6 +281,13 @@ $$;
 revoke all on function public.consume_ai_assist_quota(uuid, integer) from public, anon, authenticated;
 grant execute on function public.consume_ai_assist_quota(uuid, integer) to service_role;
 
+-- Stripe event time of the last change applied to each subscription, so a
+-- late-arriving older event cannot overwrite newer state.
+alter table public.subscriptions add column if not exists provider_event_at timestamptz;
+
+-- The first version of this function had no event time; drop it so only one signature exists.
+drop function if exists public.apply_subscription_event(text, text, uuid, text, text, text, text, integer, timestamptz, boolean, text);
+
 create or replace function public.apply_subscription_event(
   p_event_id text,
   p_event_type text,
@@ -292,7 +299,8 @@ create or replace function public.apply_subscription_event(
   p_seat_limit integer default 1,
   p_period_end timestamptz default null,
   p_cancel_at_period_end boolean default false,
-  p_price_id text default null
+  p_price_id text default null,
+  p_event_created timestamptz default null
 ) returns jsonb
 language plpgsql
 security definer
@@ -302,9 +310,18 @@ declare
   v_inserted_event text;
   v_uid uuid := p_user_id;
   v_sub_id text;
+  v_event_at timestamptz := coalesce(p_event_created, now());
+  v_existing public.subscriptions%rowtype;
+  v_changed integer;
 begin
   if p_event_id is null or length(trim(p_event_id)) = 0 then
     raise exception 'event_id is required';
+  end if;
+  if p_plan_id is null or p_plan_id not in ('free', 'pro_monthly', 'pro_annual', 'team') then
+    raise exception 'invalid plan_id %', p_plan_id;
+  end if;
+  if p_status is null or p_status not in ('trialing', 'active', 'past_due', 'canceled', 'incomplete', 'unpaid') then
+    raise exception 'invalid status %', p_status;
   end if;
 
   insert into public.billing_webhook_events (event_id, provider, event_type)
@@ -323,7 +340,9 @@ begin
     limit 1;
   end if;
 
-  if v_uid is null then
+  if v_uid is null or not exists (select 1 from auth.users u where u.id = v_uid) then
+    -- Not recorded as processed, so Stripe's retry can apply it once the customer is linked.
+    delete from public.billing_webhook_events where event_id = p_event_id;
     return jsonb_build_object('applied', false, 'duplicate', false, 'reason', 'user_not_found');
   end if;
 
@@ -336,21 +355,38 @@ begin
   end if;
 
   v_sub_id := coalesce(nullif(trim(p_subscription_id), ''), 'sub_' || v_uid::text);
+  select * into v_existing from public.subscriptions where user_id = v_uid;
+
+  if found and p_event_type <> 'checkout.session.completed'
+     and v_existing.provider_event_at is not null and v_event_at < v_existing.provider_event_at then
+    return jsonb_build_object('applied', false, 'duplicate', false, 'reason', 'stale', 'user_id', v_uid);
+  end if;
+
+  -- Checkout completion only starts access; it never overrides a subscription that
+  -- customer.subscription.* events already describe (they carry the authoritative status,
+  -- period and quantity). It is saved without an event time, so those events always win
+  -- even when Stripe stamped them a moment before the Checkout event.
+  if p_event_type = 'checkout.session.completed' and found
+     and v_existing.status in ('trialing', 'active', 'past_due')
+     and (v_existing.id = v_sub_id or v_existing.provider_event_at is not null) then
+    return jsonb_build_object('applied', false, 'duplicate', false, 'reason', 'already_active', 'user_id', v_uid);
+  end if;
 
   insert into public.subscriptions (
     id, user_id, plan_id, status, seat_limit,
-    current_period_end, cancel_at_period_end, provider, provider_price_id, updated_at
+    current_period_end, cancel_at_period_end, provider, provider_price_id, provider_event_at, updated_at
   )
   values (
     v_sub_id,
     v_uid,
-    coalesce(nullif(trim(p_plan_id), ''), 'free'),
-    coalesce(nullif(trim(p_status), ''), 'active'),
-    greatest(coalesce(p_seat_limit, 1), 1),
+    p_plan_id,
+    p_status,
+    least(greatest(coalesce(p_seat_limit, 1), 1), 5000),
     p_period_end,
     coalesce(p_cancel_at_period_end, false),
     'stripe',
     p_price_id,
+    case when p_event_type = 'checkout.session.completed' then null else v_event_at end,
     now()
   )
   on conflict (user_id) do update set
@@ -361,13 +397,21 @@ begin
     current_period_end = excluded.current_period_end,
     cancel_at_period_end = excluded.cancel_at_period_end,
     provider_price_id = excluded.provider_price_id,
-    updated_at = now();
+    provider_event_at = excluded.provider_event_at,
+    updated_at = now()
+  where p_event_type = 'checkout.session.completed'
+     or public.subscriptions.provider_event_at is null
+     or excluded.provider_event_at >= public.subscriptions.provider_event_at;
+  get diagnostics v_changed = row_count;
 
+  if v_changed = 0 then
+    return jsonb_build_object('applied', false, 'duplicate', false, 'reason', 'stale', 'user_id', v_uid);
+  end if;
   return jsonb_build_object('applied', true, 'duplicate', false, 'user_id', v_uid);
 end;
 $$;
 
-revoke all on function public.apply_subscription_event(text, text, uuid, text, text, text, text, integer, timestamptz, boolean, text) from public, anon, authenticated;
-grant execute on function public.apply_subscription_event(text, text, uuid, text, text, text, text, integer, timestamptz, boolean, text) to service_role;
+revoke all on function public.apply_subscription_event(text, text, uuid, text, text, text, text, integer, timestamptz, boolean, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.apply_subscription_event(text, text, uuid, text, text, text, text, integer, timestamptz, boolean, text, timestamptz) to service_role;
 
 commit;
