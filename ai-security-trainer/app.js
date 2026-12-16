@@ -757,6 +757,7 @@ $('btnAbout').addEventListener('click', () => {
     <p><b>Simulated:</b> the SIEM (a documented subset of Splunk's SPL), the agent, the MCP servers, the attacks (they are records in a generated log; nothing is attacked), and the triage model (its verdicts are pre-written so the gates can be tested reliably, including deliberate prompt-injection successes).</p>
     <p><b>Not possible in a browser:</b> Docker, Ollama, ChromaDB, a log router, Splunk or Wazuh. Build those on your own machine to go further; the capstone document describes the four containers.</p>
     <p><b>Before you build the real lab:</b> Splunk's free licence does not include alerting and has a single administrator role, so scheduled correlation alerts need the Enterprise trial, or Wazuh or Elastic instead. The MCP specification also changes often: check the current version before you rely on any detail.</p>
+    <p><b>Test knowledge</b> (Progress &amp; tools) is exam practice for CompTIA SecAI+ and ISACA AAISM. The questions are original practice items written for this workspace, tagged by each exam's published domains and objectives; they are not questions from either exam, and this workspace is not affiliated with CompTIA or ISACA.</p>
     <p><b>Checkpoints.</b> Your lab is generated from your lab ID, so the values you submit are yours. That makes copying answers useless, but it is not proof of work: see Progress for what it does and does not show.</p>`);
 });
 

@@ -3,6 +3,13 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — AI Security Sysadmin: Test knowledge (SecAI+ and AAISM)
+- **Test knowledge** in AI Security Sysadmin (Progress & tools, and the Progress view): **425 exam-style questions** for **CompTIA SecAI+** (CY0-001, 260 questions) and **ISACA AAISM** (165 questions). Each question is tagged with its exam, domain and objective, following the published exam outlines (SecAI+: 4 domains, 14 objectives; AAISM: 3 domains, 13 subtopics), and explains why the answer is right and the tempting alternative wrong.
+- **Practice** (an explanation after every answer) and a **timed mock** that is weighted like the exam and runs at its pace: SecAI+ 60 questions in 60 minutes, AAISM 90 in 150. Flag for review, a question navigator, per-domain results, objectives to review, and a round of missed questions.
+- **No guessing shortcuts:** options are shuffled, the correct option is not systematically the longest, and words such as "always" and "never" do not mark the wrong ones. `aisec-quiz.test.js` enforces these, plus coverage of every objective and each domain's share of the bank.
+- **Sync:** best score per domain, missed questions and sessions are part of AI Security progress, in backups and cloud sync. `track-sync.js` keeps and merges them (the best score per domain from either device). `merge_track_progress` (m15) merges them on the server too; until a project re-runs m15, the newer device's quiz data is kept as a whole.
+- **Tests:** `ai-security-trainer/aisec-quiz.test.js`, `test-aisec-quiz-ui.js` (browser), new cases in `test-track-sync.js` and the m15 database test. Cache version bumped.
+
 ## Unreleased — Billing: works on GitHub Pages, and safer Stripe handling
 - **Billing runs on Supabase Edge Functions.** The live site is static, so `/api/billing` never existed there. The new `billing-api` function serves plans, Checkout and the customer portal; the page uses it on every host except a local Node server, which keeps `/api/billing`. Plan status comes from `get_my_entitlements()`.
 - **One shared billing core** (`supabase/functions/_shared/billing-core.mjs`) is used by both Edge Functions and the Express server, so the rules can't drift apart.

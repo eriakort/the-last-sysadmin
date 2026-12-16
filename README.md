@@ -48,8 +48,8 @@ npm run test:all       # all non-database suites, including browser and Network 
 npm run test:net       # complete Network Trainer engine/CLI/switching/mission/scenario/classroom unit suite
 npm run test:auto      # Automation Sysadmin: Git simulator (compared with real git), shell, quiz bank and all missions
 npm run test:auto:ui   # Automation Sysadmin in a browser (Python start-up, missions, stop, persistence, phone layout)
-npm run test:aisec     # AI Security Sysadmin: seeded lab, SPL subset, every mission's reference solution (Python through Pyodide)
-npm run test:aisec:ui  # AI Security Sysadmin in a browser (search, every mission kind, Python, stop, persistence, theme, phone layout)
+npm run test:aisec     # AI Security Sysadmin: seeded lab, SPL subset, every mission's reference solution (Python through Pyodide), exam bank checks
+npm run test:aisec:ui  # AI Security Sysadmin in a browser (search, every mission kind, Python, stop, persistence, theme, phone layout, cloud sync, Test knowledge)
 npm run test:guide     # Topic guide: note structure, every mission covered, question search, fresh mission index
 npm run test:guide:ui  # Topic guide in a browser on all four pages
 npm run test:a11y      # axe-core WCAG 2.1 AA on all five pages + keyboard traversal & 200%-zoom checks on four
@@ -135,6 +135,8 @@ How it works:
 - **Not in the browser:** Docker, Ollama, ChromaDB, a log router, Splunk or Wazuh. The About dialog says what to use to build the real lab, including that Splunk's free licence has no alerting.
 - **Progress** is saved in this browser and syncs to your account through the same **Backup & cloud sync** dialog as SQL and Automation (`track-sync.js`, `merge_track_progress`). The account keeps one lab ID: a browser that made its own lab switches to the account's lab when it syncs, and only **New lab** replaces it everywhere. Answers typed for one lab are never carried into another.
 
+- **Test knowledge** (in **Progress & tools**) is exam practice for two certifications: **CompTIA SecAI+** (CY0-001; 260 questions across its 4 domains and 14 objectives, in proportion to the 17/40/24/19 % weights) and **ISACA AAISM** (165 questions across its 3 domains and 13 subtopics, weighted 31/31/38 %). Every question is tagged with its exam, domain and objective and has an explanation. Practice mode explains each answer; a timed mock is weighted like the exam and runs at its pace (SecAI+ 60 questions in 60 minutes; AAISM 90 in 150, the timing ISACA's training partners publish). Best score per domain, missed questions and recent sessions are saved and sync with the rest of AI Security progress. The questions are original practice items, not taken from either exam; the timed mock is multiple choice only, while SecAI+ also has performance-based questions.
+
 `aisec.test.mjs` checks the generator, the SPL subset against the documented behaviours, and every mission: reference searches pass on several labs and unseen labs while catch-all and hard-coded searches fail, flag answers are accepted and wrong ones refused, and every Python reference solution passes its hidden test through Pyodide while the starter and a syntax error fail.
 
 ### Topic guide
@@ -179,6 +181,7 @@ See the [modularization roadmap](docs/architecture/modularization-roadmap.md) fo
 | `ai-security-trainer/sentinel-lab.js` | Seeded lab generator: audit and Sysmon events, lookups, the alert replay and reference triage logic. |
 | `ai-security-trainer/spl-lite.js` | The SPL subset used by the SIEM search. |
 | `ai-security-trainer/aisec-missions.js` | Missions, their checks and the flag-answer checker. |
+| `ai-security-trainer/aisec-quiz.js` | Exam practice bank for CompTIA SecAI+ and ISACA AAISM, with domains and objectives. |
 | `ai-security-trainer/aisec-worker.js`, `py-harness.mjs` | Web Worker and shared Python runner (also used by the Node tests). |
 | `supabase/` | SQL migrations and local PostgreSQL/RLS tests. |
 | `.github/workflows/` | CI verification and GitHub Pages deployment workflows. |
