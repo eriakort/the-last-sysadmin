@@ -20,7 +20,8 @@ const MAX_ROWS = 200;
 
 let db = null;
 let ready = false;
-let lastResult = null;\nconst executedStatements = [];
+let lastResult = null;
+const executedStatements = [];
 let current = null;
 let sandboxPreset = null;
 let missionFilter = { query: '', status: 'all' };
