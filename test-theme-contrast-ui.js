@@ -95,6 +95,8 @@ const CONTROLS = 'button, a[href], summary, [role="menuitem"], [role="tab"], [ro
     for (const theme of themes) {
       combos++;
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      // Theme audit exercises workspace controls; opt in through the explicit E2E flag.
+      await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
       await page.goto(base + path, { waitUntil: 'load' });
       await page.waitForTimeout(800);
       await page.evaluate(t => { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }, theme);
