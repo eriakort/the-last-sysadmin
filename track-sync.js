@@ -651,15 +651,24 @@
           ? `${sum.solved} solved missions · ${sum.workFiles} Python files · lab ${sum.seed || 'not set'}`
           : `${sum.solved} solved missions · ${sum.diagnosed} concept checks · ${sum.workFiles} saved workspaces · ${sum.mockExams} mock exams`;
 
+      const billing = global.LSABilling || null;
+      const planLine = billing
+        ? (user
+            ? `Plan: ${billing.formatTrialSummary(billing.getEntitlements())}`
+            : 'Includes a 14-day full-access trial from your first sign-in.')
+        : '';
+
       const cloudHtml = user
         ? `<p>Signed in as <b>${esc(user.email || 'Cloud user')}</b> (shared session across Linux, Network, SQL, Automation and AI Security).</p>
+           ${planLine ? `<p class="muted" id="cloudPlanStatus"><b>${esc(planLine)}</b></p>` : ''}
            ${client.getLastStatus() ? `<p class="muted">${esc(client.getLastStatus())}</p>` : ''}
            <div class="actions">
              <button class="btn primary" type="button" id="cloudSyncNowBtn">Sync now</button>
+             ${billing ? '<button class="btn" type="button" id="cloudBillingBtn">Plan &amp; usage</button>' : ''}
              <button class="btn" type="button" id="cloudSignOutBtn">Sign out</button>
            </div>
            <div id="cloudSyncMsg" class="muted" style="margin-top:8px"></div>`
-        : `<p class="muted">Sign in with your email to sync ${esc(label)} progress automatically across browsers and devices.${track === 'aisec' ? ' Your account keeps one lab ID: when you sign in on another device it switches to that lab.' : ''}</p>
+        : `<p class="muted">Sign in with your email to sync ${esc(label)} progress automatically across browsers and devices.${planLine ? ' ' + esc(planLine) : ''}${track === 'aisec' ? ' Your account keeps one lab ID: when you sign in on another device it switches to that lab.' : ''}</p>
            <div style="display:grid;gap:8px;margin:8px 0">
              <label class="muted">Email <input id="cloudEmail" type="email" placeholder="you@example.com" value="${esc(savedEmail)}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)"></label>
              <label class="muted">Password <input id="cloudPass" type="password" placeholder="At least 6 characters" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)"></label>
@@ -769,6 +778,14 @@
         };
       }
 
+      const cloudBillingBtn = document.getElementById('cloudBillingBtn');
+      if (cloudBillingBtn && global.LSABilling) {
+        cloudBillingBtn.onclick = () => {
+          closeDialog();
+          global.LSABilling.openAccountModal();
+        };
+      }
+
       const doAuth = (isSignup) => async () => {
         const emailEl = document.getElementById('cloudEmail');
         const passEl = document.getElementById('cloudPass');
@@ -778,6 +795,9 @@
         if (!res.ok) {
           if (out) out.innerHTML = `<div class="err">${esc(res.error)}</div>`;
           return;
+        }
+        if (global.LSABilling) {
+          try { await global.LSABilling.refreshEntitlements(); } catch (_) {}
         }
         if (res.isSignup) {
           if (out) out.innerHTML = `<div class="solved">Account created for ${esc(res.email)}. If email confirmation is enabled, check your inbox.</div>`;

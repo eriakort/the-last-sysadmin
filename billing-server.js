@@ -39,7 +39,9 @@ function getBillingEnv(env = process.env) {
 function defaultEntitlements(authenticated = false, extra = {}) {
   return {
     authenticated: Boolean(authenticated), tier: 'free', plan_id: 'free', status: 'none', seat_limit: 1,
-    current_period_end: null, cancel_at_period_end: false, ai_used_this_month: 0, ai_monthly_limit: 10,
+    current_period_end: null, cancel_at_period_end: false,
+    trial_active: false, trial_expired: false, trial_started_at: null, trial_ends_at: null, trial_days_remaining: 0,
+    ai_used_this_month: 0, ai_monthly_limit: 10,
     features: { full_exam_banks: false, cloud_sync: Boolean(authenticated), ai_assist: Boolean(authenticated), teacher_authoring: false, team_seats: false },
     ...extra,
   };

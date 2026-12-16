@@ -12,17 +12,18 @@
       id: 'free',
       tier: 'free',
       name: 'Starter',
-      tagline: 'Core missions and local labs',
+      tagline: '14-day full-access trial, then core labs free',
       priceMonthly: 0,
       priceAnnual: 0,
-      intervalLabel: 'Free forever',
+      intervalLabel: '14-day trial · Free after',
       aiMonthlyLimit: 10,
       seatLimit: 1,
+      badge: '14-day trial',
       features: [
-        'Core hands-on labs across all 5 sysadmin workspaces',
+        '14-day full-access trial from first login (everything unlocked, no card required)',
+        'Core hands-on labs across all 5 sysadmin workspaces after trial',
         'Local browser save + JSON export/import backup',
-        'Starter practice quizzes across every track',
-        'Up to 10 AI assistant requests / month (when signed in)'
+        '10 AI assistant requests / month after trial (500 during trial)'
       ]
     },
     {
@@ -99,6 +100,11 @@
       seat_limit: 1,
       current_period_end: null,
       cancel_at_period_end: false,
+      trial_active: false,
+      trial_expired: false,
+      trial_started_at: null,
+      trial_ends_at: null,
+      trial_days_remaining: 0,
       ai_used_this_month: 0,
       ai_monthly_limit: 10,
       features: {
@@ -111,15 +117,32 @@
     };
   }
 
+  function computeDaysRemaining(isoDate) {
+    if (!isoDate) return 0;
+    const ms = new Date(isoDate).getTime() - Date.now();
+    if (!Number.isFinite(ms) || ms <= 0) return 0;
+    return Math.max(1, Math.ceil(ms / 86400000));
+  }
+
   function normalizeEntitlements(raw, authenticatedFallback) {
     const base = defaultEntitlements(Boolean((raw && raw.authenticated) || authenticatedFallback));
     if (!raw || typeof raw !== 'object') return base;
     const tier = raw.tier === 'team' || raw.tier === 'pro' ? raw.tier : 'free';
     const planId = typeof raw.plan_id === 'string' && raw.plan_id ? raw.plan_id : 'free';
     const status = typeof raw.status === 'string' && raw.status ? raw.status : 'none';
+    const trialEndsAt = raw.trial_ends_at || null;
+    const trialStartedAt = raw.trial_started_at || null;
+    const trialActive = Boolean(raw.trial_active) && (!trialEndsAt || new Date(trialEndsAt).getTime() > Date.now());
+    const trialExpired = !trialActive && (Boolean(raw.trial_expired) || (Boolean(trialEndsAt) && new Date(trialEndsAt).getTime() <= Date.now() && tier === 'free'));
+    const trialDaysRemaining = trialActive
+      ? (Number.isFinite(Number(raw.trial_days_remaining)) && Number(raw.trial_days_remaining) > 0
+          ? Math.floor(Number(raw.trial_days_remaining))
+          : computeDaysRemaining(trialEndsAt))
+      : 0;
+    const effectiveTier = trialActive ? 'team' : tier;
     const aiLimit = Number.isFinite(Number(raw.ai_monthly_limit))
       ? Math.max(0, Number(raw.ai_monthly_limit))
-      : (tier === 'team' ? 500 : tier === 'pro' ? 300 : 10);
+      : (effectiveTier === 'team' ? 500 : effectiveTier === 'pro' ? 300 : 10);
     const aiUsed = Number.isFinite(Number(raw.ai_used_this_month))
       ? Math.max(0, Number(raw.ai_used_this_month))
       : 0;
@@ -128,21 +151,26 @@
       authenticated: Boolean(raw.authenticated || authenticatedFallback),
       userId: typeof raw.userId === 'string' ? raw.userId : null,
       email: typeof raw.email === 'string' ? raw.email : null,
-      tier,
-      plan_id: planId,
-      status,
-      seat_limit: Math.max(1, Number(raw.seat_limit) || (tier === 'team' ? 25 : 1)),
-      current_period_end: raw.current_period_end || null,
+      tier: effectiveTier,
+      plan_id: trialActive && planId === 'free' ? 'trial_14d' : planId,
+      status: trialActive && status === 'none' ? 'trialing' : status,
+      seat_limit: Math.max(1, Number(raw.seat_limit) || (effectiveTier === 'team' ? 25 : 1)),
+      current_period_end: raw.current_period_end || (trialActive ? trialEndsAt : null),
       cancel_at_period_end: Boolean(raw.cancel_at_period_end),
+      trial_active: trialActive,
+      trial_expired: trialExpired,
+      trial_started_at: trialStartedAt,
+      trial_ends_at: trialEndsAt,
+      trial_days_remaining: trialDaysRemaining,
       ai_used_this_month: aiUsed,
       ai_monthly_limit: aiLimit,
       migrationPending: Boolean(raw.migrationPending),
       features: {
-        full_exam_banks: typeof feats.full_exam_banks === 'boolean' ? feats.full_exam_banks : tier !== 'free',
-        cloud_sync: typeof feats.cloud_sync === 'boolean' ? feats.cloud_sync : Boolean(raw.authenticated || authenticatedFallback),
-        ai_assist: typeof feats.ai_assist === 'boolean' ? feats.ai_assist : Boolean(raw.authenticated || authenticatedFallback),
-        teacher_authoring: typeof feats.teacher_authoring === 'boolean' ? feats.teacher_authoring : tier !== 'free',
-        team_seats: typeof feats.team_seats === 'boolean' ? feats.team_seats : tier === 'team'
+        full_exam_banks: trialActive || (typeof feats.full_exam_banks === 'boolean' ? feats.full_exam_banks : effectiveTier !== 'free'),
+        cloud_sync: trialActive || (typeof feats.cloud_sync === 'boolean' ? feats.cloud_sync : Boolean(raw.authenticated || authenticatedFallback)),
+        ai_assist: trialActive || (typeof feats.ai_assist === 'boolean' ? feats.ai_assist : Boolean(raw.authenticated || authenticatedFallback)),
+        teacher_authoring: trialActive || (typeof feats.teacher_authoring === 'boolean' ? feats.teacher_authoring : effectiveTier !== 'free'),
+        team_seats: trialActive || (typeof feats.team_seats === 'boolean' ? feats.team_seats : effectiveTier === 'team')
       }
     };
   }
@@ -154,9 +182,32 @@
 
   function formatPlanLabel(entitlements) {
     const ent = normalizeEntitlements(entitlements, entitlements && entitlements.authenticated);
+    if (ent.trial_active) return '14-day Trial';
     if (ent.tier === 'team') return 'Team';
     if (ent.tier === 'pro') return ent.plan_id === 'pro_annual' ? 'Pro Annual' : 'Pro';
     return 'Starter';
+  }
+
+  function formatExpiryDate(isoDate) {
+    if (!isoDate) return '—';
+    const d = new Date(isoDate);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function formatTrialSummary(entitlements) {
+    const ent = normalizeEntitlements(entitlements, entitlements && entitlements.authenticated);
+    if (ent.trial_active) {
+      const days = ent.trial_days_remaining || 1;
+      return `14-day full-access trial · expires ${formatExpiryDate(ent.trial_ends_at)} (${days} day${days === 1 ? '' : 's'} left)`;
+    }
+    if (ent.trial_expired && ent.tier === 'free') {
+      return `14-day trial ended ${formatExpiryDate(ent.trial_ends_at)} · Starter (Free) plan`;
+    }
+    if (ent.tier !== 'free' && ent.current_period_end) {
+      return `${formatPlanLabel(ent)} · ${ent.cancel_at_period_end ? 'ends' : 'renews'} ${formatExpiryDate(ent.current_period_end)}`;
+    }
+    return formatPlanLabel(ent);
   }
 
   function isTrustedStripeRedirectUrl(rawUrl) {
@@ -200,6 +251,7 @@
   }
 
   let sbClient = null;
+  let authListenerBound = false;
   async function getSupabaseClient() {
     const cfg = supaConfig();
     if (!cfg || typeof window === 'undefined') return null;
@@ -209,6 +261,12 @@
     sbClient = global.supabase.createClient(cfg.url, cfg.key, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
+    if (!authListenerBound && sbClient.auth && typeof sbClient.auth.onAuthStateChange === 'function') {
+      authListenerBound = true;
+      sbClient.auth.onAuthStateChange(() => {
+        refreshEntitlements();
+      });
+    }
     return sbClient;
   }
 
@@ -283,12 +341,19 @@
     }
   }
 
+  function notifyEntitlementsChanged() {
+    updateBillingTriggers();
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('lsa:entitlements', { detail: currentEntitlements }));
+    }
+  }
+
   async function refreshEntitlements() {
     const { sb, session, user } = await getSessionInfo();
     if (!session || !session.access_token) {
       currentEntitlements = defaultEntitlements(false);
       writeCachedEntitlements(currentEntitlements);
-      updateBillingTriggers();
+      notifyEntitlementsChanged();
       return currentEntitlements;
     }
 
@@ -301,7 +366,7 @@
           const data = await res.json();
           currentEntitlements = normalizeEntitlements({ ...data, email: data.email || (user && user.email) }, true);
           writeCachedEntitlements(currentEntitlements);
-          updateBillingTriggers();
+          notifyEntitlementsChanged();
           return currentEntitlements;
         }
       } catch (_) {}
@@ -314,7 +379,7 @@
         if (!error && data) {
           currentEntitlements = normalizeEntitlements({ ...data, email: user && user.email }, true);
           writeCachedEntitlements(currentEntitlements);
-          updateBillingTriggers();
+          notifyEntitlementsChanged();
           return currentEntitlements;
         }
       } catch (_) {}
@@ -322,7 +387,7 @@
 
     currentEntitlements = defaultEntitlements(true);
     if (user && user.email) currentEntitlements.email = user.email;
-    updateBillingTriggers();
+    notifyEntitlementsChanged();
     return currentEntitlements;
   }
 
@@ -330,12 +395,23 @@
     if (typeof document === 'undefined') return;
     const label = formatPlanLabel(currentEntitlements);
     const paid = currentEntitlements.tier !== 'free';
+    const trialDays = currentEntitlements.trial_days_remaining || 0;
+    const tip = currentEntitlements.trial_active
+      ? `14-day full-access trial · expires ${formatExpiryDate(currentEntitlements.trial_ends_at)}`
+      : (currentEntitlements.trial_expired && currentEntitlements.tier === 'free'
+          ? `14-day free trial ended ${formatExpiryDate(currentEntitlements.trial_ends_at)}`
+          : 'Subscription plans, billing and legal information');
     document.querySelectorAll('#btnBilling, [data-open-billing]').forEach((el) => {
       if (el.dataset.compactBadge === '1') {
-        el.textContent = paid ? `★ ${label}` : '★ Plans';
+        el.textContent = currentEntitlements.trial_active
+          ? `★ Trial (${trialDays}d)`
+          : (paid ? `★ ${label}` : '★ Plans');
       } else {
-        el.textContent = paid ? `★ Plan: ${label}` : '★ Plans & upgrade';
+        el.textContent = currentEntitlements.trial_active
+          ? `★ Trial: ${trialDays}d left`
+          : (paid ? `★ Plan: ${label}` : '★ Plans & upgrade');
       }
+      el.title = tip;
       el.classList.toggle('on', paid);
     });
   }
@@ -567,9 +643,18 @@
       ? 'Preview mode: add Stripe Price IDs and STRIPE_SECRET_KEY in .env to enable live card checkout.'
       : 'Payments are processed securely by Stripe. Cancel anytime in one click.';
 
+    const trialStatusBanner = ent.trial_active
+      ? `<div class="lsa-b-flash ok" id="lsaTrialBanner" role="status"><b>14-day full-access trial active:</b> You have full access to everything across all 5 workspaces until <b>${esc(formatExpiryDate(ent.trial_ends_at))}</b> (${ent.trial_days_remaining} day${ent.trial_days_remaining === 1 ? '' : 's'} remaining).</div>`
+      : ent.trial_expired && ent.tier === 'free'
+        ? `<div class="lsa-b-flash warn" id="lsaTrialBanner" role="status"><b>14-day free trial ended:</b> Your trial expired on <b>${esc(formatExpiryDate(ent.trial_ends_at))}</b>. Upgrade below to unlock full exam banks, classroom authoring, and higher AI quotas.</div>`
+        : !user
+          ? `<div class="lsa-b-flash warn" id="lsaTrialBanner"><b>14-day free trial from first login:</b> Sign in or create a free account to unlock full access to everything for 14 days (no card required).</div>`
+          : '';
+
     let bodyHtml = '';
     if (billingTab === 'plans') {
       bodyHtml = `
+        ${trialStatusBanner}
         <div class="lsa-b-cycle" role="group" aria-label="Billing interval">
           <button type="button" data-cycle="annual" aria-pressed="${billingCycle === 'annual'}">Annual billing (Save 33%)</button>
           <button type="button" data-cycle="monthly" aria-pressed="${billingCycle === 'monthly'}">Monthly billing</button>
@@ -577,16 +662,16 @@
         </div>
         <div class="lsa-b-grid">
           ${cards.map((plan) => {
-            const isCurrent = ent.tier === plan.tier && (plan.tier !== 'pro' || ent.plan_id === plan.id);
+            const isCurrent = !ent.trial_active && ent.tier === plan.tier && (plan.tier !== 'pro' || ent.plan_id === plan.id);
             const isFeatured = plan.tier === 'pro';
-            const badge = isCurrent ? 'Current' : (plan.badge || '');
+            const badge = isCurrent ? 'Current' : (ent.trial_active && plan.id === 'free' ? 'After trial' : (plan.badge || ''));
             const priceText = plan.priceMonthly === 0 ? '$0' : `$${plan.priceMonthly}`;
             const subPrice = plan.id === 'pro_annual'
               ? '/ mo · billed $120/yr'
-              : plan.priceMonthly === 0 ? 'forever' : '/ mo';
+              : plan.priceMonthly === 0 ? 'after 14-day trial' : '/ mo';
             const btnLabel = isCurrent
               ? 'Current plan'
-              : (plan.id === 'free' ? 'Included free' : `Upgrade to ${plan.name}`);
+              : (plan.id === 'free' ? (ent.trial_active ? 'Included after trial' : 'Included free') : `Upgrade to ${plan.name}`);
             return `
               <section class="lsa-b-card ${isFeatured ? 'featured' : ''} ${isCurrent ? 'current' : ''}">
                 <h3><span>${esc(plan.name)}</span>${badge ? `<span class="lsa-b-badge">${esc(badge)}</span>` : ''}</h3>
@@ -600,18 +685,25 @@
         </div>`;
     } else if (billingTab === 'account') {
       const savedEmail = (() => { try { return localStorage.getItem('lsa-auth-email') || ''; } catch (_) { return ''; } })();
-      const statusText = ent.tier === 'free'
-        ? 'Starter (Free)'
-        : `${formatPlanLabel(ent)} · ${ent.status}${ent.cancel_at_period_end ? ' (cancels at period end)' : ''}`;
+      const statusText = ent.trial_active
+        ? `14-day Full-Access Trial · ${ent.trial_days_remaining} day${ent.trial_days_remaining === 1 ? '' : 's'} left (all features unlocked)`
+        : ent.tier === 'free'
+          ? (ent.trial_expired ? 'Starter (Free · trial ended)' : 'Starter (Free)')
+          : `${formatPlanLabel(ent)} · ${ent.status}${ent.cancel_at_period_end ? ' (cancels at period end)' : ''}`;
       const periodText = ent.current_period_end
-        ? new Date(ent.current_period_end).toLocaleDateString()
+        ? formatExpiryDate(ent.current_period_end)
         : '—';
+      const trialHtml = ent.trial_active
+        ? `<p style="margin:0 0 6px" id="lsaTrialDates"><b>Trial started:</b> ${esc(formatExpiryDate(ent.trial_started_at))}<br><b>Trial expires:</b> ${esc(formatExpiryDate(ent.trial_ends_at))} (${ent.trial_days_remaining} day${ent.trial_days_remaining === 1 ? '' : 's'} remaining)</p>`
+        : ent.trial_expired && ent.trial_ends_at
+          ? `<p style="margin:0 0 6px" id="lsaTrialDates"><b>Trial ended:</b> ${esc(formatExpiryDate(ent.trial_ends_at))}</p>`
+          : `<p style="margin:0 0 10px"><b>Current period ends:</b> ${esc(periodText)}</p>`;
       bodyHtml = `
         <div class="lsa-b-box">
           <h3 style="margin:0 0 8px">Subscription status</h3>
-          <p style="margin:0 0 6px"><b>Account:</b> ${user ? esc(user.email || user.id) : 'Not signed in (local browser mode)'}</p>
+          <p style="margin:0 0 6px"><b>Account:</b> ${user ? esc(user.email || user.id) : (ent.email ? esc(ent.email) : 'Not signed in (local browser mode)')}</p>
           <p style="margin:0 0 6px"><b>Plan:</b> ${esc(statusText)}${ent.tier === 'team' ? ` · ${ent.seat_limit} seats` : ''}</p>
-          <p style="margin:0 0 10px"><b>Current period ends:</b> ${esc(periodText)}</p>
+          ${trialHtml}
           <p style="margin:0 0 4px"><b>AI learning assistant quota:</b> ${ent.ai_used_this_month} / ${ent.ai_monthly_limit} requests this month</p>
           <div class="lsa-b-meter" role="progressbar" aria-label="Monthly AI quota usage" aria-valuemin="0" aria-valuemax="${ent.ai_monthly_limit}" aria-valuenow="${ent.ai_used_this_month}"><span style="width:${aiPct}%"></span></div>
           <div class="lsa-b-row" style="margin-top:10px">
@@ -623,7 +715,7 @@
         ${user ? '' : `
           <div class="lsa-b-box">
             <h3 style="margin:0 0 6px">Sign in or create an account</h3>
-            <p class="lsa-b-sub" style="margin:0 0 8px">Required to subscribe, unlock cloud progress sync, and carry your plan across all 5 workspaces.</p>
+            <p class="lsa-b-sub" style="margin:0 0 8px">Start your 14-day full-access trial on first login, sync progress across devices, and manage subscriptions across all 5 workspaces.</p>
             <div class="lsa-b-authgrid">
               <input id="lsaAuthEmail" type="email" placeholder="you@example.com" value="${esc(savedEmail)}" autocomplete="email" aria-label="Email">
               <input id="lsaAuthPass" type="password" placeholder="Password (min 6 characters)" autocomplete="current-password" aria-label="Password">
@@ -639,8 +731,8 @@
       bodyHtml = `
         <div class="lsa-b-box lsa-b-legal">
           <h3>Terms of Service &amp; Subscription Billing</h3>
-          <p>The Last Sysadmin provides simulated Linux, Network, SQL, Automation, and AI Security training labs. Paid subscriptions (Pro Monthly, Pro Annual, and Team &amp; Classroom) renew automatically unless canceled before the end of the billing period.</p>
-          <p>You can cancel, switch intervals, or update payment details anytime via <b>Manage subscription &amp; invoices</b>. Cancellations take effect at the end of your current paid period with no further charges.</p>
+          <p>The Last Sysadmin provides simulated Linux, Network, SQL, Automation, and AI Security training labs. New accounts receive a <b>14-day full-access free trial</b> starting on first sign-in with no payment card required. After 14 days, accounts automatically revert to the Starter (Free) tier unless you choose a paid subscription.</p>
+          <p>Paid subscriptions (Pro Monthly, Pro Annual, and Team &amp; Classroom) renew automatically unless canceled before the end of the billing period. You can cancel, switch intervals, or update payment details anytime via <b>Manage subscription &amp; invoices</b>.</p>
           <h3>14-Day Refund Policy</h3>
           <p>If a Pro or Team subscription does not meet your needs within 14 days of your initial purchase, request a full refund through the billing contact or customer portal.</p>
           <h3>Privacy &amp; Data Handling</h3>
@@ -657,7 +749,7 @@
       <div class="lsa-b-head">
         <div>
           <h2 id="lsaBillingTitle">Plans, billing &amp; legal</h2>
-          <p class="lsa-b-sub">One account unlocks Pro or Team features across Linux, Network, SQL, Automation &amp; AI Security.</p>
+          <p class="lsa-b-sub">14-day full-access trial from first login across Linux, Network, SQL, Automation &amp; AI Security.</p>
         </div>
         <button type="button" class="lsa-b-x" id="lsaBillingCloseBtn" aria-label="Close">×</button>
       </div>
@@ -740,12 +832,15 @@
         billingFlash = JSON.stringify({ kind: 'err', text: res.error.message });
         return renderModal();
       }
-      await refreshEntitlements();
+      const ent = await refreshEntitlements();
+      const trialNote = ent && ent.trial_active
+        ? ` 14-day full-access trial active until ${formatExpiryDate(ent.trial_ends_at)}.`
+        : '';
       billingFlash = JSON.stringify({
         kind: 'ok',
         text: isSignup && !(res.data && res.data.session)
           ? `Account created for ${email}. Check your inbox to confirm your email.`
-          : `Signed in as ${email}.`
+          : `Signed in as ${email}.${trialNote}`
       });
       return renderModal();
     };
@@ -915,6 +1010,8 @@
     normalizeEntitlements,
     hasFeature,
     formatPlanLabel,
+    formatExpiryDate,
+    formatTrialSummary,
     isTrustedStripeRedirectUrl,
     getEntitlements: () => currentEntitlements,
     refreshEntitlements,

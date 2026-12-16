@@ -69,6 +69,23 @@ create policy ai_usage_select_own on public.ai_assist_monthly_usage
   for select to authenticated
   using (user_id = auth.uid());
 
+create table if not exists public.user_trials (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  trial_started_at timestamptz not null default now(),
+  trial_ends_at timestamptz not null default (now() + interval '14 days'),
+  created_at timestamptz not null default now()
+);
+
+alter table public.user_trials enable row level security;
+revoke all on public.user_trials from public, anon, authenticated;
+grant select on public.user_trials to authenticated;
+grant all on public.user_trials to service_role;
+
+drop policy if exists user_trials_select_own on public.user_trials;
+create policy user_trials_select_own on public.user_trials
+  for select to authenticated
+  using (user_id = auth.uid());
+
 create or replace function public.user_plan_tier(p_user_id uuid)
 returns text
 language sql
@@ -76,24 +93,29 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select coalesce(
-    (
-      select case
-        when s.status in ('trialing', 'active')
-          and (s.current_period_end is null or s.current_period_end > now())
-        then case
-          when s.plan_id = 'team' then 'team'
-          when s.plan_id in ('pro_monthly', 'pro_annual') then 'pro'
-          else 'free'
-        end
-        else 'free'
-      end
-      from public.subscriptions s
+  select case
+    when exists (
+      select 1 from public.subscriptions s
       where s.user_id = p_user_id
-      limit 1
-    ),
-    'free'
-  );
+        and s.status in ('trialing', 'active')
+        and (s.current_period_end is null or s.current_period_end > now())
+        and s.plan_id = 'team'
+    ) then 'team'
+    when exists (
+      select 1 from public.subscriptions s
+      where s.user_id = p_user_id
+        and s.status in ('trialing', 'active')
+        and (s.current_period_end is null or s.current_period_end > now())
+        and s.plan_id in ('pro_monthly', 'pro_annual')
+    ) then 'pro'
+    when not exists (
+      select 1 from public.subscriptions s where s.user_id = p_user_id
+    ) and exists (
+      select 1 from public.user_trials t
+      where t.user_id = p_user_id and t.trial_ends_at > now()
+    ) then 'team'
+    else 'free'
+  end;
 $$;
 
 revoke all on function public.user_plan_tier(uuid) from public, anon, authenticated;
@@ -102,13 +124,20 @@ grant execute on function public.user_plan_tier(uuid) to service_role;
 create or replace function public.get_my_entitlements()
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = public, pg_temp
 as $$
 declare
   v_uid uuid := auth.uid();
   v_sub record;
+  v_has_sub_row boolean := false;
+  v_trial record;
+  v_trial_active boolean := false;
+  v_trial_expired boolean := false;
+  v_trial_started_at timestamptz := null;
+  v_trial_ends_at timestamptz := null;
+  v_trial_days_remaining integer := 0;
   v_tier text := 'free';
   v_plan_id text := 'free';
   v_status text := 'none';
@@ -128,6 +157,11 @@ begin
       'seat_limit', 1,
       'current_period_end', null,
       'cancel_at_period_end', false,
+      'trial_active', false,
+      'trial_expired', false,
+      'trial_started_at', null,
+      'trial_ends_at', null,
+      'trial_days_remaining', 0,
       'ai_used_this_month', 0,
       'ai_monthly_limit', 10,
       'features', jsonb_build_object(
@@ -144,8 +178,25 @@ begin
   from public.subscriptions s
   where s.user_id = v_uid
   limit 1;
+  v_has_sub_row := found;
 
+  -- Record the user's one-time 14-day trial window on their very first login
+  if not v_has_sub_row then
+    insert into public.user_trials (user_id, trial_started_at, trial_ends_at)
+    values (v_uid, now(), now() + interval '14 days')
+    on conflict (user_id) do nothing;
+  end if;
+
+  select * into v_trial
+  from public.user_trials t
+  where t.user_id = v_uid
+  limit 1;
   if found then
+    v_trial_started_at := v_trial.trial_started_at;
+    v_trial_ends_at := v_trial.trial_ends_at;
+  end if;
+
+  if v_has_sub_row then
     v_plan_id := v_sub.plan_id;
     v_status := v_sub.status;
     v_period_end := v_sub.current_period_end;
@@ -159,7 +210,19 @@ begin
         v_tier := 'pro';
         v_seat_limit := 1;
       end if;
+    elsif v_trial_ends_at is not null and v_trial_ends_at <= now() then
+      v_trial_expired := true;
     end if;
+  elsif v_trial_ends_at is not null and v_trial_ends_at > now() then
+    v_trial_active := true;
+    v_tier := 'team';
+    v_plan_id := 'trial_14d';
+    v_status := 'trialing';
+    v_seat_limit := 25;
+    v_period_end := v_trial_ends_at;
+    v_trial_days_remaining := greatest(1, ceil(extract(epoch from (v_trial_ends_at - now())) / 86400.0)::integer);
+  elsif v_trial_ends_at is not null then
+    v_trial_expired := true;
   end if;
 
   if v_tier = 'team' then
@@ -185,6 +248,11 @@ begin
     'seat_limit', v_seat_limit,
     'current_period_end', v_period_end,
     'cancel_at_period_end', v_cancel_at_end,
+    'trial_active', v_trial_active,
+    'trial_expired', v_trial_expired,
+    'trial_started_at', v_trial_started_at,
+    'trial_ends_at', v_trial_ends_at,
+    'trial_days_remaining', v_trial_days_remaining,
     'ai_used_this_month', v_ai_used,
     'ai_monthly_limit', v_ai_limit,
     'features', jsonb_build_object(
@@ -224,6 +292,13 @@ begin
       'used', 0,
       'limit', 0
     );
+  end if;
+
+  if not exists (select 1 from public.subscriptions s where s.user_id = p_user_id)
+     and exists (select 1 from auth.users u where u.id = p_user_id) then
+    insert into public.user_trials (user_id, trial_started_at, trial_ends_at)
+    values (p_user_id, now(), now() + interval '14 days')
+    on conflict (user_id) do nothing;
   end if;
 
   v_tier := public.user_plan_tier(p_user_id);

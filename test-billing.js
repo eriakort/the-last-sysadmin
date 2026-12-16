@@ -46,11 +46,37 @@ function requestJson(port, method, path, body, headers = {}) {
   const proEnt = LSABilling.normalizeEntitlements({ tier: 'pro', plan_id: 'pro_annual', status: 'active', ai_monthly_limit: 300, ai_used_this_month: 12 }, true);
   assert.equal(LSABilling.hasFeature(proEnt, 'full_exam_banks'), true);
   assert.equal(LSABilling.formatPlanLabel(proEnt), 'Pro Annual');
+
+  // 14-day first-login trial unlocks everything and tracks expiry
+  const futureEnd = new Date(Date.now() + 14 * 86400000).toISOString();
+  const trialEnt = LSABilling.normalizeEntitlements({
+    tier: 'team', plan_id: 'trial_14d', status: 'trialing',
+    trial_active: true, trial_started_at: new Date().toISOString(), trial_ends_at: futureEnd, trial_days_remaining: 14,
+    ai_monthly_limit: 500, ai_used_this_month: 3
+  }, true);
+  assert.equal(trialEnt.trial_active, true);
+  assert.equal(trialEnt.trial_days_remaining, 14);
+  assert.equal(LSABilling.formatPlanLabel(trialEnt), '14-day Trial');
+  for (const feat of ['full_exam_banks', 'cloud_sync', 'ai_assist', 'teacher_authoring', 'team_seats']) {
+    assert.equal(LSABilling.hasFeature(trialEnt, feat), true, 'trial must unlock ' + feat);
+  }
+  assert.match(LSABilling.formatTrialSummary(trialEnt), /14-day full-access trial · expires .*14 days left/);
+
+  const expiredEnd = new Date(Date.now() - 3600000).toISOString();
+  const expiredEnt = LSABilling.normalizeEntitlements({
+    tier: 'free', plan_id: 'free', status: 'none',
+    trial_active: false, trial_expired: true, trial_ends_at: expiredEnd
+  }, true);
+  assert.equal(expiredEnt.trial_active, false);
+  assert.equal(expiredEnt.trial_expired, true);
+  assert.equal(LSABilling.hasFeature(expiredEnt, 'full_exam_banks'), false);
+  assert.match(LSABilling.formatTrialSummary(expiredEnt), /14-day trial ended/);
+
   for (const [u, want] of [['https://checkout.stripe.com/c/pay/cs_test_123', true], ['https://billing.stripe.com/p/session/bps_123', true], ['http://checkout.stripe.com/c/pay/cs_test', false], ['https://evil.example.com/phish', false], ['https://stripe.com.evil.example/x', false]]) {
     assert.equal(LSABilling.isTrustedStripeRedirectUrl(u), want, u);
     assert.equal(core.isStripeHostedUrl(u), want, 'core: ' + u);
   }
-  ok('plan catalog and Stripe redirect checks');
+  ok('plan catalog, 14-day trial entitlements, and Stripe redirect checks');
 
   // 2. Return URLs: same-site paths only.
   assert.equal(core.safeReturnPath('/sql-trainer/?mission=1'), '/sql-trainer/?mission=1');

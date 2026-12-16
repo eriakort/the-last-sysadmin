@@ -30,6 +30,7 @@ const { launchBrowser } = require('./tools/playwright-launch');
       assert.equal(await modal.isVisible(), true, `${ws.name}: billing modal did not open`);
       const bodyText = await modal.innerText();
       assert.match(bodyText, /Starter/, `${ws.name}: Starter plan missing`);
+      assert.match(bodyText, /14-day full-access trial/i, `${ws.name}: 14-day trial copy missing`);
       assert.match(bodyText, /Pro Annual/, `${ws.name}: Pro Annual plan missing`);
       assert.match(bodyText, /Team & Classroom/, `${ws.name}: Team plan missing`);
 
@@ -56,7 +57,7 @@ const { launchBrowser } = require('./tools/playwright-launch');
       ok(`${ws.name}: Plans, Billing, Legal, mobile layout, and Escape close verified`);
     }
 
-    // Verify Linux Settings -> Plans & billing and About -> Terms, privacy & refunds links
+    // Verify Linux Settings -> Plans & billing, About -> Terms, and active 14-day trial expiry display
     const linuxPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     linuxPage.on('pageerror', (e) => errors.push(`Linux links: ${e.message}`));
     await linuxPage.goto('file://' + path.join(process.cwd(), 'index.html'), { waitUntil: 'load' });
@@ -71,8 +72,78 @@ const { launchBrowser } = require('./tools/playwright-launch');
     await linuxPage.locator('#aboutLegal').click();
     assert.equal(await linuxPage.locator('#lsaBillingOverlay').isVisible(), true, 'About -> Terms & privacy failed');
     assert.match(await linuxPage.locator('#lsaBillingOverlay').innerText(), /14-Day Refund Policy/);
+    await linuxPage.keyboard.press('Escape');
+
     await linuxPage.close();
     ok('Linux Settings and About modal billing/legal entry points verified');
+
+    // Verify signed-in 14-day trial flow via stubbed Supabase client (offline-safe)
+    const trialPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    trialPage.on('pageerror', (e) => errors.push(`Linux trial: ${e.message}`));
+    await trialPage.addInitScript(() => {
+      const start = new Date('2026-12-16T08:00:00Z').toISOString();
+      const end = new Date(Date.now() + 14 * 86400000).toISOString();
+      const user = { id: 'u-trial-1', email: 'learner@example.com' };
+      const session = { access_token: 'tok-trial', user };
+      window.supabase = {
+        createClient() {
+          return {
+            auth: {
+              async getSession() { return { data: { session }, error: null }; },
+              onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }
+            },
+            async rpc(name) {
+              if (name === 'get_my_entitlements') {
+                return {
+                  data: {
+                    authenticated: true,
+                    tier: 'team',
+                    plan_id: 'trial_14d',
+                    status: 'trialing',
+                    seat_limit: 25,
+                    current_period_end: end,
+                    trial_active: true,
+                    trial_expired: false,
+                    trial_started_at: start,
+                    trial_ends_at: end,
+                    trial_days_remaining: 14,
+                    ai_used_this_month: 2,
+                    ai_monthly_limit: 500,
+                    features: { full_exam_banks: true, cloud_sync: true, ai_assist: true, teacher_authoring: true, team_seats: true }
+                  },
+                  error: null
+                };
+              }
+              return { data: null, error: null };
+            },
+            from() {
+              const q = { select() { return q; }, eq() { return q; }, maybeSingle() { return Promise.resolve({ data: null, error: null }); } };
+              return q;
+            }
+          };
+        }
+      };
+    });
+    await trialPage.goto('file://' + path.join(process.cwd(), 'index.html'), { waitUntil: 'load' });
+    await trialPage.waitForTimeout(250);
+    await trialPage.evaluate(() => window.LSABilling && window.LSABilling.refreshEntitlements());
+    await trialPage.locator('#menuHelp summary').click();
+    assert.match(await trialPage.locator('#btnBilling').innerText(), /Trial: 14d left/);
+    await trialPage.locator('#btnBilling').click();
+    assert.match(await trialPage.locator('#lsaTrialBanner').innerText(), /14-day full-access trial active/i);
+    assert.equal(await trialPage.locator('[data-checkout-plan="team"]').isEnabled(), true, 'Team upgrade should remain enabled during 14-day trial');
+    await trialPage.locator('[data-billing-tab="account"]').click();
+    const acctText = await trialPage.locator('#lsaTrialDates').innerText();
+    assert.match(acctText, /Trial started:/);
+    assert.match(acctText, /Trial expires:/);
+    await trialPage.keyboard.press('Escape');
+
+    // Also verify Linux Settings summary displays expiry info after login
+    await trialPage.locator('#menuHelp summary').click();
+    await trialPage.locator('#btnSettings').click();
+    assert.match(await trialPage.locator('#setPlanSummary').innerText(), /14-day full-access trial · expires/i);
+    await trialPage.close();
+    ok('Signed-in 14-day trial expiry date UI verified across billing modal and Settings');
   } finally {
     await browser.close();
   }

@@ -5227,7 +5227,10 @@ function openSettings() {
   const classroom = authUser
     ? `<div class="rlabel">Classroom</div><p class="rlead" style="margin:0 0 9px">Join a class with a code, or create one to teach.</p><button class="btn" id="setClassroom" type="button">Open classroom</button>`
     : '';
-  const planName = window.LSABilling ? window.LSABilling.formatPlanLabel(window.LSABilling.getEntitlements()) : 'Starter';
+  const ent = window.LSABilling ? window.LSABilling.getEntitlements() : null;
+  const planSummary = window.LSABilling
+    ? (authUser ? window.LSABilling.formatTrialSummary(ent) : `${window.LSABilling.formatPlanLabel(ent)} (14-day full-access trial on first sign-in)`)
+    : 'Starter';
   renderContent(`<h2>Settings</h2>
     <div class="rlabel">Theme</div>
     <div id="setThemes" style="display:flex;flex-direction:column;gap:6px">${themeRows}</div>
@@ -5236,7 +5239,7 @@ function openSettings() {
     <div class="rlabel">Account</div>
     <div>${account}</div>
     <div class="rlabel">Subscription &amp; plan</div>
-    <p class="rlead" style="margin:0 0 9px">Current plan: <b>${esc(planName)}</b></p>
+    <p class="rlead" id="setPlanSummary" style="margin:0 0 9px">Current plan: <b>${esc(planSummary)}</b></p>
     <div class="race-row"><button class="btn" id="setBilling" type="button">Plans &amp; billing</button><button class="btn" id="setLegal" type="button">Terms &amp; privacy</button></div>
     ${classroom}
     <div class="race-row" style="margin-top:16px"><button class="btn primary" id="setDone" type="button">Done</button></div>`);

@@ -19,13 +19,13 @@ const KNOWN_STATUSES = new Set(['trialing', 'active', 'past_due', 'canceled', 'i
 
 export const PLAN_CATALOG = Object.freeze([
   {
-    id: 'free', tier: 'free', name: 'Starter', tagline: 'Core missions and local labs',
-    priceMonthlyUsd: 0, priceAnnualUsd: 0, intervalLabel: 'Free forever', aiMonthlyLimit: 10, seatLimit: 1,
+    id: 'free', tier: 'free', name: 'Starter', tagline: '14-day full-access trial, then core labs free',
+    priceMonthlyUsd: 0, priceAnnualUsd: 0, intervalLabel: '14-day trial · Free after', aiMonthlyLimit: 10, seatLimit: 1,
     features: [
-      'Core hands-on labs across all 5 sysadmin workspaces',
+      '14-day full-access trial from first login (everything unlocked, no card required)',
+      'Core hands-on labs across all 5 sysadmin workspaces after trial',
       'Local browser progress save + JSON export/import',
-      'Starter practice quizzes (up to 15 questions per session)',
-      'Up to 10 AI learning assistant requests / month (when signed in)'
+      '10 AI learning assistant requests / month after trial (500 during trial)'
     ]
   },
   {

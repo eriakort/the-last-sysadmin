@@ -1,16 +1,25 @@
 -- M16: Adversarial RLS, entitlement, webhook idempotency, and AI monthly quota tests.
 \set ON_ERROR_STOP on
 
-\set U_FREE 'f1111111-1111-1111-1111-111111111111'
-\set U_PRO  'f2222222-2222-2222-2222-222222222222'
-\set U_TEAM 'f3333333-3333-3333-3333-333333333333'
+\set U_FREE  'f1111111-1111-1111-1111-111111111111'
+\set U_PRO   'f2222222-2222-2222-2222-222222222222'
+\set U_TEAM  'f3333333-3333-3333-3333-333333333333'
+\set U_TRIAL 'f4444444-4444-4444-4444-444444444444'
 
 reset role;
 insert into auth.users (id, email) values
   (:'U_FREE', 'free@example.com'),
   (:'U_PRO', 'pro@example.com'),
-  (:'U_TEAM', 'team@example.com')
+  (:'U_TEAM', 'team@example.com'),
+  (:'U_TRIAL', 'trial@example.com')
 on conflict do nothing;
+
+-- U_FREE represents an account whose 14-day trial already ended.
+insert into public.user_trials (user_id, trial_started_at, trial_ends_at)
+values (:'U_FREE', now() - interval '20 days', now() - interval '6 days')
+on conflict (user_id) do update set
+  trial_started_at = excluded.trial_started_at,
+  trial_ends_at = excluded.trial_ends_at;
 
 -- 1. Privilege checks: anon/authenticated cannot write billing tables or call service_role RPCs.
 do $$
@@ -207,4 +216,59 @@ begin
   end loop;
 end $$;
 
-select 'ok: M16 subscriptions, webhook idempotency, ordering, retries, expiration downgrade, and tiered AI monthly quotas verified' as result;
+-- 6. First-login 14-day trial grants full access to everything, cannot be reset by user, and expires cleanly.
+set role authenticated;
+select test.login(:'U_TRIAL');
+do $$
+declare
+  v_ent jsonb;
+  v_ent2 jsonb;
+begin
+  v_ent := public.get_my_entitlements();
+  if (v_ent->>'trial_active')::boolean is not true
+     or (v_ent->>'trial_expired')::boolean is true
+     or v_ent->>'plan_id' <> 'trial_14d'
+     or v_ent->>'status' <> 'trialing'
+     or (v_ent->>'trial_days_remaining')::int <> 14
+     or (v_ent->>'ai_monthly_limit')::int <> 500
+     or (v_ent->'features'->>'full_exam_banks')::boolean is not true
+     or (v_ent->'features'->>'teacher_authoring')::boolean is not true
+     or (v_ent->'features'->>'team_seats')::boolean is not true then
+    raise exception 'expected full-access 14-day trial on first login, got %', v_ent;
+  end if;
+
+  -- Second login does not shift trial_started_at or trial_ends_at
+  v_ent2 := public.get_my_entitlements();
+  if v_ent2->>'trial_ends_at' <> v_ent->>'trial_ends_at' then
+    raise exception 'trial_ends_at must stay immutable across logins (% vs %)', v_ent->>'trial_ends_at', v_ent2->>'trial_ends_at';
+  end if;
+end $$;
+
+select test.expect('U_TRIAL can read only own user_trials row', (select count(*) from public.user_trials), 1);
+select test.expect_denied('U_TRIAL cannot extend their own trial via RLS',
+  $q$ update public.user_trials set trial_ends_at = now() + interval '90 days' where user_id = 'f4444444-4444-4444-4444-444444444444' $q$);
+select test.expect_denied('U_TRIAL cannot delete their user_trials row to restart trial',
+  $q$ delete from public.user_trials where user_id = 'f4444444-4444-4444-4444-444444444444' $q$);
+
+reset role;
+update public.user_trials
+  set trial_ends_at = now() - interval '1 minute'
+  where user_id = :'U_TRIAL'::uuid;
+
+set role authenticated;
+select test.login(:'U_TRIAL');
+do $$
+declare
+  v_ent jsonb;
+begin
+  v_ent := public.get_my_entitlements();
+  if (v_ent->>'trial_active')::boolean is true
+     or (v_ent->>'trial_expired')::boolean is not true
+     or v_ent->>'tier' <> 'free'
+     or (v_ent->>'ai_monthly_limit')::int <> 10
+     or (v_ent->'features'->>'full_exam_banks')::boolean is true then
+    raise exception 'expired 14-day trial must downgrade to free, got %', v_ent;
+  end if;
+end $$;
+
+select 'ok: M16 subscriptions, 14-day first-login trial, webhook idempotency, ordering, retries, expiration downgrade, and tiered AI monthly quotas verified' as result;
