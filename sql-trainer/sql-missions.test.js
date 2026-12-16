@@ -103,8 +103,12 @@ function lastResultOf(results) {
     const attempt = async (id, sqls) => {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
-      for (const s of sqls) await db.exec(s);
-      return runChecks(db, m.success, { lastResult: null });
+      const executedStatements = [];
+      for (const s of sqls) {
+        await db.exec(s);
+        executedStatements.push(s);
+      }
+      return runChecks(db, m.success, { lastResult: null, executedStatements });
     };
     let r = await attempt('pg-not-null-default', ["UPDATE orders SET status = 'pending' WHERE status IS NULL;", 'ALTER TABLE orders ALTER COLUMN status SET NOT NULL;']);
     assert.equal(r.ok, false, 'NOT NULL without the DEFAULT must fail');
