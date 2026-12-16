@@ -74,5 +74,9 @@ select test.login(:'S2');
 select test.expect('already-enrolled student can repeat join safely',
   (select count(*) from public.enroll_by_code('M18TEAM')),1);
 
+select test.login(:'TEAM');
+select test.expect('email enrollment is blocked when team seats are full',
+  (select case when public.enroll_by_email('e0222222-2222-2222-2222-222222222222','m18-s3@example.com') ? 'error' then 1 else 0 end),1);
+
 reset role;
 \echo 'M18 entitlement enforcement tests passed.'
