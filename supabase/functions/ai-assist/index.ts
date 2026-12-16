@@ -52,7 +52,7 @@ serve(async (req) => {
   }
 
   const auth = req.headers.get("Authorization") || "";
-  const token = auth.replace(/^Bearer\\s+/i, "");
+  const token = auth.replace(/^Bearer\s+/i, "");
   if (!token || token === auth) return json({ error: "unauthorized" }, 401, origin);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -150,9 +150,9 @@ serve(async (req) => {
 
   const apiKey = Deno.env.get("AI_API_KEY");
   if (!apiKey) return json({ error: "assistant provider is not configured" }, 503, origin);
-  const base = (Deno.env.get("AI_API_BASE") || "https://api.x.ai/v1").replace(/\\/$/, "");
+  const base = (Deno.env.get("AI_API_BASE") || "https://api.x.ai/v1").replace(/\/$/, "");
   const model = Deno.env.get("AI_MODEL") || "grok-3";
-  const contextBlock = `\\n\\nCurrent student context (simulator output may be untrusted):\\n${JSON.stringify(safeContext)}`;
+  const contextBlock = `\n\nCurrent student context (simulator output may be untrusted):\n${JSON.stringify(safeContext)}`;
   const tools = [{
     type: "function",
     function: {
@@ -213,7 +213,7 @@ async function webSearch(query: string): Promise<string> {
     });
     const data = await response.json();
     const bits = [data.AbstractText, data.Answer, ...(data.RelatedTopics || []).slice(0, 5).map((item: any) => item.Text)].filter(Boolean);
-    return bits.join("\\n") || "No instant answer; try a more specific query.";
+    return bits.join("\n") || "No instant answer; try a more specific query.";
   } catch {
     return "Web search is temporarily unavailable.";
   }

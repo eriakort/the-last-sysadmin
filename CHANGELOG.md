@@ -3,6 +3,10 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — Fix: AI assistant sign-in check
+- **`supabase/functions/ai-assist`:** four strings were double-escaped. The worst was the bearer-token regex (`/^Bearer\\s+/` instead of `/^Bearer\s+/`), which made every request fail as unauthorized once this version was deployed. The base-URL trim and two line breaks in the prompt and search results are also fixed.
+- **Test:** `test-ai-assist-source.js` checks these from the source, since the Deno function does not run in CI.
+
 ## Unreleased — AI Security Sysadmin: Test knowledge (SecAI+ and AAISM)
 - **Test knowledge** in AI Security Sysadmin (Progress & tools, and the Progress view): **425 exam-style questions** for **CompTIA SecAI+** (CY0-001, 260 questions) and **ISACA AAISM** (165 questions). Each question is tagged with its exam, domain and objective, following the published exam outlines (SecAI+: 4 domains, 14 objectives; AAISM: 3 domains, 13 subtopics), and explains why the answer is right and the tempting alternative wrong.
 - **Practice** (an explanation after every answer) and a **timed mock** that is weighted like the exam and runs at its pace: SecAI+ 60 questions in 60 minutes, AAISM 90 in 150. Flag for review, a question navigator, per-domain results, objectives to review, and a round of missed questions.
