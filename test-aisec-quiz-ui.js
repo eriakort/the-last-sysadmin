@@ -143,7 +143,8 @@ const byId = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
     if (am.ids.length === 90 && am.ids.every((id) => byId[id].exam === 'aaism') && aper.A3 >= 34 && /^(150:00|149:5\d)$/.test(atimer)) ok(`a full AAISM mock has 90 questions (${aper.A1}/${aper.A2}/${aper.A3}) in 150 minutes`);
     else fail('aaism mock ' + JSON.stringify(aper) + ' ' + atimer);
     await page.click('#dlgClose');
-    await page.waitForFunction(() => !document.getElementById('dlg').open, null, { timeout: 5000 });
+    // The dialog's close event fires a moment after it closes; the session ends there.
+    await page.waitForFunction(() => !document.getElementById('dlg').open && window.__aisec.quiz === null, null, { timeout: 5000 }).catch(() => {});
     if ((await quiz()) === null) ok('closing the dialog stops the session and its timer'); else fail('quiz still running after close');
 
     // Progress view and reload.
