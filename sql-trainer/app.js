@@ -231,6 +231,7 @@ async function execute(input) {
   }
   try {
     const results = await db.exec(text);
+    executedStatements.push(text);
     for (const r of results) printResult(r);
     const withCols = results.filter(r => r.fields && r.fields.length);
     if (withCols.length) lastResult = withCols[withCols.length - 1];
