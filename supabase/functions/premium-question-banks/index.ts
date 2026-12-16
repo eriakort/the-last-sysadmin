@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   if (!url || !anonKey || !serviceKey) return json({ error: "service_unavailable" }, 503, origin);
 
-  // Validate the token with Auth; do not trust user_metadata or client claims.
+  // Validate the token with Auth; authorization is based on the verified user session.
   const userClient = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${tokenMatch[1]}` } },
@@ -68,9 +68,7 @@ Deno.serve(async (req: Request) => {
   const { data: { user }, error: authError } = await userClient.auth.getUser(tokenMatch[1]);
   if (authError || !user) return json({ error: "unauthorized" }, 401, origin);
 
-  // M18's SECURITY DEFINER RPC derives the entitlement from server-owned
-  // subscription/trial rows. Anonymous Auth users are evaluated by the same
-  // user ID and cannot grant themselves a plan through user metadata.
+  // M18 derives entitlement from server-owned subscription/trial rows.
   const { data: entitled, error: entitlementError } = await userClient.rpc("has_feature", {
     p_feature: "full_exam_banks",
   });
