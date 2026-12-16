@@ -76,6 +76,7 @@ async function assertZoomReflow(page, label) {
   try {
     // 1. Linux Sysadmin
     const lx = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await lx.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     await lx.goto(baseUrl + '/index.html', { waitUntil: 'load' });
     await lx.waitForTimeout(200);
     await assertKeyboardFocusCycle(lx);
@@ -95,6 +96,7 @@ async function assertZoomReflow(page, label) {
 
     // 2. Network Sysadmin
     const net = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await net.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     await net.goto(baseUrl + '/network-trainer/index.html?view=workbench', { waitUntil: 'load' });
     await net.waitForSelector('#btnSet');
     await assertKeyboardFocusCycle(net);
@@ -118,6 +120,7 @@ async function assertZoomReflow(page, label) {
 
     // 3. SQL Sysadmin
     const sql = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await sql.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     await sql.goto(baseUrl + '/sql-trainer/index.html', { waitUntil: 'load' });
     await sql.waitForTimeout(200);
     await assertKeyboardFocusCycle(sql);
@@ -148,6 +151,7 @@ async function assertZoomReflow(page, label) {
 
     // 4. Automation Sysadmin
     const auto = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await auto.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     await auto.goto(baseUrl + '/automation-trainer/index.html', { waitUntil: 'load' });
     await auto.waitForTimeout(200);
     await assertKeyboardFocusCycle(auto);
