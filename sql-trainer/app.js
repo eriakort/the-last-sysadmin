@@ -626,6 +626,7 @@ async function seedMission(m, announce) {
   await runSeed(db, m.seed);
   await refreshPgSchema();
   lastResult = null;
+  executedStatements.length = 0;
   if ($('checks')) $('checks').innerHTML = '';
   $('out').innerHTML = '';
   print(`<div class="note">${announce ? 'Mission reset. ' : ''}Connected to database "postgres" as user postgres. Type \\? for console help, \\dt to list tables.</div>`);
