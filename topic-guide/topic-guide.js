@@ -1,6 +1,6 @@
 /* Topic guide: searchable notes on the subjects the missions deal with.
  *
- * Shared by all four workspaces. A page includes this file with
+ * Shared by all five workspaces. A page includes this file with
  * <script src=".../topic-guide/topic-guide.js" data-track="linux" defer>, then:
  *   - any element with [data-topic-guide] opens the guide (optional
  *     data-topic-guide-query pre-fills the search);
@@ -17,7 +17,7 @@
 (function (root) {
   'use strict';
 
-  const TRACKS = { linux: 'Linux', network: 'Network', sql: 'SQL', automation: 'Automation' };
+  const TRACKS = { linux: 'Linux', network: 'Network', sql: 'SQL', automation: 'Automation', aisec: 'AI Security' };
   const TRACK_IDS = Object.keys(TRACKS);
   const topics = {};     // track -> [topic]
   let missions = null;   // track -> [{ id, title, ch, chLabel, lvl }]
@@ -166,7 +166,7 @@
   const verMatch = /[?&]v=([0-9a-f]{1,12})(?:[&#]|$)/.exec(me ? me.getAttribute('src') || '' : '');
   // Round-trip through a number so the version is plain hex digits whatever the attribute held.
   const ver = verMatch ? parseInt(verMatch[1], 16).toString(16) : '';
-  const FILES = { 'mission-index.js': 1, 'topics-linux.js': 1, 'topics-network.js': 1, 'topics-sql.js': 1, 'topics-automation.js': 1 };
+  const FILES = { 'mission-index.js': 1, 'topics-linux.js': 1, 'topics-network.js': 1, 'topics-sql.js': 1, 'topics-automation.js': 1, 'topics-aisec.js': 1 };
   const fileUrl = f => { if (!FILES[f]) throw new Error('Unknown guide file ' + f); return BASE + f + (ver ? '?v=' + ver : ''); };
   const loading = {};
   function load(file) {

@@ -1,11 +1,11 @@
 # Topic guide
 
-Searchable notes on the subjects the missions deal with, shared by all four workspaces.
+Searchable notes on the subjects the missions deal with, shared by all five workspaces.
 
 | File | What it is |
 | --- | --- |
 | `topic-guide.js` | Search, mission linking, text rendering and the dialog. Pages include only this file. |
-| `topics-linux.js`, `topics-network.js`, `topics-sql.js`, `topics-automation.js` | The notes, one file per workspace, loaded when the guide first opens. |
+| `topics-linux.js`, `topics-network.js`, `topics-sql.js`, `topics-automation.js`, `topics-aisec.js` | The notes, one file per workspace, loaded when the guide first opens. |
 | `mission-index.js` | **Generated** by `tools/build-topic-guide.js` (part of `npm run build`): every campaign mission's id, title and chapter. Do not edit. |
 | `topic-guide.test.js` | Structure, coverage, search and rendering checks (`npm run test:guide`). |
 
@@ -17,7 +17,7 @@ Searchable notes on the subjects the missions deal with, shared by all four work
 <button type="button" data-topic-guide-mission="pg-first-look">Read about this</button>
 ```
 
-`data-track` is `linux`, `network`, `sql` or `automation`. Any element with `data-topic-guide` opens the guide (`data-topic-guide-query` pre-fills the search); `data-topic-guide-mission` opens the topics for that mission (`data-topic-guide-chapter` tells apart missions that share an id). `window.TopicGuide.open({ query, mission, track })` does the same from code.
+`data-track` is `linux`, `network`, `sql`, `automation` or `aisec`. Any element with `data-topic-guide` opens the guide (`data-topic-guide-query` pre-fills the search); `data-topic-guide-mission` opens the topics for that mission (`data-topic-guide-chapter` tells apart missions that share an id). `window.TopicGuide.open({ query, mission, track })` does the same from code.
 
 ## Writing a topic
 

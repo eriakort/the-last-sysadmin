@@ -27,7 +27,11 @@ function vendoredPglite() {
 const VENDORED_PYODIDE = require('./tools/vendor-pyodide').FILES.map(f => 'automation-trainer/vendor/pyodide/' + f);
 
 // The topic guide: its script, the generated mission index and one notes file per workspace.
-const TOPIC_GUIDE = ['topic-guide/topic-guide.js', 'topic-guide/mission-index.js', 'topic-guide/topics-linux.js', 'topic-guide/topics-network.js', 'topic-guide/topics-sql.js', 'topic-guide/topics-automation.js'];
+const TOPIC_GUIDE = ['topic-guide/topic-guide.js', 'topic-guide/mission-index.js', 'topic-guide/topics-linux.js', 'topic-guide/topics-network.js', 'topic-guide/topics-sql.js', 'topic-guide/topics-automation.js', 'topic-guide/topics-aisec.js'];
+
+// AI Security Sysadmin. Python runs on the Pyodide runtime vendored for Automation Sysadmin.
+const AISEC = ['ai-security-trainer/index.html', 'ai-security-trainer/app.js', 'ai-security-trainer/aisec-worker.js', 'ai-security-trainer/py-harness.mjs',
+  'ai-security-trainer/sentinel-lab.js', 'ai-security-trainer/spl-lite.js', 'ai-security-trainer/aisec-missions.js'];
 
 const PUBLIC_FILES = [
   // The Last Sysadmin (Linux trainer)
@@ -91,7 +95,9 @@ const PUBLIC_FILES = [
   'automation-trainer/auto-shell.js',
   ...require('./automation-trainer/lab-files').PUBLIC,
   ...VENDORED_PYODIDE,
-  // Topic guide (shared by all four workspaces; the notes load when the guide opens)
+  // AI Security Sysadmin
+  ...AISEC,
+  // Topic guide (shared by all five workspaces; the notes load when the guide opens)
   ...TOPIC_GUIDE,
 ];
 
@@ -110,4 +116,4 @@ function publicFileFor(urlPath) {
   return null;
 }
 
-module.exports = { PUBLIC_FILES, publicFileFor, vendoredPglite, TOPIC_GUIDE };
+module.exports = { PUBLIC_FILES, publicFileFor, vendoredPglite, TOPIC_GUIDE, AISEC };

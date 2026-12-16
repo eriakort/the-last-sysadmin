@@ -38,8 +38,8 @@ const plain = s => s.replace(/`/g, '');
     if (/Python 3\.\d+/.test(status)) ok('Python starts in the browser: ' + status); else fail('unexpected status: ' + status);
 
     const tabs = (await page.locator('nav.apptabs a.apptab').allTextContents()).map(t => t.trim());
-    if (tabs.length === 4 && tabs[3].includes('Automation') && (await page.locator('nav.apptabs a.apptab.on').textContent()).includes('Automation'))
-      ok('four application tabs with Automation Sysadmin active');
+    if (tabs.length === 5 && tabs[3].includes('Automation') && tabs[4].includes('AI Security') && (await page.locator('nav.apptabs a.apptab.on').textContent()).includes('Automation'))
+      ok('five application tabs with Automation Sysadmin active');
     else fail('application tabs: ' + tabs.join(' | '));
 
     // Terminal basics, pipes/grep, and clear refusals.

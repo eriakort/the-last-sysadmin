@@ -37,6 +37,7 @@ app.use((req, res) => {
   if (req.path === '/network-trainer') return res.redirect(301, '/network-trainer/');
   if (req.path === '/sql-trainer') return res.redirect(301, '/sql-trainer/');
   if (req.path === '/automation-trainer') return res.redirect(301, '/automation-trainer/');
+  if (req.path === '/ai-security-trainer') return res.redirect(301, '/ai-security-trainer/');
   const file = publicFileFor(req.path), entry = file && FILES.get(file);
   if (!entry) return notFound(res);
   res.set({ 'Content-Type': entry.type, ETag: entry.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });

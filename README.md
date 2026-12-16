@@ -2,11 +2,12 @@
 
 The Last Sysadmin is a browser-based learning platform for practising Linux system administration and network operations through interactive simulations, guided missions, incident tickets, and classroom workflows.
 
-It combines four connected learning environments:
+It combines five connected learning environments:
 
 - **Linux Sysadmin** — a simulated Linux terminal, filesystem and command-learning experience with guided missions, progress tracking, accounts, and classroom features.
 - **SQL Sysadmin** *(prototype)* — database administration missions on a real PostgreSQL engine running in the browser, and on a simulated SQL Server instance.
 - **Automation Sysadmin** *(new)* — network automation for the CCNA Automation (200-901) exam: real Python in the browser against mock Cisco APIs, a Git simulator, and missions across all six exam domains.
+- **AI Security Sysadmin** *(new)* — AI agent security for SIEM engineers, after the Project Sentinel-AI capstone: MCP audit telemetry, attack forensics, detection rules in a documented subset of Splunk's SPL, and a SOC triage pipeline whose actions are decided by Python, all on a lab generated from each learner's own seed.
 - **Network Sysadmin** — a network operations workstation and network simulator with incident management, a topology builder, device consoles, configuration and evidence workflows, knowledge references, and a separate networking learning path.
 
 Every workspace also has a searchable **topic guide**: notes that explain each subject the missions deal with (what it does, how it works, how to do it and why), each with links to the official documentation. Open it from the help menu, or with **Read about this** on any mission.
@@ -47,9 +48,11 @@ npm run test:all       # all non-database suites, including browser and Network 
 npm run test:net       # complete Network Trainer engine/CLI/switching/mission/scenario/classroom unit suite
 npm run test:auto      # Automation Sysadmin: Git simulator (compared with real git), shell, quiz bank and all missions
 npm run test:auto:ui   # Automation Sysadmin in a browser (Python start-up, missions, stop, persistence, phone layout)
+npm run test:aisec     # AI Security Sysadmin: seeded lab, SPL subset, every mission's reference solution (Python through Pyodide)
+npm run test:aisec:ui  # AI Security Sysadmin in a browser (search, every mission kind, Python, stop, persistence, theme, phone layout)
 npm run test:guide     # Topic guide: note structure, every mission covered, question search, fresh mission index
 npm run test:guide:ui  # Topic guide in a browser on all four pages
-npm run test:a11y      # axe-core WCAG 2.1 AA + keyboard traversal & 200%-zoom checks on all four pages
+npm run test:a11y      # axe-core WCAG 2.1 AA on all five pages + keyboard traversal & 200%-zoom checks on four
 npm run test:sync-db   # Supabase schema and RLS tests (local PostgreSQL if running, else PGlite)
 ```
 
@@ -113,12 +116,33 @@ The Automation Sysadmin workspace (`/automation-trainer/`) prepares for **CCNA A
 
 The Pyodide runtime (about 13 MB) is not committed: `npm install`/`npm ci` copies it from `node_modules` into `automation-trainer/vendor/pyodide` (`tools/vendor-pyodide.js`), and the Pages workflow does the same. The Python libraries are committed in `automation-trainer/pylib/` with their sources, SHA-256 hashes and licences (see its README). For real equipment, the About dialog points to Cisco DevNet Sandbox and Cisco Modeling Labs Free.
 
+### AI Security Sysadmin (new)
+
+The AI Security Sysadmin workspace (`/ai-security-trainer/`) follows the **Project Sentinel-AI** capstone for SIEM engineers: instrument an AI agent and its MCP servers, investigate three attacks, write detection rules, and build a triage worker whose actions are decided by code rather than by the model. 20 missions in four sections:
+
+- **Telemetry engineering:** the audit schema, following a trace, finding telemetry gaps, hashing tool definitions with SHA-256 (in Python), writing the MCP proxy's audit record with secrets redacted (in Python), and a token-passthrough checkpoint.
+- **Attack forensics:** indirect prompt injection through a poisoned RAG document, a tool-definition "rug pull", STDIO command injection seen in Sysmon process events, and a confused-deputy read of an admin-only file.
+- **Detection pack:** four correlation rules (tool chaining, definition drift, token audience or scope mismatch, MCP runtime spawning a shell) and a checkpoint that correlates them.
+- **SOC triage pipeline:** escaping untrusted telemetry, validating the model's JSON verdict, deterministic action gates, a 50-alert replay with adversarial injections, and a calibration checkpoint (override rate, citation accuracy).
+
+How it works:
+
+- **A lab per learner.** `ai-security-trainer/sentinel-lab.js` generates the whole lab from a seed (the learner's lab ID): users, trace IDs, domains, hashes, counts and the alert replay. Checkpoint answers are computed from the seed, so values copied from another learner do not fit. This is evidence of work, not proof: the generator is public.
+- **SIEM search.** `spl-lite.js` runs a documented subset of SPL (`search`, `where`, `eval`, `stats`, `table`, `fields`, `sort`, `head`, `tail`, `dedup`, `rename`, `lookup`, `inputlookup`, `reverse`) with Splunk's documented semantics where they differ from intuition: OR before AND in `search` but AND before OR in `where`, `NOT field=x` versus `field!=x`, case-insensitive values in `search` and case-sensitive comparisons in `where`. Other commands are refused with a reason. Bare search terms match anywhere in the raw event, which is simpler than Splunk's indexed terms.
+- **Rules are tested on an unseen lab.** Detection missions run the learner's search on their lab and on a second, hidden lab, so a rule that lists specific IDs fails.
+- **Python.** Python missions run in a Web Worker on the Pyodide runtime that Automation Sysadmin vendors, with the standard library only. Pydantic is not available, so the validation mission writes the same checks by hand. Hidden tests compare the learner's code with reference logic in `sentinel-lab.js`.
+- **The model is scripted.** Triage verdicts are pre-written, including deliberate prompt-injection successes, so the action gates can be tested reliably. No language model runs.
+- **Not in the browser:** Docker, Ollama, ChromaDB, a log router, Splunk or Wazuh. The About dialog says what to use to build the real lab, including that Splunk's free licence has no alerting.
+- **Progress** is saved in this browser, with JSON export and import. Cloud sync is not wired for this workspace yet: the sync database function accepts only the existing tracks.
+
+`aisec.test.mjs` checks the generator, the SPL subset against the documented behaviours, and every mission: reference searches pass on several labs and unseen labs while catch-all and hard-coded searches fail, flag answers are accepted and wrong ones refused, and every Python reference solution passes its hidden test through Pyodide while the starter and a syntax error fail.
+
 ### Topic guide
 
-The topic guide (`topic-guide/`) is shared by all four workspaces. Each topic answers the same questions in the same order: *What does it do? How does it work? How do I do it? Why do I need it? What should I watch out for?*, then lists the missions to practise it in, related topics and official documentation. There are 197 topics: 51 Linux, 56 Network, 42 SQL (PostgreSQL and SQL Server) and 48 Automation.
+The topic guide (`topic-guide/`) is shared by all five workspaces. Each topic answers the same questions in the same order: *What does it do? How does it work? How do I do it? Why do I need it? What should I watch out for?*, then lists the missions to practise it in, related topics and official documentation. There are 212 topics: 51 Linux, 56 Network, 42 SQL (PostgreSQL and SQL Server), 48 Automation and 15 AI Security.
 
-- **Search by asking.** Question words are ignored, so "What does chmod 755 do?" searches for *chmod 755*. Results can be limited to the current workspace or cover all four.
-- **Linked to every mission.** Topics declare which missions they cover (by mission id, a word in the id, a chapter or an SQL level), and `topic-guide.test.js` requires every campaign mission of every workspace (595 in total) to have at least one topic, and every rule to match a mission.
+- **Search by asking.** Question words are ignored, so "What does chmod 755 do?" searches for *chmod 755*. Results can be limited to the current workspace or cover all five.
+- **Linked to every mission.** Topics declare which missions they cover (by mission id, a word in the id, a chapter or an SQL level), and `topic-guide.test.js` requires every campaign mission of every workspace (615 in total) to have at least one topic, and every rule to match a mission.
 - **Loaded on demand.** Pages include only `topic-guide.js`; the notes for a workspace and the generated mission index (`mission-index.js`, written by `tools/build-topic-guide.js` during `npm run build`) load when the guide first opens. The service worker precaches them for offline use.
 - **Sources.** Notes cite official documentation: RFCs, vendor documentation (Cisco, Microsoft Learn, PostgreSQL, Docker, HashiCorp, GitLab), man pages and project manuals. Every link was opened or found in search results when the note was written. See `topic-guide/README.md` to add or change a topic.
 
@@ -151,6 +175,11 @@ See the [modularization roadmap](docs/architecture/modularization-roadmap.md) fo
 | `automation-trainer/auto-coach.js`, `auto-recall.js` | Error/check diagnostics, pattern cheatsheet and spaced-recall scheduler. |
 | `automation-trainer/git-sim.js`, `auto-shell.js` | Git simulator and lab shell. |
 | `tools/vendor-pyodide.js` | Copies the Pyodide runtime into `automation-trainer/vendor/` on install. |
+| `ai-security-trainer/index.html`, `app.js` | AI Security Sysadmin page and browser runtime (static source, not generated). |
+| `ai-security-trainer/sentinel-lab.js` | Seeded lab generator: audit and Sysmon events, lookups, the alert replay and reference triage logic. |
+| `ai-security-trainer/spl-lite.js` | The SPL subset used by the SIEM search. |
+| `ai-security-trainer/aisec-missions.js` | Missions, their checks and the flag-answer checker. |
+| `ai-security-trainer/aisec-worker.js`, `py-harness.mjs` | Web Worker and shared Python runner (also used by the Node tests). |
 | `supabase/` | SQL migrations and local PostgreSQL/RLS tests. |
 | `.github/workflows/` | CI verification and GitHub Pages deployment workflows. |
 
@@ -185,6 +214,7 @@ This is a learning simulator and static web application. It does not:
 
 - launch hypervisors, virtual machines or containers;
 - send Automation Sysadmin API calls anywhere: Meraki, Catalyst Center, Webex and router hostnames are answered by mocks in the page;
+- attack anything or run a language model in AI Security Sysadmin: its attacks are records in a generated log, its hosts end in `.lab.local` or `.example`, and the triage verdicts are pre-written;
 - bridge simulated networks to physical networks;
 - connect to or configure real routers, switches, firewalls or servers;
 - provide complete vendor operating-system emulation;

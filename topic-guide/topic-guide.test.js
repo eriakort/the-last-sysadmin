@@ -10,7 +10,7 @@ const G = require('./topic-guide.js');
 const { missionIndex } = require('../tools/build-topic-guide.js');
 
 // TG_ONLY=automation,linux checks only those workspaces (useful while writing notes).
-const TRACKS = (process.env.TG_ONLY || 'automation,linux,sql,network').split(',');
+const TRACKS = (process.env.TG_ONLY || 'automation,linux,sql,network,aisec').split(',');
 const M = missionIndex();
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks++; };
@@ -50,6 +50,20 @@ for (const t of TRACKS) {
 
 // ---------- search ----------
 const QUESTIONS = {
+  aisec: [
+    ['What is token passthrough?', 'aisec-token-passthrough'],
+    ['how do I detect a rug pull', 'aisec-rug-pull'],
+    ['why does NOT field=x return events without the field', 'aisec-spl-basics'],
+    ['how does indirect prompt injection work', 'aisec-prompt-injection'],
+    ['what is a confused deputy', 'aisec-confused-deputy'],
+    ['how do I hash a tool definition with sha256', 'aisec-tool-hash'],
+    ['count(eval()) per trace_id', 'aisec-spl-stats'],
+    ['why escape the closing tag in untrusted telemetry', 'aisec-prompt-isolation'],
+    ['what is the override rate', 'aisec-calibration'],
+    ['python spawned /bin/sh sysmon event id 1', 'aisec-stdio-injection'],
+    ['when can the triage worker auto-contain', 'aisec-action-gates'],
+    ['why is isinstance(True, int) a problem when validating confidence', 'aisec-structured-output'],
+  ],
   automation: [
     ['How do I read all the pages of results from the Meraki API?', 'auto-pagination'],
     ['What does 429 too many requests mean?', 'auto-rate-limit'],
