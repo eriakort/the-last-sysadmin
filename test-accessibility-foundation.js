@@ -38,4 +38,14 @@ assert.match(autoCss, /a:focus-visible,summary:focus-visible,\.btn:focus-visible
 assert.match(autoCss, /\.file-tab:focus-visible/);
 assert.match(autoCss, /\.api-item:focus-visible/);
 
-console.log('Accessibility foundation source checks passed (all 4 workspaces).');
+const ai = fs.readFileSync('ai-security-trainer/index.html', 'utf8');
+const aiCss = ai.slice(0, ai.indexOf('</style>'));
+assert.match(ai, /<nav class="apptabs" aria-label="Application navigation">/);
+assert.match(ai, /<a class="apptab on" data-track="aisec" href="\.\/" aria-current="page"[^>]*>/);
+assert.doesNotMatch(ai, /<nav class="apptabs" role="tablist">/);
+assert.match(aiCss, /a:focus-visible,summary:focus-visible,\.btn:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible/);
+assert.match(aiCss, /#q:focus-visible/);
+assert.match(aiCss, /\.ev>summary:focus-visible/);
+assert.match(ai, /<div class="results" id="results" tabindex="0" aria-label="Search results">/);
+
+console.log('Accessibility foundation source checks passed (all 5 workspaces).');

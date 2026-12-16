@@ -37,8 +37,8 @@ const app = require('./server');
     else fail('unexpected status: ' + status);
 
     const tabs = (await page.locator('nav.apptabs a.apptab').allTextContents()).map(t => t.trim());
-    if (tabs.length === 4 && tabs[2].includes('SQL Sysadmin') && tabs[3].includes('Automation') && await page.locator('nav.apptabs a.apptab.on').textContent().then(t => t.includes('SQL')))
-      ok('four application tabs with SQL Sysadmin active');
+    if (tabs.length === 5 && tabs[2].includes('SQL Sysadmin') && tabs[3].includes('Automation') && tabs[4].includes('AI Security') && await page.locator('nav.apptabs a.apptab.on').textContent().then(t => t.includes('SQL')))
+      ok('five application tabs with SQL Sysadmin active');
     else fail('application tabs: ' + tabs.join(' | '));
 
     // Mission 1: answer by result, plus Level 0 Learn block, Mistake Coach and Tab completion.

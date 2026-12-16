@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Writes topic-guide/mission-index.js: every campaign mission of the four
+// Writes topic-guide/mission-index.js: every campaign mission of the five
 // workspaces (id, title, chapter key and label, SQL level), read from the same
 // mission modules the pages use. The topic guide uses it to list "Practise it
 // in" missions and to find the topics for a mission. `npm run build` runs this;
@@ -45,8 +45,13 @@ function automationMissions() {
   return a.missions.map(m => { const c = a.CHAPTERS.find(x => x.id === m.ch); return { id: m.id, title: m.title, ch: m.ch, chLabel: `Chapter ${c.n} · ${c.name}` }; });
 }
 
+function aisecMissions() {
+  const a = require(path.join(ROOT, 'ai-security-trainer', 'aisec-missions.js'));
+  return a.MISSIONS.map(m => { const s = a.SECTIONS.find(x => x.id === m.section); return { id: m.id, title: m.title, ch: String(m.section), chLabel: `Section ${s.id} · ${s.title}` }; });
+}
+
 function missionIndex() {
-  return { linux: linuxMissions(), sql: sqlMissions(), network: networkMissions(), automation: automationMissions() };
+  return { linux: linuxMissions(), sql: sqlMissions(), network: networkMissions(), automation: automationMissions(), aisec: aisecMissions() };
 }
 
 function render(index) {

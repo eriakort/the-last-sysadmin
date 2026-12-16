@@ -3,6 +3,17 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — AI Security Sysadmin: a fifth workspace for Project Sentinel-AI
+- **New tab, AI Security Sysadmin (`/ai-security-trainer/`),** on every page: AI agent security for SIEM engineers, following the Project Sentinel-AI capstone. 20 missions in four sections: telemetry engineering, attack forensics, the detection pack and the SOC triage pipeline.
+- **A lab per learner:** the whole lab (users, traces, domains, hashes, counts, a 50-alert replay) is generated from the learner's lab ID, and each section ends with a checkpoint whose answers come from that lab. Copied values do not fit; the Progress view explains that this is evidence of work, not proof.
+- **SIEM search:** a documented subset of Splunk's SPL (`search`, `where`, `eval`, `stats` including `count(eval(…))`, `table`, `fields`, `sort`, `head`, `tail`, `dedup`, `rename`, `lookup`, `inputlookup`, `reverse`) with Splunk's documented Boolean order, `NOT` versus `!=` and case rules. Other commands are refused with a reason.
+- **Detection rules are checked on an unseen lab too,** so rules that list specific IDs fail.
+- **Python missions** (tool hashing, audit records with redaction, prompt isolation, verdict validation, action gates) run on the Pyodide runtime already vendored for Automation Sysadmin; hidden tests run on this lab and an unseen one.
+- **Topic guide:** 15 AI Security topics with sources (MCP specification, RFC 8707, OWASP LLM01:2025, Splunk and Microsoft Sysmon documentation, Python docs), covering all 20 missions.
+- **Not included yet:** cloud sync (needs a database change), daily practice and skill-portfolio entries, an exam-style quiz, and the real-lab chapter.
+- **Shared tabs:** the five pages share one tab style block; every page and test now expects five tabs. To keep the header on one row, the other tabs show only their icon from tablet width to 1680px (the name stays in the tooltip and for screen readers), short names show up to 2000px (was 1920px), and full names above. Every page's header now fits one row from 1366px up. The new workspace keeps its own theme (`lsa-theme-aisec`).
+- **Tests:** `ai-security-trainer/aisec.test.mjs` (370 assertions) and `test-aisec-ui.js` (Chromium, Firefox and WebKit in CI); the page is in the axe and theme-contrast scans. Cache version bumped to 105.
+
 ## Unreleased — Each workspace keeps its own theme
 - Changing the theme on one tab no longer changes the others: Linux keeps its choice under `lsa-theme`, SQL under `lsa-theme-sql`, Automation under `lsa-theme-automation`, and Network (as before) in its own progress.
 - The first time SQL or Automation opens after this change it starts from the theme you were already using, then keeps its own from there.

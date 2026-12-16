@@ -114,6 +114,22 @@ const server=http.createServer((req,res)=>{
   await auto.click('#menuProgress > summary');await auto.click('#btnQuiz');await auto.waitForTimeout(80);
   await scan(auto,'Automation Sysadmin exam practice dialog');await auto.keyboard.press('Escape');await auto.waitForTimeout(60);
   await auto.close();
+
+  const ai=await browser.newPage();
+  await ai.goto(baseUrl+'/ai-security-trainer/index.html',{waitUntil:'load'});await ai.waitForTimeout(250);await install(ai);
+  await scan(ai,'AI Security Sysadmin initial workspace');
+  await ai.fill('#q','index=ai_security sourcetype=mcp:audit | stats count by event_type');await ai.click('#runSearch');await ai.waitForTimeout(60);
+  await scan(ai,'AI Security Sysadmin search results table');
+  await ai.fill('#q','index=ai_security sourcetype=sysmon:linux | head 5');await ai.click('#runSearch');await ai.waitForTimeout(60);
+  await ai.locator('#results details.ev summary').first().click();await ai.waitForTimeout(40);
+  await scan(ai,'AI Security Sysadmin event list');
+  await ai.evaluate(()=>window.__aisec.open('tel-passthrough'));await ai.waitForTimeout(60);
+  await scan(ai,'AI Security Sysadmin flag mission');
+  await ai.click('#wtFiles');await ai.waitForTimeout(60);
+  await scan(ai,'AI Security Sysadmin lab files');
+  await ai.click('#menuHelp > summary');await ai.click('#btnRef');await ai.waitForTimeout(80);
+  await scan(ai,'AI Security Sysadmin lab reference dialog');await ai.keyboard.press('Escape');await ai.waitForTimeout(60);
+  await ai.close();
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
  if(failures.length){console.error('Accessibility scan failed: '+failures.join(', '));process.exit(1);}
  console.log('Accessibility axe scans passed ('+browserName+'): no serious or critical violations across all scanned states.');

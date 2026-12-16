@@ -77,6 +77,7 @@ async function dispatch(name, properties) {
   assert(precache.has('sql-trainer/') && precache.has('sql-trainer/index.html') && precache.has('sql-trainer/app.js'), 'SQL Sysadmin page and scripts are included in the atomic precache');
   assert(![...precache.keys()].some(k => k.includes('vendor/pglite')), 'The large PostgreSQL runtime is not part of the atomic precache');
   assert(precache.has('automation-trainer/') && precache.has('automation-trainer/index.html') && precache.has('automation-trainer/app.js') && precache.has('automation-trainer/py-worker.js'), 'Automation Sysadmin page and scripts are included in the atomic precache');
+  assert(precache.has('ai-security-trainer/') && precache.has('ai-security-trainer/index.html') && precache.has('ai-security-trainer/app.js') && precache.has('ai-security-trainer/aisec-worker.js'), 'AI Security Sysadmin page and scripts are included in the atomic precache');
   assert(![...precache.keys()].some(k => k.includes('vendor/pyodide') || k.includes('pylib/')), 'The large Python runtime is not part of the atomic precache');
 
   store.set('last-sysadmin-vold', { entries: new Map() });

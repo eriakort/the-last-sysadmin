@@ -91,6 +91,15 @@ jobs:
       - name: Automation Sysadmin UI tests (WebKit)
         run: PLAYWRIGHT_BROWSER=webkit npm run test:auto:ui
 
+      - name: AI Security Sysadmin UI tests (Chromium)
+        run: npm run test:aisec:ui
+
+      - name: AI Security Sysadmin UI tests (Firefox)
+        run: PLAYWRIGHT_BROWSER=firefox npm run test:aisec:ui
+
+      - name: AI Security Sysadmin UI tests (WebKit)
+        run: PLAYWRIGHT_BROWSER=webkit npm run test:aisec:ui
+
       - name: Topic guide UI tests (Chromium)
         run: npm run test:guide:ui
 

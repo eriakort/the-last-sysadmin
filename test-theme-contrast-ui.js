@@ -83,15 +83,17 @@ const CONTROLS = 'button, a[href], summary, [role="menuitem"], [role="tab"], [ro
   const base = `http://127.0.0.1:${srv.address().port}`;
   const browser = await launchBrowser();
   const problems = [];
-  let checked = 0;
+  let checked = 0, combos = 0;
 
   for (const [label, path, themes, openMenus] of [
     ['Linux', '/', LINUX_THEMES, async page => page.locator('details.tb-menu > summary, header details > summary').elementHandles()],
     ['Network', '/network-trainer/', NET_THEMES, async page => page.locator('[aria-haspopup]').elementHandles()],
     ['SQL', '/sql-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()],
-    ['Automation', '/automation-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()]
+    ['Automation', '/automation-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()],
+    ['AI Security', '/ai-security-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()]
   ]) {
     for (const theme of themes) {
+      combos++;
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.goto(base + path, { waitUntil: 'load' });
       await page.waitForTimeout(800);
@@ -122,6 +124,6 @@ const CONTROLS = 'button, a[href], summary, [role="menuitem"], [role="tab"], [ro
     console.error(`\n${problems.length} control states below ${MIN}:1 contrast (${checked} controls checked).`);
     process.exit(1);
   }
-  console.log(`  ✓ ${checked} controls checked in ${LINUX_THEMES.length * 3 + NET_THEMES.length} theme/page combinations; every resting, hover and focus state is at least ${MIN}:1`);
+  console.log(`  ✓ ${checked} controls checked in ${combos} theme/page combinations; every resting, hover and focus state is at least ${MIN}:1`);
   console.log('Theme contrast UI tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });
