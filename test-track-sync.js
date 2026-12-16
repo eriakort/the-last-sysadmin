@@ -187,4 +187,30 @@ const ok = (m) => console.log('  ✓ ' + m);
   ok('AI Security: one lab per account, answers kept with their lab, files, history and backups');
 }
 
+// 6. AI Security exam practice results (SecAI+ and AAISM) survive normalization, merge and backups.
+{
+  const laptop = {
+    seed: 'SNTL-AAAA-BBBB', syncUpdatedAt: '2026-12-01T10:00:00.000Z',
+    quiz: { best: { S2: 70, A1: 90, bogus: 'x' }, last: { domain: 'all', exam: 'secai', pct: 70 }, missed: ['s2.6-01', 'a1.1-03'], history: [{ at: 1, exam: 'secai', mode: 'exam', score: 42, total: 60 }] }
+  };
+  const phone = {
+    seed: 'SNTL-AAAA-BBBB', syncUpdatedAt: '2026-12-02T10:00:00.000Z',
+    quiz: { best: { S2: 85, A3: 60 }, last: { domain: 'A3', exam: 'aaism', pct: 60 }, missed: ['a3.2-01'], history: [{ at: 2, exam: 'aaism', mode: 'practice', score: 6, total: 10 }] }
+  };
+  const n = TrackSync.normalizeTrackState('aisec', laptop);
+  assert.deepEqual(Object.keys(n.quiz.best).sort(), ['A1', 'S2'], 'non-numeric best scores are dropped');
+  const m = TrackSync.mergeTrackStates('aisec', laptop, phone, 'merge');
+  assert.equal(m.quiz.best.S2, 85, 'the best score per domain is kept from either device');
+  assert.equal(m.quiz.best.A1, 90);
+  assert.equal(m.quiz.best.A3, 60);
+  assert.deepEqual(m.quiz.missed, ['a3.2-01'], 'the newer device decides what is still missed');
+  assert.equal(m.quiz.history.length, 2, 'sessions from both devices are kept');
+  assert.equal(m.quiz.last.exam, 'aaism', 'the newer device\'s last session wins');
+  const parsed = TrackSync.parseBackupJson(JSON.stringify(TrackSync.buildBackupPayload('aisec', m)), 'aisec');
+  assert.ok(parsed.ok);
+  assert.equal(parsed.data.quiz.best.S2, 85, 'quiz results round-trip through a backup file');
+  assert.equal(TrackSync.summarizeTrack('aisec', m).mockExams, 2);
+  ok('AI Security: exam practice results merge per domain and round-trip through backups');
+}
+
 console.log('Track sync tests passed.');

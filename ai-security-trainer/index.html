@@ -421,8 +421,9 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
       <div class="stat" title="Experience earned: 100 XP per mission"><span class="k">XP</span><span class="v" id="xp">0</span></div>
       <div class="stat" title="Your AI security rank"><span class="k">Rank</span><span class="v" id="rank">Trainee</span></div>
       <details class="top-menu" id="menuProgress">
-        <summary class="btn" title="Your lab, progress, backup or start over">Progress &amp; tools</summary>
+        <summary class="btn" title="Exam practice, your lab, progress, backup or start over">Progress &amp; tools</summary>
         <div class="top-menu-list" aria-label="Progress and tools">
+          <button class="btn" id="btnQuiz" type="button" title="Test your knowledge with exam-style questions for CompTIA SecAI+ and ISACA AAISM">Test knowledge</button>
           <button class="btn" id="btnLab" type="button" title="Your lab ID: every value you find comes from it">Your lab</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
           <button class="btn" id="btnBackup" type="button" title="Export or import progress JSON and sync across devices">Backup &amp; cloud sync</button>
@@ -525,6 +526,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="sentinel-lab.js"></script>
 <script src="spl-lite.js"></script>
 <script src="aisec-missions.js"></script>
+<script src="aisec-quiz.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="aisec" defer></script>
 <script src="../track-sync.js" defer></script>
 <script src="../billing.js" defer></script>

@@ -1,6 +1,6 @@
 -- Transactional multi-track progress sync for the SQL, Automation and AI Security workspaces.
 -- Apply after supabase-setup.sql and m11-transactional-progress-sync.sql. Safe to re-run:
--- re-running it on a project that already has it adds the AI Security track ('aisec').
+-- re-running it on a project that already has it adds the AI Security track ('aisec') and its exam practice merge.
 
 create table if not exists public.track_progress (
   user_id    uuid not null references public.profiles(id) on delete cascade,
@@ -260,6 +260,50 @@ begin
         limit 20
       ) h;
     v_merged := jsonb_set(v_merged, '{history}', v_history, true);
+
+    -- Exam practice (SecAI+ and AAISM): best score per domain from either device, sessions from
+    -- both (at most 50), and the newer side's last session and missed list.
+    if jsonb_typeof(v_existing->'quiz') = 'object' or jsonb_typeof(p_data->'quiz') = 'object' then
+      select coalesce(jsonb_object_agg(
+        k,
+        to_jsonb(greatest(
+          case when jsonb_typeof(v_existing->'quiz'->'best'->k) = 'number' then (v_existing->'quiz'->'best'->>k)::numeric else 0 end,
+          case when jsonb_typeof(p_data->'quiz'->'best'->k) = 'number' then (p_data->'quiz'->'best'->>k)::numeric else 0 end
+        ))
+      ), '{}'::jsonb)
+        into v_best
+        from (
+          select jsonb_object_keys(
+            (case when jsonb_typeof(v_existing->'quiz'->'best') = 'object' then v_existing->'quiz'->'best' else '{}'::jsonb end) ||
+            (case when jsonb_typeof(p_data->'quiz'->'best') = 'object' then p_data->'quiz'->'best' else '{}'::jsonb end)
+          ) as k
+        ) bk;
+
+      select coalesce(jsonb_agg(item), '[]'::jsonb)
+        into v_history
+        from (
+          select item from (
+            select value as item
+              from jsonb_array_elements(case when jsonb_typeof(v_existing->'quiz'->'history') = 'array' then v_existing->'quiz'->'history' else '[]'::jsonb end)
+            union
+            select value as item
+              from jsonb_array_elements(case when jsonb_typeof(p_data->'quiz'->'history') = 'array' then p_data->'quiz'->'history' else '[]'::jsonb end)
+          ) h
+          limit 50
+        ) h2;
+
+      v_quiz := jsonb_build_object(
+        'best', v_best,
+        'last', coalesce(v_preferred->'quiz'->'last', v_other->'quiz'->'last', 'null'::jsonb),
+        'missed', case
+          when jsonb_typeof(v_preferred->'quiz'->'missed') = 'array' then v_preferred->'quiz'->'missed'
+          when jsonb_typeof(v_other->'quiz'->'missed') = 'array' then v_other->'quiz'->'missed'
+          else '[]'::jsonb
+        end,
+        'history', v_history
+      );
+      v_merged := jsonb_set(v_merged, '{quiz}', v_quiz, true);
+    end if;
   else
     -- Automation: merge answers, workspace files, sandbox work, and quiz best/history.
     v_merged := jsonb_set(

@@ -74,6 +74,21 @@ select public.merge_track_progress('aisec', '{"seed":"<script>","seedSetAt":9999
 select test.sync_expect('AI Security ignores a malformed lab ID',
   (select data->>'seed' = 'SNTL-CCCC-3333' from public.track_progress where user_id=:'U1' and track='aisec'));
 
+-- AI Security exam practice: best per domain from either device, sessions from both.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-CCCC-3333","quiz":{"best":{"S2":70,"A1":90},"last":{"exam":"secai","pct":70},"missed":["s2.6-01"],"history":[{"exam":"secai","score":42,"total":60,"pct":70,"at":1}]},"syncUpdatedAt":"2099-01-01T10:40:00Z"}'::jsonb);
+select public.merge_track_progress('aisec', '{"seed":"SNTL-CCCC-3333","quiz":{"best":{"S2":85,"A3":60},"last":{"exam":"aaism","pct":60},"missed":["a3.2-01"],"history":[{"exam":"aaism","score":6,"total":10,"pct":60,"at":2}]},"syncUpdatedAt":"2099-01-01T10:50:00Z"}'::jsonb);
+select test.sync_expect('AI Security quiz keeps the best score per domain from either device',
+  (select (data->'quiz'->'best'->>'S2')::int = 85 and (data->'quiz'->'best'->>'A1')::int = 90 and (data->'quiz'->'best'->>'A3')::int = 60
+     from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security quiz keeps sessions from both devices and the newer last session and missed list',
+  (select jsonb_array_length(data->'quiz'->'history') = 2 and data->'quiz'->'last'->>'exam' = 'aaism' and data->'quiz'->'missed' = '["a3.2-01"]'::jsonb
+     from public.track_progress where user_id=:'U1' and track='aisec'));
+-- A device on an older page (no quiz field) does not erase the account's exam practice.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-CCCC-3333","solved":{},"syncUpdatedAt":"2099-01-01T11:00:00Z"}'::jsonb);
+select test.sync_expect('AI Security quiz survives a sync from a page without exam practice',
+  (select (data->'quiz'->'best'->>'S2')::int = 85 and jsonb_array_length(data->'quiz'->'history') = 2 and data->'quiz'->'missed' = '["a3.2-01"]'::jsonb
+     from public.track_progress where user_id=:'U1' and track='aisec'));
+
 -- Invalid track rejected.
 select test.expect_denied('invalid track rejected by merge_track_progress',
   $q$ select public.merge_track_progress('invalid', '{}'::jsonb) $q$);

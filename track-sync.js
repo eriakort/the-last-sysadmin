@@ -153,6 +153,38 @@
     return out.slice(0, 20);
   }
 
+  // Exam practice results (Automation and AI Security): best score per domain, the last
+  // session, missed question IDs and recent sessions.
+  function normalizeQuiz(rawQuiz) {
+    const rq = isPlainObject(rawQuiz) ? rawQuiz : {};
+    const best = {};
+    if (isPlainObject(rq.best)) {
+      for (const d of Object.keys(rq.best)) {
+        const n = Number(rq.best[d]);
+        if (!BANNED_KEYS.has(d) && Number.isFinite(n)) best[d] = Math.max(0, Math.min(100, Math.round(n)));
+      }
+    }
+    return {
+      best,
+      last: isPlainObject(rq.last) ? stripProto(rq.last, 0) : null,
+      missed: Array.isArray(rq.missed) ? rq.missed.filter((x) => typeof x === 'string' && x.length < 120).slice(0, 600) : [],
+      history: normalizeQuizHistory(rq.history)
+    };
+  }
+
+  function mergeQuiz(local, incoming, preferred, other) {
+    const best = {};
+    for (const d of new Set([...Object.keys(local.best), ...Object.keys(incoming.best)])) {
+      best[d] = Math.max(Number(local.best[d]) || 0, Number(incoming.best[d]) || 0);
+    }
+    return {
+      best,
+      last: preferred.last || other.last || null,
+      missed: preferred.missed.slice(),
+      history: normalizeQuizHistory([...(local.history || []), ...(incoming.history || [])])
+    };
+  }
+
   function normalizeTrackState(track, rawInput) {
     const raw = isPlainObject(rawInput) ? stripProto(rawInput, 0) : {};
     const base = {
@@ -177,20 +209,7 @@
         preset: raw.sandbox && typeof raw.sandbox.preset === 'string' ? raw.sandbox.preset : null,
         work: raw.sandbox ? scrubWorkEnv(raw.sandbox.work) : {}
       };
-      const rq = isPlainObject(raw.quiz) ? raw.quiz : {};
-      const best = {};
-      if (isPlainObject(rq.best)) {
-        for (const d of Object.keys(rq.best)) {
-          const n = Number(rq.best[d]);
-          if (!BANNED_KEYS.has(d) && Number.isFinite(n)) best[d] = Math.max(0, Math.min(100, Math.round(n)));
-        }
-      }
-      base.quiz = {
-        best,
-        last: isPlainObject(rq.last) ? rq.last : null,
-        missed: Array.isArray(rq.missed) ? rq.missed.filter((x) => typeof x === 'string' && x.length < 120).slice(0, 300) : [],
-        history: normalizeQuizHistory(rq.history)
-      };
+      base.quiz = normalizeQuiz(raw.quiz);
       return base;
     }
     if (track === 'aisec') {
@@ -206,6 +225,7 @@
       base.query = typeof raw.query === 'string' ? raw.query.slice(0, 20000) : '';
       base.pane = ['search', 'python', 'files'].includes(raw.pane) ? raw.pane : 'search';
       base.openFile = typeof raw.openFile === 'string' && AISEC_FILE.test(raw.openFile) ? raw.openFile : null;
+      base.quiz = normalizeQuiz(raw.quiz);
       return base;
     }
     throw new Error('Unsupported track: ' + track);
@@ -356,6 +376,7 @@
       out.query = preferred.query;
       out.pane = preferred.pane;
       out.openFile = preferred.openFile || other.openFile || null;
+      out.quiz = mergeQuiz(local.quiz, incoming.quiz, preferred.quiz, other.quiz);
       return out;
     }
 
@@ -366,16 +387,7 @@
       preset: preferred.sandbox.preset || other.sandbox.preset || null,
       work: { ...(other.sandbox.work || {}), ...(preferred.sandbox.work || {}) }
     };
-    const best = {};
-    for (const d of new Set([...Object.keys(local.quiz.best), ...Object.keys(incoming.quiz.best)])) {
-      best[d] = Math.max(Number(local.quiz.best[d]) || 0, Number(incoming.quiz.best[d]) || 0);
-    }
-    out.quiz = {
-      best,
-      last: preferred.quiz.last || other.quiz.last || null,
-      missed: preferred.quiz.missed.slice(),
-      history: normalizeQuizHistory([...(local.quiz.history || []), ...(incoming.quiz.history || [])])
-    };
+    out.quiz = mergeQuiz(local.quiz, incoming.quiz, preferred.quiz, other.quiz);
     return out;
   }
 
@@ -384,7 +396,7 @@
     const solved = Object.keys(s.solved).length;
     const diagnosed = Object.values(s.diagnosed).filter((v) => v === 'right').length;
     const recallCards = Object.keys(s.recall.cards).length;
-    const mockExams = track === 'sql' ? s.quizHistory.length : track === 'automation' ? s.quiz.history.length : 0;
+    const mockExams = track === 'sql' ? s.quizHistory.length : s.quiz ? s.quiz.history.length : 0;
     const workFiles = track === 'automation' ? Object.keys(s.work).length : track === 'aisec' ? Object.keys(s.files).length : 0;
     return { solved, diagnosed, recallCards, mockExams, workFiles, seed: track === 'aisec' ? s.seed : null };
   }
