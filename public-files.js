@@ -43,6 +43,7 @@ const PUBLIC_FILES = [
   'linux-quiz.js',
   'daily-practice.js',
   'track-sync.js',
+  'billing.js',
   'src/feedback.js',
   'icon.svg',
   'icon-192.png',

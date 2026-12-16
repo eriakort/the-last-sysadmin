@@ -5227,6 +5227,7 @@ function openSettings() {
   const classroom = authUser
     ? `<div class="rlabel">Classroom</div><p class="rlead" style="margin:0 0 9px">Join a class with a code, or create one to teach.</p><button class="btn" id="setClassroom" type="button">Open classroom</button>`
     : '';
+  const planName = window.LSABilling ? window.LSABilling.formatPlanLabel(window.LSABilling.getEntitlements()) : 'Starter';
   renderContent(`<h2>Settings</h2>
     <div class="rlabel">Theme</div>
     <div id="setThemes" style="display:flex;flex-direction:column;gap:6px">${themeRows}</div>
@@ -5234,6 +5235,9 @@ function openSettings() {
     ${avGrid}
     <div class="rlabel">Account</div>
     <div>${account}</div>
+    <div class="rlabel">Subscription &amp; plan</div>
+    <p class="rlead" style="margin:0 0 9px">Current plan: <b>${esc(planName)}</b></p>
+    <div class="race-row"><button class="btn" id="setBilling" type="button">Plans &amp; billing</button><button class="btn" id="setLegal" type="button">Terms &amp; privacy</button></div>
     ${classroom}
     <div class="race-row" style="margin-top:16px"><button class="btn primary" id="setDone" type="button">Done</button></div>`);
   document.querySelectorAll('#setThemes .tm-row').forEach(b => b.addEventListener('click', () => { applyTheme(b.dataset.th); openSettings(); }));
@@ -5244,6 +5248,8 @@ function openSettings() {
   const si = $('#setSignin'); if (si) si.addEventListener('click', openAuth);
   const out = $('#setOut'); if (out) out.addEventListener('click', async () => { const sb = await getSB(); if (sb) { try { await sb.auth.signOut(); } catch (e) {} } openSettings(); });
   const cr = $('#setClassroom'); if (cr) cr.addEventListener('click', openClassroom);
+  const sbBtn = $('#setBilling'); if (sbBtn) sbBtn.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openAccountModal(); });
+  const lgBtn = $('#setLegal'); if (lgBtn) lgBtn.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openLegalModal(); });
 }
 $('#btnSettings').addEventListener('click', openSettings);
 function openAbout() {
@@ -5253,8 +5259,9 @@ function openAbout() {
     <p class="rlead">Learn through guided missions, simulated terminals, troubleshooting labs, incident workflows, and evidence-led practice. It is designed to help learners build practical skills step by step, from foundational commands to operational problem-solving.</p>
     <p class="rlead">All commands and network activity run in an isolated browser simulation. The platform does not connect to your computer, real servers, or physical network devices.</p>
     <div class="rlabel">Application version</div><p class="rlead"><strong>Version ${esc(APP_VERSION)} · build ${esc(APP_BUILD)}</strong></p>
-    <div class="race-row" style="margin-top:16px"><button class="btn primary" id="aboutDone" type="button">Done</button></div>`);
+    <div class="race-row" style="margin-top:16px"><button class="btn primary" id="aboutDone" type="button">Done</button><button class="btn" id="aboutLegal" type="button">Terms, privacy &amp; refunds</button></div>`);
   $('#aboutDone')?.addEventListener('click', hideOverlay);
+  $('#aboutLegal')?.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openLegalModal(); });
 }
 $('#btnAbout').addEventListener('click', openAbout);
 

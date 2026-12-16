@@ -104,27 +104,49 @@ serve(async (req) => {
   // Context is explicitly allow-listed and bounded; arbitrary client properties are discarded.
   const supplied = body.context && typeof body.context === "object" ? body.context as Record<string, unknown> : {};
   const clip = (value: unknown, max: number) => typeof value === "string" ? value.slice(0, max) : "";
+  const allowedApps = new Set(["linux-trainer", "network-trainer", "sql-trainer", "automation-trainer", "aisec-trainer"]);
+  const appName = typeof supplied.app === "string" && allowedApps.has(supplied.app) ? supplied.app : "network-trainer";
   const safeContext = {
-    app: "network-trainer",
+    app: appName,
     selectedDevice: clip(supplied.selectedDevice, 80),
     view: clip(supplied.view, 80),
     recentConsole: clip(supplied.recentConsole, 1000),
     brief: clip(supplied.brief, 500),
   };
 
-  // The service-role key is used only server-side for this narrowly granted RPC.
+  // The service-role key is used only server-side for these narrowly granted RPCs.
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: allowed, error: limitErr } = await admin.rpc("consume_ai_assist_rate_limit", {
+  let quotaMeta: { tier?: string; used?: number; limit?: number } = {};
+  const { data: quota, error: quotaErr } = await admin.rpc("consume_ai_assist_quota", {
     p_user_id: user.id,
-    p_limit: 20,
+    p_minute_limit: 20,
   });
-  if (limitErr) {
-    console.error("AI rate-limit check failed");
-    return json({ error: "assistant temporarily unavailable" }, 503, origin);
+  if (!quotaErr && quota && typeof quota === "object") {
+    quotaMeta = { tier: String(quota.tier || "free"), used: Number(quota.used || 0), limit: Number(quota.limit || 10) };
+    if (quota.allowed !== true) {
+      if (quota.reason === "monthly_quota") {
+        return json({
+          error: `Monthly AI limit reached (${quotaMeta.used}/${quotaMeta.limit} on ${quotaMeta.tier} plan). Upgrade to Pro or Team for higher monthly limits.`,
+          upgradeRequired: true,
+          quota: quotaMeta,
+        }, 402, origin);
+      }
+      return json({ error: "rate limit exceeded; try again in a minute", quota: quotaMeta }, 429, origin);
+    }
+  } else {
+    // Graceful fallback if M14 is applied before M16.
+    const { data: allowed, error: limitErr } = await admin.rpc("consume_ai_assist_rate_limit", {
+      p_user_id: user.id,
+      p_limit: 20,
+    });
+    if (limitErr) {
+      console.error("AI rate-limit check failed");
+      return json({ error: "assistant temporarily unavailable" }, 503, origin);
+    }
+    if (allowed !== true) return json({ error: "rate limit exceeded; try again in a minute" }, 429, origin);
   }
-  if (allowed !== true) return json({ error: "rate limit exceeded; try again in a minute" }, 429, origin);
 
   const apiKey = Deno.env.get("AI_API_KEY");
   if (!apiKey) return json({ error: "assistant provider is not configured" }, 503, origin);
@@ -156,7 +178,7 @@ serve(async (req) => {
       reply = await callLLM(base, apiKey, model, chat, tools);
     }
     const answer = String(reply.choices?.[0]?.message?.content || "(no reply)").slice(0, 8000);
-    return json({ reply: answer }, 200, origin);
+    return json({ reply: answer, quota: quotaMeta }, 200, origin);
   } catch {
     console.error("AI provider request failed");
     return json({ error: "assistant provider request failed; please try again" }, 502, origin);

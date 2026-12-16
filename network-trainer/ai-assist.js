@@ -51,7 +51,16 @@
       body: JSON.stringify({ messages, context: context() }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+    if (!r.ok) {
+      const err = new Error(j.error || `Request failed (${r.status})`);
+      err.upgradeRequired = Boolean(r.status === 402 || j.upgradeRequired);
+      err.quota = j.quota || null;
+      throw err;
+    }
+    if (j.quota && typeof j.quota === "object") {
+      const qEl = $("#aiAssistQuota");
+      if (qEl) qEl.textContent = `${j.quota.used || 0}/${j.quota.limit || 10} mo`;
+    }
     return j.reply || "(empty)";
   }
 
@@ -76,7 +85,7 @@
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Learning assistant");
     panel.innerHTML = `
-      <header><strong>Learning assistant</strong><button type="button" id="aiAssistClose" aria-label="Close">✕</button></header>
+      <header><span><strong>Learning assistant</strong> <small id="aiAssistQuota" style="color:#94a3b8;margin-left:6px"></small></span><button type="button" id="aiAssistClose" aria-label="Close">✕</button></header>
       <p class="ai-privacy">Your message and recent simulator context (selected device, view, console output, and lab brief) are sent to the configured AI provider to answer. Do not include passwords, personal data, or secrets.</p>
       <div id="aiAssistLog" class="ai-log"></div>
       <form id="aiAssistForm">
@@ -84,6 +93,12 @@
         <button type="submit" class="btn primary">Send</button>
       </form>`;
     document.body.appendChild(panel);
+
+    if (window.LSABilling) {
+      const ent = window.LSABilling.getEntitlements();
+      const qEl = $("#aiAssistQuota");
+      if (qEl && ent) qEl.textContent = `${ent.ai_used_this_month || 0}/${ent.ai_monthly_limit || 10} mo`;
+    }
 
     const style = document.createElement("style");
     style.textContent = `
@@ -134,6 +149,18 @@
         pending.remove();
         const msg = String(err.message || err);
         add("assistant", /^Sign in/i.test(msg) ? msg : "Error: " + msg);
+        if (err.upgradeRequired) {
+          const up = document.createElement("button");
+          up.type = "button";
+          up.className = "btn primary sm";
+          up.textContent = "Upgrade plan for higher AI limit";
+          up.style.margin = "4px 0 8px";
+          up.addEventListener("click", () => {
+            if (window.LSABilling) window.LSABilling.openPricingModal("ai_quota");
+          });
+          log.appendChild(up);
+          log.scrollTop = log.scrollHeight;
+        }
         if (/disabled/i.test(msg)) {
           const btn = $("#aiAssistBtn");
           if (btn) btn.hidden = true;

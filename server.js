@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { PUBLIC_FILES, publicFileFor } = require('./public-files');
+const { createBillingRouter } = require('./billing-server');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -31,6 +32,8 @@ for (const rel of PUBLIC_FILES) {
 }
 
 const notFound = res => res.status(404).type('text/plain').send('Not found');
+
+app.use('/api/billing', createBillingRouter());
 
 app.use((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
