@@ -425,7 +425,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
         <div class="top-menu-list" aria-label="Progress and tools">
           <button class="btn" id="btnLab" type="button" title="Your lab ID: every value you find comes from it">Your lab</button>
           <button class="btn" id="btnShowProgress" type="button" title="Open the Progress view of the mission panel">Progress overview</button>
-          <button class="btn" id="btnBackup" type="button" title="Export or import this workspace's progress as JSON">Backup (export / import)</button>
+          <button class="btn" id="btnBackup" type="button" title="Export or import progress JSON and sync across devices">Backup &amp; cloud sync</button>
           <button class="btn" id="btnResetProgress" type="button" title="Erase solved missions, answers and saved work. You will be asked to confirm.">Reset progress…</button>
         </div>
       </details>
@@ -525,6 +525,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
 <script src="spl-lite.js"></script>
 <script src="aisec-missions.js"></script>
 <script src="../topic-guide/topic-guide.js" data-track="aisec" defer></script>
+<script src="../track-sync.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

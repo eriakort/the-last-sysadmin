@@ -133,4 +133,58 @@ const ok = (m) => console.log('  ✓ ' + m);
   ok('mergeTrackStates handles Automation merge & replace cleanly');
 }
 
+
+// 5. AI Security: one lab per account, unions, files, history, safe normalization, old exports.
+{
+  const device = {
+    seed: 'SNTL-AAAA-1111', seedSetAt: 0,
+    solved: { 'tel-schema': true }, peeked: { 'tel-gaps': true },
+    flags: { 'atk-rag': ['mine.example', '12'] }, choices: { 'tel-schema': [1, 1, 2] },
+    files: { 'tool_hash.py': 'print(1)', '../evil.py': 'x', 'bad name.py': 'x' },
+    history: ['index=ai_security | head 1'], query: 'index=ai_security', pane: 'python', openFile: 'tool_hash.py',
+    syncUpdatedAt: '2026-12-16T10:00:00.000Z'
+  };
+  const account = {
+    seed: 'SNTL-BBBB-2222', seedSetAt: 0,
+    solved: { 'tel-trace': true }, peeked: { 'det-exfil': true },
+    flags: { 'atk-rag': ['account.example', '7'] },
+    files: { 'gates.py': 'print(2)' },
+    history: ['index=ai_security | stats count', 'index=ai_security | head 1'],
+    syncUpdatedAt: '2026-12-16T09:00:00.000Z'
+  };
+  const n = TrackSync.normalizeTrackState('aisec', device);
+  assert.deepEqual(Object.keys(n.files), ['tool_hash.py'], 'unsafe file names are dropped');
+  assert.equal(TrackSync.normalizeTrackState('aisec', { seed: '<x>' }).seed, null, 'a malformed lab ID is dropped');
+  assert.equal(TrackSync.normalizeTrackState('aisec', { solved: { a: 1700000000000 } }).solved.a, undefined, 'solved must be true, as the page sends it');
+
+  // Signing in on a device that made its own lab: the account's lab wins (tie at seedSetAt 0 → incoming/server).
+  const m = TrackSync.mergeTrackStates('aisec', device, account, 'merge');
+  assert.equal(m.seed, 'SNTL-BBBB-2222');
+  assert.deepEqual(m.flags['atk-rag'], ['account.example', '7'], 'typed answers come from the winning lab only');
+  assert.deepEqual(Object.keys(m.solved).sort(), ['tel-schema', 'tel-trace']);
+  assert.deepEqual(Object.keys(m.peeked).sort(), ['det-exfil', 'tel-gaps']);
+  assert.deepEqual(Object.keys(m.files).sort(), ['gates.py', 'tool_hash.py']);
+  assert.deepEqual(m.history, ['index=ai_security | head 1', 'index=ai_security | stats count'], 'newer side first, no repeats');
+  assert.deepEqual(m.choices['tel-schema'], [1, 1, 2]);
+
+  // A deliberate new lab on the device (seedSetAt > 0) wins over the account's self-made lab.
+  const chosen = TrackSync.mergeTrackStates('aisec', Object.assign({}, device, { seedSetAt: Date.now() }), account, 'merge');
+  assert.equal(chosen.seed, 'SNTL-AAAA-1111');
+  assert.deepEqual(chosen.flags['atk-rag'], ['mine.example', '12']);
+
+  // Same lab on both sides: answers merge per mission, newer wins.
+  const same = TrackSync.mergeTrackStates('aisec', device, Object.assign({}, account, { seed: device.seed, flags: { 'atk-deputy': ['x.y', 'svc'] } }), 'merge');
+  assert.ok(same.flags['atk-rag'] && same.flags['atk-deputy'], 'answers from both devices survive on the same lab');
+
+  // Backups: the new payload round-trips; the first AI Security export format still imports.
+  const payload = TrackSync.buildBackupPayload('aisec', device);
+  const back = TrackSync.parseBackupJson(JSON.stringify(payload), 'aisec');
+  assert.ok(back.ok && back.data.seed === 'SNTL-AAAA-1111' && back.data.files['tool_hash.py'] === 'print(1)');
+  const old = TrackSync.parseBackupJson(JSON.stringify({ app: 'the-last-sysadmin', track: 'aisec', exported: '2026-12-16T09:00:00Z', state: { seed: 'SNTL-CCCC-3333', solved: { 'tel-schema': 1765900000000 }, files: { 'a.py': 'x' } } }), 'aisec');
+  assert.ok(old.ok && old.data.seed === 'SNTL-CCCC-3333' && old.data.solved['tel-schema'] === true, 'the earlier export format imports');
+  assert.ok(!TrackSync.parseBackupJson(JSON.stringify(TrackSync.buildBackupPayload('sql', {})), 'aisec').ok, 'another workspace\'s backup is refused');
+  assert.equal(TrackSync.summarizeTrack('aisec', device).workFiles, 1);
+  ok('AI Security: one lab per account, answers kept with their lab, files, history and backups');
+}
+
 console.log('Track sync tests passed.');
