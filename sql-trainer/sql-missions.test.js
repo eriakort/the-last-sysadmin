@@ -214,8 +214,13 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        const r = await db.exec(q);
+        last = lastResultOf(r);
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     let r = await attempt('pg-h-keys', ['SELECT rolname FROM pg_roles WHERE rolsuper;']);
     assert.equal(r.ok, false, 'including postgres (and non-login roles) is not the requested list');
