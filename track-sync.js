@@ -1,5 +1,5 @@
 /* Unified Progress Backup (Export/Import JSON) and Supabase Cloud Sync
- * for SQL Sysadmin and Automation Sysadmin workspaces.
+ * for the SQL Sysadmin, Automation Sysadmin and AI Security Sysadmin workspaces.
  * Shares authentication and configuration with the Linux and Network workspaces.
  */
 (function (global) {
@@ -123,6 +123,36 @@
     return out.slice(-50);
   }
 
+  // ---------- AI Security Sysadmin ----------
+  const AISEC_SEED = /^SNTL-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+  const AISEC_FILE = /^[A-Za-z0-9_-]{1,40}\.(py|txt|json)$/;
+  const MISSION_ID = /^[a-z0-9-]{1,60}$/;
+  function normalizeAisecLists(raw, item) {
+    const out = {};
+    if (!isPlainObject(raw)) return out;
+    for (const k of Object.keys(raw)) {
+      if (BANNED_KEYS.has(k) || !MISSION_ID.test(k) || !Array.isArray(raw[k])) continue;
+      out[k] = raw[k].slice(0, 10).map(item);
+    }
+    return out;
+  }
+  function normalizeAisecFiles(raw) {
+    const out = {};
+    if (!isPlainObject(raw)) return out;
+    let n = 0;
+    for (const k of Object.keys(raw)) {
+      if (n >= 60 || !AISEC_FILE.test(k) || typeof raw[k] !== 'string' || raw[k].length > 200000) continue;
+      out[k] = raw[k];
+      n++;
+    }
+    return out;
+  }
+  function mergeAisecHistory(first, second) {
+    const out = [];
+    for (const q of [...first, ...second]) if (!out.includes(q)) out.push(q);
+    return out.slice(0, 20);
+  }
+
   function normalizeTrackState(track, rawInput) {
     const raw = isPlainObject(rawInput) ? stripProto(rawInput, 0) : {};
     const base = {
@@ -163,11 +193,26 @@
       };
       return base;
     }
+    if (track === 'aisec') {
+      // One lab ID per account. seedSetAt (ms) is set when the learner asks for a new lab;
+      // a lab a device made by itself has 0, so the account's lab wins over it.
+      base.seed = typeof raw.seed === 'string' && AISEC_SEED.test(raw.seed) ? raw.seed : null;
+      base.seedSetAt = Number.isFinite(Number(raw.seedSetAt)) && Number(raw.seedSetAt) > 0 ? Number(raw.seedSetAt) : 0;
+      base.peeked = normalizeSolved(raw.peeked);
+      base.flags = normalizeAisecLists(raw.flags, (x) => (typeof x === 'string' ? x.slice(0, 200) : ''));
+      base.choices = normalizeAisecLists(raw.choices, (x) => (Number.isInteger(x) && x >= 0 && x < 10 ? x : null));
+      base.files = normalizeAisecFiles(raw.files);
+      base.history = Array.isArray(raw.history) ? raw.history.filter((q) => typeof q === 'string' && q.length <= 4000).slice(0, 20) : [];
+      base.query = typeof raw.query === 'string' ? raw.query.slice(0, 20000) : '';
+      base.pane = ['search', 'python', 'files'].includes(raw.pane) ? raw.pane : 'search';
+      base.openFile = typeof raw.openFile === 'string' && AISEC_FILE.test(raw.openFile) ? raw.openFile : null;
+      return base;
+    }
     throw new Error('Unsupported track: ' + track);
   }
 
   function buildBackupPayload(track, state) {
-    if (track !== 'sql' && track !== 'automation') throw new Error('Unsupported track');
+    if (track !== 'sql' && track !== 'automation' && track !== 'aisec') throw new Error('Unsupported track');
     return {
       app: 'the-last-sysadmin',
       schemaVersion: 1,
@@ -200,11 +245,19 @@
       return { ok: false, error: 'Backup metadata is missing the track identifier.' };
     }
     if (parsed.track !== expectedTrack) {
-      const labels = { sql: 'SQL Sysadmin', automation: 'Automation Sysadmin', linux: 'Linux Sysadmin', network: 'Network Sysadmin' };
+      const labels = { sql: 'SQL Sysadmin', automation: 'Automation Sysadmin', aisec: 'AI Security Sysadmin', linux: 'Linux Sysadmin', network: 'Network Sysadmin' };
       return {
         ok: false,
         error: 'This backup belongs to ' + (labels[parsed.track] || parsed.track) + ', not ' + (labels[expectedTrack] || expectedTrack) + '.'
       };
+    }
+    // AI Security's first exports (before cloud sync) wrote { track: 'aisec', state } with solved times.
+    if (!isPlainObject(parsed.data) && expectedTrack === 'aisec' && isPlainObject(parsed.state)) {
+      const st = parsed.state;
+      const solved = {};
+      if (isPlainObject(st.solved)) for (const k of Object.keys(st.solved)) if (st.solved[k]) solved[k] = true;
+      parsed.data = Object.assign({}, st, { solved });
+      if (!parsed.exportedAt && typeof parsed.exported === 'string') parsed.exportedAt = parsed.exported;
     }
     if (!isPlainObject(parsed.data)) {
       return { ok: false, error: 'Backup file is missing progress data.' };
@@ -286,6 +339,26 @@
       return out;
     }
 
+    if (track === 'aisec') {
+      // The lab with the later deliberate choice wins; on a tie the incoming side (the
+      // server's answer, or the imported file) wins, matching merge_track_progress.
+      const seedWinner = incoming.seed && (!local.seed || incoming.seedSetAt >= local.seedSetAt) ? incoming : (local.seed ? local : incoming);
+      out.seed = seedWinner.seed;
+      out.seedSetAt = seedWinner.seedSetAt;
+      out.peeked = { ...local.peeked, ...incoming.peeked };
+      // Typed answers belong to a lab: if the labs differ, keep the winning lab's only.
+      out.flags = local.seed && incoming.seed && local.seed !== incoming.seed
+        ? { ...seedWinner.flags }
+        : { ...other.flags, ...preferred.flags };
+      out.choices = { ...other.choices, ...preferred.choices };
+      out.files = { ...other.files, ...preferred.files };
+      out.history = mergeAisecHistory(preferred.history, other.history);
+      out.query = preferred.query;
+      out.pane = preferred.pane;
+      out.openFile = preferred.openFile || other.openFile || null;
+      return out;
+    }
+
     // Automation
     out.answers = { ...(other.answers || {}), ...(preferred.answers || {}) };
     out.work = { ...(other.work || {}), ...(preferred.work || {}) };
@@ -311,9 +384,9 @@
     const solved = Object.keys(s.solved).length;
     const diagnosed = Object.values(s.diagnosed).filter((v) => v === 'right').length;
     const recallCards = Object.keys(s.recall.cards).length;
-    const mockExams = track === 'sql' ? s.quizHistory.length : s.quiz.history.length;
-    const workFiles = track === 'automation' ? Object.keys(s.work).length : 0;
-    return { solved, diagnosed, recallCards, mockExams, workFiles };
+    const mockExams = track === 'sql' ? s.quizHistory.length : track === 'automation' ? s.quiz.history.length : 0;
+    const workFiles = track === 'automation' ? Object.keys(s.work).length : track === 'aisec' ? Object.keys(s.files).length : 0;
+    return { solved, diagnosed, recallCards, mockExams, workFiles, seed: track === 'aisec' ? s.seed : null };
   }
 
   // ---------- Shared Supabase configuration & session ----------
@@ -562,17 +635,19 @@
 
       const statsLine = track === 'sql'
         ? `${sum.solved} solved missions · ${sum.diagnosed} diagnose checks · ${sum.recallCards} recall cards · ${sum.mockExams} quizzes/mocks`
-        : `${sum.solved} solved missions · ${sum.diagnosed} concept checks · ${sum.workFiles} saved workspaces · ${sum.mockExams} mock exams`;
+        : track === 'aisec'
+          ? `${sum.solved} solved missions · ${sum.workFiles} Python files · lab ${sum.seed || 'not set'}`
+          : `${sum.solved} solved missions · ${sum.diagnosed} concept checks · ${sum.workFiles} saved workspaces · ${sum.mockExams} mock exams`;
 
       const cloudHtml = user
-        ? `<p>Signed in as <b>${esc(user.email || 'Cloud user')}</b> (shared session across Linux, Network, SQL, and Automation).</p>
+        ? `<p>Signed in as <b>${esc(user.email || 'Cloud user')}</b> (shared session across Linux, Network, SQL, Automation and AI Security).</p>
            ${client.getLastStatus() ? `<p class="muted">${esc(client.getLastStatus())}</p>` : ''}
            <div class="actions">
              <button class="btn primary" type="button" id="cloudSyncNowBtn">Sync now</button>
              <button class="btn" type="button" id="cloudSignOutBtn">Sign out</button>
            </div>
            <div id="cloudSyncMsg" class="muted" style="margin-top:8px"></div>`
-        : `<p class="muted">Sign in with your email to sync ${esc(label)} progress automatically across browsers and devices.</p>
+        : `<p class="muted">Sign in with your email to sync ${esc(label)} progress automatically across browsers and devices.${track === 'aisec' ? ' Your account keeps one lab ID: when you sign in on another device it switches to that lab.' : ''}</p>
            <div style="display:grid;gap:8px;margin:8px 0">
              <label class="muted">Email <input id="cloudEmail" type="email" placeholder="you@example.com" value="${esc(savedEmail)}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)"></label>
              <label class="muted">Password <input id="cloudPass" type="password" placeholder="At least 6 characters" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)"></label>

@@ -3,6 +3,13 @@
 All notable changes to The Last Sysadmin. The game is a single `index.html`;
 versions below track the content added over time.
 
+## Unreleased — AI Security Sysadmin: cloud sync
+- **AI Security progress now syncs** through the same **Backup & cloud sync** dialog as SQL and Automation: solved missions, worked solutions viewed, typed answers, read-and-answer choices, Python files and recent searches.
+- **One lab per account:** a browser that made its own lab ID switches to the account's lab when it syncs; choosing **New lab** replaces the account's lab on every device. Answers typed for one lab are never carried into another, and malformed lab IDs are ignored.
+- **Database:** `supabase/m15-multi-track-progress-sync.sql` now accepts the `aisec` track and merges it (lab rule, unions, per-file and per-mission newest wins, search history). **Projects that already ran m15 must run it again**; it is safe to re-run and replaces the old two-track check.
+- **Backups:** AI Security now uses the shared backup format; files exported by the first AI Security version still import.
+- **Tests:** database tests for the new track (lab rule, losing-lab answers, history, isolation), `test-track-sync.js` cases, and `test-aisec-sync-ui.js` (browser, with Supabase stubbed). Cache version bumped.
+
 ## Unreleased — AI Security Sysadmin: a fifth workspace for Project Sentinel-AI
 - **New tab, AI Security Sysadmin (`/ai-security-trainer/`),** on every page: AI agent security for SIEM engineers, following the Project Sentinel-AI capstone. 20 missions in four sections: telemetry engineering, attack forensics, the detection pack and the SOC triage pipeline.
 - **A lab per learner:** the whole lab (users, traces, domains, hashes, counts, a 50-alert replay) is generated from the learner's lab ID, and each section ends with a checkpoint whose answers come from that lab. Copied values do not fit; the Progress view explains that this is evidence of work, not proof.
@@ -10,7 +17,7 @@ versions below track the content added over time.
 - **Detection rules are checked on an unseen lab too,** so rules that list specific IDs fail.
 - **Python missions** (tool hashing, audit records with redaction, prompt isolation, verdict validation, action gates) run on the Pyodide runtime already vendored for Automation Sysadmin; hidden tests run on this lab and an unseen one.
 - **Topic guide:** 15 AI Security topics with sources (MCP specification, RFC 8707, OWASP LLM01:2025, Splunk and Microsoft Sysmon documentation, Python docs), covering all 20 missions.
-- **Not included yet:** cloud sync (needs a database change), daily practice and skill-portfolio entries, an exam-style quiz, and the real-lab chapter.
+- **Not included yet:** daily practice and skill-portfolio entries, an exam-style quiz, and the real-lab chapter.
 - **Shared tabs:** the five pages share one tab style block; every page and test now expects five tabs. To keep the header on one row, the other tabs show only their icon from tablet width to 1680px (the name stays in the tooltip and for screen readers), short names show up to 2000px (was 1920px), and full names above. Every page's header now fits one row from 1366px up. The new workspace keeps its own theme (`lsa-theme-aisec`).
 - **Tests:** `ai-security-trainer/aisec.test.mjs` (370 assertions) and `test-aisec-ui.js` (Chromium, Firefox and WebKit in CI); the page is in the axe and theme-contrast scans. Cache version bumped to 105.
 

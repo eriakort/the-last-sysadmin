@@ -14,7 +14,9 @@ const CHECK_LIMIT_MS = 60000;
 const MISSIONS = M.MISSIONS, byId = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
 
 // ---------- state ----------
-const empty = () => ({ v: 1, seed: '', solved: {}, peeked: {}, flags: {}, choices: {}, files: {}, query: '', history: [], current: null, pane: 'search', openFile: null });
+// seedSetAt: when the learner chose this lab (ms); 0 for a lab this browser made by itself,
+// so that signing in adopts the account's lab instead of replacing it.
+const empty = () => ({ v: 1, seed: '', seedSetAt: 0, solved: {}, peeked: {}, flags: {}, choices: {}, files: {}, query: '', history: [], current: null, pane: 'search', openFile: null, syncUpdatedAt: null });
 let state = (() => {
   try {
     const raw = Object.assign(empty(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
@@ -23,12 +25,14 @@ let state = (() => {
     return raw;
   } catch (_) { return empty(); }
 })();
-if (!L.validSeed(state.seed)) state.seed = L.newSeed();
+if (!L.validSeed(state.seed)) { state.seed = L.newSeed(); state.seedSetAt = 0; }
 let saveWarned = false;
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
   catch (_) { if (!saveWarned) { saveWarned = true; setQStatus('Your browser did not let this page save progress (storage full or blocked).', true); } }
+  if (syncClient) syncClient.pushSoon();
 }
+let syncClient = null;
 save();
 
 let world = L.generate(state.seed), holdout = null, labFiles = M.labFiles(world);
@@ -422,10 +426,12 @@ document.querySelectorAll('.top-menu-list .btn').forEach(b => b.addEventListener
 $('btnShowProgress').addEventListener('click', () => showView('progress', true));
 $('btnLab').addEventListener('click', () => {
   openDialog('Your lab', `<p>Your lab ID is <code>${esc(state.seed)}</code>. The users, trace IDs, domains, hashes and counts in your lab all come from it, and every checkpoint answer is checked against it.</p>
-    <p><b>New lab:</b> generates a fresh lab. Missions you solved stay solved, but answers you typed for unsolved flag missions are cleared, because the values change.</p>`,
+    <p><b>New lab:</b> generates a fresh lab. Missions you solved stay solved, but answers you typed for unsolved flag missions are cleared, because the values change.</p>
+    <p class="muted">If you sign in under <b>Backup &amp; cloud sync</b>, your account keeps one lab ID: other devices switch to it when they sync, and a new lab you choose here becomes the lab on all of them.</p>`,
     `<button class="btn" type="button" data-close>Close</button><button class="btn danger" type="button" id="newLab">New lab</button>`);
   $('newLab').addEventListener('click', () => {
     state.seed = L.newSeed();
+    state.seedSetAt = Date.now(); // a deliberate choice: it becomes the account's lab on every device
     for (const id of Object.keys(state.flags)) if (!state.solved[id]) delete state.flags[id];
     save(); world = L.generate(state.seed); holdout = null; labFiles = M.labFiles(world);
     updateStats(); if (current) renderBrief(current); closeDialog();
@@ -441,31 +447,55 @@ $('btnResetProgress').addEventListener('click', () => {
     q.value = ''; out.textContent = ''; renderHistory(); refreshFiles(); updateStats(); closeDialog(); openMission(MISSIONS[0].id);
   });
 });
+// ---------- backup & cloud sync (shared with SQL and Automation: track-sync.js) ----------
+function snapshotSyncState() {
+  flushEditor();
+  const solved = {};
+  for (const id of Object.keys(state.solved)) if (state.solved[id]) solved[id] = true;
+  return Object.assign({}, state, { solved });
+}
+function applySyncState(next, meta) {
+  if (!next || typeof next !== 'object') return;
+  const silent = meta && meta.source === 'cloud-silent';
+  const seedChanged = L.validSeed(next.seed) && next.seed !== state.seed;
+  const solved = {};
+  for (const id of Object.keys(next.solved || {})) solved[id] = state.solved[id] || Date.now();
+  Object.assign(state, {
+    seed: L.validSeed(next.seed) ? next.seed : state.seed,
+    seedSetAt: Number(next.seedSetAt) || 0,
+    solved,
+    peeked: next.peeked || {},
+    flags: next.flags || {},
+    choices: next.choices || {},
+    files: next.files || {},
+    history: Array.isArray(next.history) ? next.history : [],
+    syncUpdatedAt: next.syncUpdatedAt || null,
+  });
+  if (!silent) Object.assign(state, { query: next.query || '', current: next.current || state.current, openFile: next.openFile || state.openFile });
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* storage may be unavailable */ }
+  if (syncClient && meta && meta.source === 'import') syncClient.pushSoon();
+  if (seedChanged) {
+    world = L.generate(state.seed); holdout = null; labFiles = M.labFiles(world);
+    setQStatus(`Now on your account's lab ${state.seed}. Run your search again.`);
+  }
+  updateStats();
+  renderHistory();
+  if (!$('viewMissions').hidden) renderMissionList();
+  if (!$('viewProgress').hidden) renderProgress();
+  if (!$('paneFiles').hidden) renderFileList();
+  // A background sync must not replace what is being typed; a sign-in, sync or import refreshes everything.
+  if (!silent) {
+    q.value = state.query || '';
+    if (!busy) refreshFiles();
+    openMission(state.current && byId[state.current] ? state.current : (current ? current.id : MISSIONS[0].id));
+  } else if (seedChanged && current) renderBrief(current);
+}
+syncClient = window.TrackSync
+  ? window.TrackSync.createClient({ track: 'aisec', getState: snapshotSyncState, applyState: applySyncState, onAuthChange: () => { if (!$('viewProgress').hidden) renderProgress(); } })
+  : null;
 $('btnBackup').addEventListener('click', () => {
-  openDialog('Backup', `<p>Export saves this workspace's progress (lab ID, solved missions, answers, Python files and searches) as a JSON file. Import replaces the current progress with a file you exported.</p>
-    <p class="muted">Cloud sync is not available for this workspace yet; use export and import to move progress between browsers.</p><p class="err" id="bkErr" role="alert"></p>`,
-    `<button class="btn" type="button" data-close>Close</button><label class="btn" for="bkFile" style="display:inline-block">Import…</label><input type="file" id="bkFile" accept="application/json,.json" class="sr-only"><button class="btn primary" type="button" id="bkExport">Export</button>`);
-  $('bkExport').addEventListener('click', () => {
-    flushEditor();
-    const blob = new Blob([JSON.stringify({ app: 'the-last-sysadmin', track: 'aisec', exported: new Date().toISOString(), state }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ai-security-sysadmin-${state.seed}.json`; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-  $('bkFile').addEventListener('change', async () => {
-    const file = $('bkFile').files[0]; if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { $('bkErr').textContent = 'That file is larger than 5 MB.'; return; }
-    try {
-      const data = JSON.parse(await file.text());
-      if (!data || data.track !== 'aisec' || !data.state || !L.validSeed(data.state.seed)) throw new Error('This is not an AI Security Sysadmin export.');
-      const next = Object.assign(empty(), data.state);
-      for (const k of ['solved', 'peeked', 'flags', 'choices', 'files']) if (!next[k] || typeof next[k] !== 'object' || Array.isArray(next[k])) next[k] = {};
-      for (const k of Object.keys(next.files)) if (!/^[A-Za-z0-9_-]{1,40}\.(py|txt|json)$/.test(k) || typeof next.files[k] !== 'string') delete next.files[k];
-      next.history = Array.isArray(next.history) ? next.history.filter(h => typeof h === 'string').slice(0, 20) : [];
-      state = next; save();
-      world = L.generate(state.seed); holdout = null; labFiles = M.labFiles(world);
-      q.value = state.query || ''; renderHistory(); refreshFiles(); updateStats(); closeDialog(); openMission(state.current);
-    } catch (e) { $('bkErr').textContent = e.message || 'The file could not be read.'; }
-  });
+  if (!window.TrackSync) return;
+  window.TrackSync.renderBackupSyncModal({ track: 'aisec', label: 'AI Security Sysadmin', getState: snapshotSyncState, applyState: applySyncState, client: syncClient, openDialog, closeDialog, esc });
 });
 
 $('btnRef').addEventListener('click', () => {
@@ -531,6 +561,7 @@ renderHistory();
 updateStats();
 openMission(state.current && byId[state.current] ? state.current : MISSIONS[0].id);
 if (state.pane && PANES[state.pane] && current && current.kind !== 'code' && current.kind !== 'search') showPane(state.pane);
+if (syncClient) syncClient.init();
 window.__aisec = {
   get ready() { return pyReady; }, get seed() { return state.seed; }, get world() { return world; },
   open: id => openMission(id), check: () => check(), search: text => { q.value = text; runSearch(); return lastResult; },

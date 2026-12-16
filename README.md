@@ -133,7 +133,7 @@ How it works:
 - **Python.** Python missions run in a Web Worker on the Pyodide runtime that Automation Sysadmin vendors, with the standard library only. Pydantic is not available, so the validation mission writes the same checks by hand. Hidden tests compare the learner's code with reference logic in `sentinel-lab.js`.
 - **The model is scripted.** Triage verdicts are pre-written, including deliberate prompt-injection successes, so the action gates can be tested reliably. No language model runs.
 - **Not in the browser:** Docker, Ollama, ChromaDB, a log router, Splunk or Wazuh. The About dialog says what to use to build the real lab, including that Splunk's free licence has no alerting.
-- **Progress** is saved in this browser, with JSON export and import. Cloud sync is not wired for this workspace yet: the sync database function accepts only the existing tracks.
+- **Progress** is saved in this browser and syncs to your account through the same **Backup & cloud sync** dialog as SQL and Automation (`track-sync.js`, `merge_track_progress`). The account keeps one lab ID: a browser that made its own lab switches to the account's lab when it syncs, and only **New lab** replaces it everywhere. Answers typed for one lab are never carried into another.
 
 `aisec.test.mjs` checks the generator, the SPL subset against the documented behaviours, and every mission: reference searches pass on several labs and unseen labs while catch-all and hard-coded searches fail, flag answers are accepted and wrong ones refused, and every Python reference solution passes its hidden test through Pyodide while the starter and a syntax error fail.
 

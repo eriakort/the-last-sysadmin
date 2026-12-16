@@ -18,9 +18,9 @@ Run these **in order**. All are safe to re-run.
 9. **`m10-authored-delivery.sql`** — delivery: `get_class_missions()` so students can read (and play) the authored missions assigned to their class.
 10. **`net-scenarios.sql`** — Network Trainer classroom scenario storage and class-member-only delivery. Run after M10; it reuses the shared classroom assignments table.
 11. **`m11-transactional-progress-sync.sql`** — atomic `merge_progress()` RPC, recursive filesystem merge, deletion tombstones, and RPC-only progress writes.
-12. **`m15-multi-track-progress-sync.sql`** — `track_progress` table and atomic `merge_track_progress()` RPC for SQL & Automation Sysadmin progress sync.
+12. **`m15-multi-track-progress-sync.sql`** — `track_progress` table and atomic `merge_track_progress()` RPC for SQL, Automation and AI Security Sysadmin progress sync. **Already applied it before AI Security existed? Run it again:** it widens the track check to include `aisec` and replaces the function. Until then, AI Security sync reports an error and keeps progress in the browser.
 
-Skipping any of 3–12 leaves the matching feature broken (reflections, learning evidence, join-by-code, add-by-email, the mission editor, the scenario builder, playing custom missions, Network Trainer classroom delivery, SQL/Automation cloud sync), since the function or table it needs won't exist. M3 (assignments) and M5 (feedback) need no new SQL — their tables ship in `m1-classroom.sql`. M12 and M13 are additive and do not change existing progress or attempt records.
+Skipping any of 3–12 leaves the matching feature broken (reflections, learning evidence, join-by-code, add-by-email, the mission editor, the scenario builder, playing custom missions, Network Trainer classroom delivery, SQL/Automation/AI Security cloud sync), since the function or table it needs won't exist. M3 (assignments) and M5 (feedback) need no new SQL — their tables ship in `m1-classroom.sql`. M12 and M13 are additive and do not change existing progress or attempt records.
 
 There is no server code — the game talks to Supabase directly with the anon
 key, and RLS is what keeps tenants apart.

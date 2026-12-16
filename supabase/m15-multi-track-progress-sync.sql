@@ -1,13 +1,18 @@
--- Transactional multi-track progress sync for SQL & Automation workspaces.
--- Apply after supabase-setup.sql and m11-transactional-progress-sync.sql. Safe to re-run.
+-- Transactional multi-track progress sync for the SQL, Automation and AI Security workspaces.
+-- Apply after supabase-setup.sql and m11-transactional-progress-sync.sql. Safe to re-run:
+-- re-running it on a project that already has it adds the AI Security track ('aisec').
 
 create table if not exists public.track_progress (
   user_id    uuid not null references public.profiles(id) on delete cascade,
-  track      text not null check (track in ('sql', 'automation')),
+  track      text not null check (track in ('sql', 'automation', 'aisec')),
   data       jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now(),
   primary key (user_id, track)
 );
+
+-- Projects created before the AI Security track have the older two-track check: replace it.
+alter table public.track_progress drop constraint if exists track_progress_track_check;
+alter table public.track_progress add constraint track_progress_track_check check (track in ('sql', 'automation', 'aisec'));
 
 alter table public.track_progress enable row level security;
 
@@ -49,12 +54,19 @@ declare
   v_history jsonb;
   v_best jsonb;
   v_quiz jsonb;
+  v_seed_re constant text := '^SNTL-[A-Z0-9]{4}-[A-Z0-9]{4}$';
+  v_ex_seed_ok boolean;
+  v_in_seed_ok boolean;
+  v_ex_seed_at numeric;
+  v_in_seed_at numeric;
+  v_seed_src jsonb;
+  v_peeked jsonb;
 begin
   if v_uid is null then
     raise exception 'Authentication required' using errcode = '28000';
   end if;
 
-  if p_track is null or p_track not in ('sql', 'automation') or jsonb_typeof(p_data) is distinct from 'object' then
+  if p_track is null or p_track not in ('sql', 'automation', 'aisec') or jsonb_typeof(p_data) is distinct from 'object' then
     raise exception 'Invalid track progress payload' using errcode = '22023';
   end if;
 
@@ -180,6 +192,74 @@ begin
         limit 50
       ) q2;
     v_merged := jsonb_set(v_merged, '{quizHistory}', v_history, true);
+  elsif p_track = 'aisec' then
+    -- AI Security: one lab ID per account. The seed set most recently on purpose
+    -- (seedSetAt, milliseconds; 0 for a seed a device made by itself) wins; on a tie
+    -- the account keeps the seed it already has.
+    v_ex_seed_ok := coalesce(v_existing->>'seed', '') ~ v_seed_re;
+    v_in_seed_ok := coalesce(p_data->>'seed', '') ~ v_seed_re;
+    v_ex_seed_at := case when jsonb_typeof(v_existing->'seedSetAt') = 'number' then greatest((v_existing->>'seedSetAt')::numeric, 0) else 0 end;
+    v_in_seed_at := case when jsonb_typeof(p_data->'seedSetAt') = 'number' then greatest((p_data->>'seedSetAt')::numeric, 0) else 0 end;
+    v_seed_src := case
+      when v_ex_seed_ok and (not v_in_seed_ok or v_ex_seed_at >= v_in_seed_at) then v_existing
+      when v_in_seed_ok then p_data
+      else null
+    end;
+    if v_seed_src is null then
+      v_merged := v_merged - 'seed' - 'seedSetAt';
+    else
+      v_merged := jsonb_set(v_merged, '{seed}', v_seed_src->'seed', true);
+      v_merged := jsonb_set(v_merged, '{seedSetAt}', to_jsonb(case when v_seed_src is not distinct from v_existing then v_ex_seed_at else v_in_seed_at end), true);
+    end if;
+
+    -- Worked solutions viewed: union.
+    select coalesce(jsonb_object_agg(k, true), '{}'::jsonb)
+      into v_peeked
+      from (
+        select key as k
+          from jsonb_each(
+            (case when jsonb_typeof(v_existing->'peeked') = 'object' then v_existing->'peeked' else '{}'::jsonb end) ||
+            (case when jsonb_typeof(p_data->'peeked') = 'object' then p_data->'peeked' else '{}'::jsonb end)
+          )
+          where value = 'true'::jsonb
+      ) pk;
+    v_merged := jsonb_set(v_merged, '{peeked}', v_peeked, true);
+
+    -- Typed answers belong to a lab: when the two sides have different labs, keep only the winning lab's.
+    if v_ex_seed_ok and v_in_seed_ok and v_existing->>'seed' is distinct from p_data->>'seed' then
+      v_merged := jsonb_set(v_merged, '{flags}',
+        case when jsonb_typeof(v_seed_src->'flags') = 'object' then v_seed_src->'flags' else '{}'::jsonb end, true);
+    else
+      v_merged := jsonb_set(v_merged, '{flags}',
+        (case when jsonb_typeof(v_other->'flags') = 'object' then v_other->'flags' else '{}'::jsonb end) ||
+        (case when jsonb_typeof(v_preferred->'flags') = 'object' then v_preferred->'flags' else '{}'::jsonb end), true);
+    end if;
+
+    -- Quiz choices and Python files: per key, the newer side wins.
+    v_merged := jsonb_set(v_merged, '{choices}',
+      (case when jsonb_typeof(v_other->'choices') = 'object' then v_other->'choices' else '{}'::jsonb end) ||
+      (case when jsonb_typeof(v_preferred->'choices') = 'object' then v_preferred->'choices' else '{}'::jsonb end), true);
+    v_merged := jsonb_set(v_merged, '{files}',
+      (case when jsonb_typeof(v_other->'files') = 'object' then v_other->'files' else '{}'::jsonb end) ||
+      (case when jsonb_typeof(v_preferred->'files') = 'object' then v_preferred->'files' else '{}'::jsonb end), true);
+
+    -- Recent searches: the newer side's list first, then the other side's, without repeats, at most 20.
+    select coalesce(jsonb_agg(q order by src, ord), '[]'::jsonb)
+      into v_history
+      from (
+        select q, src, ord from (
+          select value as q, 0 as src, ord
+            from jsonb_array_elements(case when jsonb_typeof(v_preferred->'history') = 'array' then v_preferred->'history' else '[]'::jsonb end) with ordinality as a(value, ord)
+          union all
+          select value as q, 1 as src, ord
+            from jsonb_array_elements(case when jsonb_typeof(v_other->'history') = 'array' then v_other->'history' else '[]'::jsonb end) with ordinality as b(value, ord)
+        ) all_q
+        where jsonb_typeof(q) = 'string'
+          and not (src = 1 and q in (select value from jsonb_array_elements(case when jsonb_typeof(v_preferred->'history') = 'array' then v_preferred->'history' else '[]'::jsonb end)))
+        order by src, ord
+        limit 20
+      ) h;
+    v_merged := jsonb_set(v_merged, '{history}', v_history, true);
   else
     -- Automation: merge answers, workspace files, sandbox work, and quiz best/history.
     v_merged := jsonb_set(

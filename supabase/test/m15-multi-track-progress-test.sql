@@ -1,4 +1,4 @@
--- M15 multi-track progress sync (SQL & Automation) regression and RLS isolation tests.
+-- M15 multi-track progress sync (SQL, Automation & AI Security) regression and RLS isolation tests.
 \set U1 'f1111111-1111-1111-1111-111111111111'
 \set U2 'f2222222-2222-2222-2222-222222222222'
 reset role;
@@ -39,6 +39,41 @@ select test.sync_expect('Automation work files from both sessions survive',
 select test.sync_expect('Automation quiz best keeps maximum per domain',
   (select (data->'quiz'->'best'->>'1.0')::int = 80 and (data->'quiz'->'best'->>'2.0')::int = 90 from public.track_progress where user_id=:'U1' and track='automation'));
 
+-- AI Security merge: one lab ID per account, solved/peeked unions, files and history.
+-- Device A (lab made by itself, seedSetAt 0) syncs first: the account takes its lab.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-AAAA-1111","seedSetAt":0,"solved":{"tel-schema":true},"peeked":{"tel-gaps":true},"flags":{"atk-rag":["cdn-sync-1a2b.drop.example","12"]},"choices":{"tel-schema":[1,1,2]},"files":{"tool_hash.py":"print(1)"},"history":["index=ai_security | head 1"],"syncUpdatedAt":"2026-12-16T10:00:00Z"}'::jsonb);
+-- Device B, newer (a future timestamp, because the server stamps rows with now()) but with its own self-made lab (seedSetAt 0): the account keeps lab AAAA, and B's typed answers for its own lab are dropped.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-BBBB-2222","seedSetAt":0,"solved":{"tel-trace":true},"peeked":{"det-exfil":true},"flags":{"atk-rag":["wrong-lab.example","3"]},"files":{"gates.py":"print(2)"},"history":["index=ai_security | stats count","index=ai_security | head 1"],"syncUpdatedAt":"2099-01-01T10:05:00Z"}'::jsonb);
+
+select test.sync_expect('AI Security keeps the account lab over a device''s self-made lab',
+  (select data->>'seed' = 'SNTL-AAAA-1111' from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security keeps typed answers from the winning lab only',
+  (select data->'flags'->'atk-rag'->>0 = 'cdn-sync-1a2b.drop.example' from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security solved and peeked are unions',
+  (select (data->'solved'->>'tel-schema')::boolean and (data->'solved'->>'tel-trace')::boolean
+      and (data->'peeked'->>'tel-gaps')::boolean and (data->'peeked'->>'det-exfil')::boolean
+     from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security keeps Python files from both devices',
+  (select (data->'files' ? 'tool_hash.py') and (data->'files' ? 'gates.py') from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security keeps choices from the older device',
+  (select data->'choices'->'tel-schema' = '[1,1,2]'::jsonb from public.track_progress where user_id=:'U1' and track='aisec'));
+select test.sync_expect('AI Security history: newer first, no repeats',
+  (select data->'history' = '["index=ai_security | stats count","index=ai_security | head 1"]'::jsonb from public.track_progress where user_id=:'U1' and track='aisec'));
+
+-- "New lab" on a device (seedSetAt set) replaces the account lab.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-CCCC-3333","seedSetAt":1797000000000,"solved":{},"syncUpdatedAt":"2099-01-01T10:10:00Z"}'::jsonb);
+select test.sync_expect('AI Security: a deliberate new lab replaces the account lab, solved missions stay',
+  (select data->>'seed' = 'SNTL-CCCC-3333' and (data->>'seedSetAt')::numeric = 1797000000000 and (data->'solved'->>'tel-trace')::boolean
+     from public.track_progress where user_id=:'U1' and track='aisec'));
+-- An older device still on lab AAAA (seedSetAt 0) does not bring it back.
+select public.merge_track_progress('aisec', '{"seed":"SNTL-AAAA-1111","seedSetAt":0,"solved":{"tel-gaps":true},"syncUpdatedAt":"2099-01-01T10:20:00Z"}'::jsonb);
+select test.sync_expect('AI Security: an older lab does not come back',
+  (select data->>'seed' = 'SNTL-CCCC-3333' and (data->'solved'->>'tel-gaps')::boolean from public.track_progress where user_id=:'U1' and track='aisec'));
+-- A malformed seed is never stored.
+select public.merge_track_progress('aisec', '{"seed":"<script>","seedSetAt":9999999999999,"syncUpdatedAt":"2099-01-01T10:30:00Z"}'::jsonb);
+select test.sync_expect('AI Security ignores a malformed lab ID',
+  (select data->>'seed' = 'SNTL-CCCC-3333' from public.track_progress where user_id=:'U1' and track='aisec'));
+
 -- Invalid track rejected.
 select test.expect_denied('invalid track rejected by merge_track_progress',
   $q$ select public.merge_track_progress('invalid', '{}'::jsonb) $q$);
@@ -48,6 +83,8 @@ select test.login(:'U2');
 select public.merge_track_progress('sql', '{"solved":{"pg-select":true}}'::jsonb);
 select test.sync_expect('User U2 sees only their own SQL row',
   (select count(*) = 1 from public.track_progress where track = 'sql'));
+select test.sync_expect('User U2 cannot read U1''s AI Security row',
+  (select count(*) = 0 from public.track_progress where track = 'aisec'));
 select test.expect_denied('authenticated clients cannot insert track_progress directly',
   $q$ insert into public.track_progress(user_id,track,data) values ('f2222222-2222-2222-2222-222222222222','sql','{}'::jsonb) $q$);
 select test.expect_denied('authenticated clients cannot update track_progress directly',
