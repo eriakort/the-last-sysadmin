@@ -133,6 +133,8 @@ const M = require('./ai-security-trainer/aisec-missions.js');
     await open('det-drift');
     await page.click('#brief [data-topic-guide-mission]');
     await page.waitForSelector('.tg-dialog[open]', { timeout: 15000 });
+    // The notes load on demand: wait until they are in, not just the dialog.
+    await page.waitForFunction(() => { const d = document.querySelector('.tg-dialog'); return d && !/Loading the notes/.test(d.textContent) && /rug pull|Fingerprinting/i.test(d.textContent); }, null, { timeout: 30000 }).catch(() => {});
     const guide = await page.textContent('.tg-dialog');
     if (/rug pull|Fingerprinting tool definitions/i.test(guide)) ok('"Read about this" opens the topic guide on this mission\'s topics'); else fail('topic guide: ' + guide.slice(0, 200));
     await page.keyboard.press('Escape');
