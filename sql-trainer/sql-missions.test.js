@@ -384,6 +384,8 @@ function lastResultOf(results) {
 
     r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);']);
     assert.equal(r.ok, false, 'omitting VACUUM fails');\n    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);', 'VACUUM (ANALYZE) parcel_telemetry;']);\n    assert.equal(r.ok, true, 'running VACUUM (ANALYZE) satisfies the maintenance requirement');
+    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05); VACUUM (ANALYZE) parcel_telemetry;']);
+    assert.equal(r.ok, true, 'VACUUM is detected when submitted in a multi-statement batch');
 
     r = await attempt('pg-h-unused-indexes', ['DROP INDEX idx_ship_dup_status;']);
     assert.equal(r.ok, false, 'leaving idx_ship_dup_cust fails');
