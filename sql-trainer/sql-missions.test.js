@@ -316,8 +316,13 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        const r = await db.exec(q);
+        last = lastResultOf(r);
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     const P = id => pg.find(x => x.id === id).solution;
     let r = await attempt('pg-h-partition', P('pg-h-partition').filter(q => !/2027_01/.test(q)));
@@ -389,8 +394,13 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        const r = await db.exec(q);
+        last = lastResultOf(r);
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     let r = await attempt('pg-h-role-timeouts', ["ALTER ROLE bi_worker SET statement_timeout = '5s';"]);
     assert.equal(r.ok, false, 'omitting idle_in_transaction_session_timeout fails');
