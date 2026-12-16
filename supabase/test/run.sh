@@ -112,6 +112,13 @@ run "$REPO/supabase/m16-subscriptions.sql" >/dev/null 2>&1
 echo "Running subscription & AI quota tests (M16)..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m16-subscriptions-test.sql"
 
+echo "Applying m17-function-execution-grants.sql..."
+run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null
+echo "Re-applying m17-function-execution-grants.sql (idempotency check)..."
+run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null 2>&1
+echo "Running M17 function execution grant tests..."
+"${PSQL[@]}" -d "$DB" -f "$HERE/m17-function-execution-grants-test.sql"
+
 echo "Cleaning up..."
 "${ADMIN[@]}" -c "drop database if exists $DB with (force);" >/dev/null
 echo "Done."
