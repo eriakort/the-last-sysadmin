@@ -31,7 +31,7 @@ const TOPIC_GUIDE = ['topic-guide/topic-guide.js', 'topic-guide/mission-index.js
 
 // AI Security Sysadmin. Python runs on the Pyodide runtime vendored for Automation Sysadmin.
 const AISEC = ['ai-security-trainer/index.html', 'ai-security-trainer/app.js', 'ai-security-trainer/aisec-worker.js', 'ai-security-trainer/py-harness.mjs',
-  'ai-security-trainer/sentinel-lab.js', 'ai-security-trainer/spl-lite.js', 'ai-security-trainer/aisec-missions.js'];
+  'ai-security-trainer/sentinel-lab.js', 'ai-security-trainer/spl-lite.js', 'ai-security-trainer/aisec-missions.js', 'ai-security-trainer/aisec-quiz.js'];
 
 const PUBLIC_FILES = [
   // The Last Sysadmin (Linux trainer)

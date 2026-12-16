@@ -30,8 +30,8 @@
     "test:sql:ui": "node test-sql-trainer-ui.js",
     "test:auto": "node automation-trainer/git-sim.test.js && node automation-trainer/auto-shell.test.js && node automation-trainer/auto-quiz.test.js && node automation-trainer/auto-coach.test.js && node automation-trainer/auto-recall.test.js && node automation-trainer/auto-missions.test.mjs",
     "test:auto:ui": "node test-automation-ui.js",
-    "test:aisec": "node ai-security-trainer/aisec.test.mjs",
-    "test:aisec:ui": "node test-aisec-ui.js && node test-aisec-sync-ui.js",
+    "test:aisec": "node ai-security-trainer/aisec.test.mjs && node ai-security-trainer/aisec-quiz.test.js",
+    "test:aisec:ui": "node test-aisec-ui.js && node test-aisec-sync-ui.js && node test-aisec-quiz-ui.js",
     "test:guide": "node topic-guide/topic-guide.test.js",
     "test:guide:ui": "node test-topic-guide-ui.js"
   },
