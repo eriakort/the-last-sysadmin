@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: ['**']
 
 # CI only builds and tests; it does not need to write repository contents,
 # publish packages, or create deployments.
