@@ -2706,7 +2706,636 @@ CREATE FUNCTION reset_api_quota(t_name text) RETURNS integer LANGUAGE sql SECURI
       success: [
         { type: 'scalar_equals', label: 'parcel_telemetry reserves 20% space (fillfactor=80)', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'fillfactor=80')", equals: 'true', failReason: 'Set fillfactor = 80 on parcel_telemetry.' },
         { type: 'scalar_equals', label: 'autovacuum_vacuum_scale_factor is tuned to 0.05', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'autovacuum_vacuum_scale_factor=0.05')", equals: 'true', failReason: 'Set autovacuum_vacuum_scale_factor = 0.05 on parcel_telemetry.' },
-        { type: 'scalar_equals', label: 'VACUUM has run on parcel_telemetry', sql: "SELECT coalesce((SELECT last_analyze IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'parcel_telemetry'), false)", equals: 'true', failReason: 'Run VACUUM (ANALYZE) parcel_telemetry; so PostgreSQL refreshes table statistics.' }
+        { type: 'statement_executed', label: 'VACUUM (ANALYZE) has run on parcel_telemetry', pattern: '^VACUUM\\s*\\(\\s*ANALYZE\\s*\\)\\s+parcel_telemetry\\s*;?
+      ],
+      solution: [
+        'ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);',
+        'VACUUM (ANALYZE) parcel_telemetry;'
+      ],
+      debrief: 'Note that changing `fillfactor` applies to newly written and updated pages immediately, while existing packed pages gradually adopt the 20% slack as rows are rewritten or re-organized.'
+    },
+    {
+      id: 'pg-h-unused-indexes', engine: 'postgres', level: 5, ch: 'pg-c8',
+      title: 'Trim redundant indexes hurting write speed',
+      story: 'Inspecting `shipments` shows 4 extra indexes alongside the primary key. Two of them—`idx_ship_dup_status` and `idx_ship_dup_cust`—are low-value / redundant (every lookup on `customer_id` is already served by the composite index `(customer_id, created_at)`).',
+      objective: 'Drop the two redundant indexes `idx_ship_dup_status` and `idx_ship_dup_cust`, while keeping `shipments_pkey`, `idx_ship_tracking_uq`, and `idx_ship_customer_created` intact.',
+      ticket: { id: 'HAL-3807', from: 'Backend team', priority: 'P3', symptom: 'Bulk shipment inserts slow down every hour—our table has extra single-column indexes nobody queries.' },
+      learn: {
+        concept: 'Every extra index must be updated on every INSERT and non-HOT UPDATE. Because a composite B-tree index on (customer_id, created_at) already accelerates equality filters on its leading column customer_id, a separate single-column index on (customer_id) is redundant.',
+        example: "\\di shipments*\nDROP INDEX idx_ship_dup_cust;"
+      },
+      diagnose: {
+        q: 'Why can `idx_ship_dup_cust` on `(customer_id)` usually be dropped safely when `idx_ship_customer_created` on `(customer_id, created_at)` exists?',
+        options: ['A composite B-tree index on (a, b) already covers lookups filtering only on its leading column a', 'PostgreSQL deletes duplicate indexes automatically at vacuum', 'Composite indexes take zero disk space'],
+        answer: 0,
+        because: 'B-tree entries are ordered by the leading column first, so (customer_id, created_at) serves customer_id = ? predicates directly.'
+      },
+      hints: [
+        'List all indexes with `\\di` or query `pg_indexes WHERE tablename = \'shipments\'`.',
+        'Drop only `idx_ship_dup_status` and `idx_ship_dup_cust` — keep `shipments_pkey`, `idx_ship_tracking_uq`, and `idx_ship_customer_created`.',
+        'Run `DROP INDEX idx_ship_dup_status; DROP INDEX idx_ship_dup_cust;`'
+      ],
+      success: [
+        { type: 'scalar_equals', label: 'Redundant index idx_ship_dup_status removed', sql: "SELECT NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname = 'idx_ship_dup_status')", equals: 'true', failReason: 'idx_ship_dup_status is still present.' },
+        { type: 'scalar_equals', label: 'Redundant index idx_ship_dup_cust removed', sql: "SELECT NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname = 'idx_ship_dup_cust')", equals: 'true', failReason: 'idx_ship_dup_cust is still present.' },
+        { type: 'scalar_equals', label: 'Required primary, unique, and composite indexes stay intact', sql: "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'shipments' AND indexname IN ('shipments_pkey','idx_ship_tracking_uq','idx_ship_customer_created')", equals: 3, failReason: 'One of the three required indexes on shipments was dropped.' }
+      ],
+      solution: [
+        'DROP INDEX idx_ship_dup_status;',
+        'DROP INDEX idx_ship_dup_cust;'
+      ],
+      debrief: 'In production, check `pg_stat_user_indexes` (`idx_scan = 0` over several business cycles) before dropping unused indexes, and use `DROP INDEX CONCURRENTLY` to avoid write locks.'
+    },
+    {
+      id: 'pg-h-expr-index', engine: 'postgres', level: 5, ch: 'pg-c8',
+      title: 'Why the email index is ignored at login',
+      story: 'Portal logins query `SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\';`. Even though `idx_portal_users_email` exists on `(email)`, `EXPLAIN` still shows a full `Seq Scan` across `portal_users`.',
+      objective: 'Add an expression index on `lower(email)` for `portal_users` and refresh statistics so `EXPLAIN SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\'` stops doing a `Seq Scan` and uses an index.',
+      ticket: { id: 'HAL-3811', from: 'Auth service', priority: 'P2', symptom: 'Case-insensitive email logins run a Seq Scan on portal_users despite an index on email.' },
+      learn: {
+        concept: 'Wrapping an indexed column in a function like lower(email) prevents a plain B-tree index on (email) from being used, because the index stores raw mixed-case strings. Creating an expression index ON table (lower(email)) indexes the exact transformed value the WHERE clause searches.',
+        example: "CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email));\nANALYZE portal_users;"
+      },
+      diagnose: {
+        q: 'Why does `WHERE lower(email) = \'ada@halcyon.example\'` ignore a normal B-tree index on `(email)`?',
+        options: ['The index stores original mixed-case keys, so it cannot directly locate rows by lower(email) without scanning', 'B-tree indexes do not support text columns', 'lower() disables all indexes in the database'],
+        answer: 0,
+        because: 'Unless the index key matches the expression (lower(email)), or the column uses a case-insensitive collation / citext, PostgreSQL cannot probe the B-tree directly.'
+      },
+      hints: [
+        'Test `EXPLAIN SELECT id, full_name FROM portal_users WHERE lower(email) = \'ada@halcyon.example\';`.',
+        'Create an expression index: `CREATE INDEX ... ON portal_users (lower(email));` and run `ANALYZE portal_users;`.',
+        'Run `CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email)); ANALYZE portal_users;`'
+      ],
+      success: [
+        { type: 'plan_uses_index', label: 'Case-insensitive login query uses an index', query: "SELECT id, full_name FROM portal_users WHERE lower(email) = 'ada@halcyon.example'" },
+        { type: 'plan_lacks', label: 'No Seq Scan on portal_users', query: "SELECT id, full_name FROM portal_users WHERE lower(email) = 'ada@halcyon.example'", node: 'Seq Scan' }
+      ],
+      solution: [
+        'CREATE INDEX idx_portal_users_email_lower ON portal_users (lower(email));',
+        'ANALYZE portal_users;'
+      ],
+      debrief: 'Notice the expression in `CREATE INDEX` must match the query’s expression (`lower(email)`); with `ANALYZE`, `EXPLAIN` immediately switches from `Seq Scan` to `Index Scan`.'
+    },
+    {
+      id: 'pg-h-view-invoker', engine: 'postgres', level: 3, ch: 'pg-c9',
+      title: 'The view leaking every branch’s orders',
+      story: '`client_orders` has Row-Level Security enabled so `region_north` sees only 2 orders and `region_south` sees 3. However, the support view `v_client_orders` is owned by `postgres` and returns all 5 rows to both roles!',
+      objective: 'Update `v_client_orders` with `security_invoker = true` so queries through the view enforce Row-Level Security for the calling role (`region_north` sees 2 rows, `region_south` sees 3 rows).',
+      ticket: { id: 'HAL-3901', from: 'Security audit', priority: 'P1', symptom: 'SET ROLE region_north; SELECT count(*) FROM v_client_orders; returns 5 instead of 2!' },
+      learn: {
+        concept: 'By default in PostgreSQL, views check table privileges and Row-Level Security policies using the view owner’s permissions—so a superuser-owned view silently bypasses RLS. Setting ALTER VIEW v WITH (security_invoker = true) checks permissions and RLS using the caller’s role.',
+        example: "ALTER VIEW v_client_orders SET (security_invoker = true);\nSET ROLE region_north; SELECT count(*) FROM v_client_orders; RESET ROLE;"
+      },
+      diagnose: {
+        q: 'Why did `v_client_orders` return all 5 rows to `region_north` even though RLS is enabled on `client_orders`?',
+        options: ['Views default to security_invoker = false, executing base-table access with the view owner (postgres, a superuser who bypasses RLS)', 'Views cannot read tables that have RLS enabled', 'GRANT SELECT on a view disables RLS globally'],
+        answer: 0,
+        because: 'Superusers bypass RLS by default; setting `security_invoker = true` forces RLS evaluation against `current_user` (the caller).'
+      },
+      hints: [
+        'Verify the leak with `SET ROLE region_north; SELECT * FROM v_client_orders; RESET ROLE;`.',
+        'Use `ALTER VIEW v_client_orders SET (security_invoker = true);` (PostgreSQL 15+).',
+        'Run `ALTER VIEW v_client_orders SET (security_invoker = true);`'
+      ],
+      success: [
+        { type: 'scalar_as_role', label: 'region_north sees only its 2 orders via v_client_orders', role: 'region_north', sql: 'SELECT count(*) FROM v_client_orders', equals: 2, failReason: 'region_north still sees the wrong number of rows through v_client_orders.' },
+        { type: 'scalar_as_role', label: 'region_south sees only its 3 orders via v_client_orders', role: 'region_south', sql: 'SELECT count(*) FROM v_client_orders', equals: 3, failReason: 'region_south still sees the wrong number of rows through v_client_orders.' }
+      ],
+      solution: [
+        'ALTER VIEW v_client_orders SET (security_invoker = true);'
+      ],
+      debrief: 'Always audit views built over RLS-protected tables: in PostgreSQL 15+, `WITH (security_invoker = true)` ensures views never escalate privileges or bypass row isolation.'
+    },
+    {
+      id: 'pg-h-fts-gin', engine: 'postgres', level: 5, ch: 'pg-c9',
+      title: 'Accelerate full-text ticket search with GIN',
+      story: 'Agents search `support_tickets` using `to_tsvector(\'english\', body) @@ to_tsquery(\'english\', \'customs & delay\')`. With 15,000 tickets, every keyword search triggers a `Seq Scan`.',
+      objective: 'Create a GIN index on `to_tsvector(\'english\', body)` for `support_tickets` and run `ANALYZE support_tickets;` so full-text search uses an index scan without a `Seq Scan`.',
+      ticket: { id: 'HAL-3904', from: 'Support tooling', priority: 'P2', symptom: 'Full-text searches for "customs & delay" on support_tickets are running full sequential scans.' },
+      learn: {
+        concept: 'Generalized Inverted Indexes (GIN) map individual lexemes inside tsvector expressions directly to matching row pointers. Unlike B-tree, a GIN index accelerates full-text @@ queries across long text columns.',
+        example: "CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body));\nANALYZE support_tickets;"
+      },
+      diagnose: {
+        q: 'Why does a plain B-tree index on `(body)` fail to speed up `to_tsvector(\'english\', body) @@ to_tsquery(...)`?',
+        options: ['B-tree sorts whole strings from start to finish; full-text search looks up tokenized lexemes anywhere in the body, requiring a GIN index on to_tsvector(...)', 'B-tree cannot index columns longer than 10 characters', 'to_tsquery forces sequential scans by design'],
+        answer: 0,
+        because: 'GIN indexes store an inverted list of lexemes produced by `to_tsvector(\'english\', body)` so multi-word `@@` queries intersect matching row sets quickly.'
+      },
+      hints: [
+        'Check the current plan with `EXPLAIN SELECT id, subject FROM support_tickets WHERE to_tsvector(\'english\', body) @@ to_tsquery(\'english\', \'customs & delay\');`.',
+        'Use `USING gin (to_tsvector(\'english\', body))` on `support_tickets`, then `ANALYZE support_tickets;`.',
+        "Run `CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body)); ANALYZE support_tickets;`"
+      ],
+      success: [
+        { type: 'plan_uses_index', label: 'Full-text query uses a GIN index', query: "SELECT id, subject FROM support_tickets WHERE to_tsvector('english', body) @@ to_tsquery('english', 'customs & delay')" },
+        { type: 'plan_lacks', label: 'No Seq Scan on support_tickets', query: "SELECT id, subject FROM support_tickets WHERE to_tsvector('english', body) @@ to_tsquery('english', 'customs & delay')", node: 'Seq Scan' }
+      ],
+      solution: [
+        "CREATE INDEX idx_support_tickets_fts ON support_tickets USING gin (to_tsvector('english', body));",
+        'ANALYZE support_tickets;'
+      ],
+      debrief: 'Notice the text-search configuration (`\'english\'`) in the index expression must match the query (`to_tsvector(\'english\', body)`); storing a generated `tsvector` column avoids recomputing vectors at query time.'
+    },
+    {
+      id: 'pg-h-lockdown-func', engine: 'postgres', level: 3, ch: 'pg-c9',
+      title: 'Lock down an exposed SECURITY DEFINER function',
+      story: 'The legacy helper function `reset_api_quota(t_name text)` runs with `SECURITY DEFINER`, has no `search_path` pinned, and inherits PostgreSQL’s default `EXECUTE` grant to `PUBLIC`—meaning `extern_ro` can wipe any tenant’s API quota!',
+      objective: 'Pin `search_path = pg_catalog, public` on `reset_api_quota(text)`, revoke `EXECUTE` from `PUBLIC`, and grant `EXECUTE` only to `ops_admin`.',
+      ticket: { id: 'HAL-3908', from: 'Security audit', priority: 'P1', symptom: 'Read-only account extern_ro was able to execute reset_api_quota(\'acme\') and overwrite api_tenants.' },
+      learn: {
+        concept: 'Newly created functions in PostgreSQL grant EXECUTE to PUBLIC by default. Whenever a function uses SECURITY DEFINER, you must both pin SET search_path = pg_catalog, public AND explicitly REVOKE ALL ON FUNCTION ... FROM PUBLIC before granting EXECUTE only to trusted roles.',
+        example: "ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;\nREVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;"
+      },
+      diagnose: {
+        q: 'Why can `extern_ro` reset `api_tenants.quota` via `reset_api_quota(\'acme\')` even though `extern_ro` has zero privileges on `api_tenants`?',
+        options: ['Functions grant EXECUTE to PUBLIC by default, and SECURITY DEFINER executes with the owner (postgres) privileges', 'Read-only roles automatically gain UPDATE on tables whose names start with api_', 'SQL functions ignore all table grants'],
+        answer: 0,
+        because: 'Because `SECURITY DEFINER` runs as the elevated owner and `PUBLIC` starts with `EXECUTE` rights, every role in the database can invoke it unless revoked.'
+      },
+      hints: [
+        'Use `ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;`.',
+        'Revoke from `PUBLIC`: `REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;`.',
+        'Run `ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public; REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;`'
+      ],
+      success: [
+        { type: 'behaves', label: 'extern_ro is denied executing reset_api_quota', role: 'extern_ro', steps: ["SELECT reset_api_quota('acme')"], expectError: 'permission denied', failReason: 'extern_ro can still execute reset_api_quota.' },
+        { type: 'behaves', label: 'ops_admin can execute reset_api_quota cleanly', role: 'ops_admin', steps: ["SELECT reset_api_quota('acme')"], sql: "SELECT quota FROM api_tenants WHERE tenant_name = 'acme'", equals: 1000, failReason: 'ops_admin could not call reset_api_quota.' },
+        { type: 'scalar_equals', label: 'reset_api_quota has search_path pinned', sql: "SELECT coalesce((SELECT EXISTS (SELECT 1 FROM unnest(proconfig) c WHERE c LIKE 'search_path=%') FROM pg_proc WHERE proname = 'reset_api_quota'), false)", equals: 'true', failReason: 'Pin search_path on reset_api_quota.' }
+      ],
+      solution: [
+        'ALTER FUNCTION reset_api_quota(text) SET search_path = pg_catalog, public;',
+        'REVOKE ALL ON FUNCTION reset_api_quota(text) FROM PUBLIC;',
+        'GRANT EXECUTE ON FUNCTION reset_api_quota(text) TO ops_admin;'
+      ],
+      debrief: 'Every `SECURITY DEFINER` function needs two locks: a pinned `search_path` so callers cannot shadow system functions, and explicit `REVOKE ... FROM PUBLIC` so only intended roles can invoke it.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c2', n: 2, name: 'Month-end close', topic: 'Point-in-time restore, differentials, safe copies and ownership',
+    intro: 'Tuesday 8 December, the busiest week of Finance\'s month. At 10:14 an archive job deleted invoices it should have kept. Over the next hours you will undo it, give the developers their copy safely, finish an offboarding the previous DBA left half done, and tidy the test databases.',
+    outro: 'Chapter complete. BillingDB is back to the minute before the bad DELETE without losing a morning of work, the developers have a verified copy that did not disturb the backup chain, no database depends on a departed admin, and the test servers stop filling the disk. Month-end can close.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-06T01:00:00Z');
+      sv.addDatabase('BillingDB', { recovery: 'FULL', rows: { Invoices: 51000 } });
+      sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_full_20261206.bak')}' WITH CHECKSUM;`);
+      at('2026-12-06T14:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 400; });
+      at('2026-12-07T00:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261207_0030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-07T01:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_diff_20261207.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-07T11:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 600; });
+      at('2026-12-07T12:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261207_1200.trn')}' WITH CHECKSUM;`);
+      at('2026-12-07T15:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_copy_tomas.bak')}' WITH COPY_ONLY;`);
+      at('2026-12-07T18:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 300; });
+      at('2026-12-08T00:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_0030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T01:00:00Z'); sv.run(`BACKUP DATABASE BillingDB TO DISK = '${B('BillingDB_diff_20261208.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-08T08:00:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 250; });
+      at('2026-12-08T09:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_0900.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T09:40:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 120; });
+      at('2026-12-08T10:00:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_1000.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T10:05:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 35; });
+      at('2026-12-08T10:14:20Z'); sv.changeRows('BillingDB', r => { r.Invoices -= 1200; });   // the archive job's DELETE
+      at('2026-12-08T10:20:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 10; });
+      at('2026-12-08T10:30:00Z'); sv.run(`BACKUP LOG BillingDB TO DISK = '${B('BillingDB_log_20261208_1030.trn')}' WITH CHECKSUM;`);
+      at('2026-12-08T10:35:00Z'); sv.changeRows('BillingDB', r => { r.Invoices += 5; });
+      // Offboarding left half done: Dana's login still owns two databases.
+      sv.addLogin('CORP\\dana', { type: 'U', roles: ['sysadmin'] });
+      sv.addDatabase('ReportingDB', { recovery: 'SIMPLE', rows: { InvoiceFacts: 51000 }, ownerSid: sv.login('CORP\\dana').sid });
+      sv.addDatabase('ArchiveDB', { recovery: 'SIMPLE', rows: { OldInvoices: 830000 }, ownerSid: sv.login('CORP\\dana').sid });
+      // Test databases created from production backups, still in FULL recovery with no log backups.
+      for (const [name, used] of [['DevBilling', 96.4], ['QA_Shipments', 91.8], ['Sandbox_Tomas', 88.2]]) {
+        sv.addDatabase(name, { recovery: 'FULL', hasFull: true, logChain: true, rows: { Invoices: 50000 } });
+        const d = sv.db(name); d.logSizeMb = 30720; d.logUsedPct = used; d.logReuseWait = 'LOG_BACKUP';
+      }
+      at('2026-12-08T10:41:00Z');
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-pitr', engine: 'mssql', level: 4, ch: 'ms-c2',
+      title: 'The DELETE at 10:14',
+      story: 'At 10:14:20 the archive job deleted 1,200 invoices from BillingDB that should have stayed. Everything written before 10:14 is good. Finance accepts losing the few invoices entered after 10:14, but nothing before it. The auditors also want a log backup of everything up to now, before anything is overwritten.',
+      objective: "Back up the tail of BillingDB's log, then restore BillingDB to its state at 2026-12-08 10:14:00 and bring it online. Use the fewest backups you can: start from the right full backup and the latest differential that applies.",
+      ticket: { id: 'FIN-0501', from: 'Head of Finance', priority: 'P1', symptom: '1,200 open invoices vanished at 10:14 during month-end. The archive job log says it ran DELETE without its date filter.' },
+      learn: {
+        concept: 'A point-in-time restore replays the log up to a moment. Restore the full backup and the latest differential WITH NORECOVERY, then each log backup in order with STOPAT = the target time; the log that contains the target stops there and, with RECOVERY, brings the database online. A differential only restores on top of the full backup it is based on; copy-only fulls are never a differential base.',
+        example: "BACKUP LOG Sales TO DISK = 'D:\\Backup\\Sales_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE Sales FROM DISK = 'D:\\Backup\\Sales_full.bak' WITH NORECOVERY;\nRESTORE DATABASE Sales FROM DISK = 'D:\\Backup\\Sales_diff.bak' WITH NORECOVERY;\nRESTORE LOG Sales FROM DISK = 'D:\\Backup\\Sales_log1.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG Sales FROM DISK = 'D:\\Backup\\Sales_log2.trn' WITH STOPAT = '2026-12-08 10:14:00', RECOVERY;"
+      },
+      diagnose: {
+        q: "msdb lists Monday 15:00's BillingDB_copy_tomas.bak as the most recent full backup before today's differential. Why not start from it?",
+        options: ['It is COPY_ONLY, so it is not the base of the differentials; restoring today\'s differential on top of it fails with error 3136', 'Copy-only backups cannot be restored at all', 'It is newer, so it would restore past 10:14'],
+        answer: 0,
+        because: 'Differentials record changes since the last full backup that was not copy-only, here Sunday\'s. A copy-only full can be restored on its own, but no differential fits on top of it.'
+      },
+      hints: [
+        "List the history: `SELECT type, backup_finish_date, is_copy_only, first_lsn, last_lsn, media_set_id FROM msdb.dbo.backupset WHERE database_name = 'BillingDB' ORDER BY backup_finish_date;` then match media_set_id in msdb.dbo.backupmediafamily for the file names.",
+        "From master: tail-log backup WITH NORECOVERY; Sunday's full and today's differential WITH NORECOVERY; then the 09:00, 10:00 and 10:30 logs, each WITH STOPAT = '2026-12-08 10:14:00'. Only the 10:30 log contains 10:14, so give that one RECOVERY.",
+        "Run `USE master; BACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_tail.trn' WITH NORECOVERY;` `RESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_full_20261206.bak' WITH NORECOVERY;` `RESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_diff_20261208.bak' WITH NORECOVERY;` then RESTORE LOG for BillingDB_log_20261208_0900.trn and _1000.trn WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY, and _1030.trn WITH STOPAT = '2026-12-08 10:14:00', RECOVERY."
+      ],
+      success: [
+        { type: 'backup_exists', label: 'A tail-log backup preserves everything up to now', db: 'BillingDB', backupType: 'L', after: '2026-12-08T10:41:00Z', failReason: 'Take a log backup of BillingDB before restoring over it, so the work after 10:30 is not lost for the auditors.' },
+        { type: 'db_state', label: 'BillingDB is ONLINE', db: 'BillingDB', equals: 'ONLINE' },
+        { type: 'row_count', label: 'Invoices are as they were at 10:14:00, before the DELETE', db: 'BillingDB', table: 'Invoices', equals: 52705 }
+      ],
+      solution: "USE master;\nBACKUP LOG BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_tail.trn' WITH NORECOVERY;\nRESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_full_20261206.bak' WITH NORECOVERY;\nRESTORE DATABASE BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_diff_20261208.bak' WITH NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_0900.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_1000.trn' WITH STOPAT = '2026-12-08 10:14:00', NORECOVERY;\nRESTORE LOG BillingDB FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_log_20261208_1030.trn' WITH STOPAT = '2026-12-08 10:14:00', RECOVERY;",
+      debrief: 'BillingDB has 52,705 invoices again: the 1,200 deleted at 10:14:20 are back, and the 15 entered after 10:14 must be re-keyed. The differential let you skip two days of log backups. Take a new full backup now; the restored database has started a new recovery path. In real incidents, restore to a copy first (with MOVE) and compare, or use STANDBY to inspect before recovering.'
+    },
+    {
+      id: 'ms-h-copy-only', engine: 'mssql', level: 4, ch: 'ms-c2',
+      title: 'A copy for the developers',
+      story: 'Tomás needs this morning\'s BillingDB to reproduce a month-end bug. Last month an ad-hoc full backup for the same purpose became the base of the nightly differentials, the file was deleted from his laptop, and the next restore drill failed with error 3136. This time the copy must not disturb the backup chain, and it must be proven readable before it leaves the server.',
+      objective: "Take a full backup of BillingDB to 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' that does not change the differential base, with backup checksums, and verify that file with RESTORE VERIFYONLY using its checksums.",
+      ticket: { id: 'FIN-0507', from: 'Tomás, developer', priority: 'P3', symptom: 'Can I have a copy of BillingDB as of today? I promise not to break the backups this time.' },
+      learn: {
+        concept: 'COPY_ONLY makes a full backup that stands outside the normal sequence: it does not become the differential base and does not affect the log chain. WITH CHECKSUM stores checksums in the backup so RESTORE VERIFYONLY ... WITH CHECKSUM can prove every page is readable without restoring it.',
+        example: "BACKUP DATABASE Sales TO DISK = 'D:\\Backup\\Sales_copy.bak' WITH COPY_ONLY, CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\Backup\\Sales_copy.bak' WITH CHECKSUM;"
+      },
+      diagnose: {
+        q: 'What goes wrong if the developer copy is an ordinary full backup?',
+        options: ['It becomes the base for the following differentials, so restores then need that file, wherever it ends up', 'Ordinary full backups delete the transaction log', 'Nothing, a full backup never affects other backups'],
+        answer: 0,
+        because: 'Every differential is based on the most recent full backup that was not copy-only. If that file leaves the server, the differentials taken after it cannot be restored (error 3136 against the older full).'
+      },
+      hints: [
+        'Two options on the BACKUP: one keeps it out of the chain, the other adds checksums.',
+        'Then RESTORE VERIFYONLY FROM DISK = ... WITH CHECKSUM. Verifying without CHECKSUM checks much less.',
+        "Run `BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH COPY_ONLY, CHECKSUM;` then `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM;`"
+      ],
+      success: [
+        { type: 'backup_exists', label: 'A COPY_ONLY full backup with checksums was taken', db: 'BillingDB', backupType: 'D', copyOnly: true, checksum: true, after: '2026-12-08T10:41:00Z' },
+        { type: 'no_backup', label: 'The differential base was left alone (no ordinary full backup)', db: 'BillingDB', backupType: 'D', copyOnly: false, after: '2026-12-08T10:41:00Z', failReason: 'An ordinary full backup was taken: it is now the base for the next differentials.' },
+        { type: 'verified', label: 'The copy was verified with RESTORE VERIFYONLY ... WITH CHECKSUM', pathIncludes: 'billingdb_dev_20261208.bak', checksum: true }
+      ],
+      solution: "BACKUP DATABASE BillingDB TO DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH COPY_ONLY, CHECKSUM;\nRESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\BillingDB_dev_20261208.bak' WITH CHECKSUM;",
+      debrief: 'VERIFYONLY proves the file is complete and its checksums match; only a real test restore proves the data inside is usable, so schedule restore drills too. If the copy leaves the building, it holds production data: mask it or restrict who gets it.'
+    },
+    {
+      id: 'ms-h-owner', engine: 'mssql', level: 3, ch: 'ms-c2',
+      title: "Dana's login will not go away",
+      story: 'HR closed Dana\'s account a week ago, and the offboarding checklist says "remove SQL logins". The ticket was marked done, but CORP\\dana is still a login on SQLPROD01, with sysadmin. The last attempt to drop it failed.',
+      objective: 'Find every database CORP\\dana owns, make sa their owner, and drop the login CORP\\dana. Keep the databases.',
+      ticket: { id: 'FIN-0511', from: 'Security audit', priority: 'P2', symptom: "Msg 15174: Login 'CORP\\dana' owns one or more database(s). Change the owner of the database(s) before dropping the login." },
+      learn: {
+        concept: 'Every database has an owner login, stored as owner_sid in sys.databases and mapped to the dbo user inside it. A login that owns a database cannot be dropped. ALTER AUTHORIZATION ON DATABASE::name TO login changes the owner.',
+        example: "SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;\nALTER AUTHORIZATION ON DATABASE::Sales TO sa;\nDROP LOGIN [CORP\\someone];"
+      },
+      diagnose: {
+        q: 'Why does SQL Server refuse to drop a login that owns a database?',
+        options: ['The database\'s owner_sid would point to a login that no longer exists', 'Dropping it would delete the databases too', 'Only the owner can drop their own login'],
+        answer: 0,
+        because: 'The owner is recorded by SID. Dropping the login would leave databases owned by nobody that can be resolved, so SQL Server makes you choose a new owner first.'
+      },
+      hints: [
+        "List owners with `SELECT name, SUSER_SNAME(owner_sid) AS owner FROM sys.databases;`",
+        'ALTER AUTHORIZATION ON DATABASE::<name> TO sa for each database Dana owns, then DROP LOGIN.',
+        'Run `ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa; ALTER AUTHORIZATION ON DATABASE::ArchiveDB TO sa; DROP LOGIN [CORP\\dana];`'
+      ],
+      success: [
+        { type: 'db_owner', label: 'sa owns ReportingDB', db: 'ReportingDB', login: 'sa' },
+        { type: 'db_owner', label: 'sa owns ArchiveDB', db: 'ArchiveDB', login: 'sa' },
+        { type: 'no_login', label: 'The login CORP\\dana is gone', name: 'CORP\\dana' },
+        { type: 'db_state', label: 'ReportingDB is still online', db: 'ReportingDB', equals: 'ONLINE' },
+        { type: 'db_state', label: 'ArchiveDB is still online', db: 'ArchiveDB', equals: 'ONLINE' }
+      ],
+      solution: 'ALTER AUTHORIZATION ON DATABASE::ReportingDB TO sa;\nALTER AUTHORIZATION ON DATABASE::ArchiveDB TO sa;\nDROP LOGIN [CORP\\dana];',
+      debrief: 'Many teams make sa (often disabled) or a dedicated, disabled owner login the owner of every database, so ownership never depends on a person. Also check SQL Agent jobs, which have owners too; the simulator does not model them.'
+    },
+    {
+      id: 'ms-h-recovery-drift', engine: 'mssql', level: 3, ch: 'ms-c2',
+      title: 'The test databases are eating the disk',
+      story: 'The test databases were created by restoring production backups, so they kept the FULL recovery model. Nobody backs up their logs, so each log has grown to 30 GB and the log drive is at 94%. Point-in-time recovery is not needed for test copies.',
+      objective: 'Switch every non-production database (DevBilling, QA_Shipments, Sandbox_Tomas) to the SIMPLE recovery model. Production BillingDB must stay in FULL.',
+      ticket: { id: 'FIN-0514', from: 'Monitoring alert', priority: 'P2', symptom: 'Volume L:\\ (SQL logs) at 94% on SQLPROD01. Growing about 2 GB a day.' },
+      learn: {
+        concept: 'Under FULL recovery the log is only reused after a log backup. Under SIMPLE it is reused automatically after checkpoints, but log backups and point-in-time restore are no longer possible. Choose per database by how much data loss it can afford.',
+        example: "SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;\nALTER DATABASE TestDB SET RECOVERY SIMPLE;\nDBCC SQLPERF(LOGSPACE);"
+      },
+      diagnose: {
+        q: 'Why not switch BillingDB to SIMPLE as well to save space?',
+        options: ['It would end its log chain: no more log backups and no point-in-time restore like this morning\'s', 'SIMPLE is not allowed on databases larger than 10 GB', 'SIMPLE makes queries slower'],
+        answer: 0,
+        because: 'This morning\'s restore to 10:14 was only possible because BillingDB is in FULL with regular log backups. Test copies do not need that, production does.'
+      },
+      hints: [
+        "Check `SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;` and `DBCC SQLPERF(LOGSPACE);`",
+        'One ALTER DATABASE ... SET RECOVERY SIMPLE per test database.',
+        'Run `ALTER DATABASE DevBilling SET RECOVERY SIMPLE; ALTER DATABASE QA_Shipments SET RECOVERY SIMPLE; ALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE;`'
+      ],
+      success: [
+        { type: 'recovery_model', label: 'DevBilling is SIMPLE', db: 'DevBilling', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'QA_Shipments is SIMPLE', db: 'QA_Shipments', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'Sandbox_Tomas is SIMPLE', db: 'Sandbox_Tomas', equals: 'SIMPLE' },
+        { type: 'recovery_model', label: 'BillingDB stays FULL', db: 'BillingDB', equals: 'FULL' },
+        { type: 'log_reuse', label: 'DevBilling\'s log can be reused again', db: 'DevBilling', equals: 'NOTHING' }
+      ],
+      solution: 'ALTER DATABASE DevBilling SET RECOVERY SIMPLE;\nALTER DATABASE QA_Shipments SET RECOVERY SIMPLE;\nALTER DATABASE Sandbox_Tomas SET RECOVERY SIMPLE;',
+      debrief: 'The space inside each log can now be reused, but the log files stay 30 GB on disk: shrinking a file (DBCC SHRINKFILE) is a separate, one-off step that the simulator does not model. Fix the cause too: set SIMPLE in the script that refreshes test databases.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c3', n: 3, name: 'Security & continuity audit', topic: 'Database roles, contained migration and DR drill',
+    intro: 'Quarter-end external auditors arrived on SQLPROD01 with three findings across HR and Partner services: over-privileged web accounts, an uncontained portal migration, and an untested DR restore chain.',
+    outro: 'Audit complete. HRDB runs under least-privilege data roles, PartnerPortal carries its own contained credential without cluttering instance logins, and your verified HRDB_DR restore drill proved the full + differential + log chain comes online cleanly.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-09T02:00:00Z');
+      sv.addDatabase('HRDB', { recovery: 'FULL', rows: { Employees: 1240 } });
+      sv.run(`BACKUP DATABASE HRDB TO DISK = '${B('HRDB_full_0200.bak')}' WITH CHECKSUM;`);
+      at('2026-12-09T05:00:00Z'); sv.changeRows('HRDB', r => { r.Employees += 30; });
+      at('2026-12-09T06:00:00Z'); sv.run(`BACKUP DATABASE HRDB TO DISK = '${B('HRDB_diff_0600.bak')}' WITH DIFFERENTIAL, CHECKSUM;`);
+      at('2026-12-09T06:30:00Z'); sv.changeRows('HRDB', r => { r.Employees += 15; });
+      at('2026-12-09T07:00:00Z'); sv.run(`BACKUP LOG HRDB TO DISK = '${B('HRDB_log_0700.trn')}' WITH CHECKSUM;`);
+      sv.addLogin('hr_web', { type: 'S', password: '*' });
+      sv.addLogin('temp_intern', { type: 'S', password: '*' });
+      sv.addUser('HRDB', 'hr_web', { sid: sv.login('hr_web').sid, roles: ['db_owner'] });
+      sv.addUser('HRDB', 'temp_intern', { sid: sv.login('temp_intern').sid, roles: ['db_datareader'] });
+      sv.addDatabase('PartnerPortal', { recovery: 'SIMPLE' });
+      sv.addLogin('partner_sync', { type: 'S', password: '*' });
+      sv.addUser('PartnerPortal', 'partner_sync', { sid: sv.login('partner_sync').sid, roles: ['db_datareader', 'db_datawriter'] });
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-app-roles', engine: 'mssql', level: 3, ch: 'ms-c3',
+      title: 'Harden HRDB permissions',
+      story: 'Inspecting HRDB reveals `hr_web` inside `db_owner` and a stale summer account `temp_intern` still enabled with a database user and server login.',
+      objective: 'Leave `db_owner` in `HRDB` empty. Give `hr_web` only `db_datareader` and `db_datawriter` in `HRDB`, and drop `temp_intern` from both `HRDB` and the instance.',
+      ticket: { id: 'MSQ-3001', from: 'External audit', priority: 'P2', symptom: 'Audit HR-01: web service runs as db_owner in HRDB and temp_intern still exists.' },
+      learn: {
+        concept: 'Always add the narrower database roles (db_datareader, db_datawriter) before dropping the broad role (db_owner) so the live application suffers zero downtime, and clean up departed users at both database and server levels.',
+        example: "USE HRDB;\nALTER ROLE db_datareader ADD MEMBER hr_web;\nALTER ROLE db_datawriter ADD MEMBER hr_web;\nALTER ROLE db_owner DROP MEMBER hr_web;\nDROP USER temp_intern;\nUSE master;\nDROP LOGIN temp_intern;"
+      },
+      diagnose: {
+        q: 'If you run `DROP LOGIN temp_intern` in master without `DROP USER temp_intern` in HRDB first, what remains behind?',
+        options: ['An orphaned user temp_intern inside HRDB still holding its old SID and role memberships', 'The database HRDB refuses to open', 'temp_intern is dropped from HRDB automatically'],
+        answer: 0,
+        because: 'Server logins and database users live in separate catalogs; dropping only the login leaves an orphaned database user in HRDB.'
+      },
+      hints: [
+        'Switch to `HRDB`, check `EXEC sp_helprolemember \'db_owner\';` and `sys.database_principals`.',
+        'Add `db_datareader` and `db_datawriter` to `hr_web` first, then drop `hr_web` from `db_owner`, then drop user + login `temp_intern`.',
+        'Run `USE HRDB; ALTER ROLE db_datareader ADD MEMBER hr_web; ALTER ROLE db_datawriter ADD MEMBER hr_web; ALTER ROLE db_owner DROP MEMBER hr_web; DROP USER temp_intern; USE master; DROP LOGIN temp_intern;`'
+      ],
+      success: [
+        { type: 'db_role_members', label: 'HRDB db_owner has no members', db: 'HRDB', role: 'db_owner', equals: [] },
+        { type: 'db_role', label: 'hr_web can read (db_datareader)', db: 'HRDB', role: 'db_datareader', user: 'hr_web', expect: true },
+        { type: 'db_role', label: 'hr_web can write (db_datawriter)', db: 'HRDB', role: 'db_datawriter', user: 'hr_web', expect: true },
+        { type: 'user_absent', label: 'temp_intern user removed from HRDB', db: 'HRDB', user: 'temp_intern' },
+        { type: 'no_login', label: 'temp_intern login removed from instance', name: 'temp_intern' }
+      ],
+      solution: 'USE HRDB;\nALTER ROLE db_datareader ADD MEMBER hr_web;\nALTER ROLE db_datawriter ADD MEMBER hr_web;\nALTER ROLE db_owner DROP MEMBER hr_web;\nDROP USER temp_intern;\nUSE master;\nDROP LOGIN temp_intern;',
+      debrief: 'HRDB is locked down cleanly: `hr_web` can read and write application tables but can no longer alter schemas or grant permissions, and `temp_intern` has been cleaned out of both catalogs.'
+    },
+    {
+      id: 'ms-h-contained-clean', engine: 'mssql', level: 3, ch: 'ms-c3',
+      title: 'Migrate PartnerPortal to a contained user',
+      story: '`PartnerPortal` is about to fail over between instances frequently, and its old mapped user `partner_sync` keeps breaking. Ops wants `partner_sync` converted into a self-contained database user.',
+      objective: 'Enable `contained database authentication` on the instance (`RECONFIGURE`), set `PartnerPortal` to `CONTAINMENT = PARTIAL`, replace `partner_sync` in `PartnerPortal` with a contained user `WITH PASSWORD` holding `db_datareader` + `db_datawriter`, and drop the old server login `partner_sync`.',
+      ticket: { id: 'MSQ-3004', from: 'Partner integrations', priority: 'P2', symptom: 'Please make partner_sync self-contained inside PartnerPortal so failovers stop breaking auth.' },
+      learn: {
+        concept: 'Replacing a login-mapped user with a contained user requires turning on instance containment, setting CONTAINMENT = PARTIAL, recreating the database user WITH PASSWORD = ... (plus re-applying roles), and removing the obsolete instance login.',
+        example: "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE;\nALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;\nUSE PartnerPortal;\nDROP USER partner_sync;\nCREATE USER partner_sync WITH PASSWORD = 'Strong!Partner-2026';"
+      },
+      diagnose: {
+        q: 'Why must you drop the existing login-mapped `partner_sync` user in `PartnerPortal` before running `CREATE USER partner_sync WITH PASSWORD = ...`?',
+        options: ['The database user name partner_sync already exists, causing Msg 15023', 'SQL Server forbids contained users in databases with existing logins', 'Passwords cannot be set after USE master'],
+        answer: 0,
+        because: 'User names inside a database must be unique (Msg 15023). Re-creating it WITH PASSWORD cleanly replaces the login-mapped SID with a database-contained credential.'
+      },
+      hints: [
+        'Run `sp_configure \'contained database authentication\', 1; RECONFIGURE;` and `ALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;`.',
+        'In `PartnerPortal`, `DROP USER partner_sync;`, create it `WITH PASSWORD = ...`, grant `db_datareader` and `db_datawriter`, then `USE master; DROP LOGIN partner_sync;`.',
+        "Run `EXEC sp_configure 'contained database authentication', 1; RECONFIGURE; ALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL; USE PartnerPortal; DROP USER partner_sync; CREATE USER partner_sync WITH PASSWORD = 'Partn3r!Sync-2026'; ALTER ROLE db_datareader ADD MEMBER partner_sync; ALTER ROLE db_datawriter ADD MEMBER partner_sync; USE master; DROP LOGIN partner_sync;`"
+      ],
+      success: [
+        { type: 'config_in_use', label: 'contained database authentication is enabled in use', name: 'contained database authentication', equals: 1 },
+        { type: 'containment', label: 'PartnerPortal uses PARTIAL containment', db: 'PartnerPortal', equals: 'PARTIAL' },
+        { type: 'contained_user', label: 'partner_sync authenticates at PartnerPortal (contained user)', db: 'PartnerPortal', user: 'partner_sync' },
+        { type: 'no_login', label: 'Old server login partner_sync was removed', name: 'partner_sync' },
+        { type: 'db_role', label: 'partner_sync keeps db_datareader', db: 'PartnerPortal', role: 'db_datareader', user: 'partner_sync', expect: true },
+        { type: 'db_role', label: 'partner_sync keeps db_datawriter', db: 'PartnerPortal', role: 'db_datawriter', user: 'partner_sync', expect: true }
+      ],
+      solution: "EXEC sp_configure 'contained database authentication', 1;\nRECONFIGURE;\nALTER DATABASE PartnerPortal SET CONTAINMENT = PARTIAL;\nUSE PartnerPortal;\nDROP USER partner_sync;\nCREATE USER partner_sync WITH PASSWORD = 'Partn3r!Sync-2026';\nALTER ROLE db_datareader ADD MEMBER partner_sync;\nALTER ROLE db_datawriter ADD MEMBER partner_sync;\nUSE master;\nDROP LOGIN partner_sync;",
+      debrief: 'Notice the warning: when dropping and re-creating a database user, always record its roles (`sp_helprolemember` / `sys.database_role_members`) first so permissions are restored right away.'
+    },
+    {
+      id: 'ms-h-drill-restore', engine: 'mssql', level: 4, ch: 'ms-c3',
+      title: 'Disaster-recovery restore drill',
+      story: 'The final audit item requires proof that HRDB’s backup chain actually restores cleanly. This morning’s backups (`HRDB_full_0200.bak`, `HRDB_diff_0600.bak`, and `HRDB_log_0700.trn`) are recorded in `msdb.dbo.backupset`.',
+      objective: 'Verify `HRDB_diff_0600.bak` with `RESTORE VERIFYONLY ... WITH CHECKSUM`, then restore HRDB’s chain into a test database named `HRDB_DR` (`full` + `diff` + `log`) and bring `HRDB_DR` `ONLINE` with all 1,285 rows—without disturbing live `HRDB`.',
+      ticket: { id: 'MSQ-3009', from: 'Audit & DR team', priority: 'P2', symptom: 'Audit item DR-03: show a verified restore of HRDB into a separate database HRDB_DR using full + differential + log backups.' },
+      learn: {
+        concept: 'A restore drill validates backups by restoring them under a new database name (such as HRDB_DR): apply the full base WITH NORECOVERY, skip intermediate logs by applying the latest differential WITH NORECOVERY, then apply logs after that differential finishing WITH RECOVERY.',
+        example: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY;\nRESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;"
+      },
+      diagnose: {
+        q: 'Why can you restore into `HRDB_DR` on the same server without overwriting `HRDB`?',
+        options: ['Restoring under a distinct target database name leaves the source database online and untouched', 'Differential backups automatically target _DR databases', 'RESTORE DATABASE only copies metadata'],
+        answer: 0,
+        because: 'Restoring to a side-by-side database name (`WITH MOVE` for physical files on real SQL Server) lets DBAs test full recovery chains regularly without downtime on production.'
+      },
+      hints: [
+        'Query `SELECT database_name, type, media_set_id, backup_finish_date FROM msdb.dbo.backupset WHERE database_name = \'HRDB\' ORDER BY backup_finish_date;` and `msdb.dbo.backupmediafamily`.',
+        'Verify `HRDB_diff_0600.bak` with `RESTORE VERIFYONLY ... WITH CHECKSUM;`, then restore `HRDB_full_0200.bak` (`NORECOVERY`), `HRDB_diff_0600.bak` (`NORECOVERY`), and `HRDB_log_0700.trn` (`RECOVERY`) into `HRDB_DR`.',
+        "Run `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY; RESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY; RESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;`"
+      ],
+      success: [
+        { type: 'verified', label: 'HRDB_diff_0600.bak verified with CHECKSUM', pathIncludes: 'hrdb_diff_0600.bak', checksum: true },
+        { type: 'db_state', label: 'HRDB_DR is restored and ONLINE', db: 'HRDB_DR', equals: 'ONLINE' },
+        { type: 'row_count', label: 'HRDB_DR contains all 1,285 Employees through the 07:00 log', db: 'HRDB_DR', table: 'Employees', equals: 1285 },
+        { type: 'db_state', label: 'Live HRDB remained ONLINE throughout', db: 'HRDB', equals: 'ONLINE' }
+      ],
+      solution: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH CHECKSUM;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_full_0200.bak' WITH NORECOVERY;\nRESTORE DATABASE HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_diff_0600.bak' WITH NORECOVERY;\nRESTORE LOG HRDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\HRDB_log_0700.trn' WITH RECOVERY;",
+      debrief: 'Every real SQL Server backup strategy should pair automated `WITH CHECKSUM` + `VERIFYONLY` checks with periodic restore drills into an isolated database so corrupt files or broken chains are never discovered mid-outage.'
+    }
+  );
+
+  CHAPTERS.mssql.push({
+    id: 'ms-c4', n: 4, name: 'Dawn outage: corruption, TDE & drift', topic: 'SUSPECT recovery, TDE certificates, DENY precedence and server tuning',
+    intro: '05:30 AM after a violent storm and UPS drop: `PayrollDB` booted as `SUSPECT`, an archived encrypted backup (`TreasuryDB_Archive.bak`) needs its TDE certificate restored onto this node, BI reports hit unexpected `DENY` errors on `AnalyticsDB`, and instance settings drifted back to defaults.',
+    outro: 'Outage resolved. `PayrollDB` is restored cleanly from its verified backup chain (skipping the damaged file), TDE certificates are loaded and backed up, `report_bi` is freed from `db_denydatareader`, and `SQLPROD01` runs with tuned memory, parallelism, and default backup checksums.',
+    setup(sv) {
+      const B = f => `D:\\MSSQL\\Backup\\${f}`;
+      const C = f => `D:\\MSSQL\\Certs\\${f}`;
+      const at = iso => { sv.clock = Date.parse(iso); };
+      at('2026-12-10T00:00:00Z');
+      sv.addDatabase('PayrollDB', { recovery: 'FULL', rows: { Employees: 820 } });
+      sv.run(`BACKUP DATABASE PayrollDB TO DISK = '${B('PayrollDB_full_0000.bak')}' WITH CHECKSUM;`);
+      at('2026-12-10T02:00:00Z'); sv.changeRows('PayrollDB', r => { r.Employees += 20; });
+      sv.run(`BACKUP LOG PayrollDB TO DISK = '${B('PayrollDB_log_0200.trn')}' WITH CHECKSUM;`);
+      at('2026-12-10T04:00:00Z');
+      sv.run(`BACKUP DATABASE PayrollDB TO DISK = '${B('PayrollDB_bad_0400.bak')}';`);
+      sv.markBackupCorrupt(B('PayrollDB_bad_0400.bak'));
+      sv.db('PayrollDB').state = 'SUSPECT';
+
+      // TDE setup: TreasuryDB_Archive.bak encrypted with TDE_ArchiveCert_2025 (on disk, not yet loaded on SQLPROD01);
+      // TreasuryDB active with TDE_TreasuryCert (loaded on SQLPROD01, never backed up!).
+      sv.addCertificate('TDE_TreasuryCert', { subject: 'TreasuryDB Active TDE Certificate' });
+      sv.addDatabase('TreasuryDB', { recovery: 'FULL', encrypted: true, encryptCert: 'TDE_TreasuryCert', rows: { Transfers: 510 } });
+      sv.addDatabase('TreasuryDB_Archive', { recovery: 'FULL', encrypted: true, encryptCert: 'TDE_ArchiveCert_2025', rows: { HistoricalLedger: 2400 } });
+      sv.run(`BACKUP DATABASE TreasuryDB_Archive TO DISK = '${B('TreasuryDB_Archive.bak')}' WITH CHECKSUM;`);
+      sv.databases.delete('treasuryDB_archive'.toLowerCase());
+      sv.addCertFiles('TDE_ArchiveCert_2025', C('TDE_ArchiveCert_2025.cer'), C('TDE_ArchiveCert_2025.pvk'), 'Vault!Key-2025');
+
+      // AnalyticsDB DENY precedence trap.
+      sv.addDatabase('AnalyticsDB', { recovery: 'SIMPLE', rows: { FactSales: 14000 } });
+      sv.addLogin('report_bi', { type: 'S', password: '*' });
+      sv.addUser('AnalyticsDB', 'report_bi', { sid: sv.login('report_bi').sid, roles: ['db_datareader', 'db_denydatareader'] });
+    }
+  });
+
+  campaign.mssql.push(
+    {
+      id: 'ms-h-corrupt-suspect', engine: 'mssql', level: 4, ch: 'ms-c4',
+      title: 'Recover SUSPECT PayrollDB past corrupt media',
+      story: 'After the power cut, `PayrollDB` shows `SUSPECT` in `sys.databases`. Three backups appear in `msdb.dbo.backupset`: `PayrollDB_full_0000.bak`, `PayrollDB_log_0200.trn`, and a 04:00 full backup `PayrollDB_bad_0400.bak` taken right before the crash without checksums.',
+      objective: 'Run `RESTORE VERIFYONLY` on the media (you will see `PayrollDB_bad_0400.bak` fail with `Msg 3241`), verify `PayrollDB_full_0000.bak` `WITH CHECKSUM`, and restore `PayrollDB` cleanly using `PayrollDB_full_0000.bak` (`WITH REPLACE, NORECOVERY`) + `PayrollDB_log_0200.trn` (`WITH RECOVERY`) so `PayrollDB` is `ONLINE` with all 840 `Employees`.',
+      ticket: { id: 'MSQ-4001', from: 'NOC & Payroll', priority: 'P1', symptom: 'Msg 926: PayrollDB marked SUSPECT after power event. Verify backups and restore clean state!' },
+      learn: {
+        concept: 'Never blindly restore the newest backup onto a damaged SUSPECT database—verify backups with RESTORE VERIFYONLY first. When overwriting a SUSPECT database from a clean full + log chain, pass WITH REPLACE, NORECOVERY on the base full restore, then roll forward logs ending WITH RECOVERY.',
+        example: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM;\nRESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY;\nRESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;"
+      },
+      diagnose: {
+        q: 'Why does `RESTORE DATABASE PayrollDB ...` require `WITH REPLACE` when `PayrollDB` is marked `SUSPECT`?',
+        options: ['SQL Server refuses to overwrite existing database metadata and tail state on a SUSPECT database unless WITH REPLACE is explicitly confirmed', 'WITH REPLACE turns SIMPLE recovery into FULL automatically', 'WITH REPLACE bypasses corrupted media errors'],
+        answer: 0,
+        because: 'Because `PayrollDB` still exists in `sys.databases`, `WITH REPLACE` explicitly instructs SQL Server to overwrite the damaged database from the verified backup chain.'
+      },
+      hints: [
+        "Inspect `sys.databases` and `msdb.dbo.backupset` + `msdb.dbo.backupmediafamily` (`WHERE database_name = 'PayrollDB'`).",
+        "Try `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_bad_0400.bak'`—it fails checksum/media checks (`Msg 3241`). Verify `PayrollDB_full_0000.bak` `WITH CHECKSUM;` instead.",
+        "Run `RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM; RESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY; RESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;`"
+      ],
+      success: [
+        { type: 'verified', label: 'Clean base PayrollDB_full_0000.bak verified WITH CHECKSUM', pathIncludes: 'payrolldb_full_0000.bak', checksum: true },
+        { type: 'db_state', label: 'PayrollDB is back ONLINE', db: 'PayrollDB', equals: 'ONLINE' },
+        { type: 'row_count', label: 'PayrollDB Employees restored to 840', db: 'PayrollDB', table: 'Employees', equals: 840 }
+      ],
+      solution: "RESTORE VERIFYONLY FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH CHECKSUM;\nRESTORE DATABASE PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_full_0000.bak' WITH REPLACE, NORECOVERY;\nRESTORE LOG PayrollDB FROM DISK = 'D:\\MSSQL\\Backup\\PayrollDB_log_0200.trn' WITH RECOVERY;",
+      debrief: '`CHECKSUM` and `RESTORE VERIFYONLY` caught the silent media corruption before it could overwrite the good chain, and `WITH REPLACE` cleanly recovered `PayrollDB` from the verified full + log sequence.'
+    },
+    {
+      id: 'ms-h-tde-cert', engine: 'mssql', level: 4, ch: 'ms-c4',
+      title: 'Restore TDE certificate and archive active keys',
+      story: 'Auditors need `D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak` restored as `TreasuryDB_DR`. It was encrypted with `TDE_ArchiveCert_2025` (exported files sit in `D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer` and `.pvk`, password `Vault!Key-2025`). Meanwhile, `sys.certificates` shows the active `TDE_TreasuryCert` has **never** been backed up (`pvt_key_last_backup_date` is `NULL`)!',
+      objective: 'Load `TDE_ArchiveCert_2025` from `D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer` and `.pvk` (`Vault!Key-2025`), restore `TreasuryDB_Archive.bak` into `TreasuryDB_DR` `ONLINE` (`2,400` rows), and back up `TDE_TreasuryCert` with its private key to `D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer` and `.pvk` (using any complex password).',
+      ticket: { id: 'MSQ-4002', from: 'Treasury & Risk', priority: 'P1', symptom: 'Msg 33111 restoring TreasuryDB_Archive.bak, plus TDE_TreasuryCert has no private key backup!' },
+      learn: {
+        concept: 'Transparent Data Encryption (TDE) protects backups using a server certificate. If that certificate is missing on the restore target, RESTORE fails with Msg 33111 until CREATE CERTIFICATE ... FROM FILE ... WITH PRIVATE KEY loads it—which only succeeds if you ran BACKUP CERTIFICATE beforehand!',
+        example: "CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' );\nRESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY;\nBACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );"
+      },
+      diagnose: {
+        q: 'Why can a valid TDE-encrypted `.bak` file be completely unrecoverable after a server failure?',
+        options: ['The database encryption key inside the backup cannot be decrypted without the server TDE certificate and its private key backup', 'TDE prevents backups from storing table rows', 'CHECKSUM automatically deletes encrypted headers'],
+        answer: 0,
+        because: 'A TDE `.bak` file stays encrypted on disk; without the matching certificate + private key (stored separately with a strong password), SQL Server raises Msg 33111 and cannot restore it.'
+      },
+      hints: [
+        'Inspect `SELECT * FROM sys.certificates;`—notice `TDE_ArchiveCert_2025` is missing and `TDE_TreasuryCert` has `NULL` in `pvt_key_last_backup_date`.',
+        'Load `TDE_ArchiveCert_2025` via `CREATE CERTIFICATE ... FROM FILE = ... WITH PRIVATE KEY ( FILE = ..., DECRYPTION BY PASSWORD = \'Vault!Key-2025\' );`, then restore `TreasuryDB_DR`.',
+        "Run `CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' ); RESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY; BACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );`"
+      ],
+      success: [
+        { type: 'cert_exists', label: 'TDE_ArchiveCert_2025 loaded into instance', name: 'TDE_ArchiveCert_2025' },
+        { type: 'db_state', label: 'TreasuryDB_DR restored and ONLINE', db: 'TreasuryDB_DR', equals: 'ONLINE' },
+        { type: 'row_count', label: 'TreasuryDB_DR HistoricalLedger holds 2,400 rows', db: 'TreasuryDB_DR', table: 'HistoricalLedger', equals: 2400 },
+        { type: 'cert_backed_up', label: 'Active TDE_TreasuryCert + private key backed up', name: 'TDE_TreasuryCert' }
+      ],
+      solution: "CREATE CERTIFICATE TDE_ArchiveCert_2025 FROM FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_ArchiveCert_2025.pvk', DECRYPTION BY PASSWORD = 'Vault!Key-2025' );\nRESTORE DATABASE TreasuryDB_DR FROM DISK = 'D:\\MSSQL\\Backup\\TreasuryDB_Archive.bak' WITH RECOVERY;\nBACKUP CERTIFICATE TDE_TreasuryCert TO FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.cer' WITH PRIVATE KEY ( FILE = 'D:\\MSSQL\\Certs\\TDE_TreasuryCert.pvk', ENCRYPTION BY PASSWORD = 'Vault!Key-2026' );",
+      debrief: 'Certificate backups are step zero of TDE: store `.cer`, `.pvk`, and the encryption password in your offline secret vault immediately after creating any encryption certificate.'
+    },
+    {
+      id: 'ms-h-deny-precedence', engine: 'mssql', level: 3, ch: 'ms-c4',
+      title: 'Fix the hidden db_denydatareader trap',
+      story: 'The BI service `report_bi` in `AnalyticsDB` is already a member of `db_datareader`, yet queries fail with `SELECT permission denied`. An old offboarding script added `report_bi` to `db_denydatareader`.',
+      objective: 'Inspect fixed role memberships inside `AnalyticsDB`, remove `report_bi` from `db_denydatareader`, and verify `report_bi` keeps `db_datareader` without `db_owner` or `db_datawriter`.',
+      ticket: { id: 'MSQ-4003', from: 'BI Analytics', priority: 'P2', symptom: 'report_bi is already in db_datareader on AnalyticsDB, yet still receives permission denied.' },
+      learn: {
+        concept: 'In SQL Server, an explicit DENY (including membership in db_denydatareader or db_denydatawriter) always overrides GRANT/db_datareader—except for sysadmin/dbo. Check EXEC sp_helprolemember inside the database whenever reads fail despite db_datareader.',
+        example: "USE AnalyticsDB;\nEXEC sp_helprolemember;\nALTER ROLE db_denydatareader DROP MEMBER report_bi;"
+      },
+      diagnose: {
+        q: 'Why does `report_bi` fail to read tables in `AnalyticsDB` while holding BOTH `db_datareader` and `db_denydatareader`?',
+        options: ['DENY always takes precedence over GRANT/db_datareader for normal database users', 'db_datareader grants write access only', 'SQL Server averages role permissions alphabetically'],
+        answer: 0,
+        because: 'Fixed deny roles (`db_denydatareader`, `db_denydatawriter`) act as explicit `DENY` rules on all user tables, overriding `db_datareader`.'
+      },
+      hints: [
+        'Run `USE AnalyticsDB; EXEC sp_helprolemember;` to see every fixed role membership.',
+        'Drop `report_bi` from `db_denydatareader` using `ALTER ROLE ... DROP MEMBER ...`.',
+        'Run `USE AnalyticsDB; ALTER ROLE db_denydatareader DROP MEMBER report_bi; USE master;`'
+      ],
+      success: [
+        { type: 'db_role', label: 'report_bi removed from db_denydatareader', db: 'AnalyticsDB', role: 'db_denydatareader', user: 'report_bi', expect: false },
+        { type: 'db_role', label: 'report_bi retains db_datareader', db: 'AnalyticsDB', role: 'db_datareader', user: 'report_bi', expect: true },
+        { type: 'db_role', label: 'report_bi does not hold db_owner or db_datawriter', db: 'AnalyticsDB', role: 'db_datawriter', user: 'report_bi', expect: false }
+      ],
+      solution: 'USE AnalyticsDB;\nALTER ROLE db_denydatareader DROP MEMBER report_bi;\nUSE master;',
+      debrief: 'Never stack `db_denydatareader` blindly during temporary freezes without auditing `sp_helprolemember`—removing `db_datareader` directly is far cleaner than leaving hidden `DENY` memberships behind.'
+    },
+    {
+      id: 'ms-h-instance-tuning', engine: 'mssql', level: 5, ch: 'ms-c4',
+      title: 'Fix SQLPROD01 configuration drift after reboot',
+      story: 'Checking `sys.configurations` on the 16 GB host reveals three drifted defaults: `max server memory (MB)` is unlimited (`2147483647`), `cost threshold for parallelism` is still `5`, and `backup checksum default` is `0`.',
+      objective: 'Set `max server memory (MB)` to `12288` (leaving 4 GB for the OS), `cost threshold for parallelism` to `50`, and `backup checksum default` to `1`, then run `RECONFIGURE;` so all three show in `value_in_use`.',
+      ticket: { id: 'MSQ-4004', from: 'DBA baseline audit', priority: 'P2', symptom: 'sys.configurations shows unlimited max server memory (2147483647), CTFP=5, and backup checksum default=0.' },
+      learn: {
+        concept: 'Left at 2147483647, SQL Server can starve Windows for RAM. Raising cost threshold for parallelism from 5 to 50 stops tiny queries from going parallel, and backup checksum default = 1 automatically adds integrity checksums to every BACKUP without needing WITH CHECKSUM every time.',
+        example: "EXEC sp_configure 'max server memory (MB)', 12288;\nEXEC sp_configure 'cost threshold for parallelism', 50;\nEXEC sp_configure 'backup checksum default', 1;\nRECONFIGURE;"
+      },
+      diagnose: {
+        q: 'What happens if you run `EXEC sp_configure \'max server memory (MB)\', 12288;` without running `RECONFIGURE;` afterward?',
+        options: ['config_value updates, but value_in_use (the live runtime limit) stays at the old value until RECONFIGURE runs', 'SQL Server immediately shuts down', 'RECONFIGURE runs automatically after 10 seconds'],
+        answer: 0,
+        because: '`sp_configure` stages changes in `value` (`config_value`); `RECONFIGURE` applies them to the running engine (`value_in_use`).'
+      },
+      hints: [
+        'Inspect `SELECT name, value, value_in_use FROM sys.configurations;` first.',
+        'Call `EXEC sp_configure` for `max server memory (MB)`, `cost threshold for parallelism`, and `backup checksum default`, then finish with `RECONFIGURE;`.',
+        "Run `EXEC sp_configure 'max server memory (MB)', 12288; EXEC sp_configure 'cost threshold for parallelism', 50; EXEC sp_configure 'backup checksum default', 1; RECONFIGURE;`"
+      ],
+      success: [
+        { type: 'config_in_use', label: 'max server memory (MB) in use = 12288', name: 'max server memory (MB)', equals: 12288 },
+        { type: 'config_in_use', label: 'cost threshold for parallelism in use = 50', name: 'cost threshold for parallelism', equals: 50 },
+        { type: 'config_in_use', label: 'backup checksum default in use = 1', name: 'backup checksum default', equals: 1 }
+      ],
+      solution: "EXEC sp_configure 'max server memory (MB)', 12288;\nEXEC sp_configure 'cost threshold for parallelism', 50;\nEXEC sp_configure 'backup checksum default', 1;\nRECONFIGURE;",
+      debrief: 'Every new `BACKUP DATABASE` or `BACKUP LOG` on `SQLPROD01` now writes page checksums automatically—preventing unverified silent corruption like the `PayrollDB` incident.'
+    }
+  );
+
+  // Each campaign ticket starts from its chapter's state plus the fixes of the
+  // tickets before it, so a chapter reads as one continuous incident.
+  for (const engine of ['postgres', 'mssql']) {
+    for (const chapter of CHAPTERS[engine]) {
+      const list = campaign[engine].filter(m => m.ch === chapter.id);
+      list.forEach((m, i) => {
+        const before = list.slice(0, i);
+        if (engine === 'postgres') m.seed = [chapter.seed, ...before.flatMap(p => p.solution)];
+        else m.setup = sv => { chapter.setup(sv); for (const p of before) sv.run(p.solution); sv.currentDb = 'master'; };
+      });
+    }
+  }
+  postgres.push(...campaign.postgres);
+  mssql.push(...campaign.mssql);
+
+  const ENGINES = [
+    { id: 'postgres', label: 'PostgreSQL', status: 'live', note: 'Real PostgreSQL running in your browser (PGlite).' },
+    { id: 'mssql', label: 'SQL Server (simulated)', status: 'live', note: 'A simulated SQL Server instance (SQLPROD01): logins, users, roles, recovery models and backups, with a limited T-SQL subset. Not a real SQL Server.' }
+  ];
+
+  const api = { LEVELS, ENGINES, CHAPTERS, missions: { postgres, mssql } };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.SQL_MISSIONS = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+, failReason: 'Run VACUUM (ANALYZE) parcel_telemetry; as a standalone command.' }
       ],
       solution: [
         'ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);',

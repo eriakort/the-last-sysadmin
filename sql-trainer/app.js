@@ -20,7 +20,7 @@ const MAX_ROWS = 200;
 
 let db = null;
 let ready = false;
-let lastResult = null;
+let lastResult = null;\nconst executedStatements = [];
 let current = null;
 let sandboxPreset = null;
 let missionFilter = { query: '', status: 'all' };
@@ -586,7 +586,7 @@ async function checkMission(m) {
   }
   $('checkBtn').disabled = true;
   try {
-    const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult });
+    const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult, executedStatements });
     $('checks').innerHTML = res.results.map(r =>
       `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.ok || !r.reason ? '' : `<small>${esc(r.reason)}</small>`}</li>`).join('');
     showView('mission');

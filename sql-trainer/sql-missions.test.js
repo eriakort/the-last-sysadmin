@@ -149,7 +149,7 @@ function lastResultOf(results) {
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
       for (const s of sqls) { const res = await db.exec(s); last = lastResultOf(res); }
-      return runChecks(db, m.success, { lastResult: last });
+      return runChecks(db, m.success, { lastResult: last, executedStatements: sqls });
     };
     let r = await attempt('pg-null-coalesce', ["SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region <> 'North' ORDER BY id;"]);
     assert.equal(r.ok, false, 'region <> North drops NULL regions');
@@ -383,7 +383,7 @@ function lastResultOf(results) {
     assert.equal(r.ok, false, 'omitting idle_in_transaction_session_timeout fails');
 
     r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);']);
-    assert.equal(r.ok, false, 'omitting VACUUM fails');
+    assert.equal(r.ok, false, 'omitting VACUUM fails');\n    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);', 'VACUUM (ANALYZE) parcel_telemetry;']);\n    assert.equal(r.ok, true, 'running VACUUM (ANALYZE) satisfies the maintenance requirement');
 
     r = await attempt('pg-h-unused-indexes', ['DROP INDEX idx_ship_dup_status;']);
     assert.equal(r.ok, false, 'leaving idx_ship_dup_cust fails');
