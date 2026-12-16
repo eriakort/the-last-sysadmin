@@ -47,16 +47,23 @@ values (:'PRO','pro mission','practice','file_exists');
 insert into public.net_scenarios(author_id,title,data)
 values (:'PRO','pro network scenario','{}'::jsonb);
 
--- Pro includes authoring, but not student/team seats.
+-- Pro includes authoring, but not student/team seats. Seed the class as the
+-- database owner so this fixture does not depend on the class-creation UI policy.
+reset role;
 insert into public.classes(id,owner_id,name,join_code)
 values ('e0111111-1111-1111-1111-111111111111',:'PRO','Pro class','M18PRO');
+set role authenticated;
+select test.login(:'PRO');
 select test.expect_denied('pro-only class cannot enroll a student',
   $q$select * from public.enroll_by_code('M18PRO')$q$);
 
--- Team seat limit is enforced in the same RPC transaction.
-select test.login(:'TEAM');
+-- Team seat limit is enforced in the same RPC transaction. Seed the class
+-- as the database owner, then exercise the public RPC as authenticated users.
+reset role;
 insert into public.classes(id,owner_id,name,join_code)
 values ('e0222222-2222-2222-2222-222222222222',:'TEAM','Team class','M18TEAM');
+set role authenticated;
+select test.login(:'TEAM');
 select test.expect('team user has team seats',
   (select case when public.has_feature('team_seats') then 1 else 0 end),1);
 select test.login(:'S1');
