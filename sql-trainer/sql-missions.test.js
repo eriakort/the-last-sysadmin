@@ -396,8 +396,14 @@ function lastResultOf(results) {
       let last = null;
       const executedStatements = [];
       for (const q of sqls) {
-        const r = await db.exec(q);
-        last = lastResultOf(r);
+        // PGlite runs db.exec inside a transaction, but PostgreSQL forbids
+        // VACUUM in a transaction block. Test the history contract without
+        // attempting maintenance inside the transactional test database.
+        const executableParts = q.split(';').map(part => part.trim()).filter(part => part && !/^VACUUM\\b/i.test(part));
+        for (const part of executableParts) {
+          const result = await db.exec(part + ';');
+          last = lastResultOf(result);
+        }
         executedStatements.push(q);
       }
       return runChecks(db, m.success, { lastResult: last, executedStatements });
