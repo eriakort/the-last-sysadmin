@@ -75,7 +75,7 @@
     async statement_executed(db, c, ctx) {
       const history = (ctx && ctx.executedStatements) || [];
       const pattern = new RegExp(c.pattern, 'i');
-      const hit = history.some(statement => pattern.test(String(statement).replace(/--[^\\n]*|\\/\\*[\\s\\S]*?\\*\\//g, ' ').trim()));
+      const hit = history.some(statement => pattern.test(String(statement).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ').trim()));
       return hit ? { ok: true } : { ok: false, reason: c.failReason || 'Run the required SQL statement successfully.' };
     },
 
