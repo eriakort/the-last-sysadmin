@@ -26,6 +26,8 @@ const migrations = [
   'supabase/m14-ai-assist-rate-limits.sql',
   'supabase/m15-multi-track-progress-sync.sql',
   'supabase/m16-subscriptions.sql',
+  'supabase/m17-function-execution-grants.sql',
+  'supabase/m18-entitlement-enforcement.sql',
 ];
 
 const testFiles = [
@@ -40,6 +42,8 @@ const testFiles = [
   'supabase/test/m14-ai-assist-rate-limits-test.sql',
   'supabase/test/m15-multi-track-progress-test.sql',
   'supabase/test/m16-subscriptions-test.sql',
+  'supabase/test/m17-function-execution-grants-test.sql',
+  'supabase/test/m18-entitlement-enforcement-test.sql',
 ];
 
 function preprocessPsql(sql, vars) {

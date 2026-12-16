@@ -119,6 +119,20 @@ run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null 2>&1
 echo "Running M17 function execution grant tests..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m17-function-execution-grants-test.sql"
 
+echo "Applying m18-entitlement-enforcement.sql..."
+run "$REPO/supabase/m18-entitlement-enforcement.sql" >/dev/null
+echo "Re-applying m18-entitlement-enforcement.sql (idempotency check)..."
+run "$REPO/supabase/m18-entitlement-enforcement.sql" >/dev/null 2>&1
+echo "Running M18 entitlement enforcement tests..."
+"${PSQL[@]}" -d "$DB" -f "$HERE/m18-entitlement-enforcement-test.sql"
+
+echo "Applying m17-function-execution-grants.sql..."
+run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null
+echo "Re-applying m17-function-execution-grants.sql (idempotency check)..."
+run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null 2>&1
+echo "Running M17 function execution grant tests..."
+"${PSQL[@]}" -d "$DB" -f "$HERE/m17-function-execution-grants-test.sql"
+
 echo "Cleaning up..."
 "${ADMIN[@]}" -c "drop database if exists $DB with (force);" >/dev/null
 echo "Done."
