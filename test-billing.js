@@ -211,6 +211,21 @@ function requestJson(port, method, path, body, headers = {}) {
   } finally { srv2.close(); }
   ok('Express router: setup errors, entitlements, Checkout, one subscription per account, webhook outcomes');
 
+  {
+    const app = express();
+    app.use('/api/billing', createBillingRouter({ env: {}, fetch: mockFetch, rateLimitPerMinute: 3 }));
+    const srv3 = http.createServer(app).listen(0, '127.0.0.1');
+    await new Promise(r => srv3.once('listening', r));
+    try {
+      const p = srv3.address().port;
+      for (let i = 0; i < 3; i++) assert.equal((await requestJson(p, 'GET', '/api/billing/plans')).status, 200);
+      const limited = await requestJson(p, 'GET', '/api/billing/plans');
+      assert.equal(limited.status, 429);
+      assert.match(limited.json.error, /Too many billing requests/);
+    } finally { srv3.close(); }
+  }
+  ok('Express router: per-IP rate limit returns 429 after the limit');
+
   console.log('Billing tests passed.');
 })().catch(err => {
   console.error(err);

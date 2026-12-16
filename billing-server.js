@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const { pathToFileURL } = require('url');
 
 // Public Supabase project reference used by client workspaces (never contains secrets).
@@ -113,6 +114,14 @@ function createBillingRouter(opts = {}) {
   const getEnv = () => getBillingEnv(opts.env || process.env);
   const noStore = (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); };
   router.use(noStore);
+  // Per-IP limit for the local billing API (checkout, portal and webhook calls Stripe and Supabase).
+  router.use(rateLimit({
+    windowMs: 60 * 1000,
+    limit: opts.rateLimitPerMinute || 60,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many billing requests. Wait a minute and try again.' },
+  }));
 
   router.get('/plans', async (req, res) => {
     const core = await loadCore();
