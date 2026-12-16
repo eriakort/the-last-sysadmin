@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync(new URL("./m19-private-question-bank-storage.sql", import.meta.url), "utf8");
-const handler = readFileSync(new URL("./functions/premium-question-banks/index.ts", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../m19-private-question-bank-storage.sql", import.meta.url), "utf8");
+const handler = readFileSync(new URL("../functions/premium-question-banks/index.ts", import.meta.url), "utf8");
 
 assert.match(migration, /id, name, public[\s\S]*'premium-question-banks'[\s\S]*false/i);
 assert.match(migration, /application\/json/);
