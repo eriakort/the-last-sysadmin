@@ -45,8 +45,12 @@ function lastResultOf(results) {
     assert.equal(before.ok, false, `${m.id}: the untouched seed must not already pass`);
 
     let results = [];
-    for (const stmt of m.solution) results = results.concat(await db.exec(stmt));
-    const after = await runChecks(db, m.success, { lastResult: lastResultOf(results) });
+    const executedStatements = [];
+    for (const stmt of m.solution) {
+      results = results.concat(await db.exec(stmt));
+      executedStatements.push(stmt);
+    }
+    const after = await runChecks(db, m.success, { lastResult: lastResultOf(results), executedStatements });
     assert.ok(after.ok, `${m.id}: reference solution fails: ` + JSON.stringify(after.results.filter(r => !r.ok)));
     ok(`${m.id}: seed fails, reference solution passes (${m.success.length} check${m.success.length > 1 ? 's' : ''})`);
   }
