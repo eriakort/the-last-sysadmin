@@ -65,10 +65,12 @@ select test.expect('first student can join team class',
 select test.login(:'S2');
 select test.expect('second student can join team class',
   (select count(*) from public.enroll_by_code('M18TEAM')),1);
+select test.login(:'S3');
 select test.expect_denied('third student is rejected at the two-seat limit',
   $q$select * from public.enroll_by_code('M18TEAM')$q$);
 
 -- Rejoining is idempotent even when the roster has reached capacity.
+select test.login(:'S2');
 select test.expect('already-enrolled student can repeat join safely',
   (select count(*) from public.enroll_by_code('M18TEAM')),1);
 
