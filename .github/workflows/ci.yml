@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: ['**']
 
-# CI only builds and tests; it does not need to write repository contents,
+# CI runs for all PR target branches. It only builds and tests; it does not need to write repository contents,
 # publish packages, or create deployments.
 permissions:
   contents: read
