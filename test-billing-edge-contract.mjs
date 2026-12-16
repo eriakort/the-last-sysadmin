@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const api = readFileSync(new URL("../supabase/functions/billing-api/index.ts", import.meta.url), "utf8");
-const webhook = readFileSync(new URL("../supabase/functions/billing-webhook/index.ts", import.meta.url), "utf8");
-const core = readFileSync(new URL("../supabase/functions/_shared/billing-core.mjs", import.meta.url), "utf8");
+const api = readFileSync(new URL("./supabase/functions/billing-api/index.ts", import.meta.url), "utf8");
+const webhook = readFileSync(new URL("./supabase/functions/billing-webhook/index.ts", import.meta.url), "utf8");
+const core = readFileSync(new URL("./supabase/functions/_shared/billing-core.mjs", import.meta.url), "utf8");
 
 assert.match(api, /auth\.getUser\(token\)/, "Checkout and portal must validate the supplied user token");
 assert.match(api, /PAID_PLAN_IDS\.includes\(planId\)/, "Checkout must allow only known paid plans");
