@@ -13,6 +13,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 
   await page.addInitScript(() => {
+    try { localStorage.setItem('lsa-e2e', '1'); } catch (e) {}
     const calls = (window.__calls = []);
     const user = { id: 'stu-1', email: 'student@uni.edu', user_metadata: { name: 'Sam Student' } };
     const authoredMission = {

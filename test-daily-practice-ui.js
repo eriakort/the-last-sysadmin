@@ -4,7 +4,8 @@ const URL='file://'+path.join(process.cwd(),'index.html');
 (async()=>{
  const browser=await launchBrowser(),page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(150);
+ await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
+    await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(150);
  await page.evaluate(()=>{
   const linux=JSON.parse(localStorage.getItem('last-sysadmin-v1')||'{}');
   linux.done=['bearings','workspace','errors'];linux.commandSkills=['whoami','grep','pwd'];

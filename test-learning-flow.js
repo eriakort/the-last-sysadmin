@@ -50,7 +50,8 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
     else fail('new chapter guide missing: ' + id);
   }
 
-  await page.goto(INDEX, { waitUntil: 'load' });
+  await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
+    await page.goto(INDEX, { waitUntil: 'load' });
   await page.waitForTimeout(250);
 
   await page.locator('#missionHints summary').click();
