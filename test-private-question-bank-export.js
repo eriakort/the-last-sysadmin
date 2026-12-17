@@ -26,6 +26,8 @@ try {
     for (const question of payload.questions) {
       assert.equal(typeof question.domain, 'string', id + ' question must retain a domain');
       assert.ok(question.domain.length > 0);
+      assert.ok(Array.isArray(question.options) && question.options.length >= (id === 'sql' ? 2 : 3), id + ' question must retain enough answer choices');
+      assert.equal(new Set(question.options).size, question.options.length, id + ' question options must be distinct');
     }
     assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'exported files must be owner-only');
   }
