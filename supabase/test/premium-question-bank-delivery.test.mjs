@@ -19,3 +19,7 @@ assert.match(handler, /private, no-store/);
 assert.match(handler, /SUPABASE_SERVICE_ROLE_KEY/);
 assert.doesNotMatch(handler, /user_metadata|raw_user_meta_data/);
 console.log("Premium question-bank delivery security contract passed.");
+
+assert.match(handler, /envelope\.schemaVersion !== 1/);
+assert.match(handler, /envelope\.bank !== bank/);
+assert.match(handler, /questions: envelope\.questions/);
