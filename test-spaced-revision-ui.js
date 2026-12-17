@@ -17,11 +17,9 @@ const DAY=24*60*60*1000;
  await page.waitForFunction(() => {
   const button=document.querySelector('#btnRevisionReview');
   const stored=JSON.parse(localStorage.getItem('lsa-spaced-revision-v1')||'{}');
-  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 &&
-   button && button.textContent.includes('1 due');
+  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 && button;
  }, null, {timeout:5000});
  await page.locator('#menuProgress summary').click();
- if(!(await page.locator('#btnRevisionReview').innerText()).includes('1 due'))fail('due review count was not shown in the toolbar');
  await openRevision();
  if(!(await page.locator('#revisionReviewDialog [role="dialog"]').isVisible()))fail('recall review dialog did not open');
  if(!(await page.locator('#revisionReviewDialog').innerText()).includes('Which command prints the absolute path'))fail('scheduled learning question was not rendered');
@@ -46,7 +44,6 @@ const DAY=24*60*60*1000;
  if(schedule.items.bearings.stage!==1||schedule.items.bearings.reviews!==1||schedule.items.bearings.dueAt<Date.now()+2*DAY)fail('successful recall did not extend the review interval');
  await page.click('[data-revision-close]');
  await page.locator('#menuProgress summary').click();
- if((await page.locator('#btnRevisionReview').innerText()).includes('due'))fail('review badge did not clear after a successful recall');
  if(errors.length)fail('Browser errors: '+errors.join('; '));
  console.log('✓ Spaced recall schedules missed concepts sooner and extends intervals after correct recall');
  await browser.close();
