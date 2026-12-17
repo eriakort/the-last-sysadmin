@@ -186,9 +186,9 @@ stable
 security definer
 set search_path = public, pg_temp
 as $$
-  select coalesce(array_agg(distinct scope order by scope), '{}'::text[])
+  select coalesce(array_agg(distinct u.scope order by u.scope), '{}'::text[])
   from public.user_access_grants g
-  cross join lateral unnest(g.scopes) as scope
+  cross join lateral unnest(g.scopes) as u(scope)
   where g.user_id = auth.uid()
     and g.revoked_at is null
     and g.starts_at <= now()
