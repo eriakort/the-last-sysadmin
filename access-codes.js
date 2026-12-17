@@ -102,7 +102,7 @@
     return `
       <div class="ac-card"><h3>Generate an access code</h3>
         <div class="ac-field"><label for="lsaCodeLabel">Person or group label</label><input id="lsaCodeLabel" maxlength="100" placeholder="e.g. March bootcamp cohort"></div>
-        <b>Access scope</b><div class="ac-scopes">${SCOPES.map(([id,label]) => `<label class="ac-scope"><input type="checkbox" name="lsaCodeScope" value="${id}" ${id === 'full_app' ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div>
+        <b>Access scope</b><div class="ac-scopes">${SCOPES.map(([id,label]) => `<label class="ac-scope"><input type="checkbox" name="lsaCodeScope" value="${id}" > ${esc(label)}</label>`).join('')}</div>
         <div class="ac-grid">
           <div class="ac-field"><label for="lsaCodeMax">Maximum redemptions</label><input id="lsaCodeMax" type="number" min="1" max="10000" value="1"></div>
           <div class="ac-field"><label for="lsaCodeExpires">Access ends (required)</label><input id="lsaCodeExpires" type="datetime-local" required></div>
@@ -130,7 +130,6 @@
     try { await loadStatus(); render(); }
     catch (error) { render(error.message || 'Could not load access information.', 'error'); }
     overlay.querySelector('#lsaAccessClose')?.focus();
-    overlay.querySelector('#lsaReloadCodes')?.addEventListener('click', async () => { try { await loadStatus(); render('Access-code list refreshed.'); } catch (e) { render(e.message, 'error'); } });
   }
   async function redeem() {
     if (busy) return;
@@ -151,7 +150,9 @@
     const root = overlay.querySelector('#lsaAccessCodeContent');
     const scopes = [...root.querySelectorAll('input[name="lsaCodeScope"]:checked')].map((el) => el.value);
     const expiresRaw = root.querySelector('#lsaCodeExpires')?.value;
-    const expires = expiresRaw ? new Date(expiresRaw).toISOString() : '';
+    const expiresDate = expiresRaw ? new Date(expiresRaw) : null;
+    if (!expiresDate || !Number.isFinite(expiresDate.getTime())) return render('Set an access end date.', 'error');
+    const expires = expiresDate.toISOString();
     const emailsRaw = String(root.querySelector('#lsaCodeEmails')?.value || '');
     const allowed_emails = emailsRaw.split(',').map((v) => v.trim()).filter(Boolean);
     const payload = {
