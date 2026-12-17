@@ -23,15 +23,35 @@ function loadSourceBanks() {
 
   const linux = require('../linux-quiz-bank.js');
   const network = global.TRACK_QUIZ_BANKS || {};
-  const banks = {
+  const automation = require('../automation-trainer/auto-quiz.js');
+  const aiSecurity = require('../ai-security-trainer/aisec-quiz.js');
+  const sqlMissions = require('../sql-trainer/sql-missions.js');
+  const sqlRecall = require('../sql-trainer/sql-recall.js');
+  const sqlCards = sqlRecall.allCardsForTopic('all', sqlMissions.missions, 'all');
+
+  return {
     linux: linux.QUESTIONS,
     network: network.network,
     ccna: network.ccna,
     'ccna-security': network['ccna-sec'],
     'ccnp-enterprise': network['ccnp-ent'],
-    'ccnp-security': network['ccnp-sec']
+    'ccnp-security': network['ccnp-sec'],
+    sql: sqlCards.map(q => ({
+      ...q,
+      domain: q.topic || q.engine || 'general',
+      objective: q.engine || null
+    })),
+    automation: automation.QUESTIONS.map(q => ({
+      ...q,
+      domain: q.d || 'general',
+      objective: q.t || null
+    })),
+    'ai-security': aiSecurity.QUESTIONS.map(q => ({
+      ...q,
+      domain: q.d || 'general',
+      objective: q.t || null
+    }))
   };
-  return banks;
 }
 
 function validateQuestions(bankId, questions) {
@@ -58,6 +78,9 @@ function validateQuestions(bankId, questions) {
     const explanation = q.because || q.why || q.explanation;
     if (typeof explanation !== 'string' || explanation.trim().length < 12) {
       throw new Error(bankId + ': ' + q.id + ' has no usable explanation');
+    }
+    if (typeof q.domain !== 'string' || !q.domain.trim()) {
+      throw new Error(bankId + ': ' + q.id + ' has no domain mapping');
     }
   }
 }
