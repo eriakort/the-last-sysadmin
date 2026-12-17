@@ -8,7 +8,7 @@ const SCOPES = new Set([
   "full_app", "linux_sysadmin", "network_sysadmin",
   "sql_sysadmin", "automation", "ai_security",
 ]);
-const ORIGINS = (Deno.env.get("ACCESS_CODE_ALLOWED_ORIGINS") ||
+const ORIGINS = (Deno.env.get("QUESTION_BANK_ALLOWED_ORIGINS") ||
   "https://eriakort.github.io,http://localhost:3000,http://127.0.0.1:3000")
   .split(",").map((v) => v.trim().replace(/\/+$/, "")).filter(Boolean);
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -85,10 +85,8 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (action === "status") {
-      const { data, error } = await admin.rpc("get_my_access_scopes", { p_user_id: user.id });
-      // The public RPC intentionally derives identity from auth.uid(); the
-      // service client cannot impersonate the user, so query only this user's
-      // rows with service_role and apply the active-window filters here.
+      // Query only this verified user's grants with service_role and apply
+      // the active-window filters server-side.
       const { data: grants, error: grantError } = await admin
         .from("user_access_grants").select("scopes,starts_at,expires_at,revoked_at")
         .eq("user_id", user.id).is("revoked_at", null).lte("starts_at", new Date().toISOString())
@@ -100,7 +98,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "redeem") {
       const normalized = normalizeCode(body.code);
-      if (normalized.length !== 16 || !normalized.startsWith("LSA")) {
+      if (normalized.length !== 15 || !normalized.startsWith("LSA")) {
         return reply({ error: "Enter a valid access code." }, 400, origin);
       }
       const codeHash = await sha256(normalized);
@@ -124,10 +122,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "create") {
-      const scopes = Array.isArray(body.scopes)
-        ? [...new Set(body.scopes.map(String).filter((v) => SCOPES.has(v)))]
-        : [];
-      if (!scopes.length || scopes.length !== new Set(body.scopes as string[]).size) {
+      const rawScopes = Array.isArray(body.scopes) ? body.scopes.map(String) : [];
+      const scopes = [...new Set(rawScopes.filter((v) => SCOPES.has(v)))];
+      if (!scopes.length || scopes.length !== rawScopes.length) {
         return reply({ error: "Choose at least one valid access area." }, 400, origin);
       }
       const label = String(body.label || "").trim().slice(0, 100);
