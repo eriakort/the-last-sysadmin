@@ -50,10 +50,10 @@ select test.expect('expired access grant is not effective',
 
 reset role;
 set role service_role;
-select test.expect('correct email redeems a restricted code',
-  (select case when (public.redeem_access_code(repeat('c',64),:'LEARNER','allowed@example.com')->>'ok')::boolean then 1 else 0 end),1);
 select test.expect_denied('wrong email cannot redeem a restricted code',
   $q$select public.redeem_access_code(repeat('c',64),'f3333333-3333-3333-3333-333333333333','other@example.com')$q$);
+select test.expect('correct email redeems a restricted code',
+  (select case when (public.redeem_access_code(repeat('c',64),:'LEARNER','allowed@example.com')->>'ok')::boolean then 1 else 0 end),1);
 reset role;
 
 \echo 'M20 time-limited access-code tests passed.'
