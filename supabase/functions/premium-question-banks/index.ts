@@ -91,5 +91,16 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: "bank_payload_invalid" }, 500, origin);
   }
-  return json({ bank, version: 1, questions: payload }, 200, origin);
+  // Exporter artifacts use a versioned envelope. Validate and unwrap it so
+  // clients receive a stable { bank, version, questions: Question[] } contract.
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json({ error: "bank_payload_invalid" }, 500, origin);
+  }
+  const envelope = payload as { schemaVersion?: unknown; bank?: unknown; version?: unknown; questions?: unknown };
+  if (envelope.schemaVersion !== 1 || envelope.bank !== bank ||
+      !Number.isInteger(envelope.version) || !Array.isArray(envelope.questions) ||
+      envelope.questions.length === 0) {
+    return json({ error: "bank_payload_invalid" }, 500, origin);
+  }
+  return json({ bank, version: envelope.version, questions: envelope.questions }, 200, origin);
 });
