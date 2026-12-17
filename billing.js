@@ -1014,6 +1014,16 @@
     formatTrialSummary,
     isTrustedStripeRedirectUrl,
     getEntitlements: () => currentEntitlements,
+    async getAccessToken() {
+      const info = await getSessionInfo();
+      return info.session && typeof info.session.access_token === 'string' ? info.session.access_token : null;
+    },
+    getPrivateQuestionBankEndpoint(bank) {
+      const cfg = supaConfig();
+      const allowed = new Set(['linux','network','ccna','ccna-security','ccnp-enterprise','ccnp-security','sql','automation','ai-security']);
+      if (!cfg || !allowed.has(String(bank || ''))) return null;
+      return cfg.url + '/functions/v1/premium-question-banks?bank=' + encodeURIComponent(bank);
+    },
     refreshEntitlements,
     openPricingModal: (reason) => openBillingModal('plans', reason),
     openAccountModal: () => openBillingModal('account'),
