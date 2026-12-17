@@ -1,6 +1,6 @@
 // Premium question-bank delivery for The Last Sysadmin.
 // GET /premium-question-banks?bank=<allowlisted-id>
-// Requires a valid Supabase user JWT and the full_exam_banks entitlement.
+// Requires a valid Supabase user JWT and either a paid full_exam_banks entitlement or a matching scoped access-code grant.
 // Objects are private in Storage and are read only with the server-side service key.
 // Upload JSON objects to premium-question-banks/<bank-id>.json before enabling clients.
 
@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
 
   // M18 derives entitlement from server-owned subscription/trial rows.
   const { data: entitled, error: entitlementError } = await userClient.rpc("has_feature", {
-    p_feature: "full_exam_banks",
+    p_feature: `access_bank:${bank}`,
   });
   if (entitlementError) return json({ error: "entitlement_check_failed" }, 503, origin);
   if (entitled !== true) return json({ error: "premium_entitlement_required" }, 403, origin);
