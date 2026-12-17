@@ -28,6 +28,7 @@ const migrations = [
   'supabase/m16-subscriptions.sql',
   'supabase/m17-function-execution-grants.sql',
   'supabase/m18-entitlement-enforcement.sql',
+  'supabase/m20-time-limited-access-codes.sql',
 ];
 
 const testFiles = [
@@ -44,6 +45,7 @@ const testFiles = [
   'supabase/test/m16-subscriptions-test.sql',
   'supabase/test/m17-function-execution-grants-test.sql',
   'supabase/test/m18-entitlement-enforcement-test.sql',
+  'supabase/test/m20-access-codes-test.sql',
 ];
 
 function preprocessPsql(sql, vars) {
