@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { validate } = require('./release-acceptance.testable');
+const { validate } = require('./tools/release-acceptance.testable');
 const pending = { schemaVersion: 1, gates: [{ id: 'pilot', title: 'Pilot', status: 'pending' }] };
 const pendingResult = validate(pending);
 assert.equal(pendingResult.passed, false);
