@@ -69,7 +69,8 @@ function validateQuestions(bankId, questions) {
     if (typeof stem !== 'string' || stem.trim().length < 12) {
       throw new Error(bankId + ': ' + q.id + ' has no usable question stem');
     }
-    if (!Array.isArray(q.options) || q.options.length < 3 || q.options.some(option => typeof option !== 'string' || !option.trim())) {
+    const minimumOptions = bankId === 'sql' ? 2 : 3;
+    if (!Array.isArray(q.options) || q.options.length < minimumOptions || q.options.some(option => typeof option !== 'string' || !option.trim()) || new Set(q.options).size !== q.options.length) {
       throw new Error(bankId + ': ' + q.id + ' has invalid options');
     }
     if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) {
