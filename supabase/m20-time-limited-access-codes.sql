@@ -140,17 +140,14 @@ begin
       and g.revoked_at is null
       and g.starts_at <= now()
       and g.expires_at > now()
-      and ('full_app' = any(g.scopes) or p_feature = any(
-        select case scope
-          when 'linux_sysadmin' then 'access_linux_sysadmin'
-          when 'network_sysadmin' then 'access_network_sysadmin'
-          when 'sql_sysadmin' then 'access_sql_sysadmin'
-          when 'automation' then 'access_automation'
-          when 'ai_security' then 'access_ai_security'
-          else scope
-        end
-        from unnest(g.scopes) as scope
-      ))
+      and (
+        'full_app' = any(g.scopes)
+        or (p_feature = 'access_linux_sysadmin' and 'linux_sysadmin' = any(g.scopes))
+        or (p_feature = 'access_network_sysadmin' and 'network_sysadmin' = any(g.scopes))
+        or (p_feature = 'access_sql_sysadmin' and 'sql_sysadmin' = any(g.scopes))
+        or (p_feature = 'access_automation' and 'automation' = any(g.scopes))
+        or (p_feature = 'access_ai_security' and 'ai_security' = any(g.scopes))
+      )
   ) into v_granted;
 
   if v_granted then return true; end if;
