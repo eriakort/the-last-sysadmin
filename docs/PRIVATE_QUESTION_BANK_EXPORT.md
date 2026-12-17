@@ -1,6 +1,6 @@
 # Private question-bank export pipeline
 
-This is the first client-data migration slice for M19. It exports the existing Linux and Networking question-bank sources into the JSON contract expected by the private `premium-question-banks` Edge Function.
+The exporter produces the JSON envelope consumed by the private `premium-question-banks` Edge Function. It now covers all nine bank IDs in the server allowlist.
 
 ## Export
 
@@ -14,19 +14,26 @@ By default, files are written outside the repository to the operating system tem
 node tools/export-private-question-banks.js /secure/operator/workspace/private-banks
 ```
 
-The exporter loads Network Trainer bank modules in the same order as `network-trainer/build-ui.js`, then exports Linux. It validates IDs, stems, options, answer indexes and explanations, and writes versioned JSON payloads for:
+## Source adapters
 
-- `linux`
-- `network`
-- `ccna`
-- `ccna-security` (source track key `ccna-sec`)
-- `ccnp-enterprise` (source track key `ccnp-ent`)
-- `ccnp-security` (source track key `ccnp-sec`)
+| Private bank ID | Source |
+|---|---|
+| `linux` | `linux-quiz-bank.js` |
+| `network` | Network Trainer bank modules |
+| `ccna` | Network Trainer CCNA bank |
+| `ccna-security` | Network Trainer `ccna-sec` bank |
+| `ccnp-enterprise` | Network Trainer `ccnp-ent` bank |
+| `ccnp-security` | Network Trainer `ccnp-sec` bank |
+| `sql` | SQL Recall concept cards and mission diagnosis cards |
+| `automation` | `automation-trainer/auto-quiz.js` |
+| `ai-security` | `ai-security-trainer/aisec-quiz.js` |
 
-The files are generated artifacts containing proprietary-to-this-product question content. Do not commit them, publish them, attach them to a public release, or place them in GitHub Pages. Upload only through an approved trusted operator workflow to the private Supabase Storage bucket.
+The Network Trainer modules are loaded in the same order as `network-trainer/build-ui.js`. SQL questions are assembled through the same SQL Recall adapter used by the app; their topic and engine are retained as domain/objective metadata. Automation and AI Security source tags are normalized into domain/objective metadata without changing their question text, options, answers or explanations.
 
-## Scope and rollout safety
+Every bank is checked for non-empty content, unique stable IDs, usable stems, at least three non-empty options, valid answer indexes, explanations and domain mappings. The test also asserts all nine allowlisted IDs are exported and applies minimum-size regression floors to the SQL, Automation and AI Security banks. Files are written with owner-only permissions (0600).
 
-This PR does not upload content, deploy the Edge Function, apply M17/M18/M19, or remove existing public JavaScript bank payloads. The browser modules still depend on those sources, so deleting or stripping them now would break the quizzes. The next slice must introduce entitlement-aware client loading and a deliberate free sample/fallback, then verify every affected quiz path before removing public payloads.
+## Security and rollout boundary
 
-Automation, SQL and AI Security banks are not included in this first export slice because their question sources are assembled by separate engines and require track-specific adapters; do not infer that the full nine-bank allowlist is populated by this exporter.
+The JSON files contain the full question content. They are generated into a local temporary/operator directory and must never be committed, published, attached to a public release, or placed in GitHub Pages. Upload only through an approved trusted operator workflow to the private Supabase Storage bucket.
+
+This exporter does not upload content, deploy the Edge Function, apply M17/M18/M19, alter production configuration, or remove public JavaScript bank payloads. The browser quiz engines still need their separate authenticated runtime cutover and a deliberate free-sample experience before public payloads can be removed. Until that work is complete and the migrations, uploads and function deployment are authorized and completed, the private export pipeline alone does not make the current question banks private.
