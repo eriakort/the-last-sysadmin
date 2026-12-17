@@ -1,0 +1,16 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { validate } = require('./tools/release-acceptance.testable');
+const pending = { schemaVersion: 1, gates: [{ id: 'pilot', title: 'Pilot', status: 'pending' }] };
+const pendingResult = validate(pending);
+assert.equal(pendingResult.passed, false);
+assert.match(pendingResult.errors[0], /pending/);
+const unsupported = validate({ schemaVersion: 1, gates: [{ id: 'x', status: 'unknown' }] });
+assert.equal(unsupported.passed, false);
+const incomplete = validate({ schemaVersion: 1, gates: [{ id: 'x', status: 'passed', owner: 'A', reviewer: '', reviewedAt: '', evidence: [], approval: '' }] });
+assert.equal(incomplete.passed, false);
+const accepted = validate({ schemaVersion: 1, gates: [{ id: 'x', title: 'X', status: 'passed', owner: 'Owner', reviewer: 'Reviewer', reviewedAt: '2026-12-17T10:00:00Z', evidence: ['https://example.test/evidence'], approval: 'Approved' }] });
+assert.equal(accepted.passed, true);
+const duplicate = validate({ schemaVersion: 1, gates: [{ id: 'x', status: 'pending' }, { id: 'x', status: 'pending' }] });
+assert.ok(duplicate.errors.some(error => /unique/.test(error)));
+console.log('Release acceptance gate tests passed.');

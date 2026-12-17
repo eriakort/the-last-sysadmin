@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "releaseCandidate": {
+    "version": "0.27.0",
+    "commit": "",
+    "environment": "production"
+  },
+  "notice": "All gates begin pending. Do not mark passed without verifiable evidence from the named release candidate and reviewer approval.",
+  "gates": [
+    {
+      "id": "pilot",
+      "title": "Learner pilot completed and outcomes reviewed",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "question-quality",
+      "title": "Known question-bank defects corrected and content accuracy independently sampled against authoritative objectives",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "supabase-migrations",
+      "title": "M17, M18 and M19 applied in order and deployed grants/RLS verified",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "premium-content",
+      "title": "Premium banks migrated to private delivery and public asset/API leakage tests passed",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "identity",
+      "title": "Registration, OAuth, recovery, session lifecycle, deletion and cross-account isolation verified",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "billing",
+      "title": "Stripe sandbox lifecycle, webhook replay/idempotency and entitlement transitions accepted",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "security",
+      "title": "Deployed security review, secrets, rate limits, monitoring and incident response accepted",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "operations",
+      "title": "Backup/restore and rollback rehearsals completed",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "accessibility",
+      "title": "Manual WCAG 2.2 AA review completed and critical/serious blockers resolved",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "compatibility",
+      "title": "Supported browser, device, viewport and touch matrix passed",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "legal-privacy",
+      "title": "Qualified legal/privacy review approved for each launch jurisdiction",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    },
+    {
+      "id": "commercial",
+      "title": "Pricing, taxes, renewal, cancellation, support and customer disclosures verified",
+      "status": "pending",
+      "owner": "",
+      "reviewer": "",
+      "reviewedAt": "",
+      "evidence": [],
+      "approval": ""
+    }
+  ]
+}
