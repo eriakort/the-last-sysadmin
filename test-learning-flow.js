@@ -73,8 +73,20 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   await page.click('#firstRunDismiss');
   if (!(await firstRun.isVisible())) ok('learner can dismiss the first-session orientation');
   else fail('first-session orientation did not dismiss');
+  if (await page.evaluate(() => localStorage.getItem('lsa-first-run-complete')) === '1')
+    ok('orientation dismissal is persisted before navigation');
+  else fail('orientation dismissal was not persisted');
   await page.reload({ waitUntil: 'load' });
-  await page.waitForTimeout(120);
+  // The app restores its session and applies onboarding visibility during boot.
+  // Wait for that initialization instead of racing it with a short fixed delay.
+  await page.waitForFunction(() => {
+    const title = document.querySelector('#pTitle');
+    const guide = document.querySelector('#firstRunGuide');
+    return document.readyState === 'complete' &&
+      localStorage.getItem('lsa-first-run-complete') === '1' &&
+      title && title.textContent.trim().length > 0 &&
+      guide && guide.hidden === true;
+  }, null, { timeout: 5000 });
   if (!(await page.locator('#firstRunGuide').isVisible())) ok('dismissed orientation stays dismissed on return');
   else fail('dismissed orientation reappeared after reload');
 
