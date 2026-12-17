@@ -11,7 +11,15 @@ const DAY=24*60*60*1000;
  const seed=dueAt=>JSON.stringify({seeded:true,items:{bearings:{stage:0,dueAt,lapses:0,reviews:0}}});
  await page.evaluate(value=>localStorage.setItem('lsa-spaced-revision-v1',value),seed(0));
  const openRevision=async()=>{const button=page.locator('#btnRevisionReview');if(!(await button.isVisible()))await page.locator('#menuProgress summary').click();await button.click();};
- await page.reload({waitUntil:'load'});await page.waitForTimeout(100);
+ await page.reload({waitUntil:'load'});
+ // The app renders the toolbar after restoring local progress. Wait for the
+ // derived due count instead of assuming a fixed startup delay.
+ await page.waitForFunction(() => {
+  const button=document.querySelector('#btnRevisionReview');
+  const stored=JSON.parse(localStorage.getItem('lsa-spaced-revision-v1')||'{}');
+  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 &&
+   button && button.textContent.includes('1 due');
+ }, null, {timeout:5000});
  await page.locator('#menuProgress summary').click();
  if(!(await page.locator('#btnRevisionReview').innerText()).includes('1 due'))fail('due review count was not shown in the toolbar');
  await openRevision();
@@ -25,7 +33,13 @@ const DAY=24*60*60*1000;
  if(!(await page.locator('#revisionContent').innerText()).includes('No reviews due right now'))fail('completed due queue did not show the next scheduled review');
  await page.click('[data-revision-close]');
  await page.evaluate(value=>localStorage.setItem('lsa-spaced-revision-v1',value),seed(0));
- await page.reload({waitUntil:'load'});await page.waitForTimeout(100);
+ await page.reload({waitUntil:'load'});
+ await page.waitForFunction(() => {
+  const button=document.querySelector('#btnRevisionReview');
+  const stored=JSON.parse(localStorage.getItem('lsa-spaced-revision-v1')||'{}');
+  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 &&
+   button && button.textContent.includes('1 due');
+ }, null, {timeout:5000});
  await openRevision();await page.click('[data-revision-choice="pwd"]');
  if(!(await page.locator('#revisionFeedback').innerText()).includes('Correct recall'))fail('correct recall was not acknowledged');
  schedule=await page.evaluate(()=>JSON.parse(localStorage.getItem('lsa-spaced-revision-v1')));
