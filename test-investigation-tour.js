@@ -12,7 +12,11 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
   await page.goto(INDEX, { waitUntil: 'load' });
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => {
+    localStorage.clear();
+    // Explicit test-only flag: webdriver itself must never bypass the auth gate.
+    localStorage.setItem('lsa-e2e', '1');
+  });
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(150);
 

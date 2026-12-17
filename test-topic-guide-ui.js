@@ -39,6 +39,8 @@ const app = require('./server');
     for (const P of PAGES) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
+      // Topic-guide coverage needs workspace access; opt in via the explicit E2E flag.
+      await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
       page.on('pageerror', e => errors.push(`${P.name}: ${e.message}`));
       await page.goto(ROOT + P.url, { waitUntil: 'load' });
       if (P.ready) await P.ready(page);
@@ -109,6 +111,8 @@ const app = require('./server');
     {
       const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
+      // Topic-guide coverage needs workspace access; opt in via the explicit E2E flag.
+      await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
       page.on('pageerror', e => errors.push(`Network mission: ${e.message}`));
       await page.goto(ROOT + 'network-trainer/index.html?view=workbench', { waitUntil: 'load' });
       await page.waitForTimeout(400);
@@ -136,6 +140,8 @@ const app = require('./server');
     {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
       const page = await context.newPage();
+      // Topic-guide coverage needs workspace access; opt in via the explicit E2E flag.
+      await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
       await page.goto(ROOT + 'automation-trainer/', { waitUntil: 'load' });
       await page.waitForTimeout(300);
       await page.evaluate(() => window.TopicGuide.open({ query: 'webhook signature' }));

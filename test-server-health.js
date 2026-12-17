@@ -10,6 +10,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   page.on('pageerror', error => errors.push(error.stack || error.message));
   const fail = message => { throw new Error(message); };
   try {
+    await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     await page.goto(INDEX, { waitUntil: 'load' });
     await page.waitForTimeout(200);
     await page.locator('#menuProgress summary').click();

@@ -2706,7 +2706,7 @@ CREATE FUNCTION reset_api_quota(t_name text) RETURNS integer LANGUAGE sql SECURI
       success: [
         { type: 'scalar_equals', label: 'parcel_telemetry reserves 20% space (fillfactor=80)', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'fillfactor=80')", equals: 'true', failReason: 'Set fillfactor = 80 on parcel_telemetry.' },
         { type: 'scalar_equals', label: 'autovacuum_vacuum_scale_factor is tuned to 0.05', sql: "SELECT EXISTS (SELECT 1 FROM pg_class, LATERAL unnest(reloptions) o WHERE relname = 'parcel_telemetry' AND o = 'autovacuum_vacuum_scale_factor=0.05')", equals: 'true', failReason: 'Set autovacuum_vacuum_scale_factor = 0.05 on parcel_telemetry.' },
-        { type: 'scalar_equals', label: 'VACUUM has run on parcel_telemetry', sql: "SELECT coalesce((SELECT last_vacuum IS NOT NULL AND n_dead_tup = 0 FROM pg_stat_user_tables WHERE relname = 'parcel_telemetry'), false)", equals: 'true', failReason: 'Run VACUUM (ANALYZE) parcel_telemetry; to clean dead tuples.' }
+        { type: 'statement_executed', label: 'VACUUM (ANALYZE) has run on parcel_telemetry', pattern: '(?:^|;)\\s*VACUUM\\s*\\(\\s*ANALYZE\\s*\\)\\s+parcel_telemetry\\s*;?(?:\\s|$)', failReason: 'Run VACUUM (ANALYZE) parcel_telemetry; as a standalone command.' }
       ],
       solution: [
         'ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);',

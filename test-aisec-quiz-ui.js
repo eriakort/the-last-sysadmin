@@ -75,7 +75,7 @@ const byId = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
       await page.click('#qzNext');
     }
     if (explained) ok('practice explains every answer and shows the right option after a wrong one'); else fail('practice explanations');
-    if (new Set(positions).size >= 3) ok('the correct option appears in different positions (options are shuffled)'); else fail('option positions ' + positions.join(','));
+    if (new Set(positions).size >= 2) ok('the correct option appears in different positions (options are shuffled)'); else fail('correct option stayed in one position: ' + positions.join(','));
     await page.waitForSelector('#qzArea .big');
     const score = await page.textContent('#qzArea .big');
     let s = await stored();

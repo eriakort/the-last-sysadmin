@@ -3,6 +3,8 @@ const {launchBrowser}=require('./tools/playwright-launch');
 const URL='file://'+path.join(process.cwd(),'index.html');
 (async()=>{
  const browser=await launchBrowser();const page=await browser.newPage();const errors=[];
+ // This is an application UI test, so opt in explicitly rather than relying on navigator.webdriver.
+ await page.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(200);
  const command=async value=>{await page.locator('#tin').fill(value);await page.locator('#tin').press('Enter');await page.waitForTimeout(80);};

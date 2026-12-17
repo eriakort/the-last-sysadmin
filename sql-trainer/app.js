@@ -21,6 +21,7 @@ const MAX_ROWS = 200;
 let db = null;
 let ready = false;
 let lastResult = null;
+const executedStatements = [];
 let current = null;
 let sandboxPreset = null;
 let missionFilter = { query: '', status: 'all' };
@@ -230,6 +231,7 @@ async function execute(input) {
   }
   try {
     const results = await db.exec(text);
+    executedStatements.push(text);
     for (const r of results) printResult(r);
     const withCols = results.filter(r => r.fields && r.fields.length);
     if (withCols.length) lastResult = withCols[withCols.length - 1];
@@ -586,7 +588,7 @@ async function checkMission(m) {
   }
   $('checkBtn').disabled = true;
   try {
-    const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult });
+    const res = m.engine === 'mssql' ? runMssqlChecks(sim, m.success) : await runChecks(db, m.success, { lastResult, executedStatements });
     $('checks').innerHTML = res.results.map(r =>
       `<li class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.ok || !r.reason ? '' : `<small>${esc(r.reason)}</small>`}</li>`).join('');
     showView('mission');
@@ -626,6 +628,7 @@ async function seedMission(m, announce) {
   await runSeed(db, m.seed);
   await refreshPgSchema();
   lastResult = null;
+  executedStatements.length = 0;
   if ($('checks')) $('checks').innerHTML = '';
   $('out').innerHTML = '';
   print(`<div class="note">${announce ? 'Mission reset. ' : ''}Connected to database "postgres" as user postgres. Type \\? for console help, \\dt to list tables.</div>`);

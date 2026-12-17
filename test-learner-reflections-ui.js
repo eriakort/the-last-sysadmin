@@ -9,6 +9,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
+    try { localStorage.setItem('lsa-e2e', '1'); } catch (e) {}
     const calls = window.__calls = [];
     const user = { id: 'u-student', email: 'student@uni.edu', user_metadata: { name: 'Student One' } };
     function query(table) {

@@ -82,7 +82,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   if (errors.length) throw new Error('page errors on the gated page: ' + errors.join('; '));
   await page.close();
 
-  // 2) Automation / e2e bypass: default webdriver=true -> no gate, the game runs.
+  // 2) Browser automation alone must NOT bypass the gate.
   const page2 = await browser.newPage();
   await page2.goto(URL, { waitUntil: 'load' });
   await page2.waitForTimeout(200);
@@ -90,12 +90,20 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
     const g = document.getElementById('authGate');
     return !!(g && !g.hidden);
   });
-  if (gate2) throw new Error('gate should be bypassed under browser automation');
+  if (!gate2) throw new Error('navigator.webdriver must not bypass authentication for a visitor');
+  await page2.evaluate(() => localStorage.setItem('lsa-e2e', '1'));
+  await page2.reload({ waitUntil: 'load' });
+  await page2.waitForTimeout(200);
+  const gateAfterE2EFlag = await page2.evaluate(() => {
+    const g = document.getElementById('authGate');
+    return !!(g && !g.hidden);
+  });
+  if (gateAfterE2EFlag) throw new Error('explicit test-harness bypass should keep the automated suite usable');
   const appUsable = await page2.evaluate(() => {
     const a = document.querySelector('.app');
     return !!(a && !a.hasAttribute('inert'));
   });
-  if (!appUsable) throw new Error('app should be interactive when the gate is bypassed');
+  if (!appUsable) throw new Error('app should be interactive when the explicit e2e flag is set');
   await page2.close();
 
   await browser.close();

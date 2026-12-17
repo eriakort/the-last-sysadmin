@@ -45,7 +45,7 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(60);
  }
  try{
-  const root=await browser.newPage();await root.goto(rootUrl,{waitUntil:'load'});await root.waitForTimeout(250);await install(root);
+  const root=await browser.newPage();await root.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));await root.goto(rootUrl,{waitUntil:'load'});await root.waitForTimeout(250);await install(root);
   await scan(root,'Linux Sysadmin initial workspace');
   // The server-health overlay is a distinct, frequently used dialog state.
   if(await root.locator('#btnHealthDashboard').count()){
@@ -56,7 +56,7 @@ const server=http.createServer((req,res)=>{
   await root.close();
 
   // The topic guide dialog, shared by all four workspaces: topic list, then an open topic.
-  const guide=await browser.newPage();await guide.goto(rootUrl,{waitUntil:'load'});await guide.waitForTimeout(250);await install(guide);
+  const guide=await browser.newPage();await guide.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));await guide.goto(rootUrl,{waitUntil:'load'});await guide.waitForTimeout(250);await install(guide);
   await guide.evaluate(()=>window.TopicGuide.open({}));
   await guide.waitForSelector('#tgList .tg-item',{timeout:15000});
   await scan(guide,'Topic guide topic list');

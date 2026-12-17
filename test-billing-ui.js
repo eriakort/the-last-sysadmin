@@ -19,6 +19,8 @@ const { launchBrowser } = require('./tools/playwright-launch');
   try {
     for (const ws of workspaces) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      // Billing navigation requires the workspace; opt in explicitly rather than relying on webdriver.
+      await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
       page.on('pageerror', (e) => errors.push(`${ws.name}: ${e.message}`));
       await page.goto('file://' + path.join(process.cwd(), ws.file), { waitUntil: 'load' });
       await page.waitForTimeout(250);
@@ -59,6 +61,7 @@ const { launchBrowser } = require('./tools/playwright-launch');
 
     // Verify Linux Settings -> Plans & billing, About -> Terms, and active 14-day trial expiry display
     const linuxPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await linuxPage.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
     linuxPage.on('pageerror', (e) => errors.push(`Linux links: ${e.message}`));
     await linuxPage.goto('file://' + path.join(process.cwd(), 'index.html'), { waitUntil: 'load' });
     await linuxPage.waitForTimeout(250);

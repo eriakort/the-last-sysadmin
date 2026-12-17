@@ -45,8 +45,12 @@ function lastResultOf(results) {
     assert.equal(before.ok, false, `${m.id}: the untouched seed must not already pass`);
 
     let results = [];
-    for (const stmt of m.solution) results = results.concat(await db.exec(stmt));
-    const after = await runChecks(db, m.success, { lastResult: lastResultOf(results) });
+    const executedStatements = [];
+    for (const stmt of m.solution) {
+      results = results.concat(await db.exec(stmt));
+      executedStatements.push(stmt);
+    }
+    const after = await runChecks(db, m.success, { lastResult: lastResultOf(results), executedStatements });
     assert.ok(after.ok, `${m.id}: reference solution fails: ` + JSON.stringify(after.results.filter(r => !r.ok)));
     ok(`${m.id}: seed fails, reference solution passes (${m.success.length} check${m.success.length > 1 ? 's' : ''})`);
   }
@@ -103,8 +107,12 @@ function lastResultOf(results) {
     const attempt = async (id, sqls) => {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
-      for (const s of sqls) await db.exec(s);
-      return runChecks(db, m.success, { lastResult: null });
+      const executedStatements = [];
+      for (const s of sqls) {
+        await db.exec(s);
+        executedStatements.push(s);
+      }
+      return runChecks(db, m.success, { lastResult: null, executedStatements });
     };
     let r = await attempt('pg-not-null-default', ["UPDATE orders SET status = 'pending' WHERE status IS NULL;", 'ALTER TABLE orders ALTER COLUMN status SET NOT NULL;']);
     assert.equal(r.ok, false, 'NOT NULL without the DEFAULT must fail');
@@ -149,7 +157,7 @@ function lastResultOf(results) {
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
       for (const s of sqls) { const res = await db.exec(s); last = lastResultOf(res); }
-      return runChecks(db, m.success, { lastResult: last });
+      return runChecks(db, m.success, { lastResult: last, executedStatements: sqls });
     };
     let r = await attempt('pg-null-coalesce', ["SELECT id, name, coalesce(phone, 'unlisted') AS phone FROM contacts WHERE region <> 'North' ORDER BY id;"]);
     assert.equal(r.ok, false, 'region <> North drops NULL regions');
@@ -210,8 +218,13 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        const r = await db.exec(q);
+        last = lastResultOf(r);
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     let r = await attempt('pg-h-keys', ['SELECT rolname FROM pg_roles WHERE rolsuper;']);
     assert.equal(r.ok, false, 'including postgres (and non-login roles) is not the requested list');
@@ -303,8 +316,13 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        const r = await db.exec(q);
+        last = lastResultOf(r);
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     const P = id => pg.find(x => x.id === id).solution;
     let r = await attempt('pg-h-partition', P('pg-h-partition').filter(q => !/2027_01/.test(q)));
@@ -376,14 +394,29 @@ function lastResultOf(results) {
       const m = pg.find(x => x.id === id);
       await resetDatabase(db); await runSeed(db, m.seed);
       let last = null;
-      for (const q of sqls) { const r = await db.exec(q); last = lastResultOf(r); }
-      return runChecks(db, m.success, { lastResult: last });
+      const executedStatements = [];
+      for (const q of sqls) {
+        // PGlite runs db.exec inside a transaction, but PostgreSQL forbids
+        // VACUUM in a transaction block. Test the history contract without
+        // attempting maintenance inside the transactional test database.
+        const executableParts = q.split(';').map(part => part.trim()).filter(part => part && !/^VACUUM\\b/i.test(part));
+        for (const part of executableParts) {
+          const result = await db.exec(part + ';');
+          last = lastResultOf(result);
+        }
+        executedStatements.push(q);
+      }
+      return runChecks(db, m.success, { lastResult: last, executedStatements });
     };
     let r = await attempt('pg-h-role-timeouts', ["ALTER ROLE bi_worker SET statement_timeout = '5s';"]);
     assert.equal(r.ok, false, 'omitting idle_in_transaction_session_timeout fails');
 
     r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);']);
     assert.equal(r.ok, false, 'omitting VACUUM fails');
+    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05);', 'VACUUM (ANALYZE) parcel_telemetry;']);
+    assert.equal(r.ok, true, 'running VACUUM (ANALYZE) satisfies the maintenance requirement');
+    r = await attempt('pg-h-fillfactor', ['ALTER TABLE parcel_telemetry SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05); VACUUM (ANALYZE) parcel_telemetry;']);
+    assert.equal(r.ok, true, 'VACUUM is detected when submitted in a multi-statement batch');
 
     r = await attempt('pg-h-unused-indexes', ['DROP INDEX idx_ship_dup_status;']);
     assert.equal(r.ok, false, 'leaving idx_ship_dup_cust fails');

@@ -4872,15 +4872,12 @@ function applyUser(u, initial) {
 }
 
 /* ---------- Mandatory sign-in gate ----------
-   When a Supabase project is configured, the app requires sign-in before use:
-   the whole UI is covered by a full-screen login page until a session exists.
-   Bypassed under browser automation (navigator.webdriver) and with an explicit
-   lsa-e2e flag, so the test suite and local dev run without a backend session.
-   This is a UI/account gate, not content protection — the app is a static page,
-   so it controls what a visitor sees first and enables cross-device progress sync. */
+   The sign-in screen is a user-experience gate, not a security boundary.
+   Explicit guest practice and the automated test harness may bypass it.
+   Premium data and APIs must enforce authorization independently server-side. */
 function gateBypassed() {
-  try { if (localStorage.getItem('lsa-e2e') === '1' || localStorage.getItem('lsa-guest') === '1') return true; } catch (e) {}
-  return typeof navigator !== 'undefined' && navigator.webdriver === true;
+  // navigator.webdriver is attacker-controlled and is not an authentication signal.
+  try { return localStorage.getItem('lsa-e2e') === '1' || localStorage.getItem('lsa-guest') === '1'; } catch (e) { return false; }
 }
 function gateNeeded() { return !!supaConfig() && !gateBypassed(); }
 function renderGate() {

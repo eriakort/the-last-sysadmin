@@ -13,6 +13,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
 
   // Install a fake window.supabase BEFORE any script runs.
   await page.addInitScript(() => {
+    try { localStorage.setItem('lsa-e2e', '1'); } catch (e) {}
     const calls = (window.__calls = []);
     const user = { id: 'u-test-1', email: 'prof@uni.edu', user_metadata: { name: 'Prof Test' } };
     function qb(table) {
