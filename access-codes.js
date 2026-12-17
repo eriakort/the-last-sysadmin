@@ -24,7 +24,7 @@
     const style = document.createElement('style');
     style.id = 'lsaAccessCodeStyles';
     style.textContent = `
-      #lsaAccessCodeModal{position:fixed;inset:0;z-index:100000;background:#05080dcc;display:grid;place-items:center;padding:18px}
+      #lsaAccessCodeModal[hidden]{display:none}#lsaAccessCodeModal{position:fixed;inset:0;z-index:100000;background:#05080dcc;display:grid;place-items:center;padding:18px}
       #lsaAccessCodeDialog{width:min(820px,100%);max-height:min(90vh,900px);overflow:auto;background:#151c27;color:#e3e8f0;border:1px solid #39465b;border-radius:14px;padding:22px;box-shadow:0 20px 70px #000b;font:14px/1.5 system-ui,sans-serif}
       #lsaAccessCodeDialog h2,#lsaAccessCodeDialog h3{margin:0 0 8px}#lsaAccessCodeDialog p{color:#aab6c9}
       #lsaAccessCodeDialog input,#lsaAccessCodeDialog select{box-sizing:border-box;max-width:100%;width:100%;padding:10px;border:1px solid #46536a;border-radius:7px;background:#0d131d;color:#eef3fb}
@@ -54,6 +54,7 @@
     overlay.hidden = true;
     overlay.innerHTML = '<section id="lsaAccessCodeDialog" role="dialog" aria-modal="true" aria-labelledby="lsaAccessCodeTitle"><div id="lsaAccessCodeContent"></div></section>';
     overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+    overlay.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
     document.body.appendChild(overlay);
     return overlay;
   }
