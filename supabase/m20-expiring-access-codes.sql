@@ -69,7 +69,7 @@ begin
     raise exception 'This access code is invalid, expired, revoked, or fully redeemed' using errcode = '22023';
   end if;
   if cardinality(v_code.allowed_emails) > 0
-     and not (v_email = any(select array_agg(lower(e)) from unnest(v_code.allowed_emails) e)) then
+     and not exists (select 1 from unnest(v_code.allowed_emails) allowed_email where lower(allowed_email) = v_email) then
     raise exception 'This access code is restricted to a different email address' using errcode = '42501';
   end if;
 
@@ -172,7 +172,9 @@ begin
     return true;
   end if;
 
-  if v_scope is not null then return false; end if;
+  if v_scope is not null then
+    return public.has_feature_subscription('full_exam_banks');
+  end if;
   return public.has_feature_subscription(p_feature);
 end;
 $$;
