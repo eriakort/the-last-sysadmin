@@ -126,6 +126,13 @@ run "$REPO/supabase/m18-entitlement-enforcement.sql" >/dev/null 2>&1
 echo "Running M18 entitlement enforcement tests..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m18-entitlement-enforcement-test.sql"
 
+echo "Applying m20-time-limited-access-codes.sql..."
+run "$REPO/supabase/m20-time-limited-access-codes.sql" >/dev/null
+echo "Re-applying m20-time-limited-access-codes.sql (idempotency check)..."
+run "$REPO/supabase/m20-time-limited-access-codes.sql" >/dev/null 2>&1
+echo "Running M20 access-code tests..."
+"${PSQL[@]}" -d "$DB" -f "$HERE/m20-access-codes-test.sql"
+
 echo "Applying m17-function-execution-grants.sql..."
 run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null
 echo "Re-applying m17-function-execution-grants.sql (idempotency check)..."
