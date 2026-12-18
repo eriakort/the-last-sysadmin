@@ -18,6 +18,9 @@ const app = require('./server');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/net::ERR|fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('response', response => {
+    if (response.status() === 401) errors.push(`HTTP 401: ${response.request().method()} ${response.url()}`);
+  });
   // This is a fully offline Supabase fixture. Stub every request to the project,
   // not just access-codes: billing/auth helpers can otherwise leak real requests
   // and return 401s even though the learning and sync flows are mocked below.
