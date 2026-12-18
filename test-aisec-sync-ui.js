@@ -18,6 +18,13 @@ const app = require('./server');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/net::ERR|fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); });
+  // This signed-in fixture has no access-code grant; stub the status check so
+  // the auth gate can distinguish it from an unverifiable/failed session.
+  await page.route('**/functions/v1/access-codes', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, scopes: [], admin: false })
+  }));
   const ok = m => console.log('  ✓ ' + m);
   const fail = m => errors.push(m);
 
