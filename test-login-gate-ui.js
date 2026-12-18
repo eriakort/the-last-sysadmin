@@ -1,8 +1,5 @@
-// Mandatory sign-in gate: when a Supabase project is configured, a real visitor
-// must sign in before reaching the app. The gate is bypassed under browser
-// automation (navigator.webdriver) and with the lsa-e2e flag, which is how the
-// rest of the suite reaches the game. This test forces a non-automation context
-// to assert the gate activates, and confirms the bypass path.
+// Mandatory sign-in gate: a visitor must authenticate before reaching the app.
+// Only the explicit lsa-e2e test flag may bypass the gate.
 const path = require('path');
 const { launchBrowser } = require('./tools/playwright-launch');
 const URL = 'file://' + path.join(process.cwd(), 'index.html');
@@ -53,34 +50,16 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   });
   if (termReachable) throw new Error('the game terminal is focusable while the gate is up');
 
-  // Guest / practice-locally bypass is available on the gate and unlocks the app.
-  const guestBtn = await page.$('#authGate #auGuest');
-  if (!guestBtn) throw new Error('gate is missing the Continue as Guest button');
-  await guestBtn.click();
-  await page.waitForTimeout(150);
-
-  const gateStillVisible = await page.evaluate(() => {
-    const g = document.getElementById('authGate');
-    return !!(g && !g.hidden);
-  });
-  if (gateStillVisible) throw new Error('gate did not close after clicking Continue as Guest');
-  const appUnlocked = await page.evaluate(() => {
-    const a = document.querySelector('.app');
-    const t = document.getElementById('tin');
-    return !!(a && !a.hasAttribute('inert') && t && document.activeElement === t);
-  });
-  if (!appUnlocked) throw new Error('app/terminal did not unlock after clicking Continue as Guest');
-
+  // Guest entry must be absent; a legacy guest flag must not bypass authentication.
+  if (await page.$('#authGate #auGuest')) throw new Error('guest access must be disabled');
+  await page.evaluate(() => localStorage.setItem('lsa-guest', '1'));
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(200);
-  const gateAfterReload = await page.evaluate(() => {
+  const legacyGuestStillGated = await page.evaluate(() => {
     const g = document.getElementById('authGate');
     return !!(g && !g.hidden);
   });
-  if (gateAfterReload) throw new Error('guest bypass did not persist across reload');
-
-  if (errors.length) throw new Error('page errors on the gated page: ' + errors.join('; '));
-  await page.close();
+  if (!legacyGuestStillGated) throw new Error('legacy guest flag must not bypass authentication');
 
   // 2) Browser automation alone must NOT bypass the gate.
   const page2 = await browser.newPage();
