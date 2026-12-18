@@ -4872,12 +4872,11 @@ function applyUser(u, initial) {
 }
 
 /* ---------- Mandatory sign-in gate ----------
-   The sign-in screen is a user-experience gate, not a security boundary.
-   Explicit guest practice and the automated test harness may bypass it.
+   Only the explicit automated-test flag may bypass this client-side gate.
    Premium data and APIs must enforce authorization independently server-side. */
 function gateBypassed() {
   // navigator.webdriver is attacker-controlled and is not an authentication signal.
-  try { return localStorage.getItem('lsa-e2e') === '1' || localStorage.getItem('lsa-guest') === '1'; } catch (e) { return false; }
+  try { return localStorage.getItem('lsa-e2e') === '1'; } catch (e) { return false; }
 }
 function gateNeeded() { return !!supaConfig() && !gateBypassed(); }
 function renderGate() {
@@ -4886,7 +4885,7 @@ function renderGate() {
   const oauthBtns = OAUTH_PROVIDERS.map(p => `<button class="btn" data-oauth="${p.id}" type="button">${esc(p.label)}</button>`).join('');
   body.innerHTML = `<div class="auth-gate-brand"><span class="mark"><svg viewBox="74 88 364 364"><g fill="#f2b04b"><rect x="112" y="104" width="288" height="96" rx="24"/><rect x="112" y="212" width="288" height="96" rx="24"/></g><g fill="#0f141c"><circle cx="160" cy="152" r="15"/><circle cx="160" cy="260" r="15"/><rect x="320" y="142" width="44" height="11" rx="5.5"/><rect x="320" y="160" width="44" height="11" rx="5.5"/><rect x="320" y="250" width="44" height="11" rx="5.5"/><rect x="320" y="268" width="44" height="11" rx="5.5"/></g><path d="M150 336 L214 378 L150 420" fill="none" stroke="#f2b04b" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><rect x="250" y="361" width="112" height="34" rx="17" fill="#f2b04b"/></svg></span><b>The Last Sysadmin</b></div>
     <h2 id="authGateTitle">Sign in to continue</h2>
-    <p class="rlead">Sign in to sync campaign progress across devices, or practice locally right away as a guest.</p>
+    <p class="rlead">Sign in to access the learning workspace and sync your progress across devices.</p>
     <div class="rlabel">Email</div>
     <input id="auEmail" type="text" inputmode="email" placeholder="you@example.com" value="${esc(saved)}" autocomplete="email" aria-label="Email">
     <div class="rlabel" style="margin-top:8px">Password</div>
@@ -4899,20 +4898,11 @@ function renderGate() {
     </div>
     <div class="auth-gate-sep">or continue with</div>
     <div class="auth-gate-oauth">${oauthBtns}</div>
-    <div class="auth-gate-sep">or start right away</div>
-    <button class="btn auth-gate-guest" id="auGuest" type="button">Continue as Guest (practice locally)</button>
-    <div class="race-note">Guest progress saves automatically in this browser. You can sign in anytime via <b>⚙ Settings</b> to sync across devices.</div>`;
+`;
   body.querySelectorAll('[data-oauth]').forEach(btn => btn.addEventListener('click', () => doOAuth(btn.dataset.oauth)));
   const si = document.getElementById('auSignin'); if (si) si.addEventListener('click', () => doPasswordAuth(false));
   const su = document.getElementById('auSignup'); if (su) su.addEventListener('click', () => doPasswordAuth(true));
   const lk = document.getElementById('auLink'); if (lk) lk.addEventListener('click', doMagicLink);
-  const gu = document.getElementById('auGuest'); if (gu) gu.addEventListener('click', () => {
-    try { localStorage.setItem('lsa-guest', '1'); } catch (e) {}
-    hideGate();
-    renderAuthBtn();
-    emitSys('<b>Practicing locally as Guest.</b> Progress saves in this browser; sign in anytime via <b>⚙ Settings</b>.', 'hint');
-    tin.focus({ preventScroll: true });
-  });
 }
 function showGate() {
   const g = document.getElementById('authGate'); if (!g) return;
@@ -4927,10 +4917,24 @@ function hideGate() {
   const app = document.querySelector('.app'); if (app) { app.removeAttribute('inert'); app.removeAttribute('aria-hidden'); }
 }
 function renderAuthBtn() {
-  const b = $('#btnSettings'); if (!b) return;
-  b.textContent = authUser ? `⚙ ${loadAvatar()} ${authUser.name}` : '⚙ Settings';
-  b.classList.toggle('on', !!authUser);
-  b.title = authUser ? `Signed in as ${authUser.name} — themes, avatar, account` : 'Themes, avatar, and account';
+  const b = $('#btnSettings');
+  if (b) {
+    b.textContent = authUser ? `⚙ ${loadAvatar()} ${authUser.name}` : '⚙ Settings';
+    b.classList.toggle('on', !!authUser);
+    b.title = authUser ? `Signed in as ${authUser.name} — themes, avatar, account` : 'Themes, avatar, and account';
+  }
+  const signOut = $('#btnSignOutHeader');
+  if (signOut) signOut.hidden = !authUser;
+}
+async function performSignOut() {
+  const sb = await getSB();
+  if (!sb) throw new Error('Authentication service is unavailable. Please try again.');
+  const { error } = await sb.auth.signOut();
+  if (error) throw error;
+  try { localStorage.removeItem('lsa-guest'); } catch (e) {}
+  hideOverlay();
+  applyUser(null, false);
+  if (gateNeeded()) showGate();
 }
 async function onLogin() {
   try { localStorage.removeItem('lsa-guest'); } catch (e) {}
@@ -5113,9 +5117,9 @@ function openAuth() {
   if (authUser) {
     renderContent(`<h2>Account</h2>
       <p class="rlead">Signed in as <b>${esc(authUser.email || authUser.name)}</b>. Your campaign progress and race results sync to this account across devices.</p>
-      <div class="race-row"><button class="btn" id="auOut" type="button">Sign out</button><button class="btn primary" id="auClose" type="button">Done</button></div>`);
+      <div class="race-err" id="auErr" hidden></div><div class="race-row"><button class="btn" id="auOut" type="button">Sign out</button><button class="btn primary" id="auClose" type="button">Done</button></div>`);
     $('#auClose').addEventListener('click', () => { hideOverlay(); tin.focus({ preventScroll: true }); });
-    $('#auOut').addEventListener('click', async () => { const sb = await getSB(); if (sb) { try { await sb.auth.signOut(); } catch (e) {} } hideOverlay(); });
+    $('#auOut').addEventListener('click', async () => { try { await performSignOut(); } catch (e) { const er = $('#auErr'); if (er) { er.hidden = false; er.textContent = e.message || 'Sign out failed. Please try again.'; } } });
     return;
   }
   let saved = ''; try { saved = localStorage.getItem('lsa-auth-email') || ''; } catch (e) {}
@@ -5246,12 +5250,17 @@ function openSettings() {
   const conn = $('#setConnect'); if (conn) conn.addEventListener('click', () => renderSupabaseSetup(false, openSettings));
   const rec = $('#setReconnect'); if (rec) rec.addEventListener('click', () => renderSupabaseSetup(false, openSettings));
   const si = $('#setSignin'); if (si) si.addEventListener('click', openAuth);
-  const out = $('#setOut'); if (out) out.addEventListener('click', async () => { const sb = await getSB(); if (sb) { try { await sb.auth.signOut(); } catch (e) {} } openSettings(); });
+  const out = $('#setOut'); if (out) out.addEventListener('click', async () => { try { await performSignOut(); } catch (e) { renderContent(`<h2>Sign out failed</h2><p class="race-err">${esc(e.message || 'Please try again.')}</p>`); } });
   const cr = $('#setClassroom'); if (cr) cr.addEventListener('click', openClassroom);
   const sbBtn = $('#setBilling'); if (sbBtn) sbBtn.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openAccountModal(); });
   const lgBtn = $('#setLegal'); if (lgBtn) lgBtn.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openLegalModal(); });
 }
 $('#btnSettings').addEventListener('click', openSettings);
+const headerSignOut = $('#btnSignOutHeader');
+if (headerSignOut) headerSignOut.addEventListener('click', async () => {
+  try { await performSignOut(); }
+  catch (e) { emitSys('Could not sign out: ' + esc(e.message || 'Please try again.'), 'err'); }
+});
 function openAbout() {
   showOverlay();
   renderContent(`<h2>About The Last Sysadmin</h2>

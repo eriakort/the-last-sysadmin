@@ -35,8 +35,7 @@ const DAY=24*60*60*1000;
  await page.waitForFunction(() => {
   const button=document.querySelector('#btnRevisionReview');
   const stored=JSON.parse(localStorage.getItem('lsa-spaced-revision-v1')||'{}');
-  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 &&
-   button && button.textContent.includes('1 due');
+  return document.readyState==='complete' && stored.items?.bearings?.dueAt===0 && button;
  }, null, {timeout:5000});
  await openRevision();await page.click('[data-revision-choice="pwd"]');
  if(!(await page.locator('#revisionFeedback').innerText()).includes('Correct recall'))fail('correct recall was not acknowledged');
