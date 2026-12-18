@@ -486,24 +486,24 @@
   const WORKSPACE_SCOPE = { linux: 'linux_sysadmin', network: 'network_sysadmin', sql: 'sql_sysadmin', automation: 'automation', aisec: 'ai_security' };
   let workspaceAccessRequest = 0;
 
-  function applyWorkspaceNavigation(scopes, admin) {
+  function applyWorkspaceNavigation(scopes, admin, denyAll) {
     if (typeof document === 'undefined') return;
     const nav = document.querySelector('.apptabs');
     if (!nav) return;
-    if (admin || scopes.includes('full_app') || !scopes.length) {
+    if (admin || scopes.includes('full_app') || (!scopes.length && !denyAll)) {
       nav.querySelectorAll('.apptab[data-track]').forEach((link) => { link.hidden = false; });
       const notice = document.getElementById('lsaWorkspaceDenied');
       if (notice) notice.remove();
       getAppRoots().forEach((root) => { root.removeAttribute('inert'); root.removeAttribute('aria-hidden'); });
       return;
     }
-    const allowed = new Set(scopes.map((scope) => Object.keys(WORKSPACE_SCOPE).find((track) => WORKSPACE_SCOPE[track] === scope)).filter(Boolean));
+    const allowed = new Set((scopes || []).map((scope) => Object.keys(WORKSPACE_SCOPE).find((track) => WORKSPACE_SCOPE[track] === scope)).filter(Boolean));
     nav.querySelectorAll('.apptab[data-track]').forEach((link) => { link.hidden = !allowed.has(String(link.dataset.track || '')); });
     const active = nav.querySelector('.apptab.on[data-track]');
     const activeTrack = active && active.dataset.track;
-    if (activeTrack && !allowed.has(activeTrack)) {
+    if (denyAll || (activeTrack && !allowed.has(activeTrack))) {
       const firstAllowed = nav.querySelector('.apptab[data-track]:not([hidden])');
-      if (firstAllowed && firstAllowed.href) { global.location.replace(firstAllowed.href); return; }
+      if (!denyAll && firstAllowed && firstAllowed.href) { global.location.replace(firstAllowed.href); return; }
       getAppRoots().forEach((root) => { root.setAttribute('inert', ''); root.setAttribute('aria-hidden', 'true'); });
       let notice = document.getElementById('lsaWorkspaceDenied');
       if (!notice) {
@@ -511,7 +511,7 @@
         notice.id = 'lsaWorkspaceDenied';
         notice.setAttribute('role', 'alert');
         notice.style.cssText = 'position:fixed;inset:0;z-index:2400;display:grid;place-items:center;padding:24px;background:#0f141c;color:#e3e8f0;text-align:center';
-        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your access code does not include this workspace. Contact the administrator if you need access.</p></div>';
+        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your workspace permissions could not be verified, or this access code does not include this workspace. Please retry or contact the administrator.</p></div>';
         document.body.appendChild(notice);
       }
     }
@@ -532,7 +532,7 @@
         headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
         cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'status' })
       });
-      if (!response.ok) return;
+      if (!response.ok) { applyWorkspaceNavigation([], false, true); return; }
       const result = await response.json();
       if (requestId !== workspaceAccessRequest) return;
       const scopes = Array.isArray(result.scopes) ? result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app') : [];
