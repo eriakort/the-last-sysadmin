@@ -9109,6 +9109,7 @@ function authRedirectUrl() {
   if (host === 'localhost' || host === '127.0.0.1') return location.origin + location.pathname;
   return 'https://eriakort.github.io/the-last-sysadmin/';
 }
+
 async function doPasswordAuth(isSignup) {
   const email = ($('#auEmail').value || '').trim();
   const pass = $('#auPass').value || '';
