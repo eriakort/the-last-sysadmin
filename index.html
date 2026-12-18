@@ -8875,6 +8875,16 @@ function renderAuthBtn() {
   const signOut = $('#btnSignOutHeader');
   if (signOut) signOut.hidden = !authUser;
 }
+async function performSignOut() {
+  const sb = await getSB();
+  if (!sb) throw new Error('Authentication service is unavailable. Please try again.');
+  const { error } = await sb.auth.signOut();
+  if (error) throw error;
+  try { localStorage.removeItem('lsa-guest'); } catch (e) {}
+  hideOverlay();
+  applyUser(null, false);
+  if (gateNeeded()) showGate();
+}
 async function onLogin() {
   try { localStorage.removeItem('lsa-guest'); } catch (e) {}
   emitSys(`<b>Signed in as ${esc(authUser.name)}.</b> Your progress now syncs to this account.`, 'ok');
@@ -9050,24 +9060,15 @@ const OAUTH_PROVIDERS = [
   { id: 'github', label: 'GitHub' },
   { id: 'linkedin_oidc', label: 'LinkedIn' }
 ];
-async function performSignOut() {
-  const sb = await getSB();
-  if (!sb) throw new Error('Account service is unavailable. Please try again.');
-  const { error } = await sb.auth.signOut();
-  if (error) throw error;
-  try { localStorage.removeItem('lsa-guest'); } catch (e) {}
-  hideOverlay();
-  applyUser(null, false);
-}
 function openAuth() {
   if (!supaConfig()) return;
   showOverlay();
   if (authUser) {
     renderContent(`<h2>Account</h2>
       <p class="rlead">Signed in as <b>${esc(authUser.email || authUser.name)}</b>. Your campaign progress and race results sync to this account across devices.</p>
-      <div class="race-row"><button class="btn" id="auOut" type="button">Sign out</button><button class="btn primary" id="auClose" type="button">Done</button></div>`);
+      <div class="race-err" id="auErr" hidden></div><div class="race-row"><button class="btn" id="auOut" type="button">Sign out</button><button class="btn primary" id="auClose" type="button">Done</button></div>`);
     $('#auClose').addEventListener('click', () => { hideOverlay(); tin.focus({ preventScroll: true }); });
-    $('#auOut').addEventListener('click', async () => { try { await performSignOut(); } catch (e) { renderContent(`<h2>Sign out failed</h2><p class="race-err">${esc(e.message || 'Please try again.')}</p><button class="btn" id="auBackAccount" type="button">Back</button>`); $('#auBackAccount')?.addEventListener('click', openAuth); } });
+    $('#auOut').addEventListener('click', async () => { try { await performSignOut(); } catch (e) { const er = $('#auErr'); if (er) { er.hidden = false; er.textContent = e.message || 'Sign out failed. Please try again.'; } } });
     return;
   }
   let saved = ''; try { saved = localStorage.getItem('lsa-auth-email') || ''; } catch (e) {}
@@ -9204,7 +9205,11 @@ function openSettings() {
   const lgBtn = $('#setLegal'); if (lgBtn) lgBtn.addEventListener('click', () => { hideOverlay(); if (window.LSABilling) window.LSABilling.openLegalModal(); });
 }
 $('#btnSettings').addEventListener('click', openSettings);
-$('#btnSignOutHeader')?.addEventListener('click', async () => { try { await performSignOut(); } catch (e) { emitSys(`<b>Sign out failed:</b> ${esc(e.message || 'Please try again.')}`, 'error'); } });
+const headerSignOut = $('#btnSignOutHeader');
+if (headerSignOut) headerSignOut.addEventListener('click', async () => {
+  try { await performSignOut(); }
+  catch (e) { emitSys('Could not sign out: ' + esc(e.message || 'Please try again.'), 'err'); }
+});
 function openAbout() {
   showOverlay();
   renderContent(`<h2>About The Last Sysadmin</h2>
