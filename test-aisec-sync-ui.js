@@ -18,13 +18,16 @@ const app = require('./server');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/net::ERR|fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); });
-  // This signed-in fixture has no access-code grant; stub the status check so
-  // the auth gate can distinguish it from an unverifiable/failed session.
-  await page.route('**/functions/v1/access-codes', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ ok: true, scopes: [], admin: false })
-  }));
+  // This is a fully offline Supabase fixture. Stub every request to the project,
+  // not just access-codes: billing/auth helpers can otherwise leak real requests
+  // and return 401s even though the learning and sync flows are mocked below.
+  await page.route('https://yhzefqoplunmseuwcwku.supabase.co/**', route => {
+    const url = new URL(route.request().url());
+    const body = url.pathname.endsWith('/functions/v1/access-codes')
+      ? { ok: true, scopes: [], admin: false }
+      : {};
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
   const ok = m => console.log('  ✓ ' + m);
   const fail = m => errors.push(m);
 
