@@ -261,6 +261,16 @@
     okEl.hidden = !msg;
   }
 
+  // Keep OAuth callbacks on the hosted app in production. Local callbacks are
+  // retained only when the app is deliberately run from a local dev server.
+  function authRedirectUrl() {
+    const host = String(location.hostname || '').toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return location.origin + location.pathname;
+    }
+    return 'https://eriakort.github.io/the-last-sysadmin/';
+  }
+
   async function doPasswordAuth(isSignup) {
     const emailEl = document.getElementById('auEmail');
     const passEl = document.getElementById('auPass');
@@ -285,7 +295,7 @@
     btns.forEach((b) => { b.disabled = true; });
     try {
       const res = isSignup
-        ? await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0] } })
+        ? await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: authRedirectUrl() } })
         : await sb.auth.signInWithPassword({ email, password: pass });
       if (res && res.error) {
         setGateError(res.error.message || 'Sign in failed.');
@@ -321,7 +331,7 @@
     const btn = document.getElementById('auLink');
     if (btn) btn.disabled = true;
     try {
-      const res = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split('#')[0] } });
+      const res = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: authRedirectUrl() } });
       if (res && res.error) {
         setGateError(res.error.message || 'Could not send sign-in link.');
       } else {
@@ -342,7 +352,7 @@
       return;
     }
     try {
-      await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.href.split('#')[0] } });
+      await sb.auth.signInWithOAuth({ provider, options: { redirectTo: authRedirectUrl() } });
     } catch (e) {
       setGateError((e && e.message) || 'Provider sign-in failed.');
     }
