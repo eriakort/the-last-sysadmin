@@ -66,6 +66,7 @@ const server=http.createServer((req,res)=>{
   await guide.close();
 
   const net=await browser.newPage(),runtimeErrors=[];
+  await net.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));
   net.on('pageerror',error=>runtimeErrors.push(error.stack||error.message));
   net.on('console',message=>{if(message.type()==='error')runtimeErrors.push('console: '+message.text());});
   await net.goto(networkUrl,{waitUntil:'load'});await net.waitForTimeout(250);
@@ -99,6 +100,7 @@ const server=http.createServer((req,res)=>{
   await net.close();
 
   const sql=await browser.newPage();
+  await sql.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));
   await sql.goto(baseUrl+'/sql-trainer/index.html',{waitUntil:'load'});await sql.waitForTimeout(250);await install(sql);
   await scan(sql,'SQL Sysadmin initial workspace');
   await sql.click('#menuHelp > summary');await sql.click('#btnConsoleRef');await sql.waitForTimeout(80);
@@ -106,6 +108,7 @@ const server=http.createServer((req,res)=>{
   await sql.close();
 
   const auto=await browser.newPage();
+  await auto.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));
   await auto.goto(baseUrl+'/automation-trainer/index.html',{waitUntil:'load'});await auto.waitForTimeout(250);await install(auto);
   await scan(auto,'Automation Sysadmin initial workspace');
   await auto.click('#termTabApi');await auto.waitForTimeout(60);
@@ -117,6 +120,7 @@ const server=http.createServer((req,res)=>{
   await auto.close();
 
   const ai=await browser.newPage();
+  await ai.addInitScript(()=>localStorage.setItem('lsa-e2e','1'));
   await ai.goto(baseUrl+'/ai-security-trainer/index.html',{waitUntil:'load'});await ai.waitForTimeout(250);await install(ai);
   await scan(ai,'AI Security Sysadmin initial workspace');
   await ai.fill('#q','index=ai_security sourcetype=mcp:audit | stats count by event_type');await ai.click('#runSearch');await ai.waitForTimeout(60);

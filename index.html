@@ -9102,6 +9102,14 @@ function openAuth() {
   $('#auSignup').addEventListener('click', () => doPasswordAuth(true));
   $('#auLink').addEventListener('click', doMagicLink);
 }
+// Keep OAuth callbacks on the hosted app in production. Local callbacks are
+// retained only when the app is deliberately run from a local dev server.
+function authRedirectUrl() {
+  const host = String(location.hostname || '').toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') return location.origin + location.pathname;
+  return 'https://eriakort.github.io/the-last-sysadmin/';
+}
+
 async function doPasswordAuth(isSignup) {
   const email = ($('#auEmail').value || '').trim();
   const pass = $('#auPass').value || '';
@@ -9114,7 +9122,7 @@ async function doPasswordAuth(isSignup) {
   let error = null;
   try {
     const r = isSignup
-      ? await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.href.split('#')[0] } })
+      ? await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: authRedirectUrl() } })
       : await sb.auth.signInWithPassword({ email, password: pass });
     error = r.error;
   } catch (e) { error = e; }
@@ -9133,7 +9141,7 @@ async function doMagicLink() {
   try { localStorage.setItem('lsa-auth-email', email); } catch (e) {}
   const sb = await getSB(); if (!sb) { er.hidden = false; er.textContent = 'Not connected to Supabase.'; return; }
   renderContent('<p class="rlead">Sending your link…</p>');
-  const redirect = location.href.split('#')[0];
+  const redirect = authRedirectUrl();
   let error = null;
   try { const r = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } }); error = r.error; } catch (e) { error = e; }
   if (error) { renderContent(`<h2>Couldn't send the link</h2><p class="race-err">${esc(error.message || 'Error')}.</p><p class="rlead">On Supabase's free built-in email, sign-in emails are rate-limited to a few per hour. For real sign-ups, add a custom SMTP sender in your project.</p><div class="race-row"><button class="btn" id="auBack" type="button">Back</button></div>`); const bk = $('#auBack'); if (bk) bk.addEventListener('click', openAuth); return; }
@@ -9142,7 +9150,7 @@ async function doMagicLink() {
 }
 async function doOAuth(provider) {
   const sb = await getSB(); if (!sb) return;
-  const redirect = location.href.split('#')[0];
+  const redirect = authRedirectUrl();
   try {
     await sb.auth.signInWithOAuth({ provider, options: { redirectTo: redirect } });
   } catch (e) {
