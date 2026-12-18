@@ -62,6 +62,19 @@ function authStubScript(rejectSignOut) {
         return parsed && parsed.user ? parsed : null;
       } catch (_) { return null; }
     };
+    // Existing authenticated users without a scoped access-code grant remain unrestricted.
+    // Keep this UI test independent of the live Supabase Edge Function.
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (url.includes('/functions/v1/access-codes')) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, scopes: [], admin: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        }));
+      }
+      return nativeFetch(input, init);
+    };
     window.supabase = {
       createClient() {
         return {

@@ -4,7 +4,7 @@
 // test-classroom-ui.js stub approach.
 const path = require('path');
 const { launchBrowser } = require('../tools/playwright-launch');
-const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
+const INDEX_URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
 
 (async () => {
   const browser = await launchBrowser();
@@ -47,7 +47,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
           from: t => builder(t),
           rpc: (fn, args) => { window.__calls.push(['rpc', fn, args]); return Promise.resolve({ data: canned['rpc:' + fn] || [], error: null }); },
           auth: {
-            getSession: () => Promise.resolve({ data: { session: { user: { id: 't1', email: 'teacher@x.edu' } } }, error: null }),
+            getSession: () => Promise.resolve({ data: { session: { access_token: 'tok-classroom-teacher', user: { id: 't1', email: 'teacher@x.edu' } } }, error: null }),
             onAuthStateChange: () => ({ data: { subscription: {} } })
           }
         };
@@ -56,7 +56,17 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     try { localStorage.setItem('lsa-sb-url', 'https://x.supabase.co'); localStorage.setItem('lsa-sb-key', 'anon-key'); } catch (e) {}
   });
 
-  await page.goto(URL, { waitUntil: 'load' });
+  // The access gate checks the configured Supabase project independently of the
+  // classroom's mocked client. Give the fixture a token and a deterministic
+  // empty-scope status response so the UI test represents a normal signed-in user.
+  await page.route('https://x.supabase.co/**', route => {
+    const url = new URL(route.request().url());
+    const body = url.pathname.endsWith('/functions/v1/access-codes')
+      ? { ok: true, scopes: [], admin: false }
+      : {};
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto(INDEX_URL, { waitUntil: 'load' });
   await page.waitForTimeout(500);   // let initCloud resolve the session
 
   // open the classroom

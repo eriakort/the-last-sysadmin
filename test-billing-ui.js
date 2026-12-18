@@ -83,6 +83,13 @@ const { launchBrowser } = require('./tools/playwright-launch');
     // Verify signed-in 14-day trial flow via stubbed Supabase client (offline-safe)
     const trialPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     trialPage.on('pageerror', (e) => errors.push(`Linux trial: ${e.message}`));
+    // The signed-in trial fixture must also stub the access-code status endpoint.
+    // An empty scope list represents an existing account without a scoped grant.
+    await trialPage.route('**/functions/v1/access-codes', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, scopes: [], admin: false })
+    }));
     await trialPage.addInitScript(() => {
       const start = new Date('2026-12-16T08:00:00Z').toISOString();
       const end = new Date(Date.now() + 14 * 86400000).toISOString();

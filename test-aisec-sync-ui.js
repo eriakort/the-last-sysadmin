@@ -18,6 +18,27 @@ const app = require('./server');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/net::ERR|fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); });
+  page.on('response', response => {
+    if (response.status() === 401) errors.push(`HTTP 401: ${response.request().method()} ${response.url()}`);
+  });
+  // This is a fully offline Supabase fixture. Stub every request to the project,
+  // not just access-codes: billing/auth helpers can otherwise leak real requests
+  // and return 401s even though the learning and sync flows are mocked below.
+  // The app's local billing API is separate from Supabase. This sync test uses
+  // a stubbed browser session, not the server's cookie/JWT auth middleware, so
+  // return the neutral free entitlement instead of exercising the real API guard.
+  await page.route('**/api/billing/entitlements', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, tier: 'free', plan_id: 'free', status: 'none', ai_monthly_limit: 10 })
+  }));
+  await page.route('https://yhzefqoplunmseuwcwku.supabase.co/**', route => {
+    const url = new URL(route.request().url());
+    const body = url.pathname.endsWith('/functions/v1/access-codes')
+      ? { ok: true, scopes: [], admin: false }
+      : {};
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
   const ok = m => console.log('  ✓ ' + m);
   const fail = m => errors.push(m);
 
@@ -31,7 +52,7 @@ const app = require('./server');
       createClient() {
         return {
           auth: {
-            getSession: async () => ({ data: { session: { user } } }),
+            getSession: async () => ({ data: { session: { access_token: 'tok-aisec-sync', user } }, error: null }),
             onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
             signOut: async () => ({}),
           },
