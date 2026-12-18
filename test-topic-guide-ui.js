@@ -26,7 +26,7 @@ const app = require('./server');
   const PAGES = [
     { name: 'Linux', url: '', open: async p => { await p.locator('#menuHelp summary').click(); await p.locator('#menuHelp [data-topic-guide]').click(); },
       question: 'What does chmod 755 do?', want: 'lx-permissions', mission: async p => p.locator('#pTopics').click(), missionTopic: 'lx-shell' },
-    { name: 'Network', url: 'network-trainer/index.html?view=workbench', open: async p => { await p.locator('#btnHelp').click(); await p.locator('#knowledgeView [data-topic-guide]').click(); },
+    { name: 'Network', url: 'network-trainer/index.html?view=workbench', open: async p => { await p.locator('#menuHelp summary').click(); await p.locator('#btnHelp').click(); await p.locator('#knowledgeView [data-topic-guide]').click(); },
       question: 'Why is my OSPF neighbor stuck?', want: 'net-ospf', mission: null },
     { name: 'SQL', url: 'sql-trainer/', ready: p => p.waitForFunction(() => document.getElementById('status').classList.contains('ready'), null, { timeout: 90000 }),
       open: async p => { await p.locator('#menuHelp summary').click(); await p.locator('#menuHelp [data-topic-guide]').click(); },

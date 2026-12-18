@@ -18,6 +18,7 @@ const plain = s => s.replace(/`/g, '');
   const BASE = `http://127.0.0.1:${srv.address().port}/automation-trainer/`;
   const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  await context.addInitScript(() => { try { localStorage.setItem('lsa-e2e', '1'); } catch (_) {} });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

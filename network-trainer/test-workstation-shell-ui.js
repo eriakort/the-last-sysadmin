@@ -12,7 +12,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   const rail = page.locator('#navRail');
@@ -75,7 +75,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   else fail('mobile shell layout is incorrect: rail=' + JSON.stringify(railBox) + ', main=' + JSON.stringify(mainBox));
 
   const rootPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await rootPage.goto('file://' + path.join(process.cwd(), '..', 'index.html'), { waitUntil: 'load' });
+  await rootPage.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await rootPage.goto('file://' + path.join(process.cwd(), '..', 'index.html'), { waitUntil: 'load' });
   const rootTabs = rootPage.locator('nav.apptabs a.apptab');
   const rootLabels = (await rootTabs.allTextContents()).map(text => text.trim());
   if (await rootTabs.count() === 5 &&
@@ -91,7 +91,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
 
   const ccnaPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   ccnaPage.on('pageerror', e => errors.push('CCNA: ' + e.message));
-  await ccnaPage.goto(URL + '?track=ccna', { waitUntil: 'load' });
+  await ccnaPage.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await ccnaPage.goto(URL + '?track=ccna', { waitUntil: 'load' });
   await ccnaPage.waitForTimeout(200);
   if (await ccnaPage.locator('#overview .ccna-hero').isVisible() &&
       (await ccnaPage.locator('#overview').innerText()).includes('CCNA Learning Centre'))

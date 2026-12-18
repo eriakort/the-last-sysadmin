@@ -350,6 +350,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
   .hud #clockStat{grid-column:1/-1}
   .hud .top-menu{grid-column:span 3}
   .hud .top-menu>summary{justify-content:center;width:100%}
+  .hud #btnSignOutHeader{grid-column:1/-1;width:100%;min-height:36px}
   #menuProgress .top-menu-list{left:0;right:auto}
 }
 
@@ -440,6 +441,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
           <button class="btn" id="btnAbout" type="button" title="What runs for real here, what is simulated, and how to build the real lab">About this workspace</button>
         </div>
       </details>
+      <button class="btn btn-signout" id="btnSignOutHeader" type="button" title="Sign out of your account" hidden>Sign out</button>
     </div>
   </header>
   <main>
@@ -523,6 +525,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
   <div class="dlg-body" id="dlgBody" tabindex="0" role="region" aria-labelledby="dlgTitle"></div>
   <div class="dlg-foot" id="dlgFoot"></div>
 </dialog>
+<script src="../auth-gate.js"></script>
 <script src="sentinel-lab.js"></script>
 <script src="spl-lite.js"></script>
 <script src="aisec-missions.js"></script>

@@ -19,14 +19,17 @@ const BUILD = fs.readFileSync(path.join(process.cwd(), 'src/version.txt'), 'utf8
   await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(350);
 
-  for (const id of ['menuPractice', 'menuProgress', 'menuHelp']) {
+  for (const id of ['menuProgress', 'menuHelp']) {
     if (await page.locator('#' + id).count() === 1) ok(id + ' groups its related toolbar actions');
     else fail(id + ' dropdown is missing');
   }
-  await page.locator('#menuPractice summary').click();
-  if (await page.locator('#btnBashWorkshop').isVisible() && await page.locator('#btnOpsRecoveryLab').isVisible())
-    ok('Practice dropdown exposes the practical learning labs');
-  else fail('Practice dropdown did not expose its actions');
+  if (await page.locator('.stats > .top-menu').count() === 2 && await page.locator('#btnSignOutHeader').count() === 1)
+    ok('Linux taskbar is consolidated into 2 dropdown menus plus Sign out');
+  else fail('Linux taskbar top-level controls were not grouped as expected');
+  await page.locator('#menuProgress summary').click();
+  if (await page.locator('#btnBashWorkshop').isVisible() && await page.locator('#btnOpsRecoveryLab').isVisible() && await page.locator('#btnNew').isVisible())
+    ok('Practice & tools dropdown exposes practical labs and New game');
+  else fail('Practice & tools dropdown did not expose its actions');
 
   await page.locator('#menuHelp summary').click();
   await page.locator('#btnAbout').click();

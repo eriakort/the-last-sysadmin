@@ -1566,6 +1566,7 @@ function openBackupSyncDialog() {
 if ($('btnBackupSync')) $('btnBackupSync').addEventListener('click', openBackupSyncDialog);
 
 (async function boot() {
+  if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
   renderEngines();
   renderMissionList();
   setPrompt();

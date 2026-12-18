@@ -87,7 +87,7 @@ const CONTROLS = 'button, a[href], summary, [role="menuitem"], [role="tab"], [ro
 
   for (const [label, path, themes, openMenus] of [
     ['Linux', '/', LINUX_THEMES, async page => page.locator('details.tb-menu > summary, header details > summary').elementHandles()],
-    ['Network', '/network-trainer/', NET_THEMES, async page => page.locator('[aria-haspopup]').elementHandles()],
+    ['Network', '/network-trainer/', NET_THEMES, async page => page.locator('details.top-menu > summary, [aria-haspopup]').elementHandles()],
     ['SQL', '/sql-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()],
     ['Automation', '/automation-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()],
     ['AI Security', '/ai-security-trainer/', LINUX_THEMES, async page => page.locator('details.top-menu > summary').elementHandles()]

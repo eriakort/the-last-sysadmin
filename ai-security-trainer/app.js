@@ -799,6 +799,7 @@ renderHistory();
 updateStats();
 openMission(state.current && byId[state.current] ? state.current : MISSIONS[0].id);
 if (state.pane && PANES[state.pane] && current && current.kind !== 'code' && current.kind !== 'search') showPane(state.pane);
+if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
 if (syncClient) syncClient.init();
 window.__aisec = {
   get ready() { return pyReady; }, get seed() { return state.seed; }, get world() { return world; },

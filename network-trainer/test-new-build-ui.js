@@ -15,9 +15,9 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   const nodes = () => page.locator('#topo .node').count();
   const addDev = async kind => { await page.click(`#config .pal[data-add="${kind}"]`); await page.waitForTimeout(70); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(300);
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen'); await page.waitForSelector('#aTitle');
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen'); await page.waitForSelector('#aTitle');
 
   // An empty workspace starts over without asking.
   await page.click('#newBuild'); await page.waitForTimeout(80);
@@ -75,10 +75,10 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   // New build from the top-bar Build menu, starting from another workspace.
   await addDev('router');
   await page.click('#navOverview'); await page.waitForTimeout(80);
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
-  if (await page.locator('#buildMenuNew').isVisible()) ok('the Build menu offers New build');
-  else fail('New build missing from the Build menu');
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
+  if (await page.locator('#buildMenuNew').isVisible()) ok('the Workspace menu offers New build');
+  else fail('New build missing from the Workspace menu');
   await page.click('#buildMenuNew');
   await page.waitForSelector('#modal .sheet');
   if (await page.locator('#cols').isVisible() && (await page.locator('#modal .sheet').innerText()).includes('1 device')) ok('the menu opens the build workspace and asks before clearing');

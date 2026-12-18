@@ -253,6 +253,16 @@
   let sbClient = null;
   let authListenerBound = false;
   async function getSupabaseClient() {
+    if (typeof window !== 'undefined' && global.LSAAuthGate && typeof global.LSAAuthGate.getSupabaseClient === 'function') {
+      sbClient = await global.LSAAuthGate.getSupabaseClient();
+      if (sbClient && !authListenerBound && sbClient.auth && typeof sbClient.auth.onAuthStateChange === 'function') {
+        authListenerBound = true;
+        sbClient.auth.onAuthStateChange(() => {
+          refreshEntitlements();
+        });
+      }
+      return sbClient;
+    }
     const cfg = supaConfig();
     if (!cfg || typeof window === 'undefined') return null;
     if (sbClient) return sbClient;
@@ -352,7 +362,7 @@
     const { sb, session, user } = await getSessionInfo();
     if (!session || !session.access_token) {
       currentEntitlements = defaultEntitlements(false);
-      writeCachedEntitlements(currentEntitlements);
+      try { localStorage.removeItem(ENTITLEMENT_CACHE_KEY); } catch (_) {}
       notifyEntitlementsChanged();
       return currentEntitlements;
     }
@@ -800,8 +810,12 @@
     const signOutBtn = container.querySelector('#lsaBillingSignOutBtn');
     if (signOutBtn) {
       signOutBtn.addEventListener('click', async () => {
-        const { sb } = await getSessionInfo();
-        if (sb) { try { await sb.auth.signOut(); } catch (_) {} }
+        if (global.LSAAuthGate && typeof global.LSAAuthGate.signOut === 'function') {
+          await global.LSAAuthGate.signOut();
+        } else {
+          const { sb } = await getSessionInfo();
+          if (sb) { try { await sb.auth.signOut(); } catch (_) {} }
+        }
         await refreshEntitlements();
         billingFlash = JSON.stringify({ kind: 'ok', text: 'Signed out.' });
         await renderModal();
@@ -918,7 +932,20 @@
       updateBillingTriggers();
       return;
     }
-    // Network Trainer uses `.hud` rendered by boot() without `#menuHelp` — mount a compact Plan button
+    const helpMenuList = document.querySelector('#menuHelp .top-menu-list');
+    if (helpMenuList) {
+      const btn = document.createElement('button');
+      btn.id = 'btnBilling';
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.title = 'View subscription plans, billing status, and privacy terms';
+      btn.textContent = '★ Plans & upgrade';
+      const setBtn = helpMenuList.querySelector('#btnSet, #btnSettings');
+      if (setBtn) helpMenuList.insertBefore(btn, setBtn.nextSibling);
+      else helpMenuList.appendChild(btn);
+      updateBillingTriggers();
+      return;
+    }
     const hud = document.querySelector('#top .hud');
     if (hud) {
       const btn = document.createElement('button');
@@ -990,6 +1017,19 @@
         return;
       }
     } catch (_) {}
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('lsa:auth-changed', () => {
+        if (apiAvailable()) refreshEntitlements();
+        else {
+          lastSessionUser = global.LSAAuthGate ? global.LSAAuthGate.getUser() : null;
+          if (!lastSessionUser) {
+            currentEntitlements = defaultEntitlements(false);
+            updateBillingTriggers();
+          }
+        }
+      });
+    }
 
     if (apiAvailable()) {
       refreshEntitlements();

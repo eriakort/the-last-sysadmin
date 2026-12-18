@@ -5,7 +5,7 @@ const { browserName } = getBrowserSelection();
 const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
 (async()=>{
  const browser=await launchBrowser(); const page=await browser.newPage({viewport:{width:1440,height:960}}); const errors=[];
- page.on('pageerror',e=>errors.push(e.message)); await page.goto(URL,{waitUntil:'load'}); await page.waitForTimeout(150);
+ page.on('pageerror',e=>errors.push(e.message)); await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL,{waitUntil:'load'}); await page.waitForTimeout(150);
  const svg=page.locator('#topo');
  const faces=page.locator('#topo .device-art .iso-top');
  if(await faces.count()){

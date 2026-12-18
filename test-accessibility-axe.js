@@ -73,24 +73,25 @@ const server=http.createServer((req,res)=>{
   await install(net);
   await scan(net,'Network Trainer workbench');
 
+  await net.locator('#menuHelp > summary').click();
   await net.locator('#btnSet').click();await net.waitForTimeout(80);
   await scan(net,'Network Trainer settings dialog');await closeNetworkModal(net);
 
   await net.locator('#btnSearch').click();await net.waitForTimeout(80);
   await scan(net,'Network Trainer search palette');await net.keyboard.press('Escape');await net.waitForTimeout(60);
 
-  await net.locator('#btnBuild').click();await net.waitForTimeout(80);
+  await net.locator('#menuWorkspace > summary').click();await net.waitForTimeout(80);
   await net.locator('#buildMenuOpen').click();await net.waitForTimeout(150);
   if(!(await net.locator('#aTitle').count()))throw new Error('Network Trainer Build workspace did not open');
   await scan(net,'Network Trainer topology Build workspace');
 
   // Reload to reset the authoring workspace before scanning independent dialogs.
   await net.goto(networkUrl,{waitUntil:'load'});await net.waitForTimeout(180);await install(net);
-  await net.locator('#btnQueue').click();await net.waitForTimeout(100);
+  await net.locator('#menuWorkspace > summary').click();await net.locator('#btnQueue').click();await net.waitForTimeout(100);
   if(!(await net.locator('#modal [role=dialog]').count()))throw new Error('Network Trainer incident queue dialog did not open');
   await scan(net,'Network Trainer incident queue dialog');await closeNetworkModal(net);
 
-  await net.locator('#btnStats').click();await net.waitForTimeout(80);
+  await net.locator('#menuWorkspace > summary').click();await net.locator('#btnStats').click();await net.waitForTimeout(80);
   if(await net.locator('#modal [role=dialog]').count())await scan(net,'Network Trainer statistics dialog');
   else throw new Error('Network Trainer statistics dialog did not open');
   await closeNetworkModal(net);

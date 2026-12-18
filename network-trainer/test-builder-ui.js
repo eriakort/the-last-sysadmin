@@ -24,7 +24,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     await page.waitForTimeout(70);
   };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(400);
 
   // --- workspace routes survive refresh and support browser history ---
@@ -64,7 +64,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
   // --- enter build mode ---
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen'); await page.waitForTimeout(150);
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen'); await page.waitForTimeout(150);
   if (await page.$('#aTitle')) ok('build mode: authoring panel shown'); else fail('authoring panel missing; brief=' + (await page.locator('#brief').innerText().catch(() => '<unavailable>')));
   if (await page.$('#config .pal[data-add="host"]')) ok('device palette present'); else fail('palette missing; config=' + (await page.locator('#config').innerText().catch(() => '<unavailable>')));
   if (await page.locator('#config .device-palette .pal').count() === 6 && await page.locator('#config .palette-device-icon').count() === 6) ok('six-device palette includes the Snort 3 IDS/IPS appliance');
@@ -107,13 +107,13 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     await page.locator('#terminalMinimize').click();
     await page.waitForSelector('#terminalWindow[hidden]', { state: 'attached' });
   }
-  if (await page.locator('#terminalRestore').evaluate(el=>!!el.closest("#top .build-menu"))) ok('device terminal control lives in the top-bar Build menu, off the canvas');
-  else fail('device terminal control is not in the top-bar Build menu');
+  if (await page.locator('#terminalRestore').evaluate(el=>!!el.closest("#top #menuWorkspace"))) ok('device terminal control lives in the top-bar Workspace menu, off the canvas');
+  else fail('device terminal control is not in the top-bar Workspace menu');
   await page.click('#navOverview');
-  if (await page.locator('#btnBuild').isVisible()) ok('Build menu stays available in the header from any workspace');
-  else fail('Build menu disappeared off the workbench');
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
+  if (await page.locator('#menuWorkspace > summary').isVisible()) ok('Workspace menu stays available in the header from any workspace');
+  else fail('Workspace menu disappeared off the workbench');
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
   await page.click('#buildMenuOpen');
   await page.waitForSelector('#cols:not([hidden])');
   if (await page.locator('#cols').isVisible()) ok('Build ▾ → Open build workspace reopens the canvas'); else fail('Build menu did not reopen the canvas');

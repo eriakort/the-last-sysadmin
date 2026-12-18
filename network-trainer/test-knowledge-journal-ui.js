@@ -12,7 +12,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   await page.evaluate(() => { const progress = JSON.parse(localStorage.getItem('nettrainer') || '{}'); progress.journal = [{ at: new Date().toISOString(), type: 'command', command: 'show ip route', result: 'error', output: '% Invalid input detected' }]; localStorage.setItem('nettrainer', JSON.stringify(progress)); });

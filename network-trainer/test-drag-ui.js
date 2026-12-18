@@ -19,11 +19,11 @@ const xformOf = t => { const m = /translate\(([-\d.]+),\s*([-\d.]+)\)/.exec(t ||
   const wire = async (a, b) => { await clickNode(a); await page.click('#wireBtn'); await page.waitForTimeout(40); await clickNode(b); await page.waitForTimeout(60); };
   const centerOf = async d => page.$eval(node(d), el => { const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(400);
 
   // build a tiny topology in build mode
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen'); await page.waitForTimeout(120);
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen'); await page.waitForTimeout(120);
   await addDev('host'); await addDev('host'); await addDev('switch');   // h1 h2 sw1
   await wire('h1', 'sw1'); await wire('h2', 'sw1');
   if ((await page.$$eval('#topo .edge', e => e.length)) === 2) ok('built 2 hosts wired to a switch'); else fail('setup wiring failed');

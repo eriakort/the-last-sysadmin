@@ -24,7 +24,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     await page.waitForSelector('#terminalWindow:not([hidden])');
     await page.waitForFunction(deviceId => document.querySelector('#termTarget')?.textContent === deviceId, id);
   };
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(350);
   const option = await page.locator('#pick option').filter({ hasText: 'Stop the loop, keep the link' }).getAttribute('value');
   if (option == null) throw new Error('STP mission was not listed');

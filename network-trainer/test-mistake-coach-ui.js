@@ -8,7 +8,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
 
   // Test the feedback renderer independently of workspace visibility or
   // navigation state; those routes have their own dedicated browser suite.

@@ -8,7 +8,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(250);
 
   if (!(await page.locator('#protocolsView').isVisible())) throw new Error('Protocol labs workspace did not open from its URL');
@@ -53,7 +53,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=protocols');
     if (!output.includes(expected) || !output.includes('CANONICAL MODEL EVIDENCE')) throw new Error(lab.toUpperCase() + ' lab did not show model-derived protocol evidence');
   }
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await mobile.goto(URL, { waitUntil: 'load' });
+  await mobile.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await mobile.goto(URL, { waitUntil: 'load' });
   const mobileView = await mobile.locator('#protocolsView').evaluate(el => ({ height: el.getBoundingClientRect().height, main: document.getElementById('mainArea').getBoundingClientRect().height }));
   if (mobileView.height < 200 || mobileView.main < 200) throw new Error('Protocol labs collapse on a narrow viewport: ' + JSON.stringify(mobileView));
   await mobile.locator('[data-protocol-lab="hsrp"]').click();

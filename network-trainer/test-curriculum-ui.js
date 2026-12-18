@@ -11,7 +11,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(300);
 
   if (!(await page.locator('#overview').isVisible())) throw new Error('operations overview is not the landing view');

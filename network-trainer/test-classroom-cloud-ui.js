@@ -60,6 +60,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   await page.waitForTimeout(500);   // let initCloud resolve the session
 
   // open the classroom
+  await page.click('#menuWorkspace > summary');
   await page.click('#btnClass'); await page.waitForTimeout(250);
   const body = await page.textContent('#modal .cx-body').catch(() => '');
   if (/Net 101/.test(body)) ok('classroom lists the enrolled class'); else fail('class not listed: ' + body);
@@ -92,6 +93,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   if (att && att[2].mission_id === 'net:s1' && att[2].passed === true) ok('completion records a net:s1 attempt'); else fail('attempt not recorded: ' + JSON.stringify(att));
 
   // A scenario whose title and data contain apostrophes and markup lists and plays as plain text.
+  await page.click('#menuWorkspace > summary');
   await page.click('#btnClass'); await page.waitForTimeout(250);
   const rows = page.locator('#modal .cx-item');
   if (await rows.count() === 2 && (await rows.nth(1).locator('span').innerText()).startsWith("Bob's lab <img")) ok('a title with quotes and markup is shown as text');

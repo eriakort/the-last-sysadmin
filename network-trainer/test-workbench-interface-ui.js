@@ -10,7 +10,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   page.on('pageerror', e => errors.push(e.message));
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   const tab = page.locator('#config [data-inspector-tab="interfaces"]');

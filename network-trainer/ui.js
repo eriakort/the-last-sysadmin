@@ -421,7 +421,7 @@ function showWorkspaceView(view, options = {}) {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
-  const buildButton = $('#btnBuild');
+  const buildButton = $('#buildMenuOpen') || $('#btnBuild');
   if (buildButton) { if (view === 'build') buildButton.setAttribute('aria-current', 'page'); else buildButton.removeAttribute('aria-current'); }
   if (view === 'overview') renderOverview();
   if (view === 'ccna-domains') renderCCNADomains();
@@ -2843,16 +2843,19 @@ function openTerminalWindow(focusInput = false) {
   syncTerminalToggleButtons();
   if (focusInput) setTimeout(() => { const input = $('#tin'); if (input) input.focus(); }, 0);
 }
-// Top-bar "Build ▾" dropdown: a menu anchored in the fixed header, so its
-// controls are always in a stable place and can never float over the page.
+function closeTopMenus() {
+  document.querySelectorAll('#top details.top-menu[open]').forEach(menu => { menu.open = false; menu.removeAttribute('open'); });
+}
 function toggleBuildMenu(force) {
-  const menu = $('#buildMenu'), btn = $('#btnBuild');
-  if (!menu || !btn) return;
-  const show = force === undefined ? menu.hidden : !!force;
-  menu.hidden = !show;
+  const menu = $('#menuWorkspace');
+  if (menu) { menu.open = force === undefined ? !menu.open : !!force; return; }
+  const legacy = $('#buildMenu'), btn = $('#btnBuild');
+  if (!legacy || !btn) return;
+  const show = force === undefined ? legacy.hidden : !!force;
+  legacy.hidden = !show;
   btn.setAttribute('aria-expanded', show ? 'true' : 'false');
 }
-function closeBuildMenu() { toggleBuildMenu(false); }
+function closeBuildMenu() { closeTopMenus(); toggleBuildMenu(false); }
 function openDeviceTerminal() {
   closeBuildMenu();
   // Bring the workbench into view, then show the floating console.
@@ -2861,13 +2864,38 @@ function openDeviceTerminal() {
   openTerminalWindow(true);
 }
 function wireBuildMenu() {
-  const btn = $('#btnBuild'); if (!btn) return;
-  btn.addEventListener('click', () => toggleBuildMenu());
+  document.querySelectorAll('#top details.top-menu').forEach(menu => {
+    const summary = menu.querySelector(':scope > summary');
+    if (summary) {
+      summary.addEventListener('click', () => {
+        document.querySelectorAll('#top details.top-menu[open]').forEach(other => { if (other !== menu) other.removeAttribute('open'); });
+        if (window.matchMedia('(max-width: 760px)').matches) {
+          const rect = summary.getBoundingClientRect();
+          const width = Math.min(256, window.innerWidth - 32);
+          const preferredLeft = menu.id === 'menuHelp' ? rect.right - width : rect.left;
+          const left = Math.max(16, Math.min(preferredLeft, window.innerWidth - width - 16));
+          menu.style.setProperty('--menu-left', left + 'px');
+          menu.style.setProperty('--menu-top', Math.min(rect.bottom + 7, window.innerHeight - 120) + 'px');
+          const panel = menu.querySelector('.top-menu-list');
+          if (panel) { panel.style.left = left + 'px'; panel.style.right = 'auto'; }
+        }
+      });
+    }
+    menu.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => menu.removeAttribute('open')));
+  });
+  const btn = $('#btnBuild'); if (btn) btn.addEventListener('click', () => toggleBuildMenu());
   const open = $('#buildMenuOpen'); if (open) open.addEventListener('click', () => { closeBuildMenu(); enterBuild(); });
   const fresh = $('#buildMenuNew'); if (fresh) fresh.addEventListener('click', () => { closeBuildMenu(); const cols = $('#cols'); if (MODE !== 'build' || !cols || cols.hidden) enterBuild(); confirmNewBuild(); });
   const term = $('#terminalRestore'); if (term) term.addEventListener('click', openDeviceTerminal);
-  document.addEventListener('click', e => { if (!e.target.closest('.build-menu')) closeBuildMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBuildMenu(); });
+  document.addEventListener('click', e => { if (!e.target.closest('#top details.top-menu') && !e.target.closest('.build-menu')) closeBuildMenu(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const openMenu = document.querySelector('#top details.top-menu[open]');
+      closeBuildMenu();
+      const summary = openMenu && openMenu.querySelector(':scope > summary');
+      if (summary) summary.focus();
+    }
+  });
 }
 function explainNetworkMistake(command, output) {
   const panel = $('#networkMistakeCoach');
@@ -3117,12 +3145,21 @@ function playAuthored() {
 }
 
 /* ---------- cloud / classroom (shared Supabase project with the Linux game) ---------- */
-function sbConfig() { try { return { url: localStorage.getItem('lsa-sb-url') || '', key: localStorage.getItem('lsa-sb-key') || '' }; } catch (e) { return { url: '', key: '' }; } }
+function sbConfig() {
+  if (window.LSAAuthGate && typeof window.LSAAuthGate.supaConfig === 'function') {
+    return window.LSAAuthGate.supaConfig() || { url: '', key: '' };
+  }
+  try { return { url: localStorage.getItem('lsa-sb-url') || '', key: localStorage.getItem('lsa-sb-key') || '' }; } catch (e) { return { url: '', key: '' }; }
+}
 function loadSupabaseLib() {
   if (window.supabase && window.supabase.createClient) return Promise.resolve();
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
 async function getSB() {
+  if (window.LSAAuthGate && typeof window.LSAAuthGate.getSupabaseClient === 'function') {
+    SB = await window.LSAAuthGate.getSupabaseClient();
+    return SB;
+  }
   if (SB) return SB;
   const cfg = sbConfig(); if (!cfg.url || !cfg.key) return null;
   try { await loadSupabaseLib(); } catch (e) { return null; }
@@ -3131,6 +3168,16 @@ async function getSB() {
   return SB;
 }
 async function initCloud() {
+  window.addEventListener('lsa:auth-changed', (ev) => {
+    AUTHUSER = ev && ev.detail ? ev.detail.user : null;
+    updateClassBtn();
+  });
+  if (window.LSAAuthGate) {
+    try { AUTHUSER = await window.LSAAuthGate.init(); } catch (e) { AUTHUSER = null; }
+    updateClassBtn();
+    window.LSAAuthGate.updateSignOutButton();
+    return;
+  }
   const sb = await getSB(); if (!sb) return;
   try { const { data } = await sb.auth.getSession(); AUTHUSER = data && data.session ? data.session.user : null; } catch (e) {}
   try { sb.auth.onAuthStateChange((_e, session) => { AUTHUSER = session ? session.user : null; updateClassBtn(); }); } catch (e) {}
@@ -3146,7 +3193,9 @@ function wireModalDialog(wrap, preferredFocus) {
   if(!dialog)return;
   dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.tabIndex=-1;
   if(heading){if(!heading.id)heading.id='modal-title';dialog.setAttribute('aria-labelledby',heading.id);}else dialog.setAttribute('aria-label','Dialog');
-  MODAL_RETURN_FOCUS=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  const rawFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const menuOwner = rawFocus && rawFocus.closest('details.top-menu');
+  MODAL_RETURN_FOCUS = menuOwner ? (menuOwner.querySelector(':scope > summary') || rawFocus) : rawFocus;
   const initial=typeof preferredFocus==='string'?wrap.querySelector(preferredFocus):preferredFocus;
   (initial||modalFocusable(wrap)[0]||dialog).focus();
   wrap.addEventListener('keydown',e=>{
@@ -3163,7 +3212,9 @@ function wireModalDialog(wrap, preferredFocus) {
 function closeModal() {
   const m=$('#modal');if(!m)return;m.remove();
   const target=MODAL_RETURN_FOCUS;MODAL_RETURN_FOCUS=null;
-  if(target&&target.isConnected)target.focus();
+  const menuOwner=target&&target.closest&&target.closest('details.top-menu:not([open])');
+  const focusEl=menuOwner?(menuOwner.querySelector(':scope > summary')||target):target;
+  if(focusEl&&focusEl.isConnected)focusEl.focus();
 }
 function modalShell(title) {
   const wrap = document.createElement('div'); wrap.id = 'modal';
@@ -3440,13 +3491,30 @@ function boot() {
         </nav>
       </div>
       <div class="hud"><button id="btnSearch" class="btn palette-launch" title="Search workstation (Ctrl+K)">⌕ Search <kbd>Ctrl K</kbd></button><span>Time <b id="time">0:00</b></span><span>XP <b id="xp">0</b></span><span>Rank <b id="rank">Cadet</b></span><span>Solved <b id="prog">0/0</b></span>
-        <button id="btnQueue" class="btn queue-launch" title="Daily incident queue">▤ Tickets <span id="queueOpenCount"></span></button>
-        <button id="btnHelp" class="btn help-launch" title="Help and command reference">? Help</button>
-        <button id="btnJournal" class="btn" title="Personal work journal">▤ Journal</button>
-        <div class="build-menu"><button id="btnBuild" class="btn" type="button" title="Build tools" aria-haspopup="true" aria-expanded="false">🛠 Build <span class="caret" aria-hidden="true">▾</span></button><div class="build-menu-panel" id="buildMenu" role="menu" aria-label="Build tools" hidden><button class="build-menu-item" id="buildMenuOpen" type="button" role="menuitem"><span aria-hidden="true">🛠</span> Open build workspace</button><button class="build-menu-item" id="buildMenuNew" type="button" role="menuitem"><span aria-hidden="true">＋</span> New build</button><button class="build-menu-item" id="terminalRestore" type="button" role="menuitem" aria-label="Open device terminal"><span aria-hidden="true">▣</span> Device terminal</button></div></div>
-        <button id="btnClass" class="btn" title="Classroom — classes & assigned scenarios">🎓 Class</button>
-        <button id="btnStats" class="btn" type="button" title="Stats" aria-label="Open statistics">📊</button>
-        <button id="btnSet" class="btn" type="button" title="Settings" aria-label="Open settings">⚙</button></div>
+        <details class="top-menu" id="menuWorkspace">
+          <summary class="btn" title="Tickets, journal, build tools, class and stats">Workspace</summary>
+          <div class="top-menu-list" aria-label="Workspace tools">
+            <button id="btnQueue" class="btn queue-launch" type="button" title="Daily incident queue">▤ Tickets <span id="queueOpenCount"></span></button>
+            <button id="btnJournal" class="btn" type="button" title="Personal work journal">▤ Journal</button>
+            <div class="top-menu-sep" aria-hidden="true"></div>
+            <div class="top-menu-label">Build &amp; terminal</div>
+            <button id="buildMenuOpen" class="btn" type="button">🛠 Open build workspace</button>
+            <button id="buildMenuNew" class="btn" type="button">＋ New build</button>
+            <button id="terminalRestore" class="btn" type="button" aria-label="Open device terminal">▣ Device terminal</button>
+            <div class="top-menu-sep" aria-hidden="true"></div>
+            <div class="top-menu-label">Class &amp; stats</div>
+            <button id="btnClass" class="btn" type="button" title="Classroom — classes &amp; assigned scenarios">🎓 Class</button>
+            <button id="btnStats" class="btn" type="button" title="Stats" aria-label="Open statistics">📊 Statistics</button>
+          </div>
+        </details>
+        <details class="top-menu" id="menuHelp">
+          <summary class="btn" title="Help, AI assistant, plans and settings">Help &amp; settings</summary>
+          <div class="top-menu-list" aria-label="Help and settings">
+            <button id="btnHelp" class="btn help-launch" type="button" title="Help and command reference">? Help &amp; reference</button>
+            <button id="btnSet" class="btn" type="button" title="Settings" aria-label="Open settings">⚙ Settings</button>
+          </div>
+        </details>
+        <button id="btnSignOutHeader" class="btn btn-signout" type="button" title="Sign out of your account" hidden>Sign out</button></div>
     </header>
     <div id="shell">
       <aside id="navRail" aria-label="Network workspace navigation">

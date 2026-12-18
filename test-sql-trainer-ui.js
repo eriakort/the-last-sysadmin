@@ -15,6 +15,7 @@ const app = require('./server');
   const BASE = `http://127.0.0.1:${srv.address().port}/sql-trainer/`;
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  await page.addInitScript(() => { try { localStorage.setItem('lsa-e2e', '1'); } catch (_) {} });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   // PGlite's worker also logs the learner's own SQL errors (e.g. permission denied) to the console; those are expected.

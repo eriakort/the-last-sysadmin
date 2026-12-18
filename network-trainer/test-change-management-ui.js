@@ -29,7 +29,7 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   page.on('pageerror', e => errors.push(e.message));
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
   await page.locator('#navWorkbench').click();
   const device = page.locator('#brief [data-explorer-dev]').first();

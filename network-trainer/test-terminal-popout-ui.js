@@ -11,7 +11,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => errors.push(message);
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForSelector('#terminalWindow #term', { state: 'attached' });
   if (await page.locator('#terminalWindow').evaluate(el => el.classList.contains('terminal-floating') && getComputedStyle(el).position === 'fixed')) ok('device console is an independent fixed-position floating window');
   else fail('device console is not using the floating layout');
@@ -34,20 +34,20 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     ok('Workbench Console button collapses the console on second click');
   else fail('Workbench Console button did not update aria-pressed when collapsed');
 
-  // The opener is also available in the top-bar "Build ▾" dropdown, closed by default.
-  if (await page.locator('#buildMenu').isHidden()) ok('Build dropdown is closed by default');
-  else fail('Build dropdown was open on load');
-  if (await page.locator('#terminalRestore').evaluate(el => !!el.closest('#top .build-menu'))) ok('Device terminal can still be restored from the fixed top-bar Build menu');
-  else fail('Device terminal restore control is missing from the top-bar Build menu');
+  // The opener is also available in the top-bar "Workspace ▾" dropdown, closed by default.
+  if (await page.locator('#menuWorkspace .top-menu-list').isHidden()) ok('Workspace dropdown is closed by default');
+  else fail('Workspace dropdown was open on load');
+  if (await page.locator('#terminalRestore').evaluate(el => !!el.closest('#top #menuWorkspace'))) ok('Device terminal can still be restored from the fixed top-bar Workspace menu');
+  else fail('Device terminal restore control is missing from the top-bar Workspace menu');
 
   // Open the menu and launch the console from it.
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
   await page.click('#terminalRestore');
   await page.waitForFunction(() => document.activeElement?.id === 'tin');
-  if (await page.locator('#terminalWindow').isVisible()) ok('Build ▾ → Device terminal opens the floating console and focuses the input');
-  else fail('Build menu did not open the console');
-  if (await page.locator('#buildMenu').isHidden()) ok('selecting a menu item closes the dropdown');
+  if (await page.locator('#terminalWindow').isVisible()) ok('Workspace ▾ → Device terminal opens the floating console and focuses the input');
+  else fail('Workspace menu did not open the console');
+  if (await page.locator('#menuWorkspace .top-menu-list').isHidden()) ok('selecting a menu item closes the dropdown');
   else fail('dropdown stayed open after selecting an item');
 
   // The floating window has an accessible drag handle, expand control and minimize control.
@@ -82,8 +82,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   // The user's placement survives a page reload and a minimized state.
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#terminalWindow #term', { state: 'attached' });
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
   await page.click('#terminalRestore');
   await page.waitForFunction(() => !document.querySelector('#terminalWindow')?.hidden);
   const restoredPosition = await page.locator('#terminalWindow').boundingBox();
@@ -103,21 +103,21 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   await page.click('#navIncidents');
   if (await page.locator('#terminalWindow').isHidden()) ok('console is scoped to the workbench and hidden on other workspaces');
   else fail('console leaked onto another workspace');
-  // The Build menu stays reachable from the header on any workspace.
-  if (await page.locator('#btnBuild').isVisible()) ok('Build ▾ stays available in the header from any workspace');
-  else fail('Build ▾ disappeared off the workbench');
+  // The Workspace menu stays reachable from the header on any workspace.
+  if (await page.locator('#menuWorkspace > summary').isVisible()) ok('Workspace ▾ stays available in the header from any workspace');
+  else fail('Workspace ▾ disappeared off the workbench');
 
-  // From another workspace, Build ▾ → Device terminal returns to the workbench and opens it.
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
+  // From another workspace, Workspace ▾ → Device terminal returns to the workbench and opens it.
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
   await page.click('#terminalRestore');
   await page.waitForSelector('#cols:not([hidden])');
   if (await page.locator('#terminalWindow').isVisible()) ok('Device terminal from another workspace returns to the workbench and opens the floating console');
   else fail('Device terminal did not restore the workbench console');
 
   // Build mode via the dropdown.
-  await page.click('#btnBuild');
-  await page.waitForSelector('#buildMenu:not([hidden])');
+  await page.click('#menuWorkspace > summary');
+  await page.waitForSelector('#menuWorkspace[open] .top-menu-list');
   await page.click('#buildMenuOpen');
   await page.waitForSelector('#config .pal[data-add="host"]');
   await page.click('#config .pal[data-add="host"]');
@@ -139,9 +139,9 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   // not responsive header layout.
   await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const mobileBtn = await page.locator('#btnBuild').boundingBox();
-  if (mobileBtn && mobileBtn.x >= 0 && mobileBtn.x + mobileBtn.width <= 390 && mobileBtn.y >= 0) ok('mobile Build ▾ button stays inside the viewport');
-  else fail('mobile Build ▾ button is outside the viewport');
+  const mobileBtn = await page.locator('#menuWorkspace > summary').boundingBox();
+  if (mobileBtn && mobileBtn.x >= 0 && mobileBtn.x + mobileBtn.width <= 390 && mobileBtn.y >= 0) ok('mobile Workspace ▾ button stays inside the viewport');
+  else fail('mobile Workspace ▾ button is outside the viewport');
 
   await browser.close();
   if (errors.length) { console.error(errors.join('\n')); process.exit(1); }

@@ -11,7 +11,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(250);
 
   if (await page.locator('#overview').isVisible()) ok('Operations Overview is the landing view');

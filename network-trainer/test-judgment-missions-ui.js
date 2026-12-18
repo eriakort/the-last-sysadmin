@@ -42,7 +42,7 @@ const recordDiagnosticEvidence = async page => {
 };
 
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(300);
 
   // ---- Decision / tradeoff ----

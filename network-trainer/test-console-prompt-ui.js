@@ -8,7 +8,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?track=ccna');
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const fail = m => { throw new Error(m); };
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.evaluate(() => reloadMission(chapters.findIndex(c => c.id === 'ccna-syslog-collector-recovery')));
   if (!(await page.locator('#tin').isVisible())) await page.click('#workbenchTerminalBtn');
   const prompt = () => page.locator('#termPrompt').textContent();

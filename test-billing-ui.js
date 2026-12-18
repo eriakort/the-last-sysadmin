@@ -10,7 +10,7 @@ const { launchBrowser } = require('./tools/playwright-launch');
 
   const workspaces = [
     { name: 'Linux', file: 'index.html', menu: '#menuHelp summary', trigger: '#btnBilling' },
-    { name: 'Network', file: 'network-trainer/index.html', menu: null, trigger: '#btnBilling' },
+    { name: 'Network', file: 'network-trainer/index.html', menu: '#menuHelp summary', trigger: '#btnBilling' },
     { name: 'SQL', file: 'sql-trainer/index.html', menu: '#menuHelp summary', trigger: '#btnBilling' },
     { name: 'Automation', file: 'automation-trainer/index.html', menu: '#menuHelp summary', trigger: '#btnBilling' },
     { name: 'AI Security', file: 'ai-security-trainer/index.html', menu: '#menuHelp summary', trigger: '#btnBilling' }

@@ -43,6 +43,7 @@ const PUBLIC_FILES = [
   'linux-quiz.js',
   'daily-practice.js',
   'track-sync.js',
+  'auth-gate.js',
   'billing.js',
   'private-question-bank-client.js',
   'access-codes.js',

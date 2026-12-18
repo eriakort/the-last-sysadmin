@@ -11,7 +11,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   const explorer = page.locator('#brief [data-explorer-dev]');
@@ -29,7 +29,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   else fail('device explorer search did not retain only the matching device');
   await search.fill('');
 
-  await page.locator('#btnBuild').click();
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#terminalRestore').click();
   await page.waitForSelector('#terminalWindow:not([hidden])');
 

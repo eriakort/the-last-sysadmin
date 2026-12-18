@@ -54,7 +54,7 @@ document.querySelectorAll('.top-menu > summary').forEach(summary => summary.addE
   if (window.matchMedia('(max-width: 700px)').matches) {
     const rect = summary.getBoundingClientRect();
     const width = Math.min(256, window.innerWidth - 32);
-    const preferredLeft = current.id === 'menuProgress' ? rect.right - width : rect.left;
+    const preferredLeft = current.id === 'menuHelp' ? rect.right - width : rect.left;
     const left = Math.max(16, Math.min(preferredLeft, window.innerWidth - width - 16));
     current.style.setProperty('--menu-left', left + 'px');
     current.style.setProperty('--menu-top', Math.min(rect.bottom + 7, window.innerHeight - 120) + 'px');
@@ -3958,7 +3958,7 @@ const CROSS_TRACK_HARDENING_LINUX_MISSION=[{
  objective:'Inspect fail2ban.service, restart it with appropriate privileges, and verify that the service is active.',
  hints:['Use systemctl status fail2ban to inspect the unit before changing anything.','Use sudo systemctl restart fail2ban, then verify with systemctl is-active fail2ban.'],
  check_type:'service_state',check_arg1:'fail2ban',check_arg2:'active',
- onStart:()=>{if(S.services&&S.services.fail2ban)S.services.fail2ban.active=false;}
+ onStart:()=>{if(S.services){if(!S.services.fail2ban)S.services.fail2ban={unit:'fail2ban.service',desc:'Fail2Ban Service',active:false,enabled:false,mainpid:2890,since:'',exec:'/usr/bin/python3 /usr/bin/fail2ban-server -xf start'};else S.services.fail2ban.active=false;}}
 }];
 const CROSS_TRACK_CONTAINMENT_LINUX_MISSION=[{
  id:'cross-track-contractor-containment-linux',title:'Revoke compromised contractor privileges',
@@ -4407,6 +4407,9 @@ function loadSupabase() {
 }
 let sbClient = null;
 async function getSB() {
+  if (window.LSAAuthGate && typeof window.LSAAuthGate.getSupabaseClient === 'function') {
+    return window.LSAAuthGate.getSupabaseClient();
+  }
   const cfg = supaConfig(); if (!cfg) return null;
   if (sbClient) return sbClient;
   try { await loadSupabase(); } catch (e) { return null; }
@@ -4853,6 +4856,20 @@ $('#btnRaceExit').addEventListener('click', exitRace);
 let authUser = null;
 let authReady = false;
 async function authInit() {
+  window.addEventListener('lsa:auth-changed', (ev) => {
+    const detail = ev && ev.detail ? ev.detail : {};
+    if (!detail.user && detail.source === 'signout') hideOverlay();
+    applyUser(detail.user || null, false);
+  });
+  if (window.LSAAuthGate) {
+    authReady = true;
+    try {
+      const user = await window.LSAAuthGate.init();
+      applyUser(user, true);
+    } catch (e) {}
+    renderAuthBtn();
+    return;
+  }
   if (!supaConfig()) { renderAuthBtn(); return; }
   const sb = await getSB(); if (!sb) { renderAuthBtn(); return; }
   authReady = true;
@@ -4875,43 +4892,22 @@ function applyUser(u, initial) {
    Only the explicit automated-test flag may bypass this client-side gate.
    Premium data and APIs must enforce authorization independently server-side. */
 function gateBypassed() {
+  if (window.LSAAuthGate) return window.LSAAuthGate.isBypassed();
   // navigator.webdriver is attacker-controlled and is not an authentication signal.
   try { return localStorage.getItem('lsa-e2e') === '1'; } catch (e) { return false; }
 }
 function gateNeeded() { return !!supaConfig() && !gateBypassed(); }
 function renderGate() {
-  const body = document.getElementById('authGateBody'); if (!body) return;
-  let saved = ''; try { saved = localStorage.getItem('lsa-auth-email') || ''; } catch (e) {}
-  const oauthBtns = OAUTH_PROVIDERS.map(p => `<button class="btn" data-oauth="${p.id}" type="button">${esc(p.label)}</button>`).join('');
-  body.innerHTML = `<div class="auth-gate-brand"><span class="mark"><svg viewBox="74 88 364 364"><g fill="#f2b04b"><rect x="112" y="104" width="288" height="96" rx="24"/><rect x="112" y="212" width="288" height="96" rx="24"/></g><g fill="#0f141c"><circle cx="160" cy="152" r="15"/><circle cx="160" cy="260" r="15"/><rect x="320" y="142" width="44" height="11" rx="5.5"/><rect x="320" y="160" width="44" height="11" rx="5.5"/><rect x="320" y="250" width="44" height="11" rx="5.5"/><rect x="320" y="268" width="44" height="11" rx="5.5"/></g><path d="M150 336 L214 378 L150 420" fill="none" stroke="#f2b04b" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><rect x="250" y="361" width="112" height="34" rx="17" fill="#f2b04b"/></svg></span><b>The Last Sysadmin</b></div>
-    <h2 id="authGateTitle">Sign in to continue</h2>
-    <p class="rlead">Sign in to access the learning workspace and sync your progress across devices.</p>
-    <div class="rlabel">Email</div>
-    <input id="auEmail" type="text" inputmode="email" placeholder="you@example.com" value="${esc(saved)}" autocomplete="email" aria-label="Email">
-    <div class="rlabel" style="margin-top:8px">Password</div>
-    <input id="auPass" type="password" placeholder="••••••••" autocomplete="current-password" aria-label="Password">
-    <div class="race-err" id="auErr" hidden></div>
-    <div class="race-row" style="margin-top:12px;flex-wrap:wrap">
-      <button class="btn primary" id="auSignin" type="button">Sign in</button>
-      <button class="btn" id="auSignup" type="button">Create account</button>
-      <button class="btn" id="auLink" type="button">Email me a link</button>
-    </div>
-    <div class="auth-gate-sep">or continue with</div>
-    <div class="auth-gate-oauth">${oauthBtns}</div>
-`;
-  body.querySelectorAll('[data-oauth]').forEach(btn => btn.addEventListener('click', () => doOAuth(btn.dataset.oauth)));
-  const si = document.getElementById('auSignin'); if (si) si.addEventListener('click', () => doPasswordAuth(false));
-  const su = document.getElementById('auSignup'); if (su) su.addEventListener('click', () => doPasswordAuth(true));
-  const lk = document.getElementById('auLink'); if (lk) lk.addEventListener('click', doMagicLink);
+  if (window.LSAAuthGate) return window.LSAAuthGate.renderGate();
 }
 function showGate() {
+  if (window.LSAAuthGate) { window.LSAAuthGate.lock(); return; }
   const g = document.getElementById('authGate'); if (!g) return;
-  renderGate();
   g.hidden = false;
   const app = document.querySelector('.app'); if (app) { app.setAttribute('inert', ''); app.setAttribute('aria-hidden', 'true'); }
-  const first = document.getElementById('auEmail'); if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
 }
 function hideGate() {
+  if (window.LSAAuthGate) { window.LSAAuthGate.unlock(authUser); return; }
   const g = document.getElementById('authGate'); if (!g || g.hidden) return;
   g.hidden = true;
   const app = document.querySelector('.app'); if (app) { app.removeAttribute('inert'); app.removeAttribute('aria-hidden'); }
@@ -4923,18 +4919,28 @@ function renderAuthBtn() {
     b.classList.toggle('on', !!authUser);
     b.title = authUser ? `Signed in as ${authUser.name} — themes, avatar, account` : 'Themes, avatar, and account';
   }
-  const signOut = $('#btnSignOutHeader');
-  if (signOut) signOut.hidden = !authUser;
+  if (window.LSAAuthGate) {
+    window.LSAAuthGate.updateSignOutButton();
+  } else {
+    const signOut = $('#btnSignOutHeader');
+    if (signOut) signOut.hidden = !authUser;
+  }
 }
 async function performSignOut() {
-  const sb = await getSB();
-  if (!sb) throw new Error('Authentication service is unavailable. Please try again.');
-  const { error } = await sb.auth.signOut();
-  if (error) throw error;
-  try { localStorage.removeItem('lsa-guest'); } catch (e) {}
   hideOverlay();
-  applyUser(null, false);
-  if (gateNeeded()) showGate();
+  if (window.LSAAuthGate) {
+    await window.LSAAuthGate.signOut();
+    applyUser(null, false);
+    return;
+  }
+  const sb = await getSB();
+  try {
+    if (sb && sb.auth) await sb.auth.signOut();
+  } finally {
+    try { localStorage.removeItem('lsa-guest'); } catch (e) {}
+    applyUser(null, false);
+    if (gateNeeded()) showGate();
+  }
 }
 async function onLogin() {
   try { localStorage.removeItem('lsa-guest'); } catch (e) {}
@@ -5257,7 +5263,7 @@ function openSettings() {
 }
 $('#btnSettings').addEventListener('click', openSettings);
 const headerSignOut = $('#btnSignOutHeader');
-if (headerSignOut) headerSignOut.addEventListener('click', async () => {
+if (headerSignOut && !headerSignOut.dataset.lsaBound) headerSignOut.addEventListener('click', async () => {
   try { await performSignOut(); }
   catch (e) { emitSys('Could not sign out: ' + esc(e.message || 'Please try again.'), 'err'); }
 });

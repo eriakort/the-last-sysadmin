@@ -6,11 +6,11 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   // Build mode starts with an intentionally empty canvas. Add a device before
   // asserting keyboard behavior; the default mission is not a reliable source
   // of topology nodes for this isolated builder test.
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen');
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen');
   await page.waitForSelector('#config .pal[data-add="host"]');
   await page.click('#config .pal[data-add="host"]');
   await page.waitForSelector('#topo .node');

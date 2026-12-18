@@ -66,16 +66,27 @@
 
   function mount() {
     if ($("#aiAssistBtn")) return;
+    const menuList = $("#menuHelp .top-menu-list");
     const hud = $(".hud");
-    if (!hud) return;
+    if (!menuList && !hud) return;
     const btn = document.createElement("button");
     btn.id = "aiAssistBtn";
     btn.className = "btn";
     btn.type = "button";
     btn.title = "Ask the learning assistant";
-    btn.textContent = "✦ Ask";
-    hud.insertBefore(btn, hud.firstChild);
-    btn.addEventListener("click", openPanel);
+    btn.textContent = "✦ Ask assistant";
+    if (menuList) {
+      const ref = $("#btnSet");
+      if (ref && ref.parentElement === menuList) menuList.insertBefore(btn, ref);
+      else menuList.appendChild(btn);
+    } else {
+      hud.insertBefore(btn, hud.firstChild);
+    }
+    btn.addEventListener("click", () => {
+      const owner = btn.closest("details");
+      if (owner) owner.removeAttribute("open");
+      openPanel();
+    });
   }
   function openPanel() {
     let panel = $("#aiAssistPanel");

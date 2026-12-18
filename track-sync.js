@@ -455,6 +455,15 @@
     }
 
     async function init() {
+      if (typeof window !== 'undefined') {
+        window.addEventListener('lsa:auth-changed', (ev) => {
+          const next = ev && ev.detail ? ev.detail.user : null;
+          const prevId = authUser && authUser.id;
+          authUser = next || null;
+          onAuthChange(authUser);
+          if (authUser && authUser.id !== prevId) pullAndMerge().catch(() => {});
+        });
+      }
       const client = await getSB();
       if (!client) return null;
       try {
@@ -562,6 +571,9 @@
           : await client.auth.signInWithPassword({ email: cleanEmail, password: pass });
         if (res.error) return { ok: false, error: res.error.message || 'Authentication failed.' };
         authUser = res.data && res.data.user ? res.data.user : authUser;
+        if (typeof window !== 'undefined' && window.LSAAuthGate && typeof window.LSAAuthGate.refreshSession === 'function') {
+          await window.LSAAuthGate.refreshSession('track-sync');
+        }
         if (authUser && !isSignup) await pullAndMerge();
         onAuthChange(authUser);
         return { ok: true, isSignup, email: cleanEmail };
@@ -586,13 +598,20 @@
     }
 
     async function signOut() {
-      const client = await getSB();
-      if (client) {
-        try { await client.auth.signOut(); } catch (_) {}
+      try {
+        if (typeof window !== 'undefined' && window.LSAAuthGate && typeof window.LSAAuthGate.signOut === 'function') {
+          await window.LSAAuthGate.signOut();
+        } else {
+          const client = await getSB();
+          if (client) {
+            try { await client.auth.signOut(); } catch (_) {}
+          }
+        }
+      } finally {
+        authUser = null;
+        lastStatus = 'Signed out.';
+        onAuthChange(null);
       }
-      authUser = null;
-      lastStatus = 'Signed out.';
-      onAuthChange(null);
     }
 
     function saveCustomConfig(url, key) {

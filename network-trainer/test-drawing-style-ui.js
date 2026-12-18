@@ -19,8 +19,8 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   const attr = (i, a) => shape(i).getAttribute(a);
   const setRange = async (sel, v) => { await page.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, String(v)); await page.waitForTimeout(60); };
 
-  await page.goto(URL, { waitUntil: 'load' });
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen');
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen');
   await page.waitForSelector('#drawStroke');
   if (await page.locator('#drawStyleWhat').innerText() === 'Style for new drawings') ok('with nothing selected the controls set the style for new drawings');
   else fail('style target label: ' + await page.locator('#drawStyleWhat').innerText());

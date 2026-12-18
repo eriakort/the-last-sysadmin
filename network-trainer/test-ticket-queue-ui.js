@@ -53,8 +53,9 @@ const recordDiagnosticEvidence = async page => {
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(250);
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#btnQueue').click();
 
   if (await page.locator('.queue-ticket').count() > 0) ok('daily incident queue lists authored network incidents');
@@ -107,7 +108,7 @@ const recordDiagnosticEvidence = async page => {
   else fail('correct ticket diagnosis did not unlock verification');
 
   // Restore the terminal only after diagnosis, when command entry is required.
-  await page.locator('#btnBuild').click();
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#terminalRestore').click();
   await page.waitForSelector('#terminalWindow:not([hidden])');
 
@@ -125,6 +126,7 @@ const recordDiagnosticEvidence = async page => {
     ok('verified scenario completion resolves the operational ticket');
   else fail('ticket did not resolve after successful verification: ' + await page.locator('#status').innerText());
 
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#btnQueue').click();
   const resolved = await page.locator('.queue-ticket[data-ticket="INC-1041"]').innerText();
   if (/resolved/i.test(resolved)) ok('resolved state appears in the incident queue');
@@ -143,6 +145,7 @@ const recordDiagnosticEvidence = async page => {
   await page.locator('#closeS').click();
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(200);
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#btnQueue').click();
   if (/resolved/i.test(await page.locator('.queue-ticket[data-ticket="INC-1041"]').innerText()))
     ok('ticket lifecycle persists across browser reloads');
@@ -150,6 +153,7 @@ const recordDiagnosticEvidence = async page => {
 
   // Dismiss the queue modal before opening the work journal in the page header.
   await page.locator('#closeS').click();
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#btnJournal').click();
   const journal = await page.locator('.journal-page-list').innerText();
   if (/ticket acknowledged/i.test(journal) && /investigation started/i.test(journal) && /ticket resolved/i.test(journal))

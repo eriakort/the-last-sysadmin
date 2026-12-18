@@ -8,7 +8,7 @@ const { launchBrowser } = require('../tools/playwright-launch');
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const fail = m => { throw new Error(m); };
-  await page.goto('file://' + path.join(process.cwd(), 'index.html'), { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto('file://' + path.join(process.cwd(), 'index.html'), { waitUntil: 'load' });
   await page.evaluate(() => reloadMission(chapters.findIndex(c => c.id === 'lock-the-door')));
   if (!(await page.locator('#tin').isVisible())) await page.click('#workbenchTerminalBtn');
   const select = async id => { await page.click(`#topo .node[data-dev="${id}"]`); await page.waitForTimeout(80); };

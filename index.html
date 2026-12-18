@@ -693,8 +693,8 @@ body.practicing{padding-top:40px}
   .top-menu{min-width:0}
   .top-menu>summary{width:100%;min-height:36px}
   .top-menu-list{position:fixed;top:var(--menu-top,120px);left:var(--menu-left,16px);right:auto;width:min(256px,calc(100vw - 32px));min-width:0;max-width:calc(100vw - 32px);box-sizing:border-box}
-  #menuPractice .top-menu-list,#menuHelp .top-menu-list,#menuProgress .top-menu-list{left:var(--menu-left,16px);right:auto}
-  #btnNew{width:100%}
+  #menuHelp .top-menu-list,#menuProgress .top-menu-list{left:var(--menu-left,16px);right:auto}
+  #btnSignOutHeader{grid-column:1/-1;width:100%;min-height:36px}
 }
 @media(max-width:380px){.stats{grid-template-columns:1fr 1fr}}
 
@@ -735,24 +735,25 @@ body.practicing{padding-top:40px}
       <div class="stat" title="Experience earned by completing Linux learning missions"><span class="k">XP</span><span class="v" id="xp">0</span></div>
       <div class="stat" title="Your current learning rank"><span class="k">Rank</span><span class="v" id="rank">Intern</span></div>
       <div class="stat" id="clockStat" hidden><span class="k">Task time</span><span class="v live" id="clock">0:00</span></div>
-      <details class="top-menu" id="menuPractice">
-        <summary class="btn" title="Open hands-on labs and cross-track practice">Practice</summary>
-        <div class="top-menu-list" aria-label="Practice tools">
+      <details class="top-menu" id="menuProgress">
+        <summary class="btn" title="Open hands-on labs, progress tools, and exams">Practice &amp; tools</summary>
+        <div class="top-menu-list" aria-label="Practice and progress tools">
+          <div class="top-menu-label">Hands-on practice</div>
           <button class="btn" id="btnBashWorkshop" type="button" title="Practise Bash variables, conditionals, loops and scripts">Bash workshop</button>
           <button class="btn" id="btnOpsRecoveryLab" type="button" title="Practise Linux security operations and storage recovery in an isolated lab">Security &amp; recovery</button>
           <button class="btn" id="btnCrossTrackCase" type="button" title="Work service incidents across Linux and network operations">Integrated case</button>
           <button class="btn" id="btnCompanyDesk" type="button" title="Work persistent service requests for the simulated Halcyon IT company">Company service desk</button>
-        </div>
-      </details>
-      <details class="top-menu" id="menuProgress">
-        <summary class="btn" title="Review performance, server health and demonstrated skills">Progress &amp; tools</summary>
-        <div class="top-menu-list" aria-label="Progress and utility tools">
+          <div class="top-menu-sep" aria-hidden="true"></div>
+          <div class="top-menu-label">Progress &amp; exams</div>
           <button class="btn" id="btnTestKnowledge" type="button" title="Test your Linux sysadmin knowledge with timed practice exams and explanations">Test knowledge</button>
           <button class="btn" id="btnTimer" type="button" title="Time each ticket and keep a performance log">Speed tracker</button>
           <button class="btn" id="btnHealthDashboard" type="button" title="Inspect the simulated server health and service relationships">Server health</button>
           <button class="btn" id="btnRevisionReview" type="button" title="Recall completed concepts using spaced practice">Recall review</button>
+          <button class="btn" id="btnDailyPractice" type="button" data-daily-practice title="Open your 4-track daily practice routine and skill map">Daily practice</button>
           <button class="btn" id="btnSkillPortfolio" type="button" title="Review and export evidence of skills demonstrated in both learning tracks">Skill portfolio</button>
           <button class="btn" id="btnRace" type="button" title="Race another player through an incident scenario">⚑ Race</button>
+          <div class="top-menu-sep" aria-hidden="true"></div>
+          <button class="btn primary" id="btnNew" type="button" title="Start a new learning run. You will be asked to confirm before progress is erased.">New game</button>
         </div>
       </details>
       <details class="top-menu" id="menuHelp">
@@ -766,8 +767,7 @@ body.practicing{padding-top:40px}
           <button class="btn" id="btnInvestigationTour" type="button">Guided investigation tour</button>
         </div>
       </details>
-      <button class="btn" id="btnSignOutHeader" type="button" title="Sign out of your account" hidden>Sign out</button>
-      <button class="btn primary" id="btnNew" type="button" title="Start a new learning run. You will be asked to confirm before progress is erased.">New game</button>
+      <button class="btn btn-signout" id="btnSignOutHeader" type="button" title="Sign out of your account" hidden>Sign out</button>
     </div>
   </header>
 
@@ -935,6 +935,7 @@ body.practicing{padding-top:40px}
   </div>
 </div>
 
+<script src="auth-gate.js?v=107"></script>
 <script src="src/feedback.js?v=107"></script>
 <script src="topic-guide/topic-guide.js?v=107" data-track="linux" defer></script>
 <script src="linux-quiz-bank.js?v=107" defer></script>
@@ -4003,7 +4004,7 @@ document.querySelectorAll('.top-menu > summary').forEach(summary => summary.addE
   if (window.matchMedia('(max-width: 700px)').matches) {
     const rect = summary.getBoundingClientRect();
     const width = Math.min(256, window.innerWidth - 32);
-    const preferredLeft = current.id === 'menuProgress' ? rect.right - width : rect.left;
+    const preferredLeft = current.id === 'menuHelp' ? rect.right - width : rect.left;
     const left = Math.max(16, Math.min(preferredLeft, window.innerWidth - width - 16));
     current.style.setProperty('--menu-left', left + 'px');
     current.style.setProperty('--menu-top', Math.min(rect.bottom + 7, window.innerHeight - 120) + 'px');
@@ -7907,7 +7908,7 @@ const CROSS_TRACK_HARDENING_LINUX_MISSION=[{
  objective:'Inspect fail2ban.service, restart it with appropriate privileges, and verify that the service is active.',
  hints:['Use systemctl status fail2ban to inspect the unit before changing anything.','Use sudo systemctl restart fail2ban, then verify with systemctl is-active fail2ban.'],
  check_type:'service_state',check_arg1:'fail2ban',check_arg2:'active',
- onStart:()=>{if(S.services&&S.services.fail2ban)S.services.fail2ban.active=false;}
+ onStart:()=>{if(S.services){if(!S.services.fail2ban)S.services.fail2ban={unit:'fail2ban.service',desc:'Fail2Ban Service',active:false,enabled:false,mainpid:2890,since:'',exec:'/usr/bin/python3 /usr/bin/fail2ban-server -xf start'};else S.services.fail2ban.active=false;}}
 }];
 const CROSS_TRACK_CONTAINMENT_LINUX_MISSION=[{
  id:'cross-track-contractor-containment-linux',title:'Revoke compromised contractor privileges',
@@ -8356,6 +8357,9 @@ function loadSupabase() {
 }
 let sbClient = null;
 async function getSB() {
+  if (window.LSAAuthGate && typeof window.LSAAuthGate.getSupabaseClient === 'function') {
+    return window.LSAAuthGate.getSupabaseClient();
+  }
   const cfg = supaConfig(); if (!cfg) return null;
   if (sbClient) return sbClient;
   try { await loadSupabase(); } catch (e) { return null; }
@@ -8802,6 +8806,20 @@ $('#btnRaceExit').addEventListener('click', exitRace);
 let authUser = null;
 let authReady = false;
 async function authInit() {
+  window.addEventListener('lsa:auth-changed', (ev) => {
+    const detail = ev && ev.detail ? ev.detail : {};
+    if (!detail.user && detail.source === 'signout') hideOverlay();
+    applyUser(detail.user || null, false);
+  });
+  if (window.LSAAuthGate) {
+    authReady = true;
+    try {
+      const user = await window.LSAAuthGate.init();
+      applyUser(user, true);
+    } catch (e) {}
+    renderAuthBtn();
+    return;
+  }
   if (!supaConfig()) { renderAuthBtn(); return; }
   const sb = await getSB(); if (!sb) { renderAuthBtn(); return; }
   authReady = true;
@@ -8824,43 +8842,22 @@ function applyUser(u, initial) {
    Only the explicit automated-test flag may bypass this client-side gate.
    Premium data and APIs must enforce authorization independently server-side. */
 function gateBypassed() {
+  if (window.LSAAuthGate) return window.LSAAuthGate.isBypassed();
   // navigator.webdriver is attacker-controlled and is not an authentication signal.
   try { return localStorage.getItem('lsa-e2e') === '1'; } catch (e) { return false; }
 }
 function gateNeeded() { return !!supaConfig() && !gateBypassed(); }
 function renderGate() {
-  const body = document.getElementById('authGateBody'); if (!body) return;
-  let saved = ''; try { saved = localStorage.getItem('lsa-auth-email') || ''; } catch (e) {}
-  const oauthBtns = OAUTH_PROVIDERS.map(p => `<button class="btn" data-oauth="${p.id}" type="button">${esc(p.label)}</button>`).join('');
-  body.innerHTML = `<div class="auth-gate-brand"><span class="mark"><svg viewBox="74 88 364 364"><g fill="#f2b04b"><rect x="112" y="104" width="288" height="96" rx="24"/><rect x="112" y="212" width="288" height="96" rx="24"/></g><g fill="#0f141c"><circle cx="160" cy="152" r="15"/><circle cx="160" cy="260" r="15"/><rect x="320" y="142" width="44" height="11" rx="5.5"/><rect x="320" y="160" width="44" height="11" rx="5.5"/><rect x="320" y="250" width="44" height="11" rx="5.5"/><rect x="320" y="268" width="44" height="11" rx="5.5"/></g><path d="M150 336 L214 378 L150 420" fill="none" stroke="#f2b04b" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><rect x="250" y="361" width="112" height="34" rx="17" fill="#f2b04b"/></svg></span><b>The Last Sysadmin</b></div>
-    <h2 id="authGateTitle">Sign in to continue</h2>
-    <p class="rlead">Sign in to access the learning workspace and sync your progress across devices.</p>
-    <div class="rlabel">Email</div>
-    <input id="auEmail" type="text" inputmode="email" placeholder="you@example.com" value="${esc(saved)}" autocomplete="email" aria-label="Email">
-    <div class="rlabel" style="margin-top:8px">Password</div>
-    <input id="auPass" type="password" placeholder="••••••••" autocomplete="current-password" aria-label="Password">
-    <div class="race-err" id="auErr" hidden></div>
-    <div class="race-row" style="margin-top:12px;flex-wrap:wrap">
-      <button class="btn primary" id="auSignin" type="button">Sign in</button>
-      <button class="btn" id="auSignup" type="button">Create account</button>
-      <button class="btn" id="auLink" type="button">Email me a link</button>
-    </div>
-    <div class="auth-gate-sep">or continue with</div>
-    <div class="auth-gate-oauth">${oauthBtns}</div>
-`;
-  body.querySelectorAll('[data-oauth]').forEach(btn => btn.addEventListener('click', () => doOAuth(btn.dataset.oauth)));
-  const si = document.getElementById('auSignin'); if (si) si.addEventListener('click', () => doPasswordAuth(false));
-  const su = document.getElementById('auSignup'); if (su) su.addEventListener('click', () => doPasswordAuth(true));
-  const lk = document.getElementById('auLink'); if (lk) lk.addEventListener('click', doMagicLink);
+  if (window.LSAAuthGate) return window.LSAAuthGate.renderGate();
 }
 function showGate() {
+  if (window.LSAAuthGate) { window.LSAAuthGate.lock(); return; }
   const g = document.getElementById('authGate'); if (!g) return;
-  renderGate();
   g.hidden = false;
   const app = document.querySelector('.app'); if (app) { app.setAttribute('inert', ''); app.setAttribute('aria-hidden', 'true'); }
-  const first = document.getElementById('auEmail'); if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
 }
 function hideGate() {
+  if (window.LSAAuthGate) { window.LSAAuthGate.unlock(authUser); return; }
   const g = document.getElementById('authGate'); if (!g || g.hidden) return;
   g.hidden = true;
   const app = document.querySelector('.app'); if (app) { app.removeAttribute('inert'); app.removeAttribute('aria-hidden'); }
@@ -8872,18 +8869,28 @@ function renderAuthBtn() {
     b.classList.toggle('on', !!authUser);
     b.title = authUser ? `Signed in as ${authUser.name} — themes, avatar, account` : 'Themes, avatar, and account';
   }
-  const signOut = $('#btnSignOutHeader');
-  if (signOut) signOut.hidden = !authUser;
+  if (window.LSAAuthGate) {
+    window.LSAAuthGate.updateSignOutButton();
+  } else {
+    const signOut = $('#btnSignOutHeader');
+    if (signOut) signOut.hidden = !authUser;
+  }
 }
 async function performSignOut() {
-  const sb = await getSB();
-  if (!sb) throw new Error('Authentication service is unavailable. Please try again.');
-  const { error } = await sb.auth.signOut();
-  if (error) throw error;
-  try { localStorage.removeItem('lsa-guest'); } catch (e) {}
   hideOverlay();
-  applyUser(null, false);
-  if (gateNeeded()) showGate();
+  if (window.LSAAuthGate) {
+    await window.LSAAuthGate.signOut();
+    applyUser(null, false);
+    return;
+  }
+  const sb = await getSB();
+  try {
+    if (sb && sb.auth) await sb.auth.signOut();
+  } finally {
+    try { localStorage.removeItem('lsa-guest'); } catch (e) {}
+    applyUser(null, false);
+    if (gateNeeded()) showGate();
+  }
 }
 async function onLogin() {
   try { localStorage.removeItem('lsa-guest'); } catch (e) {}
@@ -9206,7 +9213,7 @@ function openSettings() {
 }
 $('#btnSettings').addEventListener('click', openSettings);
 const headerSignOut = $('#btnSignOutHeader');
-if (headerSignOut) headerSignOut.addEventListener('click', async () => {
+if (headerSignOut && !headerSignOut.dataset.lsaBound) headerSignOut.addEventListener('click', async () => {
   try { await performSignOut(); }
   catch (e) { emitSys('Could not sign out: ' + esc(e.message || 'Please try again.'), 'err'); }
 });

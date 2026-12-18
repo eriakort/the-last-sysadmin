@@ -13,7 +13,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html');
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(300);
 
   // Find the design mission in the picker and navigate to it via its change handler.

@@ -22,6 +22,7 @@ const URL='file://'+path.join(process.cwd(),'index.html');
  // Seed after the app has loaded: reloading here runs the app's unload/save
  // handlers, which can overwrite the fixture records before the assertions.
  await page.waitForTimeout(120);
+ await page.click('#menuProgress summary');
  const trigger=page.locator('#btnDailyPractice');
  if(!(await trigger.isVisible()))throw new Error('daily practice entry point missing');
  await trigger.click();
@@ -47,6 +48,7 @@ const URL='file://'+path.join(process.cwd(),'index.html');
   localStorage.setItem('nettrainer-recall-v1',JSON.stringify({'show ip route':{stage:0,dueAt:0,reviews:0,lapses:0}}));
   localStorage.setItem('lsa-spaced-revision-v1',JSON.stringify({seeded:true,items:{bearings:{stage:0,dueAt:0,lapses:0,reviews:0}}}));
  });
+ await page.click('#menuProgress summary');
  await page.click('#btnDailyPractice');
  if(!(await page.locator('#dailyPracticeDialog').innerText()).includes('Routing and path verification'))throw new Error('adaptive focus did not infer a routing practice recommendation from recent command errors');
  if(await page.locator('[data-dp-focus]').innerText()!=='Open Network Knowledge')throw new Error('routing recommendation did not link to Network Knowledge');
@@ -56,7 +58,7 @@ const URL='file://'+path.join(process.cwd(),'index.html');
  await page.click('[data-dp-review]');
  if(!(await page.locator('#revisionReviewDialog [role="dialog"]').isVisible()))throw new Error('daily plan did not open existing spaced-recall flow');
  await page.click('[data-revision-close]');
- await page.click('#btnDailyPractice');await page.click('[data-dp-portfolio]');
+ await page.click('#menuProgress summary');await page.click('#btnDailyPractice');await page.click('[data-dp-portfolio]');
  if(!(await page.locator('#portfolioDialog [role="dialog"]').isVisible()))throw new Error('daily plan did not open existing skill portfolio');
  await page.click('[data-portfolio-close]');
  if(errors.length)throw new Error('browser errors: '+errors.join('; '));

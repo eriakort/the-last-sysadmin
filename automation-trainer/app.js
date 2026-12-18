@@ -1513,6 +1513,7 @@ window.addEventListener('beforeunload', () => { flushEditor(); storeWork(); });
 updateStats();
 startWorker();
 openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
 if (autoSyncClient) autoSyncClient.init();
 if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {
   openRecall('all');

@@ -39,7 +39,7 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
 
   for (const [trackId, minBank] of [['network', 172], ['ccna', 172], ['ccna-sec', 82], ['ccnp-ent', 172], ['ccnp-sec', 172]]) {
     const url = `http://127.0.0.1:${port}/network-trainer/index.html?track=${encodeURIComponent(trackId)}`;
-    await page.goto(url, { waitUntil: 'load' });
+    await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(url, { waitUntil: 'load' });
     await page.locator('#navQuiz').click();
     await page.waitForSelector('#quizView .tq-shell');
     const visible = await page.locator('#quizView').isVisible();
@@ -55,7 +55,7 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
   }
 
   // Exercise clicking from Workbench into Test Knowledge and completing a quiz on CCNP Enterprise
-  await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccnp-ent`, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccnp-ent`, { waitUntil: 'load' });
   await page.locator('#navWorkbench').click();
   await page.locator('#navQuiz').click();
   await page.waitForSelector('#tqCountSelect');
@@ -85,7 +85,7 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
 
   // CCNA exam-version toggle: the v1.1 view excludes the v2.0 delta bank, v2.0 adds it.
   // Totals come from the loaded banks so new question batches don't break the check.
-  await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccna`, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(`http://127.0.0.1:${port}/network-trainer/index.html?track=ccna`, { waitUntil: 'load' });
   await page.locator('#navQuiz').click();
   await page.waitForSelector('#quizView .tq-shell');
   const metricText = async () => Number((await page.locator('#quizView .tq-metric-val').first().innerText()).trim());

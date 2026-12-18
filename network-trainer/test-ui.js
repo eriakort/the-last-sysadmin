@@ -67,7 +67,7 @@ const recordDiagnosticEvidence = async page => {
     return !!(await page.$('#check'));
   };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(400);
   console.log('BOOT DIAGNOSTIC:', JSON.stringify({ url: page.url(), overviewHidden: await page.locator('#overview').evaluate(e => e.hidden).catch(() => null), incidentsPresent: await page.locator('#incidentsView').count(), infrastructurePresent: await page.locator('#infrastructureView').count(), colsHidden: await page.locator('#cols').evaluate(e => e.hidden).catch(() => null), briefText: (await page.locator('#brief').innerText().catch(() => '')).slice(0,120), topologyCount: await page.locator('#topo .node').count() }));
 
@@ -106,7 +106,7 @@ const recordDiagnosticEvidence = async page => {
   const terminalWindow = page.locator('#terminalWindow');
   await page.waitForSelector('#terminalWindow', { state: 'attached' });
   if (await terminalWindow.isHidden()) {
-    await page.click('#btnBuild');
+    await page.click('#menuWorkspace > summary');
     await page.click('#terminalRestore');
   }
   await page.waitForSelector('#terminalWindow:not([hidden])');
@@ -152,6 +152,7 @@ const recordDiagnosticEvidence = async page => {
   else fail('progress did not persist: ' + (await page.textContent('#prog')));
 
   // --- settings opens and a theme applies ---
+  await page.click('#menuHelp > summary');
   await page.click('#btnSet'); await page.waitForTimeout(150);
   if (await page.$('#modal .themes')) ok('settings modal opens with themes');
   else fail('settings modal did not open');
@@ -161,6 +162,7 @@ const recordDiagnosticEvidence = async page => {
   await page.click('#modal #closeS'); await page.waitForTimeout(100);   // close settings (reopened after theme pick)
 
   // --- stats modal shows recorded times ---
+  await page.click('#menuWorkspace > summary');
   await page.click('#btnStats'); await page.waitForTimeout(150);
   const statsTxt = await page.textContent('#modal .stats').catch(() => '');
   if (/✓/.test(statsTxt)) ok('stats modal lists solved tickets with times');
@@ -168,8 +170,8 @@ const recordDiagnosticEvidence = async page => {
   await page.click('#modal #closeS'); await page.waitForTimeout(100);
 
   // --- terminal command history (ArrowUp recalls last command) ---
-  // The terminal is minimized; reopen it from the Build ▾ menu before interacting with its input.
-  await page.click('#btnBuild'); await page.click('#terminalRestore'); await page.waitForSelector('#terminalWindow:not([hidden])');
+  // The terminal is minimized; reopen it from the Workspace ▾ menu before interacting with its input.
+  await page.click('#menuWorkspace > summary'); await page.click('#terminalRestore'); await page.waitForSelector('#terminalWindow:not([hidden])');
   await page.fill('#tin', 'ip addr'); await page.press('#tin', 'Enter'); await page.waitForTimeout(80);
   await page.press('#tin', 'ArrowUp'); await page.waitForTimeout(60);
   if ((await page.inputValue('#tin')) === 'ip addr') ok('ArrowUp recalls the previous command');
@@ -200,7 +202,7 @@ const recordDiagnosticEvidence = async page => {
   } else fail('incident selector did not populate ticket options');
 
   // --- topology builder context menu: add, duplicate, connect, and toggle a link ---
-  await page.click('#btnBuild'); await page.click('#buildMenuOpen'); await page.waitForTimeout(160);
+  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen'); await page.waitForTimeout(160);
   if (await page.locator('#topo').count()) ok('Build workspace opens its topology canvas');
   else fail('Build workspace did not render a topology canvas');
   await page.locator('#topo').click({ button: 'right', position: { x: 220, y: 180 } });
@@ -244,7 +246,7 @@ const recordDiagnosticEvidence = async page => {
     'show ip route': { stage: 0, dueAt: 0, reviews: 0, lapses: 0 },
     'show interfaces': { stage: 1, dueAt: Date.now() + 86400000, reviews: 1, lapses: 0 }
   })));
-  await page.goto('http://127.0.0.1:' + port + '/index.html?view=knowledge&dailyReview=1', { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto('http://127.0.0.1:' + port + '/index.html?view=knowledge&dailyReview=1', { waitUntil: 'load' });
   await page.waitForTimeout(250);
   if (!(await page.locator('#knowledgeView').isHidden())) ok('daily practice deep link opens Network Knowledge');
   else fail('daily practice deep link did not open Network Knowledge');
@@ -261,7 +263,7 @@ const recordDiagnosticEvidence = async page => {
     ['web-availability', 'Restore client access to the Halcyon portal']
   ];
   for (const [caseKey, expectedTitle] of crossTrackCases) {
-    await page.goto('http://127.0.0.1:' + port + '/index.html?crossTrack=' + caseKey, {waitUntil:'load'});
+    await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto('http://127.0.0.1:' + port + '/index.html?crossTrack=' + caseKey, {waitUntil:'load'});
     await page.waitForTimeout(150);
     const brief = await page.locator('#brief').innerText();
     if (brief.includes(expectedTitle)) ok('cross-track deep link opens ' + caseKey + ' directly');

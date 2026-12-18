@@ -12,13 +12,14 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
-  if (await page.locator('#btnHelp').isVisible() && await page.locator('#btnJournal').isVisible())
-    ok('Help and Journal remain one click away from the Workbench header');
-  else fail('Help or Journal action missing');
+  if (await page.locator('#menuHelp > summary').isVisible() && await page.locator('#menuWorkspace > summary').isVisible())
+    ok('Help & settings and Workspace menus remain one click away from the Workbench header');
+  else fail('Help or Workspace menu missing');
 
+  await page.locator('#menuHelp > summary').click();
   await page.locator('#btnHelp').click();
   if (await page.locator('#knowledgeView').isVisible()) ok('global Help opens the first-class Knowledge workspace');
   else fail('global Help did not open Knowledge');
@@ -26,6 +27,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
     ok('Help provides searchable command guidance and troubleshooting playbooks');
   else fail('Knowledge guidance is not available from global Help');
 
+  await page.locator('#menuWorkspace > summary').click();
   await page.locator('#btnJournal').click();
   if (await page.locator('#journalView').isVisible()) ok('global Journal opens the first-class Engineering Journal');
   else fail('global Journal did not open the journal workspace');

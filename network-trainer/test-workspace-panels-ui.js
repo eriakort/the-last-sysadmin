@@ -11,7 +11,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   await page.addInitScript(() => localStorage.removeItem('network-workbench-panels-v1'));
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
   const ok = message => console.log('  ✓ ' + message);
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   for (const [panel, title] of [['briefPanel', 'workspace'], ['configPanel', 'inspector']]) {
