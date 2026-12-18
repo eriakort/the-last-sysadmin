@@ -4,7 +4,7 @@
 // test-classroom-ui.js stub approach.
 const path = require('path');
 const { launchBrowser } = require('../tools/playwright-launch');
-const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
+const INDEX_URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
 
 (async () => {
   const browser = await launchBrowser();
@@ -66,7 +66,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
       : {};
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  await page.goto(URL, { waitUntil: 'load' });
+  await page.goto(INDEX_URL, { waitUntil: 'load' });
   await page.waitForTimeout(500);   // let initCloud resolve the session
 
   // open the classroom
