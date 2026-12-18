@@ -536,7 +536,11 @@
       if (!response.ok) { applyWorkspaceNavigation([], false, true); return; }
       const result = await response.json();
       if (requestId !== workspaceAccessRequest) return;
-      const scopes = Array.isArray(result.scopes) ? result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app') : [];
+      if (!result || result.ok !== true || !Array.isArray(result.scopes)) {
+        applyWorkspaceNavigation([], false, true);
+        return;
+      }
+      const scopes = result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app');
       applyWorkspaceNavigation(scopes, result.admin === true);
     } catch (_) {
       if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, true);
