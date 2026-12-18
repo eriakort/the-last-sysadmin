@@ -68,12 +68,34 @@ Deno.serve(async (req: Request) => {
   const { data: { user }, error: authError } = await userClient.auth.getUser(tokenMatch[1]);
   if (authError || !user) return json({ error: "unauthorized" }, 401, origin);
 
-  // M18 derives entitlement from server-owned subscription/trial rows.
-  const { data: entitled, error: entitlementError } = await userClient.rpc("has_feature", {
+  // M18 plan entitlements and M20 temporary access-code scopes are both
+  // checked server-side. Bank IDs are grouped into their owning app tracks.
+  const bankScope: Record<string, string> = {
+    linux: "access_linux_sysadmin",
+    network: "access_network_sysadmin",
+    ccna: "access_network_sysadmin",
+    "ccna-security": "access_network_sysadmin",
+    "ccnp-enterprise": "access_network_sysadmin",
+    "ccnp-security": "access_network_sysadmin",
+    sql: "access_sql_sysadmin",
+    automation: "access_automation",
+    "ai-security": "access_ai_security",
+  };
+  const { data: planEntitled, error: planError } = await userClient.rpc("has_feature", {
     p_feature: "full_exam_banks",
   });
-  if (entitlementError) return json({ error: "entitlement_check_failed" }, 503, origin);
-  if (entitled !== true) return json({ error: "premium_entitlement_required" }, 403, origin);
+  if (planError) return json({ error: "entitlement_check_failed" }, 503, origin);
+  let scopedEntitled = false;
+  if (planEntitled !== true) {
+    const { data, error } = await userClient.rpc("has_feature", {
+      p_feature: bankScope[bank],
+    });
+    if (error) return json({ error: "entitlement_check_failed" }, 503, origin);
+    scopedEntitled = data === true;
+  }
+  if (planEntitled !== true && !scopedEntitled) {
+    return json({ error: "premium_entitlement_required" }, 403, origin);
+  }
 
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },

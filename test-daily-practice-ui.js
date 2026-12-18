@@ -19,7 +19,9 @@ const URL='file://'+path.join(process.cwd(),'index.html');
   localStorage.setItem('lastSysadmin.sql.v1',JSON.stringify({engine:'postgres',solved:{'pg-join':true},recall:{cards:{'m:pg-join':{stage:0,dueAt:0,lapses:0,streak:0}}}}));
   localStorage.setItem('lastSysadmin.auto.v1',JSON.stringify({solved:{'au-json':true},recall:{cards:{'m:au-json':{stage:0,dueAt:0,lapses:0,streak:0}}}}));
  });
- await page.reload({waitUntil:'load'});await page.waitForTimeout(120);
+ // Seed after the app has loaded: reloading here runs the app's unload/save
+ // handlers, which can overwrite the fixture records before the assertions.
+ await page.waitForTimeout(120);
  const trigger=page.locator('#btnDailyPractice');
  if(!(await trigger.isVisible()))throw new Error('daily practice entry point missing');
  await trigger.click();

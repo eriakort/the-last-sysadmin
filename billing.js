@@ -1018,6 +1018,29 @@
       const info = await getSessionInfo();
       return info.session && typeof info.session.access_token === 'string' ? info.session.access_token : null;
     },
+    async accessCodeRequest(payload) {
+      const info = await getSessionInfo();
+      if (!info.session || typeof info.session.access_token !== 'string') {
+        throw new Error('Sign in to your account before using an access code.');
+      }
+      const cfg = supaConfig();
+      if (!cfg) throw new Error('Account services are not configured.');
+      const response = await fetch(cfg.url + '/functions/v1/access-codes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.key,
+          Authorization: 'Bearer ' + info.session.access_token
+        },
+        cache: 'no-store',
+        credentials: 'omit',
+        body: JSON.stringify(payload || {})
+      });
+      let data = {};
+      try { data = await response.json(); } catch (_) {}
+      if (!response.ok) throw new Error(data.error || 'Access-code request failed (' + response.status + ').');
+      return data;
+    },
     getPrivateQuestionBankEndpoint(bank) {
       const cfg = supaConfig();
       const allowed = new Set(['linux','network','ccna','ccna-security','ccnp-enterprise','ccnp-security','sql','automation','ai-security']);

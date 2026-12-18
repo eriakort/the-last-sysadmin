@@ -45,6 +45,7 @@ const PUBLIC_FILES = [
   'track-sync.js',
   'billing.js',
   'private-question-bank-client.js',
+  'access-codes.js',
   'src/feedback.js',
   'icon.svg',
   'icon-192.png',
