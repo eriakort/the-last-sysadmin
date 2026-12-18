@@ -9102,6 +9102,11 @@ function openAuth() {
   $('#auSignup').addEventListener('click', () => doPasswordAuth(true));
   $('#auLink').addEventListener('click', doMagicLink);
 }
+function authRedirectUrl() {
+  const host = String(location.hostname || '').toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') return location.origin + location.pathname;
+  return 'https://eriakort.github.io/the-last-sysadmin/';
+}
 async function doPasswordAuth(isSignup) {
   const email = ($('#auEmail').value || '').trim();
   const pass = $('#auPass').value || '';
@@ -9139,11 +9144,6 @@ async function doMagicLink() {
   if (error) { renderContent(`<h2>Couldn't send the link</h2><p class="race-err">${esc(error.message || 'Error')}.</p><p class="rlead">On Supabase's free built-in email, sign-in emails are rate-limited to a few per hour. For real sign-ups, add a custom SMTP sender in your project.</p><div class="race-row"><button class="btn" id="auBack" type="button">Back</button></div>`); const bk = $('#auBack'); if (bk) bk.addEventListener('click', openAuth); return; }
   renderContent(`<h2>Check your email</h2><p class="rlead">We sent a sign-in link to <b>${esc(email)}</b>. Open it on this device to finish signing in. You can close this.</p><div class="race-row"><button class="btn primary" id="auOk" type="button">Done</button></div>`);
   $('#auOk').addEventListener('click', () => { hideOverlay(); tin.focus({ preventScroll: true }); });
-}
-function authRedirectUrl() {
-  const host = String(location.hostname || '').toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1') return location.origin + location.pathname;
-  return 'https://eriakort.github.io/the-last-sysadmin/';
 }
 async function doOAuth(provider) {
   const sb = await getSB(); if (!sb) return;
