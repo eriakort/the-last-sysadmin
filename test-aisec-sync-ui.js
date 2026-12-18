@@ -24,6 +24,14 @@ const app = require('./server');
   // This is a fully offline Supabase fixture. Stub every request to the project,
   // not just access-codes: billing/auth helpers can otherwise leak real requests
   // and return 401s even though the learning and sync flows are mocked below.
+  // The app's local billing API is separate from Supabase. This sync test uses
+  // a stubbed browser session, not the server's cookie/JWT auth middleware, so
+  // return the neutral free entitlement instead of exercising the real API guard.
+  await page.route('**/api/billing/entitlements', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ authenticated: true, tier: 'free', plan_id: 'free', status: 'none', ai_monthly_limit: 10 })
+  }));
   await page.route('https://yhzefqoplunmseuwcwku.supabase.co/**', route => {
     const url = new URL(route.request().url());
     const body = url.pathname.endsWith('/functions/v1/access-codes')
