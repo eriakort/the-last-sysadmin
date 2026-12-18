@@ -522,11 +522,12 @@
     if (!user || isBypassed()) { applyWorkspaceNavigation([], true); return; }
     const cfg = supaConfig();
     const sb = await getSupabaseClient();
-    if (!cfg || !sb || requestId !== workspaceAccessRequest) return;
+    if (requestId !== workspaceAccessRequest) return;
+    if (!cfg || !sb) { applyWorkspaceNavigation([], false, true); return; }
     try {
       const sessionResult = await sb.auth.getSession();
       const token = sessionResult && sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
-      if (!token) return;
+      if (!token || (sessionResult && sessionResult.error)) { applyWorkspaceNavigation([], false, true); return; }
       const response = await fetch(cfg.url + '/functions/v1/access-codes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
@@ -538,7 +539,7 @@
       const scopes = Array.isArray(result.scopes) ? result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app') : [];
       applyWorkspaceNavigation(scopes, result.admin === true);
     } catch (_) {
-      // Preserve current subscription/trial access if the scope service is unavailable.
+      if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, true);
     }
   }
 
