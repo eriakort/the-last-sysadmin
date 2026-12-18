@@ -519,7 +519,10 @@
 
   async function refreshWorkspaceAccess(user) {
     const requestId = ++workspaceAccessRequest;
-    if (!user || isBypassed()) { applyWorkspaceNavigation([], true); return; }
+    // An unauthenticated session must never clear the lock applied by handleUserState/lock().
+    // Only the explicit E2E bypass may receive unrestricted workspace navigation.
+    if (isBypassed()) { applyWorkspaceNavigation([], true); return; }
+    if (!user) return;
     const cfg = supaConfig();
     const sb = await getSupabaseClient();
     if (requestId !== workspaceAccessRequest) return;
