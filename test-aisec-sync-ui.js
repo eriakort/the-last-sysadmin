@@ -38,7 +38,7 @@ const app = require('./server');
       createClient() {
         return {
           auth: {
-            getSession: async () => ({ data: { session: { user } } }),
+            getSession: async () => ({ data: { session: { access_token: 'tok-aisec-sync', user } }, error: null }),
             onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
             signOut: async () => ({}),
           },
