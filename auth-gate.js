@@ -261,13 +261,15 @@
     okEl.hidden = !msg;
   }
 
-  // Keep OAuth callbacks on the hosted app in production. Local callbacks are
-  // retained only when the app is deliberately run from a local dev server.
+  // Keep OAuth and email callbacks on the current HTTP(S) origin so custom domains,
+  // staging previews, and local dev servers all receive their own redirects.
   function authRedirectUrl() {
-    const host = String(location.hostname || '').toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return location.origin + location.pathname;
-    }
+    try {
+      const proto = String(location.protocol || '').toLowerCase();
+      if (proto === 'https:' || proto === 'http:') {
+        return location.origin + location.pathname;
+      }
+    } catch (_) {}
     return 'https://eriakort.github.io/the-last-sysadmin/';
   }
 
@@ -344,6 +346,36 @@
     }
   }
 
+  async function doPasswordReset() {
+    const emailEl = document.getElementById('auEmail');
+    const email = (emailEl ? emailEl.value : '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      setGateError('Enter your email address first to reset your password.');
+      return;
+    }
+    try { localStorage.setItem('lsa-auth-email', email); } catch (_) {}
+    setGateError('');
+    const sb = await getSupabaseClient();
+    if (!sb || !sb.auth || typeof sb.auth.resetPasswordForEmail !== 'function') {
+      setGateError('Password reset is unavailable right now. Please try again later.');
+      return;
+    }
+    const btn = document.getElementById('auReset');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await sb.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl() });
+      if (res && res.error) {
+        setGateError(res.error.message || 'Could not send password reset email.');
+      } else {
+        setGateMessage('If an account exists for ' + email + ', a password reset link has been sent.');
+      }
+    } catch (e) {
+      setGateError((e && e.message) || 'Could not send password reset email.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function doOAuth(provider) {
     setGateError('');
     const sb = await getSupabaseClient();
@@ -381,6 +413,7 @@
         <button class="btn primary" id="auSignin" type="button">Sign in</button>
         <button class="btn" id="auSignup" type="button">Create account</button>
         <button class="btn" id="auLink" type="button">Email me a link</button>
+        <button class="btn" id="auReset" type="button">Forgot password?</button>
       </div>
       <div class="auth-gate-sep">or continue with</div>
       <div class="auth-gate-oauth">${oauthBtns}</div>`;
@@ -391,11 +424,13 @@
     const si = document.getElementById('auSignin');
     const su = document.getElementById('auSignup');
     const lk = document.getElementById('auLink');
+    const rs = document.getElementById('auReset');
     const em = document.getElementById('auEmail');
     const pw = document.getElementById('auPass');
     if (si) si.addEventListener('click', () => doPasswordAuth(false));
     if (su) su.addEventListener('click', () => doPasswordAuth(true));
     if (lk) lk.addEventListener('click', doMagicLink);
+    if (rs) rs.addEventListener('click', doPasswordReset);
     [em, pw].forEach((input) => {
       if (input) {
         input.addEventListener('keydown', (ev) => {
@@ -536,6 +571,12 @@
         headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
         cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'status' })
       });
+      if (response.status === 404 || response.status === 501) {
+        // Optional access-codes Edge Function is not deployed yet; keep standard
+        // navigation (all protected resources remain enforced server-side).
+        applyWorkspaceNavigation([], false, false);
+        return;
+      }
       if (!response.ok) { applyWorkspaceNavigation([], false, true); return; }
       const result = await response.json();
       if (requestId !== workspaceAccessRequest) return;

@@ -24,6 +24,11 @@ insert into public.profiles (id, display_name, is_teacher) values
   (:'OU','Outsider', false),
   (:'AU','Author One', true), (:'BU','Author Two', true)
 on conflict (id) do update set is_teacher = excluded.is_teacher;
+insert into public.user_trials (user_id, trial_started_at, trial_ends_at) values
+  (:'TE', now(), now() + interval '14 days'),
+  (:'AU', now(), now() + interval '14 days'),
+  (:'BU', now(), now() + interval '14 days')
+on conflict (user_id) do update set trial_ends_at = excluded.trial_ends_at;
 
 -- Anonymous API clients must not be able to invoke email enrollment.
 set role anon;

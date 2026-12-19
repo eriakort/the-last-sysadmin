@@ -17,14 +17,8 @@ const aiSecurity = require('../ai-security-trainer/aisec-quiz');
 const banks = { ...global.TRACK_QUIZ_BANKS, linux: linux.QUESTIONS, 'ai-security': aiSecurity.QUESTIONS };
 
 let failures = 0;
-// Explicitly tracked legacy content debt discovered by the first full-bank audit.
-// These records remain visible in CI output, but do not block unrelated curriculum
-// work until their source questions are rewritten and independently reviewed.
-const legacyExceptions = new Set([
-  'ccna-sec[118]',
-  'linux[10]', 'linux[14]', 'linux[66]',
-  'ai-security[5]', 'ai-security[37]', 'ai-security[50]', 'ai-security[229]'
-]);
+// All previously tracked legacy content-debt items have been resolved.
+const legacyExceptions = new Set();
 const fail = message => {
   const match = message.match(/^([^:]+):/);
   if (match && legacyExceptions.has(match[1])) {
@@ -38,6 +32,11 @@ const normalize = value => String(value || '').toLowerCase()
   .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/\b(what|which|when|where|why|how|does|do|is|are|the|a|an|in|on|for|to|of|and|or)\b/g, ' ')
   .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+// Options may differ meaningfully by case or CLI/regex operators (e.g. +rX vs +rx, ^GET vs GET$, -4000 vs 4000).
+const normalizeOption = value => String(value || '')
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[,;:!?'"`]/g, '')
+  .replace(/\s+/g, ' ').trim();
 const tokens = value => new Set(normalize(value).split(' ').filter(word => word.length > 2));
 const similarity = (a, b) => {
   const aa = tokens(a), bb = tokens(b);
@@ -73,7 +72,7 @@ for (const [track, questions] of Object.entries(banks)) {
     if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some(option => typeof option !== 'string' || !option.trim())) {
       fail(label + ': expected four non-empty answer options');
     } else {
-      const normalizedOptions = q.options.map(normalize);
+      const normalizedOptions = q.options.map(normalizeOption);
       if (new Set(normalizedOptions).size !== normalizedOptions.length) fail(label + ': duplicate answer options');
       if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) fail(label + ': answer index is invalid');
     }

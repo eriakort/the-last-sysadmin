@@ -32,9 +32,9 @@ export const PLAN_CATALOG = Object.freeze([
     id: 'pro_monthly', tier: 'pro', name: 'Pro Monthly', tagline: 'Full certification prep & cloud sync',
     priceMonthlyUsd: 15, priceAnnualUsd: 180, intervalLabel: '$15 / month', aiMonthlyLimit: 300, seatLimit: 1,
     features: [
-      'Full 800+ question exam banks across Linux, Network, SQL & Automation',
+      'Full 1,600+ question exam banks across Linux, Network, SQL, Automation & AI Security',
       'Unlimited timed mock exams & domain score breakdown',
-      'Cross-device cloud progress sync & Evidence Portfolio PDF export',
+      'Skill Portfolio export & full exam mastery analytics',
       'Classroom scenario & authored-mission creator tools',
       '300 AI learning assistant requests / month'
     ]

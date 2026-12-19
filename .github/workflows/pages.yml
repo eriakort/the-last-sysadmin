@@ -68,13 +68,29 @@ jobs:
           test -f automation-trainer/vendor/pyodide/pyodide.asm.wasm
           rm -rf node_modules
 
+      - name: Stage public runtime files only
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            const { PUBLIC_FILES } = require('./public-files');
+            fs.rmSync('_site', { recursive: true, force: true });
+            for (const rel of PUBLIC_FILES) {
+              const dst = path.join('_site', rel);
+              fs.mkdirSync(path.dirname(dst), { recursive: true });
+              fs.copyFileSync(rel, dst);
+            }
+            fs.writeFileSync('_site/.nojekyll', '');
+            console.log('Staged ' + PUBLIC_FILES.length + ' public runtime files.');
+          "
+
       - name: Upload site
         uses: actions/upload-pages-artifact@v5
         with:
           # A rerun creates a new artifact; include the attempt number so
           # deploy-pages never sees stale artifacts with the same name.
           name: github-pages-${{ github.run_attempt }}
-          path: .
+          path: _site
 
       - name: Deploy
         id: deployment

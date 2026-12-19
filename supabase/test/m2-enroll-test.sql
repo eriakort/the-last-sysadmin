@@ -17,6 +17,9 @@ on conflict do nothing;
 insert into public.profiles (id, display_name, is_teacher) values
   (:'MT','M2 Prof', true), (:'MS','M2 Student', false), (:'MX','M2 Other', false)
 on conflict (id) do update set is_teacher = excluded.is_teacher;
+insert into public.user_trials (user_id, trial_started_at, trial_ends_at) values
+  (:'MT', now(), now() + interval '14 days')
+on conflict (user_id) do update set trial_ends_at = excluded.trial_ends_at;
 
 -- Anonymous API clients must not be able to invoke the join-by-code RPC.
 set role anon;

@@ -81,9 +81,32 @@ select test.login(:'S2');
 select test.expect('already-enrolled student can repeat join safely',
   (select count(*) from public.enroll_by_code('M18TEAM')),1);
 
+select test.login(:'FREE');
+select test.expect_denied('free user cannot create class',
+  $q$insert into public.classes(owner_id,name,join_code)
+     values ('e1111111-1111-1111-1111-111111111111','Blocked class','BLKCLS')$q$);
+select test.expect_denied('free user cannot create scenario',
+  $q$insert into public.scenarios(author_id,title)
+     values ('e1111111-1111-1111-1111-111111111111','Blocked scenario')$q$);
+
 select test.login(:'TEAM');
 select test.expect('email enrollment is blocked when team seats are full',
   (select case when public.enroll_by_email('e0222222-2222-2222-2222-222222222222','m18-s3@example.com') ? 'error' then 1 else 0 end),1);
+select test.expect_denied('direct enrollment insert is blocked when team seats are full',
+  $q$insert into public.enrollments(class_id,user_id,role)
+     values ('e0222222-2222-2222-2222-222222222222','e6666666-6666-6666-6666-666666666666','student')$q$);
+
+-- A second class owned by the same Team owner shares the account-wide seat pool.
+reset role;
+insert into public.classes(id,owner_id,name,join_code)
+values ('e0333333-3333-3333-3333-333333333333',:'TEAM','Team class 2','M18TM2');
+set role authenticated;
+select test.login(:'S1');
+select test.expect('already-seated student can join owner second class without using another seat',
+  (select count(*) from public.enroll_by_code('M18TM2')),1);
+select test.login(:'S3');
+select test.expect_denied('new student cannot bypass account-wide seat limit via a second class',
+  $q$select * from public.enroll_by_code('M18TM2')$q$);
 
 reset role;
 \echo 'M18 entitlement enforcement tests passed.'

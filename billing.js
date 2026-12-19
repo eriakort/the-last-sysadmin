@@ -37,9 +37,9 @@
       aiMonthlyLimit: 300,
       seatLimit: 1,
       features: [
-        'Full 800+ question exam banks across Linux, Network, SQL & Automation',
+        'Full 1,600+ question exam banks across Linux, Network, SQL, Automation & AI Security',
         'Unlimited timed mock exams & domain mastery reports',
-        'Cross-device cloud progress sync & Skill Portfolio export',
+        'Skill Portfolio export & full exam mastery analytics',
         'Classroom scenario & authored-mission creator tools',
         '300 AI assistant requests / month'
       ]
@@ -57,8 +57,8 @@
       badge: 'Save 33%',
       features: [
         'Everything in Pro Monthly for 12 months',
-        'Full 800+ question exam banks & timed mocks',
-        'Cross-device cloud progress sync & Skill Portfolio export',
+        'Full 1,600+ question exam banks & timed mocks',
+        'Skill Portfolio export & full exam mastery analytics',
         '300 AI assistant requests / month'
       ]
     },
@@ -183,6 +183,7 @@
   function formatPlanLabel(entitlements) {
     const ent = normalizeEntitlements(entitlements, entitlements && entitlements.authenticated);
     if (ent.trial_active) return '14-day Trial';
+    if (ent.plan_id === 'access_full_app') return 'Full Access Grant';
     if (ent.tier === 'team') return 'Team';
     if (ent.tier === 'pro') return ent.plan_id === 'pro_annual' ? 'Pro Annual' : 'Pro';
     return 'Starter';
@@ -200,6 +201,9 @@
     if (ent.trial_active) {
       const days = ent.trial_days_remaining || 1;
       return `14-day full-access trial · expires ${formatExpiryDate(ent.trial_ends_at)} (${days} day${days === 1 ? '' : 's'} left)`;
+    }
+    if (ent.plan_id === 'access_full_app' && ent.current_period_end) {
+      return `Full Access Grant · expires ${formatExpiryDate(ent.current_period_end)}`;
     }
     if (ent.trial_expired && ent.tier === 'free') {
       return `14-day trial ended ${formatExpiryDate(ent.trial_ends_at)} · Starter (Free) plan`;
@@ -650,7 +654,7 @@
 
     const aiPct = Math.min(100, Math.round((ent.ai_used_this_month / Math.max(1, ent.ai_monthly_limit)) * 100));
     const checkoutNote = serverCatalog && serverCatalog.checkoutReady === false
-      ? 'Preview mode: add Stripe Price IDs and STRIPE_SECRET_KEY in .env to enable live card checkout.'
+      ? 'Paid checkout is currently unavailable in this preview environment.'
       : 'Payments are processed securely by Stripe. Cancel anytime in one click.';
 
     const trialStatusBanner = ent.trial_active

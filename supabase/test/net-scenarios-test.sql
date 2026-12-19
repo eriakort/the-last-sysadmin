@@ -19,6 +19,11 @@ insert into public.profiles (id,display_name,is_teacher) values
   (:'NO','Network Outsider',false), (:'NA','Network Author',true),
   (:'NB','Other Network Author',true)
 on conflict (id) do update set is_teacher=excluded.is_teacher;
+insert into public.user_trials (user_id,trial_started_at,trial_ends_at) values
+  (:'NT',now(),now()+interval '14 days'),
+  (:'NA',now(),now()+interval '14 days'),
+  (:'NB',now(),now()+interval '14 days')
+on conflict (user_id) do update set trial_ends_at=excluded.trial_ends_at;
 
 set role authenticated;
 select test.login(:'NT');

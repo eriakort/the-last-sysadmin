@@ -54,6 +54,34 @@ select test.expect_denied('wrong email cannot redeem a restricted code',
   $q$select public.redeem_access_code(repeat('c',64),'f3333333-3333-3333-3333-333333333333','other@example.com')$q$);
 select test.expect('correct email redeems a restricted code',
   (select case when (public.redeem_access_code(repeat('c',64),:'LEARNER','allowed@example.com')->>'ok')::boolean then 1 else 0 end),1);
+
+reset role;
+insert into auth.users(id,email) values
+  ('f9999999-9999-9999-9999-999999999999','m20-grant@example.com')
+on conflict do nothing;
+insert into public.access_codes
+  (id,code_hash,code_prefix,label,scopes,allowed_emails,created_by,max_redemptions,redemption_count,starts_at,expires_at)
+values
+  ('f8888888-8888-8888-8888-888888888888',repeat('d',64),'LSA-FULL…','M20 full app code',
+   array['full_app'],'{}'::text[],:'OWNER',2,0,now()-interval '1 minute',now()+interval '7 days')
+on conflict(id) do nothing;
+insert into public.user_trials(user_id,trial_started_at,trial_ends_at)
+values ('f9999999-9999-9999-9999-999999999999',now()-interval '30 days',now()-interval '16 days')
+on conflict(user_id) do update set trial_ends_at=excluded.trial_ends_at;
+set role service_role;
+select test.expect('full_app code redemption succeeds',
+  (select case when (public.redeem_access_code(repeat('d',64),'f9999999-9999-9999-9999-999999999999','m20-grant@example.com')->>'ok')::boolean then 1 else 0 end),1);
+select test.expect('full_app grant elevates user_plan_tier to team',
+  (select case when public.user_plan_tier('f9999999-9999-9999-9999-999999999999')='team' then 1 else 0 end),1);
+reset role;
+set role authenticated;
+select test.login('f9999999-9999-9999-9999-999999999999');
+select test.expect('full_app grant reports team tier in get_my_entitlements',
+  (select case when (public.get_my_entitlements()->>'tier')='team' then 1 else 0 end),1);
+select test.expect('full_app grant reports access_full_app plan_id',
+  (select case when (public.get_my_entitlements()->>'plan_id')='access_full_app' then 1 else 0 end),1);
+select test.expect('full_app grant sets 500 monthly AI limit',
+  (select ((public.get_my_entitlements()->>'ai_monthly_limit')::int)),500);
 reset role;
 
 \echo 'M20 time-limited access-code tests passed.'

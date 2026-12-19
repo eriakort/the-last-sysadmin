@@ -90,6 +90,12 @@ end;
 $$;
 revoke all on function public.class_owner_seat_limit(uuid) from public, anon, authenticated, service_role;
 
+-- Gate class creation on teacher_authoring (layered restrictively on top of M1's is_teacher check).
+drop policy if exists classes_insert_entitled on public.classes;
+create policy classes_insert_entitled on public.classes
+  as restrictive for insert to authenticated
+  with check (owner_id = auth.uid() and public.has_feature('teacher_authoring'));
+
 -- Preserve read access to existing authored work after downgrade, but gate
 -- creation and mutation of Linux/automation-style authored missions and sets.
 drop policy if exists "authors manage own missions" on public.authored_missions;
@@ -108,6 +114,26 @@ create policy authored_missions_update_entitled on public.authored_missions
   using (author_id = auth.uid() and public.has_feature('teacher_authoring'))
   with check (author_id = auth.uid() and public.has_feature('teacher_authoring'));
 create policy authored_missions_delete_entitled on public.authored_missions
+  for delete to authenticated
+  using (author_id = auth.uid() and public.has_feature('teacher_authoring'));
+
+-- Same policy boundary for mission scenarios (M7).
+drop policy if exists "authors manage own scenarios" on public.scenarios;
+drop policy if exists scenarios_select_own on public.scenarios;
+drop policy if exists scenarios_insert_entitled on public.scenarios;
+drop policy if exists scenarios_update_entitled on public.scenarios;
+drop policy if exists scenarios_delete_entitled on public.scenarios;
+
+create policy scenarios_select_own on public.scenarios
+  for select to authenticated using (author_id = auth.uid());
+create policy scenarios_insert_entitled on public.scenarios
+  for insert to authenticated
+  with check (author_id = auth.uid() and public.has_feature('teacher_authoring'));
+create policy scenarios_update_entitled on public.scenarios
+  for update to authenticated
+  using (author_id = auth.uid() and public.has_feature('teacher_authoring'))
+  with check (author_id = auth.uid() and public.has_feature('teacher_authoring'));
+create policy scenarios_delete_entitled on public.scenarios
   for delete to authenticated
   using (author_id = auth.uid() and public.has_feature('teacher_authoring'));
 
@@ -131,7 +157,65 @@ create policy net_scenarios_delete_entitled on public.net_scenarios
   for delete to authenticated
   using (author_id = auth.uid() and public.has_feature('teacher_authoring'));
 
--- Rebuild join-by-code with an atomic owner entitlement + seat-capacity check.
+-- Trigger guard so direct INSERTs into public.enrollments by class staff/owners
+-- cannot bypass account-wide Team/trial seat capacity checks.
+create or replace function public.enforce_enrollment_seat_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_owner uuid;
+  v_seat_limit integer;
+  v_roster_count integer;
+  v_already_seated boolean;
+begin
+  -- Let superuser / service_role maintenance bypass seat checks.
+  if current_setting('role', true) not in ('authenticated', 'anon') then
+    return new;
+  end if;
+
+  select c.owner_id into v_owner from public.classes c where c.id = new.class_id;
+  if v_owner is null then
+    raise exception 'Class not found' using errcode = '22023';
+  end if;
+
+  -- Lock all of this owner's classes in deterministic order to prevent concurrent over-enrollment.
+  perform 1 from public.classes cls where cls.owner_id = v_owner order by cls.id for update;
+
+  select exists (
+    select 1
+    from public.enrollments e
+    join public.classes cls on cls.id = e.class_id
+    where cls.owner_id = v_owner and e.user_id = new.user_id
+  ) into v_already_seated;
+
+  if not v_already_seated then
+    v_seat_limit := public.class_owner_seat_limit(new.class_id);
+    if v_seat_limit < 1 then
+      raise exception 'This class requires an active Team or trial seat entitlement' using errcode = '42501';
+    end if;
+    select count(distinct e.user_id) into v_roster_count
+    from public.enrollments e
+    join public.classes cls on cls.id = e.class_id
+    where cls.owner_id = v_owner;
+    if v_roster_count >= v_seat_limit then
+      raise exception 'This account has reached its seat limit' using errcode = '54000';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+revoke all on function public.enforce_enrollment_seat_limit() from public, anon, authenticated;
+
+drop trigger if exists enrollment_seat_limit_guard on public.enrollments;
+create trigger enrollment_seat_limit_guard
+  before insert on public.enrollments
+  for each row execute function public.enforce_enrollment_seat_limit();
+
+-- Rebuild join-by-code with an atomic owner entitlement + account-wide seat-capacity check.
 create or replace function public.enroll_by_code(code text)
 returns table (cid uuid, cname text, already_enrolled boolean)
 language plpgsql
@@ -142,6 +226,7 @@ declare
   c public.classes%rowtype;
   norm text := upper(regexp_replace(coalesce(code, ''), '\s', '', 'g'));
   existed boolean;
+  already_seated boolean;
   seat_limit integer;
   roster_count integer;
 begin
@@ -150,20 +235,32 @@ begin
   end if;
   if norm = '' then raise exception 'Enter a join code' using errcode = '22023'; end if;
 
-  select * into c from public.classes where join_code = norm for update;
+  select * into c from public.classes where join_code = norm;
   if not found then raise exception 'That join code is not valid' using errcode = '22023'; end if;
+
+  perform 1 from public.classes cls where cls.owner_id = c.owner_id order by cls.id for update;
 
   select exists (select 1 from public.enrollments e
     where e.class_id = c.id and e.user_id = auth.uid()) into existed;
 
   if not existed then
-    seat_limit := public.class_owner_seat_limit(c.id);
-    if seat_limit < 1 then
-      raise exception 'This class requires an active Team or trial seat entitlement' using errcode = '42501';
-    end if;
-    select count(*) into roster_count from public.enrollments e where e.class_id = c.id;
-    if roster_count >= seat_limit then
-      raise exception 'This class has reached its seat limit' using errcode = '54000';
+    select exists (
+      select 1 from public.enrollments e
+      join public.classes cls on cls.id = e.class_id
+      where cls.owner_id = c.owner_id and e.user_id = auth.uid()
+    ) into already_seated;
+    if not already_seated then
+      seat_limit := public.class_owner_seat_limit(c.id);
+      if seat_limit < 1 then
+        raise exception 'This class requires an active Team or trial seat entitlement' using errcode = '42501';
+      end if;
+      select count(distinct e.user_id) into roster_count
+      from public.enrollments e
+      join public.classes cls on cls.id = e.class_id
+      where cls.owner_id = c.owner_id;
+      if roster_count >= seat_limit then
+        raise exception 'This class has reached its seat limit' using errcode = '54000';
+      end if;
     end if;
   end if;
 
@@ -178,9 +275,8 @@ $$;
 revoke all on function public.enroll_by_code(text) from public, anon;
 grant execute on function public.enroll_by_code(text) to authenticated;
 
--- Email enrollment uses the class owner's seat pool, not the enrolling staff
--- member's personal plan. Capacity is checked and the insert is performed in
--- the same transaction/function call.
+-- Email enrollment uses the class owner's account-wide seat pool, not the enrolling
+-- staff member's personal plan. Capacity is checked and inserted atomically.
 create or replace function public.enroll_by_email(p_class_id uuid, p_email text)
 returns jsonb
 language plpgsql
@@ -189,27 +285,41 @@ set search_path = public, pg_temp
 as $$
 declare
   uid uuid;
+  v_owner uuid;
   seat_limit integer;
   roster_count integer;
   already_enrolled boolean;
+  already_seated boolean;
 begin
   if not public.is_class_staff(p_class_id) then
     return jsonb_build_object('error', 'not staff of this class');
   end if;
-  perform 1 from public.classes c where c.id = p_class_id for update;
+  select c.owner_id into v_owner from public.classes c where c.id = p_class_id;
+  if v_owner is null then return jsonb_build_object('error', 'class not found'); end if;
+  perform 1 from public.classes cls where cls.owner_id = v_owner order by cls.id for update;
   select id into uid from auth.users where lower(email) = lower(trim(p_email)) limit 1;
   if uid is null then return jsonb_build_object('error', 'no user with that email'); end if;
 
   select exists(select 1 from public.enrollments e
     where e.class_id = p_class_id and e.user_id = uid) into already_enrolled;
   if not already_enrolled then
-    seat_limit := public.class_owner_seat_limit(p_class_id);
-    if seat_limit < 1 then
-      return jsonb_build_object('error', 'this class requires an active Team or trial seat entitlement');
-    end if;
-    select count(*) into roster_count from public.enrollments e where e.class_id = p_class_id;
-    if roster_count >= seat_limit then
-      return jsonb_build_object('error', 'this class has reached its seat limit');
+    select exists (
+      select 1 from public.enrollments e
+      join public.classes cls on cls.id = e.class_id
+      where cls.owner_id = v_owner and e.user_id = uid
+    ) into already_seated;
+    if not already_seated then
+      seat_limit := public.class_owner_seat_limit(p_class_id);
+      if seat_limit < 1 then
+        return jsonb_build_object('error', 'this class requires an active Team or trial seat entitlement');
+      end if;
+      select count(distinct e.user_id) into roster_count
+      from public.enrollments e
+      join public.classes cls on cls.id = e.class_id
+      where cls.owner_id = v_owner;
+      if roster_count >= seat_limit then
+        return jsonb_build_object('error', 'this class has reached its seat limit');
+      end if;
     end if;
   end if;
 

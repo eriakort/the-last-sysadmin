@@ -98,6 +98,11 @@ insert into public.profiles (id, display_name, is_teacher) values
   (:'S3','Stu Three',false), (:'A1','TA One',false)
 on conflict (id) do update set is_teacher = excluded.is_teacher;
 
+insert into public.user_trials (user_id, trial_started_at, trial_ends_at) values
+  (:'T1', now(), now() + interval '14 days'),
+  (:'T2', now(), now() + interval '14 days')
+on conflict (user_id) do update set trial_ends_at = excluded.trial_ends_at;
+
 -- ======================================================================
 -- Classroom actions performed AS THE USERS (so INSERT policies are exercised)
 -- ======================================================================

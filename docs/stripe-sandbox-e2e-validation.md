@@ -35,8 +35,8 @@ Set these secrets: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
 `STRIPE_PRICE_TEAM_MONTHLY`. Keep the service-role key and Stripe secrets
 server-side only. Deploy `billing-webhook` with Supabase JWT verification
 disabled; Stripe signature verification is its authentication mechanism.
-Deploy `billing-api` with normal user JWT validation.
-
+Deploy `billing-api` with `--no-verify-jwt` because `GET /plans` is public;
+`POST /checkout` and `POST /portal` verify the caller's Bearer JWT inside the function.
 Do not deploy M19's premium-bank function until M17, M18, and M19 have been
 applied to the production Supabase project in order.
 

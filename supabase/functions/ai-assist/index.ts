@@ -21,8 +21,8 @@ interface Msg { role: "user" | "assistant"; content: string; }
 interface Body { messages?: unknown; context?: unknown; }
 
 const allowedOrigins = (Deno.env.get("AI_ALLOWED_ORIGINS") ||
-  "https://eriakort.github.io,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080")
-  .split(",").map((value) => value.trim()).filter(Boolean);
+  "https://eriakort.github.io,http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080")
+  .split(",").map((value) => value.trim().replace(/\/+$/, "")).filter(Boolean);
 
 function corsHeaders(origin: string) {
   return {
