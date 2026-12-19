@@ -37,3 +37,4 @@ console.log("Premium question-bank delivery security contract passed.");
 assert.match(handler, /envelope\.schemaVersion !== 1/);
 assert.match(handler, /envelope\.bank !== bank/);
 assert.match(handler, /questions: envelope\.questions/);
+assert.doesNotMatch(handler, /new Response\((?!null\b)[^,]+,\s*\{[^}]*status:\s*204/);

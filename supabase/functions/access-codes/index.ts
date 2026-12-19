@@ -55,7 +55,7 @@ Deno.serve(async (req: Request) => {
   if (!origin || !ORIGINS.includes(origin)) {
     return new Response("origin not allowed", { status: 403, headers: { "Vary": "Origin" } });
   }
-  if (req.method === "OPTIONS") return new Response("ok", { status: 204, headers: cors(origin) });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
   if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405, origin);
 
   const match = /^Bearer\s+(\S+)$/i.exec(req.headers.get("Authorization") || "");

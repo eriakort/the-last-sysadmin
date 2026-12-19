@@ -53,4 +53,6 @@ assert.match(authGate, /applyWorkspaceNavigation\(\[\], false, true\)/);
 assert.match(main, /access-codes\.js/);
 assert.match(networkBuilder, /access-codes\.js/);
 assert.match(publicFiles, /'access-codes\.js'/);
+assert.doesNotMatch(edge, /new Response\((?!null\b)[^,]+,\s*\{[^}]*status:\s*204/);
+assert.doesNotMatch(bank, /new Response\((?!null\b)[^,]+,\s*\{[^}]*status:\s*204/);
 console.log('Access-code UI, admin boundary, expiry, scope and private-bank contract tests passed.');

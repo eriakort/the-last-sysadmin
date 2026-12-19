@@ -45,7 +45,7 @@ Deno.serve(async (req: Request) => {
   if (!origin || !allowedOrigins.includes(origin)) {
     return new Response("origin not allowed", { status: 403, headers: { "Vary": "Origin" } });
   }
-  if (req.method === "OPTIONS") return new Response("ok", { status: 204, headers: headers(origin) });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(origin) });
   if (req.method !== "GET") return json({ error: "method_not_allowed" }, 405, origin);
 
   const bank = new URL(req.url).searchParams.get("bank") || "";
