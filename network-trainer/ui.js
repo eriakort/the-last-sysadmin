@@ -1482,6 +1482,7 @@ function doCheck() {
       const paidHints = Math.max(0, HINTS - 1);
       const reward = Math.max(25, REWARD - HINT_COST * paidHints);
       PROG.done[id] = { xp: reward, hints: HINTS, ms }; PROG.xp += reward; saveProg(); updateHud();
+      if (window.LSARecordAttempt) window.LSARecordAttempt.record('network', id, { passed: true, ms, hints: HINTS });
       addJournalEntry({ type: c.signoff, device: SEL || '', text: `${c.past}: ${RUN.mission.ticket && RUN.mission.ticket.id || RUN.mission.id} in ${fmtTime(ms)}. Earned ${reward} XP.` });
       msg = `✓ ${c.past} in <b>${fmtTime(ms)}</b> — <b>+${reward} XP</b>${paidHints ? ` (−${HINT_COST * paidHints} for hints)` : ''}.`;
       const eb = $('#brief').querySelector('.eyebrow'); if (eb) eb.innerHTML += ' · <span class="done">solved</span>';

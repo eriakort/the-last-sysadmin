@@ -335,6 +335,7 @@ function showChecks(list, solvedNow) {
 function markSolved(m) {
   const first = !state.solved[m.id];
   state.solved[m.id] = Date.now(); save();
+  if (window.LSARecordAttempt) window.LSARecordAttempt.record('aisec', m.id, { passed: true });
   updateStats();
   renderBrief(m);
   return first;

@@ -41,6 +41,7 @@ const PUBLIC_FILES = [
   'questions.json',
   'project-catalog.json',
   'src/project-items.js',
+  'src/record-attempt.js',
   'linux-quiz-bank.js',
   'linux-quiz.js',
   'daily-practice.js',
