@@ -95,6 +95,13 @@ function nextItem(items, passedSet) {
   return list.find(i => !passedSet.has(i.attemptKey)) || list[0] || null;
 }
 
-const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, networkTrack, hrefFor, nextItem };
+function itemLabel(item) {
+  const n = normalizeItem(item);
+  if (!n) return '';
+  const track = TRACKS.find(t => t.id === n.track);
+  return (track ? track.label : n.track) + ' · ' + (n.title || n.id);
+}
+
+const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, networkTrack, hrefFor, nextItem, itemLabel };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.ProjectItems = api;
