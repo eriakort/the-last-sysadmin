@@ -66,6 +66,11 @@ run "$REPO/supabase/net-scenarios.sql" >/dev/null
 echo "Re-applying net-scenarios.sql (idempotency check)..."
 run "$REPO/supabase/net-scenarios.sql" >/dev/null 2>&1
 
+echo "Applying m16-subscriptions.sql (user_trials needed by later tests)..."
+run "$REPO/supabase/m16-subscriptions.sql" >/dev/null
+echo "Re-applying m16-subscriptions.sql (idempotency check)..."
+run "$REPO/supabase/m16-subscriptions.sql" >/dev/null 2>&1
+
 echo "Running adversarial RLS tests (M1)..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m1-rls-test.sql"
 
@@ -139,6 +144,11 @@ echo "Re-applying m17-function-execution-grants.sql (idempotency check)..."
 run "$REPO/supabase/m17-function-execution-grants.sql" >/dev/null 2>&1
 echo "Running M17 function execution grant tests..."
 "${PSQL[@]}" -d "$DB" -f "$HERE/m17-function-execution-grants-test.sql"
+
+echo "Applying m21-project-items.sql..."
+run "$REPO/supabase/m21-project-items.sql" >/dev/null
+echo "Re-applying m21-project-items.sql (idempotency check)..."
+run "$REPO/supabase/m21-project-items.sql" >/dev/null 2>&1
 
 echo "Cleaning up..."
 "${ADMIN[@]}" -c "drop database if exists $DB with (force);" >/dev/null

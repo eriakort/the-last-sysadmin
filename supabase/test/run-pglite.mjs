@@ -29,6 +29,7 @@ const migrations = [
   'supabase/m17-function-execution-grants.sql',
   'supabase/m18-entitlement-enforcement.sql',
   'supabase/m20-time-limited-access-codes.sql',
+  'supabase/m21-project-items.sql',
 ];
 
 const testFiles = [

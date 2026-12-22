@@ -1,4 +1,4 @@
--- The Last Sysadmin — M20: cross-track project items.
+-- The Last Sysadmin — M21: cross-track project items.
 --
 -- Run AFTER m1-classroom.sql. Safe to re-run.
 --
