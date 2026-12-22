@@ -39,6 +39,8 @@ const PUBLIC_FILES = [
   'service-worker.js',
   'manifest.webmanifest',
   'questions.json',
+  'project-catalog.json',
+  'src/project-items.js',
   'linux-quiz-bank.js',
   'linux-quiz.js',
   'daily-practice.js',

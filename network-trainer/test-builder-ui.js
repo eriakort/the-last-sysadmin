@@ -241,6 +241,11 @@ const { testPageUrl } = require('../tools/test-static-server');
   else fail('not all drawing primitives were created');
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#topo');
+  // Draft restore paints after #topo exists. Wait for the drawings instead of
+  // reading the count on the first frame, which flakes on a slow CI boot.
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('#topo .topo-drawing').length === 5, { timeout: 15000 });
+  } catch (e) { /* the count check below reports the miss */ }
   // A restored floating terminal can overlap the canvas after reload; tuck it away for builder interactions.
   if (await page.locator('#terminalWindow:not([hidden])').count()) {
     await page.locator('#terminalMinimize').click();

@@ -935,14 +935,15 @@ body.practicing{padding-top:40px}
   </div>
 </div>
 
-<script src="auth-gate.js?v=107"></script>
-<script src="src/feedback.js?v=107"></script>
-<script src="topic-guide/topic-guide.js?v=107" data-track="linux" defer></script>
-<script src="linux-quiz-bank.js?v=107" defer></script>
-<script src="linux-quiz.js?v=107" defer></script>
-<script src="billing.js?v=107" defer></script>
+<script src="auth-gate.js?v=108"></script>
+<script src="src/feedback.js?v=108"></script>
+<script src="topic-guide/topic-guide.js?v=108" data-track="linux" defer></script>
+<script src="linux-quiz-bank.js?v=108" defer></script>
+<script src="linux-quiz.js?v=108" defer></script>
+<script src="billing.js?v=108" defer></script>
 <script src="private-question-bank-client.js?v=1" defer></script>
-<script src="access-codes.js?v=107" defer></script>
+<script src="access-codes.js?v=108" defer></script>
+<script src="src/project-items.js?v=108"></script>
 <script>
 (function (root) {
 'use strict';
@@ -3954,7 +3955,7 @@ try { const _th = localStorage.getItem('lsa-theme'); if (_th) document.documentE
 /* ============================================================
    Constants and helpers
    ============================================================ */
-const APP_VERSION = '0.27.0', APP_BUILD = '107';
+const APP_VERSION = '0.27.0', APP_BUILD = '108';
 const USER = 'rookie', HOST = 'halcyon-web01', HOME = '/home/rookie';
 const KEY = 'last-sysadmin-v1';
 const AVATARS = ['👤','🧑‍💻','👩‍💻','🦊','🐧','🐢','🚀','⚡','🔧','🛡️','🎯','🌟'];
@@ -9394,18 +9395,30 @@ async function loadAssignments(classId) {
   const sb = await getSB(); if (!sb || !authUser) return [];
   try {
     const { data, error } = await sb.from('assignments')
-      .select('id, title, mission_ids, due_at')
+      .select('id, title, mission_ids, items, opens_at, due_at')
       .eq('class_id', classId)
       .order('due_at', { ascending: true, nullsFirst: false });
     return error ? [] : (data || []);
   } catch (e) { return []; }
 }
-async function createAssignment(classId, title, missionIds, dueAt) {
+function projectOf(assignment) {
+  const PI = window.ProjectItems;
+  if (!PI) return { items: [], keys: assignment.mission_ids || [] };
+  const items = PI.assignmentItems(assignment);
+  return { items, keys: PI.attemptKeysOf(items) };
+}
+async function createAssignment(classId, title, missionIds, dueAt, items) {
   const sb = await getSB(); if (!sb) return { error: { message: 'Not connected' } };
+  const PI = window.ProjectItems;
+  const typed = Array.isArray(items) && items.length
+    ? items.map(i => PI ? PI.normalizeItem(i) : i).filter(Boolean)
+    : (PI ? PI.itemsFromLegacy(missionIds) : []);
+  const keys = PI ? PI.attemptKeysOf(typed) : (missionIds || []);
   return sb.from('assignments').insert({
     class_id: classId,
     title: title.trim(),
-    mission_ids: missionIds,
+    mission_ids: keys,
+    items: typed,
     due_at: dueAt || null
   });
 }
@@ -9447,12 +9460,15 @@ async function openClassroom() {
       let asnHtml = '';
       if (asns.length) {
         asnHtml = asns.map(a => {
-          const mids = a.mission_ids || [];
+          const project = projectOf(a);
+          const mids = project.keys;
           const done = mids.filter(id => passedSet.has(id)).length;
           const grade = mids.length ? Math.round(done / mids.length * 100) : 0;
+          const tracks = [...new Set(project.items.map(i => i.track))];
           const due = a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date';
           const cert = grade === 100 ? `<button class="btn sm" data-cert="${esc(a.title)}" data-class="${esc(cname)}" type="button">Certificate</button>` : '';
-          return `<div class="cx-item"><div><b>${esc(a.title)}</b><br><span class="cx-dim">${due} · ${done}/${mids.length} · ${grade}%</span></div><div style="display:flex;gap:6px"><button class="btn sm" data-open="${esc(mids[0]||'')}">Open</button>${cert}</div></div>`;
+          const chips = tracks.map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' ');
+          return `<div class="cx-item"><div><b>${esc(a.title)}</b> ${chips}<br><span class="cx-dim">${due} · ${done}/${mids.length} · ${grade}%</span></div><div style="display:flex;gap:6px"><button class="btn sm" data-open="${esc(mids[0]||'')}">Open</button>${cert}</div></div>`;
         }).join('');
       } else {
         asnHtml = '<p class="cx-dim">No assignments yet.</p>';
@@ -9517,13 +9533,19 @@ async function openClassroom() {
       const asns = await loadAssignments(cid);
       assignHtml = `<div class="rlabel" style="margin-top:14px">Assignments</div>` +
         (asns.length
-          ? asns.map(a => `<div class="cx-item"><div><b>${esc(a.title)}</b><br><span class="cx-dim">${a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date'} · ${(a.mission_ids||[]).length} missions</span></div></div>`).join('')
+          ? asns.map(a => { const project = projectOf(a); const tracks = [...new Set(project.items.map(i => i.track))].map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' '); return `<div class="cx-item"><div><b>${esc(a.title)}</b> ${tracks}<br><span class="cx-dim">${a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date'} · ${project.keys.length} items</span></div></div>`; }).join('')
           : '<p class="cx-dim">No assignments yet.</p>') +
-        `<div class="cx-form" style="margin-top:8px">
-           <input id="asTitle" type="text" placeholder="Assignment title">
-           <input id="asDue" type="datetime-local">
-           <input id="asMissions" type="text" placeholder="Mission ids, comma-separated (e.g. 1-1,1-2)">
-           <button class="btn primary" id="asCreate" type="button">Assign</button>
+        `<div class="cx-form" style="margin-top:8px;flex-direction:column;align-items:stretch;gap:6px">
+           <input id="asTitle" type="text" placeholder="Project title">
+           <input id="asDue" type="datetime-local" aria-label="Due date">
+           <div style="display:flex;gap:6px;flex-wrap:wrap">
+             <select id="asTrack" aria-label="Track"><option value="">All tracks</option></select>
+             <input id="asSearch" type="search" placeholder="Search labs and missions" aria-label="Search catalog">
+           </div>
+           <div id="asCatalog" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px" aria-label="Assignable items"></div>
+           <p class="cx-dim" id="asPicked" style="margin:0">No items selected.</p>
+           <input id="asMissions" type="text" placeholder="Or paste ids: bearings, net:first-contact, sql:pg-first-look" aria-label="Manual item ids">
+           <button class="btn primary" id="asCreate" type="button">Assign project</button>
          </div>`;
       const myM = await loadMyMissions();
       assignHtml += `<div class="rlabel" style="margin-top:14px">Mission editor</div>
@@ -9985,17 +10007,61 @@ async function openClassroom() {
     openClassroom();
   });
   const asBtn = $('#asCreate');
-  if (asBtn) asBtn.addEventListener('click', async () => {
-    const title = ($('#asTitle')||{}).value?.trim() || '';
-    const due = ($('#asDue')||{}).value || null;
-    const mids = (($('#asMissions')||{}).value || '').split(',').map(s => s.trim()).filter(Boolean);
-    const er = $('#cxErr');
-    if (!title || !mids.length) { if (er) { er.hidden = false; er.textContent = 'Title and at least one mission required.'; } return; }
-    if (!d.owned.length) return;
-    const { error } = await createAssignment(d.owned[0].id, title, mids, due);
-    if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
-    openClassroom();
-  });
+  if (asBtn) {
+    const picked = new Map();
+    const catalogBox = $('#asCatalog');
+    const trackSel = $('#asTrack');
+    const searchBox = $('#asSearch');
+    const pickedNote = $('#asPicked');
+    const paintPicked = () => { if (pickedNote) pickedNote.textContent = picked.size ? picked.size + ' item' + (picked.size === 1 ? '' : 's') + ' selected' : 'No items selected.'; };
+    const renderCatalog = (catalog, query, track) => {
+      if (!catalogBox) return;
+      const q = (query || '').trim().toLowerCase();
+      const rows = [];
+      for (const t of (catalog.tracks || [])) {
+        if (track && t.id !== track) continue;
+        for (const i of t.items) {
+          const hay = (i.title + ' ' + i.id + ' ' + (i.group || '')).toLowerCase();
+          if (q && !hay.includes(q)) continue;
+          const key = i.catalogId || (i.track + ':' + i.id);
+          rows.push(`<label style="display:flex;gap:8px;align-items:baseline;padding:3px 2px"><input type="checkbox" data-pick="${esc(key)}" ${picked.has(key) ? 'checked' : ''}><span><span class="cx-badge">${esc(t.label)}</span> ${esc(i.title)} <span class="cx-dim">${esc(i.id)}</span></span></label>`);
+          if (rows.length >= 80) break;
+        }
+        if (rows.length >= 80) break;
+      }
+      catalogBox.innerHTML = rows.length ? rows.join('') : '<p class="cx-dim">No matching items.</p>';
+      catalogBox.querySelectorAll('[data-pick]').forEach(box => box.addEventListener('change', () => {
+        const key = box.dataset.pick;
+        const item = (window._asCatalogItems || []).find(i => (i.catalogId || (i.track + ':' + i.id)) === key);
+        if (box.checked && item) picked.set(key, item);
+        else picked.delete(key);
+        paintPicked();
+      }));
+    };
+    fetch('project-catalog.json').then(r => r.ok ? r.json() : null).then(catalog => {
+      if (!catalog) return;
+      window._asCatalog = catalog;
+      window._asCatalogItems = (catalog.tracks || []).flatMap(t => t.items.map(i => Object.assign({ trackLabel: t.label }, i)));
+      if (trackSel) trackSel.innerHTML = '<option value="">All tracks</option>' + catalog.tracks.map(t => `<option value="${esc(t.id)}">${esc(t.label)} (${t.items.length})</option>`).join('');
+      renderCatalog(catalog, '', '');
+    }).catch(() => {});
+    if (trackSel) trackSel.addEventListener('change', () => renderCatalog(window._asCatalog || { tracks: [] }, searchBox && searchBox.value, trackSel.value));
+    if (searchBox) searchBox.addEventListener('input', () => renderCatalog(window._asCatalog || { tracks: [] }, searchBox.value, trackSel && trackSel.value));
+    asBtn.addEventListener('click', async () => {
+      const title = ($('#asTitle')||{}).value?.trim() || '';
+      const due = ($('#asDue')||{}).value || null;
+      const manual = (($('#asMissions')||{}).value || '').split(',').map(s => s.trim()).filter(Boolean);
+      const PI = window.ProjectItems;
+      const selected = [...picked.values()];
+      const items = selected.concat(PI ? PI.itemsFromLegacy(manual) : []);
+      const er = $('#cxErr');
+      if (!title || !items.length) { if (er) { er.hidden = false; er.textContent = 'Title and at least one item required.'; } return; }
+      if (!d.owned.length) return;
+      const { error } = await createAssignment(d.owned[0].id, title, [], due, items);
+      if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
+      openClassroom();
+    });
+  }
   const csvBtn = $('#cxCsv');
   if (csvBtn) csvBtn.addEventListener('click', () => {
     const rows = window._cxRows || [];

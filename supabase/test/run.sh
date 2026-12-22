@@ -47,6 +47,7 @@ MIGRATIONS=(
   m17-function-execution-grants
   m18-entitlement-enforcement
   m20-time-limited-access-codes
+  m21-project-items
   m17-function-execution-grants
 )
 for m in "${MIGRATIONS[@]}"; do
