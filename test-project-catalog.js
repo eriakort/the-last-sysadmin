@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, hrefFor, nextItem } = require('./src/project-items');
+const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, hrefFor, nextItem, itemLabel } = require('./src/project-items');
 const { buildCatalog } = require('./tools/build-project-catalog');
 
 let failed = 0;
@@ -64,6 +64,10 @@ const nxt = nextItem(mixed, new Set(['bearings']));
 assert.strictEqual(nxt.id, 'pg-first-look');
 assert.strictEqual(nextItem(mixed, new Set(['bearings', 'sql:pg-first-look'])).id, 'bearings');
 ok('next item is the first unfinished, or the first when all are done');
+
+assert.strictEqual(itemLabel({ track: 'network', id: 'first-contact', title: 'First contact' }), 'Network · First contact');
+assert.strictEqual(itemLabel({ track: 'linux', id: 'bearings', title: 'Get your bearings' }), 'Linux · Get your bearings');
+ok('item labels name the track and the title');
 
 if (failed) { console.error('\n' + failed + ' failed'); process.exit(1); }
 console.log('\nProject catalog tests passed.');

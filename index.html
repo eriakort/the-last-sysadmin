@@ -935,15 +935,15 @@ body.practicing{padding-top:40px}
   </div>
 </div>
 
-<script src="auth-gate.js?v=110"></script>
-<script src="src/feedback.js?v=110"></script>
-<script src="topic-guide/topic-guide.js?v=110" data-track="linux" defer></script>
-<script src="linux-quiz-bank.js?v=110" defer></script>
-<script src="linux-quiz.js?v=110" defer></script>
-<script src="billing.js?v=110" defer></script>
+<script src="auth-gate.js?v=111"></script>
+<script src="src/feedback.js?v=111"></script>
+<script src="topic-guide/topic-guide.js?v=111" data-track="linux" defer></script>
+<script src="linux-quiz-bank.js?v=111" defer></script>
+<script src="linux-quiz.js?v=111" defer></script>
+<script src="billing.js?v=111" defer></script>
 <script src="private-question-bank-client.js?v=1" defer></script>
-<script src="access-codes.js?v=110" defer></script>
-<script src="src/project-items.js?v=110"></script>
+<script src="access-codes.js?v=111" defer></script>
+<script src="src/project-items.js?v=111"></script>
 <script>
 (function (root) {
 'use strict';
@@ -3955,7 +3955,7 @@ try { const _th = localStorage.getItem('lsa-theme'); if (_th) document.documentE
 /* ============================================================
    Constants and helpers
    ============================================================ */
-const APP_VERSION = '0.27.0', APP_BUILD = '110';
+const APP_VERSION = '0.27.0', APP_BUILD = '111';
 const USER = 'rookie', HOST = 'halcyon-web01', HOME = '/home/rookie';
 const KEY = 'last-sysadmin-v1';
 const AVATARS = ['👤','🧑‍💻','👩‍💻','🦊','🐧','🐢','🚀','⚡','🔧','🛡️','🎯','🌟'];
@@ -9553,13 +9553,33 @@ async function openClassroom() {
     }
   }
   let teach;
+  let savedClass = '';
+  try { savedClass = sessionStorage.getItem('lsa-cx-class') || ''; } catch (e) {}
+  const active = (d.owned || []).find(c => c.id === savedClass) || (d.owned || [])[0] || null;
+  window._cxActive = active;
   if (d.isTeacher) {
+    const catalogByKey = new Map();
+    try {
+      const res = await fetch('project-catalog.json');
+      if (res.ok) {
+        const catalog = await res.json();
+        for (const t of catalog.tracks || []) for (const i of t.items || []) if (i.attemptKey) catalogByKey.set(i.attemptKey, i);
+      }
+    } catch (e) {}
+    const labelFor = key => {
+      const cat = catalogByKey.get(key);
+      const PI = window.ProjectItems;
+      if (cat && PI) return PI.itemLabel(cat);
+      if (PI) { const item = PI.itemsFromLegacy([key])[0]; if (item) return PI.itemLabel(item); }
+      return key;
+    };
+    window._cxLabel = labelFor;
     const ownedHtml = d.owned.length
       ? d.owned.map(c => `<div class="cx-item"><div><b>${esc(c.name)}</b>${c.term ? ` <span class="cx-dim">· ${esc(c.term)}</span>` : ''}</div><code class="cx-code" data-code="${esc(c.join_code)}" title="Click to copy join code">${esc(c.join_code)}</code></div>`).join('')
       : '<p class="cx-dim">No classes yet — create one below.</p>';
     let assignHtml = '';
     if (d.owned.length) {
-      const cid = d.owned[0].id;
+      const cid = active.id;
       const asns = await loadAssignments(cid);
       assignHtml = `<div class="rlabel" style="margin-top:14px">Assignments</div>` +
         (asns.length
@@ -9612,7 +9632,7 @@ async function openClassroom() {
     }
     let dashHtml = '';
     if (d.owned.length) {
-      const cid = d.owned[0].id;
+      const cid = active.id;
       const asns = await loadAssignments(cid);
       const assigned = new Set();
       asns.forEach(a => (a.mission_ids||[]).forEach(id => assigned.add(id)));
@@ -9646,7 +9666,7 @@ async function openClassroom() {
             const stuck = highHints[e.user_id] || (stale && passed < total);
             return { e, name, av, passed, grade, stuck, last: lastAt[e.user_id] };
           });
-          window._cxRows = rows; window._cxClass = d.owned[0].name; window._cxTotal = total;
+          window._cxRows = rows; window._cxClass = active.name; window._cxTotal = total;
           // Cohort analytics: per-mission pass rate and hint use
           const missionStats = {};
           (atts||[]).forEach(a => {
@@ -9663,7 +9683,7 @@ async function openClassroom() {
             ? `<div class="rlabel" style="margin-top:14px">Where the class is stuck</div>
                <div style="font-size:13px;border:1px solid var(--line);border-radius:8px;overflow:hidden">
                <div style="display:grid;grid-template-columns:1fr 80px 70px;gap:6px;padding:6px 10px;background:var(--raise);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)"><span>Mission</span><span>Pass rate</span><span>Hints</span></div>` +
-               hardest.map(h => `<div style="display:grid;grid-template-columns:1fr 80px 70px;gap:6px;padding:8px 10px;border-top:1px solid var(--line)"><span><code>${esc(h.id)}</code></span><span>${Math.round(h.rate*100)}%</span><span>${h.hints}</span></div>`).join('') +
+               hardest.map(h => `<div style="display:grid;grid-template-columns:1fr 80px 70px;gap:6px;padding:8px 10px;border-top:1px solid var(--line)"><span>${esc(labelFor(h.id))}</span><span>${Math.round(h.rate*100)}%</span><span>${h.hints}</span></div>`).join('') +
                '</div>'
             : '';
           // Skill diagnostics use only assignment-scoped learner outcome records.
@@ -9714,7 +9734,9 @@ async function openClassroom() {
           const assignmentInsightHtml = asns.length
             ? `<div class="rlabel" style="margin-top:14px">Assignment mastery</div>` +
               asns.map(a => {
-                const mids = Array.isArray(a.mission_ids) ? [...new Set(a.mission_ids)] : [];
+                const project = projectOf(a);
+                const mids = project.keys;
+                const items = project.items;
                 const learners = roster.filter(e => e.role === 'student');
                 const scores = learners.map(e => {
                   const passed = mids.filter(id => byUser[e.user_id] && byUser[e.user_id].has(id)).length;
@@ -9731,10 +9753,14 @@ async function openClassroom() {
                   : !learners.length
                     ? '<p class="cx-dim">Student-level progress will appear when learners join the class.</p>'
                     : `<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px">` +
-                      scores.map(score => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 58px;gap:8px;padding:5px 0;font-size:12px;border-bottom:1px solid var(--line)"><span>${esc(score.name)}</span><span>${score.passed}/${score.total} missions</span><strong style="text-align:right">${score.percent}%</strong></div>`).join('') +
+                      items.map(i => {
+                        const doneN = learners.filter(e => byUser[e.user_id] && byUser[e.user_id].has(i.attemptKey)).length;
+                        return `<div style="display:grid;grid-template-columns:minmax(0,1fr) 70px;gap:8px;padding:4px 0;font-size:12px"><span><span class="cx-badge">${esc(i.track)}</span> ${esc(i.title || i.id)}</span><span>${doneN}/${learners.length}</span></div>`;
+                      }).join('') +
+                      scores.map(score => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px 58px;gap:8px;padding:5px 0;font-size:12px;border-bottom:1px solid var(--line)"><span>${esc(score.name)}</span><span>${score.passed}/${score.total} items</span><strong style="text-align:right">${score.percent}%</strong></div>`).join('') +
                       '</div>';
                 return `<details class="cx-assignment-insight" style="border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:7px 0;background:var(--panel)">
-                  <summary style="display:flex;justify-content:space-between;gap:10px;align-items:center;cursor:pointer;flex-wrap:wrap"><span><strong>${esc(a.title)}</strong> <small class="cx-dim">· ${mids.length} mission${mids.length===1?'':'s'} · ${due}</small></span><span class="cx-dim">${summary}</span></summary>
+                  <summary style="display:flex;justify-content:space-between;gap:10px;align-items:center;cursor:pointer;flex-wrap:wrap"><span><strong>${esc(a.title)}</strong> <small class="cx-dim">· ${mids.length} item${mids.length===1?'':'s'} · ${due}</small></span><span class="cx-dim">${summary}</span></summary>
                   ${detail}
                 </details>`;
               }).join('')
@@ -9844,7 +9870,7 @@ async function openClassroom() {
                     (r.next_step ? '<strong>Next step</strong><p>' + esc(r.next_step) + '</p>' : '') + '</article>';
                 }).join('')
               : '<p class="cx-dim">No learner reflections have been shared in this class yet.</p>');
-          dashHtml = analyticsHtml + skillDiagnosticsHtml + cohortInsightHtml + cohortTrendHtml + learnerEvidenceHtml + assignmentInsightHtml + reflectionInsightHtml + `<div class="rlabel" style="margin-top:14px">Admin · Roster · ${esc(d.owned[0].name)} <button class="btn sm" id="cxCsv" type="button" style="margin-left:8px">Export CSV</button></div>
+          dashHtml = analyticsHtml + skillDiagnosticsHtml + cohortInsightHtml + cohortTrendHtml + learnerEvidenceHtml + assignmentInsightHtml + reflectionInsightHtml + `<div class="rlabel" style="margin-top:14px">Admin · Roster · ${esc(active.name)} <button class="btn sm" id="cxCsv" type="button" style="margin-left:8px">Export CSV</button></div>
             <div class="cx-form" style="margin:6px 0 10px">
               <input id="addEmail" type="email" placeholder="student@example.com">
               <button class="btn primary" id="addStudent" type="button">Add student</button>
@@ -9869,7 +9895,7 @@ async function openClassroom() {
               </select>
               <select id="fbMission" aria-label="Feedback mission" style="font:inherit;background:var(--raise);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:4px">
                 <option value="">No specific mission</option>
-                ${[...new Map(asns.flatMap(a => (a.mission_ids || []).map(id => [id, { id, assignment: a.id, title: a.title }]))).values()].map(m => `<option value="${esc(m.id)}" data-assignment="${esc(m.assignment)}">${esc(m.id)} · ${esc(m.title)}</option>`).join('')}
+                ${[...new Map(asns.flatMap(a => projectOf(a).items.map(i => [i.attemptKey, { id: i.attemptKey, assignment: a.id, title: a.title, label: labelFor(i.attemptKey) }]))).values()].map(m => `<option value="${esc(m.id)}" data-assignment="${esc(m.assignment)}">${esc(m.label)} · ${esc(m.title)}</option>`).join('')}
               </select>
               <input id="fbBody" type="text" placeholder="Leave feedback…">
               <button class="btn primary" id="fbSend" type="button">Send feedback</button>
@@ -9886,7 +9912,10 @@ async function openClassroom() {
         dashHtml = `<div class="rlabel" style="margin-top:14px">Roster</div><p class="cx-dim">Could not load roster.</p>`;
       }
     }
-    teach = `<div class="rlabel">Classes you teach</div>${ownedHtml}
+    const classPicker = d.owned.length > 1 && active
+      ? `<label class="cx-dim" style="display:flex;gap:8px;align-items:center;margin:8px 0">Working in <select id="cxClass" aria-label="Class">${d.owned.map(c => `<option value="${esc(c.id)}"${c.id === active.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`
+      : '';
+    teach = `<div class="rlabel">Classes you teach</div>${ownedHtml}${classPicker}
       <div class="cx-form">
         <input id="cxName" type="text" placeholder="Class name (e.g. Linux Admin 101)">
         <input id="cxTerm" type="text" placeholder="Term (optional)">
@@ -10091,7 +10120,7 @@ async function openClassroom() {
       const er = $('#cxErr');
       if (!title || !items.length) { if (er) { er.hidden = false; er.textContent = 'Title and at least one item required.'; } return; }
       if (!d.owned.length) return;
-      const { error } = await createAssignment(d.owned[0].id, title, [], due, items, opens);
+      const { error } = await createAssignment(active.id, title, [], due, items, opens);
       if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
       openClassroom();
     });
@@ -10161,13 +10190,13 @@ async function openClassroom() {
     if (!sid || !body) { if (er) { er.hidden = false; er.textContent = 'Pick a student and write a comment.'; } return; }
     if (!d.owned.length) return;
     if (assignmentId && missionId) {
-      const assignment = await loadAssignments(d.owned[0].id).then(items => items.find(a => a.id === assignmentId));
+      const assignment = await loadAssignments(active.id).then(items => items.find(a => a.id === assignmentId));
       if (!assignment || !(assignment.mission_ids || []).includes(missionId)) {
         if (er) { er.hidden = false; er.textContent = 'Choose a mission that belongs to the selected assignment.'; }
         return;
       }
     }
-    const { error } = await addFeedback(d.owned[0].id, sid, body, assignmentId, missionId);
+    const { error } = await addFeedback(active.id, sid, body, assignmentId, missionId);
     if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
     openClassroom();
   });
@@ -10177,21 +10206,26 @@ async function openClassroom() {
     const er = $('#cxErr');
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { if (er) { er.hidden = false; er.textContent = 'Enter a valid email.'; } return; }
     const sb = await getSB(); if (!sb || !d.owned.length) return;
-    const { data, error } = await sb.rpc('enroll_by_email', { p_class_id: d.owned[0].id, p_email: email });
+    const { data, error } = await sb.rpc('enroll_by_email', { p_class_id: active.id, p_email: email });
     if (error || (data && data.error)) { if (er) { er.hidden = false; er.textContent = (error && error.message) || (data && data.error) || 'Could not add'; } return; }
     openClassroom();
   });
   document.querySelectorAll('#raceContent [data-role]').forEach(sel => sel.addEventListener('change', async () => {
     const uid = sel.dataset.role, role = sel.value;
     const sb = await getSB(); if (!sb || !d.owned.length) return;
-    try { await sb.from('enrollments').update({ role }).eq('class_id', d.owned[0].id).eq('user_id', uid); } catch (e) {}
+    try { await sb.from('enrollments').update({ role }).eq('class_id', active.id).eq('user_id', uid); } catch (e) {}
   }));
   document.querySelectorAll('#raceContent [data-remove]').forEach(btn => btn.addEventListener('click', async () => {
     const uid = btn.dataset.remove;
     const sb = await getSB(); if (!sb || !d.owned.length) return;
-    try { await sb.from('enrollments').delete().eq('class_id', d.owned[0].id).eq('user_id', uid); } catch (e) {}
+    try { await sb.from('enrollments').delete().eq('class_id', active.id).eq('user_id', uid); } catch (e) {}
     openClassroom();
   }));
+  const classSel = $('#cxClass');
+  if (classSel) classSel.addEventListener('change', () => {
+    try { sessionStorage.setItem('lsa-cx-class', classSel.value); } catch (e) {}
+    openClassroom();
+  });
   document.querySelectorAll('#raceContent .cx-code[data-code]').forEach(el => el.addEventListener('click', () => {
     const t = el.dataset.code; try { navigator.clipboard && navigator.clipboard.writeText(t); } catch (e) {}
     const old = el.textContent; el.textContent = 'copied'; setTimeout(() => { el.textContent = old; }, 900);
