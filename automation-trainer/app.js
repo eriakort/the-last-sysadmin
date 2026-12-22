@@ -1512,7 +1512,12 @@ if ($('btnBackupSync')) $('btnBackupSync').addEventListener('click', openBackupS
 window.addEventListener('beforeunload', () => { flushEditor(); storeWork(); });
 updateStats();
 startWorker();
-openMission(state.current && byId[state.current] ? state.current : missions[0].id);
+{
+  const linked = new URLSearchParams(window.location.search).get('mission');
+  const startId = linked && byId[linked] ? linked : (state.current && byId[state.current] ? state.current : missions[0].id);
+  if (linked) { const u = new URL(window.location.href); u.searchParams.delete('mission'); history.replaceState({}, '', u); }
+  openMission(startId);
+}
 if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
 if (autoSyncClient) autoSyncClient.init();
 if (new URLSearchParams(window.location.search).get('dailyReview') === '1') {

@@ -26,13 +26,15 @@ function normalizeItem(item) {
   if (!item || !item.id) return null;
   const track = TRACKS.some(t => t.id === item.track) ? item.track : 'linux';
   const id = String(item.id).trim();
-  return {
+  const out = {
     track,
     kind: item.kind || 'mission',
     id,
     title: item.title || id,
     attemptKey: item.attemptKey || attemptKey(track, id)
   };
+  if (item.group) out.group = item.group;
+  return out;
 }
 
 function itemsFromLegacy(missionIds) {
@@ -63,6 +65,36 @@ function completion(items, passedSet) {
   return { done, total: keys.length, grade: keys.length ? Math.round(done / keys.length * 100) : 0 };
 }
 
-const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion };
+const NETWORK_GROUPS = {
+  'Network Sysadmin': 'network',
+  'CCNA 200-301': 'ccna',
+  'CCNA Security': 'ccna-sec',
+  'CCNP Enterprise': 'ccnp-ent',
+  'CCNP Security': 'ccnp-sec'
+};
+
+function networkTrack(group) { return NETWORK_GROUPS[group] || 'network'; }
+
+function hrefFor(item) {
+  const n = normalizeItem(item);
+  if (!n) return '';
+  const id = encodeURIComponent(n.id);
+  if (n.track === 'network') {
+    const track = networkTrack(n.group);
+    const q = track === 'network' ? 'mission=' + id : 'track=' + encodeURIComponent(track) + '&mission=' + id;
+    return 'network-trainer/index.html?' + q;
+  }
+  if (n.track === 'sql') return 'sql-trainer/index.html?mission=' + id;
+  if (n.track === 'automation') return 'automation-trainer/index.html?mission=' + id;
+  if (n.track === 'aisec') return 'ai-security-trainer/index.html?mission=' + id;
+  return '/?mission=' + id;
+}
+
+function nextItem(items, passedSet) {
+  const list = (items || []).filter(Boolean);
+  return list.find(i => !passedSet.has(i.attemptKey)) || list[0] || null;
+}
+
+const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, networkTrack, hrefFor, nextItem };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.ProjectItems = api;

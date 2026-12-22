@@ -13,7 +13,8 @@ const targets = [
     // HUD update animations (c649469): +0.7 KiB gzip; budget +1 KiB.
     // Topic guide entry points (menu item, "Read about this" button, loader tag):
     // +0.2 KiB gzip; budget +1 KiB. The notes themselves load on demand.
-    gzipBudget: 244 * 1024,
+    // Student project hub (item rows, Continue, opens-at): +0.5 KiB gzip; budget +1 KiB.
+    gzipBudget: 245 * 1024,
     brotliBudget: 200 * 1024
   },
   {

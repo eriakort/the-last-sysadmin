@@ -1565,7 +1565,20 @@ function openBackupSyncDialog() {
 }
 if ($('btnBackupSync')) $('btnBackupSync').addEventListener('click', openBackupSyncDialog);
 
+function missionAcrossEngines(id) {
+  for (const eng of Object.keys(missions)) {
+    const found = (missions[eng] || []).find(m => m.id === id);
+    if (found) return { engine: eng, mission: found };
+  }
+  return null;
+}
 (async function boot() {
+  const linked = new URLSearchParams(window.location.search).get('mission');
+  if (linked) {
+    const hit = missionAcrossEngines(linked);
+    if (hit) { state.engine = hit.engine; state.current = hit.mission.id; save(); }
+    const u = new URL(window.location.href); u.searchParams.delete('mission'); history.replaceState({}, '', u);
+  }
   if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
   renderEngines();
   renderMissionList();

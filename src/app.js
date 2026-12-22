@@ -4337,6 +4337,12 @@ function boot(restored) {
     }
   }
   revisionBackfill();
+  const linkedMission = new URLSearchParams(window.location.search).get('mission');
+  if (linkedMission) {
+    const idx = MISSIONS.findIndex(m => m.id === linkedMission);
+    if (idx >= 0) { S.mission = idx; S.finished = false; }
+    const u = new URL(window.location.href); u.searchParams.delete('mission'); window.history.replaceState({}, '', u);
+  }
   if(new URLSearchParams(window.location.search).get('dailyReview')==='1'){openRevisionReview();const u=new URL(window.location.href);u.searchParams.delete('dailyReview');window.history.replaceState({},'',u);}
   const crossButton=document.getElementById('btnCrossTrackCase');
   if(crossButton&&!crossButton.dataset.bound){crossButton.dataset.bound='true';crossButton.addEventListener('click',openCrossTrackCase);}
@@ -5456,7 +5462,7 @@ function projectOf(assignment) {
   const items = PI.assignmentItems(assignment);
   return { items, keys: PI.attemptKeysOf(items) };
 }
-async function createAssignment(classId, title, missionIds, dueAt, items) {
+async function createAssignment(classId, title, missionIds, dueAt, items, opensAt) {
   const sb = await getSB(); if (!sb) return { error: { message: 'Not connected' } };
   const PI = window.ProjectItems;
   const typed = Array.isArray(items) && items.length
@@ -5468,7 +5474,8 @@ async function createAssignment(classId, title, missionIds, dueAt, items) {
     title: title.trim(),
     mission_ids: keys,
     items: typed,
-    due_at: dueAt || null
+    due_at: dueAt || null,
+    opens_at: opensAt || null
   });
 }
 async function openClassroom() {
@@ -5492,6 +5499,14 @@ async function openClassroom() {
       myAttempts = data || [];
     } catch (e) {}
     const passedSet = new Set(myAttempts.filter(a => a.passed).map(a => a.mission_id));
+    const catalogByKey = new Map();
+    try {
+      const res = await fetch('project-catalog.json');
+      if (res.ok) {
+        const catalog = await res.json();
+        for (const t of catalog.tracks || []) for (const i of t.items || []) if (i.attemptKey) catalogByKey.set(i.attemptKey, i);
+      }
+    } catch (e) {}
     studentDash = `<div class="rlabel" style="margin-top:8px">My dashboard</div>`;
     window._cxPlay = window._cxPlay || {};
     for (const e of d.enrolled) {
@@ -5510,14 +5525,29 @@ async function openClassroom() {
       if (asns.length) {
         asnHtml = asns.map(a => {
           const project = projectOf(a);
+          const PI = window.ProjectItems;
+          const items = project.items.map(i => {
+            const cat = catalogByKey.get(i.attemptKey);
+            if (!cat) return i;
+            return Object.assign({}, cat, i, { title: i.title && i.title !== i.id ? i.title : cat.title, group: i.group || cat.group });
+          });
           const mids = project.keys;
           const done = mids.filter(id => passedSet.has(id)).length;
           const grade = mids.length ? Math.round(done / mids.length * 100) : 0;
-          const tracks = [...new Set(project.items.map(i => i.track))];
+          const tracks = [...new Set(items.map(i => i.track))];
           const due = a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date';
+          const locked = a.opens_at && new Date(a.opens_at).getTime() > Date.now();
+          const when = locked ? 'Opens ' + new Date(a.opens_at).toLocaleString() : due;
           const cert = grade === 100 ? `<button class="btn sm" data-cert="${esc(a.title)}" data-class="${esc(cname)}" type="button">Certificate</button>` : '';
           const chips = tracks.map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' ');
-          return `<div class="cx-item"><div><b>${esc(a.title)}</b> ${chips}<br><span class="cx-dim">${due} · ${done}/${mids.length} · ${grade}%</span></div><div style="display:flex;gap:6px"><button class="btn sm" data-open="${esc(mids[0]||'')}">Open</button>${cert}</div></div>`;
+          const next = locked || !PI ? null : PI.nextItem(items, passedSet);
+          const cont = next && PI ? `<a class="btn sm primary" href="${esc(PI.hrefFor(next))}">Continue</a>` : '';
+          const rows = items.map(i => {
+            const mark = passedSet.has(i.attemptKey) ? '✓' : (next && next.attemptKey === i.attemptKey ? '▸' : '○');
+            const open = locked || !PI ? '' : `<a class="btn sm" href="${esc(PI.hrefFor(i))}">Open</a>`;
+            return `<div class="cx-item" style="margin:4px 0"><div>${mark} <span class="cx-badge">${esc(i.track)}</span> ${esc(i.title)} <span class="cx-dim">${esc(i.id)}</span></div>${open}</div>`;
+          }).join('');
+          return `<details class="cx-item" open><summary style="cursor:pointer"><b>${esc(a.title)}</b> ${chips}<br><span class="cx-dim">${when} · ${done}/${mids.length} · ${grade}%</span></summary>${rows}</details><div style="display:flex;gap:6px;justify-content:flex-end;margin:-4px 0 10px">${cont}${cert}</div>`;
         }).join('');
       } else {
         asnHtml = '<p class="cx-dim">No assignments yet.</p>';
@@ -5586,7 +5616,10 @@ async function openClassroom() {
           : '<p class="cx-dim">No assignments yet.</p>') +
         `<div class="cx-form" style="margin-top:8px;flex-direction:column;align-items:stretch;gap:6px">
            <input id="asTitle" type="text" placeholder="Project title">
-           <input id="asDue" type="datetime-local" aria-label="Due date">
+           <div style="display:flex;gap:6px;flex-wrap:wrap">
+             <input id="asOpens" type="datetime-local" aria-label="Opens at">
+             <input id="asDue" type="datetime-local" aria-label="Due date">
+           </div>
            <div style="display:flex;gap:6px;flex-wrap:wrap">
              <select id="asTrack" aria-label="Track"><option value="">All tracks</option></select>
              <input id="asSearch" type="search" placeholder="Search labs and missions" aria-label="Search catalog">
@@ -6099,6 +6132,7 @@ async function openClassroom() {
     asBtn.addEventListener('click', async () => {
       const title = ($('#asTitle')||{}).value?.trim() || '';
       const due = ($('#asDue')||{}).value || null;
+      const opens = ($('#asOpens')||{}).value || null;
       const manual = (($('#asMissions')||{}).value || '').split(',').map(s => s.trim()).filter(Boolean);
       const PI = window.ProjectItems;
       const selected = [...picked.values()];
@@ -6106,7 +6140,7 @@ async function openClassroom() {
       const er = $('#cxErr');
       if (!title || !items.length) { if (er) { er.hidden = false; er.textContent = 'Title and at least one item required.'; } return; }
       if (!d.owned.length) return;
-      const { error } = await createAssignment(d.owned[0].id, title, [], due, items);
+      const { error } = await createAssignment(d.owned[0].id, title, [], due, items, opens);
       if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
       openClassroom();
     });

@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion } = require('./src/project-items');
+const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, hrefFor, nextItem } = require('./src/project-items');
 const { buildCatalog } = require('./tools/build-project-catalog');
 
 let failed = 0;
@@ -51,6 +51,19 @@ const network = catalog.tracks.find(t => t.id === 'network').items;
 assert.ok(network.some(i => i.id === 'first-contact'));
 assert.ok(network.some(i => i.id === 'ccna-subnet-basics'));
 ok('catalog covers every track, including Linux and CCNA labs (' + catalog.tracks.reduce((s, t) => s + t.items.length, 0) + ' items)');
+
+assert.strictEqual(hrefFor({ track: 'linux', id: 'bearings' }), '/?mission=bearings');
+assert.strictEqual(hrefFor({ track: 'network', id: 'first-contact', group: 'Network Sysadmin' }), 'network-trainer/index.html?mission=first-contact');
+assert.strictEqual(hrefFor({ track: 'network', id: 'ccna-subnet-basics', group: 'CCNA 200-301' }), 'network-trainer/index.html?track=ccna&mission=ccna-subnet-basics');
+assert.strictEqual(hrefFor({ track: 'sql', id: 'pg-first-look' }), 'sql-trainer/index.html?mission=pg-first-look');
+assert.strictEqual(hrefFor({ track: 'automation', id: 'au-json' }), 'automation-trainer/index.html?mission=au-json');
+assert.strictEqual(hrefFor({ track: 'aisec', id: 'tel-schema' }), 'ai-security-trainer/index.html?mission=tel-schema');
+ok('each item deep-links into its track');
+
+const nxt = nextItem(mixed, new Set(['bearings']));
+assert.strictEqual(nxt.id, 'pg-first-look');
+assert.strictEqual(nextItem(mixed, new Set(['bearings', 'sql:pg-first-look'])).id, 'bearings');
+ok('next item is the first unfinished, or the first when all are done');
 
 if (failed) { console.error('\n' + failed + ' failed'); process.exit(1); }
 console.log('\nProject catalog tests passed.');
