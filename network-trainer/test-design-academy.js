@@ -1,5 +1,6 @@
-const path=require('path');const { launchBrowser } = require('../tools/playwright-launch');const URL='file://'+path.join(process.cwd(),'index.html?view=design');
-(async()=>{const browser=await launchBrowser();const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(250);
+const { testPageUrl } = require('../tools/test-static-server');
+const path=require('path');const { launchBrowser } = require('../tools/playwright-launch');const URL = testPageUrl('index.html?view=design');
+(async()=>{const browser=await launchBrowser();const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(await URL,{waitUntil:'load'});await page.waitForTimeout(250);
 if(!(await page.locator('#designView').isVisible()))throw Error('Design academy route did not render');
 if(!(await page.locator('h1').filter({hasText:'Enterprise Network Design Academy'}).count()))throw Error('Academy heading missing');
 for(const [name,value] of Object.entries({segmentation:'role-vlans',addressing:'vlsm-private',resilience:'dual-uplink',security:'default-deny'}))await page.selectOption('#designReviewForm select[name="'+name+'"]',value);

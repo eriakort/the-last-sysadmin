@@ -1,9 +1,10 @@
 // Headless UI test for starting a fresh build: the New build button in the
 // authoring panel and in the top-bar Build menu, its confirmation dialog
 // (cancel, start, export first), and that the cleared draft survives a reload.
+const { testPageUrl } = require('../tools/test-static-server');
 const path = require('path');
 const { launchBrowser } = require('../tools/playwright-launch');
-const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
+const URL = testPageUrl('index.html?view=workbench');
 
 (async () => {
   const browser = await launchBrowser();
@@ -15,7 +16,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html?view=workbench');
   const nodes = () => page.locator('#topo .node').count();
   const addDev = async kind => { await page.click(`#config .pal[data-add="${kind}"]`); await page.waitForTimeout(70); };
 
-  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(await URL, { waitUntil: 'load' });
   await page.waitForTimeout(300);
   await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen'); await page.waitForSelector('#aTitle');
 

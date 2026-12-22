@@ -1,12 +1,13 @@
+const { testPageUrl } = require('./tools/test-static-server');
 const path=require('path');
 const {launchBrowser}=require('./tools/playwright-launch');
-const URL='file://'+path.join(process.cwd(),'index.html');
+const URL = testPageUrl('index.html');
 // Regression contract: requests unlock strictly one at a time after evidence-backed closure.
 (async()=>{
  const browser=await launchBrowser(),page=await browser.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
-    await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(120);
+    await page.goto(await URL,{waitUntil:'load'});await page.waitForTimeout(120);
  const openCompanyDesk=async()=>{const button=page.locator('#btnCompanyDesk');if(!(await button.isVisible()))await page.locator('#menuProgress summary').click();await button.click();};
  await page.evaluate(()=>{localStorage.removeItem('lsa-virtual-company-desk-v1');localStorage.setItem('lsa-cross-track-web-availability-v1',JSON.stringify({}));});
  await page.reload({waitUntil:'load'});await page.waitForTimeout(80);await openCompanyDesk();
