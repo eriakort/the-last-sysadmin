@@ -1,13 +1,14 @@
+const { testPageUrl } = require('./tools/test-static-server');
 const path=require('path');
 const {launchBrowser}=require('./tools/playwright-launch');
-const URL='file://'+path.join(process.cwd(),'index.html');
+const URL = testPageUrl('index.html');
 const DAY=24*60*60*1000;
 (async()=>{
  const browser=await launchBrowser();const page=await browser.newPage();const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  const fail=m=>{throw new Error(m);};
  await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
-    await page.goto(URL,{waitUntil:'load'});await page.waitForTimeout(150);
+    await page.goto(await URL,{waitUntil:'load'});await page.waitForTimeout(150);
  const seed=dueAt=>JSON.stringify({seeded:true,items:{bearings:{stage:0,dueAt,lapses:0,reviews:0}}});
  await page.evaluate(value=>localStorage.setItem('lsa-spaced-revision-v1',value),seed(0));
  const openRevision=async()=>{const button=page.locator('#btnRevisionReview');if(!(await button.isVisible()))await page.locator('#menuProgress summary').click();await button.click();};
