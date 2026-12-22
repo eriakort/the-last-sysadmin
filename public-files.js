@@ -40,6 +40,7 @@ const PUBLIC_FILES = [
   'manifest.webmanifest',
   'questions.json',
   'project-catalog.json',
+  'src/project-items.js',
   'linux-quiz-bank.js',
   'linux-quiz.js',
   'daily-practice.js',
