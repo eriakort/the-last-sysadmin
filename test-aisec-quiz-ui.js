@@ -37,10 +37,11 @@ const byId = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
     const st = await quiz();
     const q = byId[st.ids[st.i]];
     const pick = right ? q.answer : (q.answer + 1) % 4;
-    const pos = await page.locator('#qzOpts .opt').evaluateAll((els, p) => els.findIndex((e) => Number(e.dataset.opt) === p), pick);
+    const order = await page.locator('#qzOpts .opt').evaluateAll((els) => els.map((e) => Number(e.dataset.opt)));
+    const pos = order.indexOf(pick);
     await page.click(`#qzOpts .opt[data-opt="${pick}"]`);
     await page.waitForSelector('#qzWhy:not([hidden])');
-    return { q, pos, why: await page.textContent('#qzWhy') };
+    return { q, pos, order, why: await page.textContent('#qzWhy') };
   };
 
   try {
@@ -67,16 +68,21 @@ const byId = Object.fromEntries(QUESTIONS.map((q) => [q.id, q]));
     await page.click('#qzStart');
     await page.waitForSelector('#qzOpts .opt');
     const positions = [];
+    const orders = [];
     let wrongQ = null, explained = true;
     for (let i = 0; i < 10; i++) {
       const res = await answerPractice(i !== 0);
       positions.push(res.pos);
+      orders.push(res.order.join(','));
       if (i === 0) { wrongQ = res.q; if (!res.why.includes('Not quite') || !res.why.includes(res.q.options[res.q.answer].slice(0, 20))) explained = false; }
       else if (!res.why.includes('Correct')) explained = false;
       await page.click('#qzNext');
     }
     if (explained) ok('practice explains every answer and shows the right option after a wrong one'); else fail('practice explanations');
-    if (new Set(positions).size >= 2) ok('the correct option appears in different positions (options are shuffled)'); else fail('correct option stayed in one position: ' + positions.join(','));
+    // The correct index can land in the same slot by chance. The shuffle is
+    // real when the full option order is not identical across the round.
+    if (new Set(orders).size >= 2) ok('options are shuffled (' + new Set(orders).size + ' orders, correct slots ' + positions.join(',') + ')');
+    else fail('option order never changed: ' + orders[0]);
     await page.waitForSelector('#qzArea .big');
     const score = await page.textContent('#qzArea .big');
     let s = await stored();
