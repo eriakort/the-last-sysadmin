@@ -1,15 +1,16 @@
 // Editable, independently movable topology labels and free canvas text.
+const { testPageUrl } = require('../tools/test-static-server');
 const path=require('path');
 const { getBrowserSelection, launchBrowser } = require('../tools/playwright-launch');
 const { browserName } = getBrowserSelection();
-const URL='file://'+path.join(process.cwd(),'index.html')+'?view=workbench';
+const URL = testPageUrl('index.html?view=workbench');
 (async()=>{
  const browser=await launchBrowser();
  const page=await browser.newPage({viewport:{width:1440,height:960}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const ok=m=>console.log('  ✓ '+m);
  const assert=(condition,message)=>{if(!condition)throw new Error(message);};
- await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL,{waitUntil:'load'});
+ await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(await URL,{waitUntil:'load'});
  await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen');
  await page.waitForSelector('#config .pal[data-add="host"]');
  await page.click('#config .pal[data-add="host"]');

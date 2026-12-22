@@ -1,8 +1,9 @@
 // Browser regression for guided learning, curriculum coverage and mastery gates.
+const { testPageUrl } = require('./tools/test-static-server');
 const path = require('path');
 const fs = require('fs');
 const { launchBrowser } = require('./tools/playwright-launch');
-const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
+const INDEX = testPageUrl('index.html');
 
 (async () => {
   const browser = await launchBrowser();
@@ -51,7 +52,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   }
 
   await page.addInitScript(() => localStorage.setItem('lsa-e2e', '1'));
-    await page.goto(INDEX, { waitUntil: 'load' });
+    await page.goto(await INDEX, { waitUntil: 'load' });
   await page.waitForTimeout(250);
 
   await page.locator('#missionHints summary').click();

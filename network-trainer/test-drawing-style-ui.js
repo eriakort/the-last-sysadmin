@@ -1,9 +1,10 @@
 // Drawing colours and fills: line colour for every drawing, fill colour and
 // opacity for rectangles and ellipses, applied to new drawings or to the
 // selected one, with undo, coloured arrowheads, and persistence on reload.
+const { testPageUrl } = require('../tools/test-static-server');
 const path = require('path');
 const { launchBrowserWithMeta } = require('../tools/playwright-launch');
-const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbench';
+const URL = testPageUrl('index.html?view=workbench');
 
 (async () => {
   const { browser, browserName } = await launchBrowserWithMeta();
@@ -19,7 +20,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   const attr = (i, a) => shape(i).getAttribute(a);
   const setRange = async (sel, v) => { await page.$eval(sel, (el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, String(v)); await page.waitForTimeout(60); };
 
-  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(await URL, { waitUntil: 'load' });
   await page.click('#menuWorkspace > summary'); await page.click('#buildMenuOpen');
   await page.waitForSelector('#drawStroke');
   if (await page.locator('#drawStyleWhat').innerText() === 'Style for new drawings') ok('with nothing selected the controls set the style for new drawings');
