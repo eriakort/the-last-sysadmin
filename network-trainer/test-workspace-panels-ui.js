@@ -1,7 +1,8 @@
 // Responsive, accessible collapse controls for the workspace and inspector panels.
+const { testPageUrl } = require('../tools/test-static-server');
 const path = require('path');
 const { launchBrowser } = require('../tools/playwright-launch');
-const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbench';
+const URL = testPageUrl('index.html?view=workbench');
 
 (async () => {
   const browser = await launchBrowser();
@@ -11,7 +12,7 @@ const URL = 'file://' + path.join(process.cwd(), 'index.html') + '?view=workbenc
   await page.addInitScript(() => localStorage.removeItem('network-workbench-panels-v1'));
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
   const ok = message => console.log('  ✓ ' + message);
-  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(URL, { waitUntil: 'load' });
+  await page.addInitScript(()=>{try{localStorage.setItem("lsa-e2e","1");}catch(_){}});await page.goto(await URL, { waitUntil: 'load' });
   await page.waitForTimeout(200);
 
   for (const [panel, title] of [['briefPanel', 'workspace'], ['configPanel', 'inspector']]) {

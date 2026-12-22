@@ -1,7 +1,8 @@
 // Browser regression for the guided first service investigation.
+const { testPageUrl } = require('./tools/test-static-server');
 const path = require('path');
 const { launchBrowser } = require('./tools/playwright-launch');
-const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
+const INDEX = testPageUrl('index.html');
 
 (async () => {
   const browser = await launchBrowser();
@@ -11,7 +12,7 @@ const INDEX = 'file://' + path.join(process.cwd(), 'index.html');
   const ok = message => console.log('  ✓ ' + message);
   const fail = message => { console.error('  ✗ ' + message); errors.push(message); };
 
-  await page.goto(INDEX, { waitUntil: 'load' });
+  await page.goto(await INDEX, { waitUntil: 'load' });
   await page.evaluate(() => {
     localStorage.clear();
     // Explicit test-only flag: webdriver itself must never bypass the auth gate.

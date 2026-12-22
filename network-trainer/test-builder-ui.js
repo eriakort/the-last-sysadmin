@@ -2,33 +2,12 @@
 // build-from-scratch scenario (place endpoints + set an objective), play it,
 // then build the network up through the UI until the grader accepts it.
 const path = require('path');
-const fs = require('fs');
-const http = require('http');
-const { URL: NodeURL } = require('url');
 const { launchBrowser } = require('../tools/playwright-launch');
-// Served over http:// rather than file:// because the test reloads the page and expects the
-// saved Build draft back. Chromium sometimes lost a file:// page's localStorage writes across
-// a reload (see test-terminal-popout-ui.js), which failed "Build draft was not restored".
-// Serve the repository root so the page's shared ../ scripts load too.
-const root = path.resolve(__dirname, '..');
-const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.webp':'image/webp' };
-const server = http.createServer((req, res) => {
-  let pathname;
-  try { pathname = decodeURIComponent(new NodeURL(req.url, 'http://127.0.0.1').pathname); }
-  catch { res.writeHead(400).end('Bad request'); return; }
-  const file = path.resolve(root, '.' + pathname);
-  if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403).end('Forbidden'); return; }
-  fs.stat(file, (error, stat) => {
-    if (error || !stat.isFile()) { res.writeHead(404).end('Not found'); return; }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control':'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
-});
-const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+// Served over http:// (see tools/test-static-server.js) because this test reloads the page.
+const { testPageUrl } = require('../tools/test-static-server');
 
 (async () => {
-  const port = await listen();
-  const URL = 'http://127.0.0.1:' + port + '/network-trainer/index.html?view=workbench';
+  const URL = await testPageUrl('index.html?view=workbench');
   const browser = await launchBrowser();
   const page = await browser.newPage();
   const errors = [];
@@ -352,7 +331,6 @@ const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', () => 
 
   // --- exit build returns to the campaign ---
   await browser.close();
-  await new Promise(resolve => server.close(resolve));
   if (errors.length) { console.error('\nBUILDER UI TEST FAILED (' + errors.length + ')'); process.exit(1); }
   console.log('\nBUILDER UI OK.');
 })();
