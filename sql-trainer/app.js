@@ -595,6 +595,7 @@ async function checkMission(m) {
     if (res.ok) {
       const took = stopClock(m);
       state.solved[m.id] = true;
+      if (window.LSARecordAttempt) window.LSARecordAttempt.record('sql', m.id, { passed: true, ms: took });
       state.recall = syncSolvedToSchedule(state.recall, state.solved, Date.now());
       save();
       showDebrief(m, took);
