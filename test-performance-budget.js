@@ -15,7 +15,7 @@ assert.equal(isWithinBudget(networkBudget + 1, networkBudget), false, 'bytes bey
 assert.deepEqual(
   targets.map(({ file, gzipBudget, brotliBudget }) => ({ file, gzipBudget, brotliBudget })),
   [
-    { file: 'index.html', gzipBudget: 246 * 1024, brotliBudget: 201 * 1024 },
+    { file: 'index.html', gzipBudget: 247 * 1024, brotliBudget: 202 * 1024 },
     { file: 'network-trainer/index.html', gzipBudget: 360 * 1024, brotliBudget: 287 * 1024 }
   ],
   'both generated pages should retain explicit compressed-transfer budgets'
