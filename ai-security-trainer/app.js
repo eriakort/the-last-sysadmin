@@ -797,7 +797,12 @@ window.addEventListener('beforeunload', flushEditor);
 q.value = state.query || '';
 renderHistory();
 updateStats();
-openMission(state.current && byId[state.current] ? state.current : MISSIONS[0].id);
+{
+  const linked = new URLSearchParams(window.location.search).get('mission');
+  const startId = linked && byId[linked] ? linked : (state.current && byId[state.current] ? state.current : MISSIONS[0].id);
+  if (linked) { const u = new URL(window.location.href); u.searchParams.delete('mission'); history.replaceState({}, '', u); }
+  openMission(startId);
+}
 if (state.pane && PANES[state.pane] && current && current.kind !== 'code' && current.kind !== 'search') showPane(state.pane);
 if (window.LSAAuthGate) window.LSAAuthGate.updateSignOutButton();
 if (syncClient) syncClient.init();

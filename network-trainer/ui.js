@@ -3636,8 +3636,18 @@ function boot() {
     cleanUrl.searchParams.set('view', 'workbench');
     window.history.replaceState({networkWorkspaceView:'workbench'}, '', cleanUrl);
   } else {
-    reloadMission(0, {historyMode:'none'});
-    showWorkspaceView(initialWorkspaceView, {historyMode:'replace'});
+    const missionId = new URLSearchParams(window.location.search).get('mission');
+    const missionIndex = missionId ? chapters.findIndex(m => m.id === missionId) : -1;
+    if (missionIndex >= 0) {
+      reloadMission(missionIndex, {historyMode:'none'});
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('mission');
+      cleanUrl.searchParams.set('view', 'workbench');
+      window.history.replaceState({networkWorkspaceView:'workbench'}, '', cleanUrl);
+    } else {
+      reloadMission(0, {historyMode:'none'});
+      showWorkspaceView(initialWorkspaceView, {historyMode:'replace'});
+    }
   }
   syncTerminalToggleButtons();
   if (initialWorkspaceView === 'knowledge' && new URLSearchParams(window.location.search).get('dailyReview') === '1') startNetworkRecall();
