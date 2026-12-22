@@ -16,8 +16,9 @@ const targets = [
     // Student project hub (item rows, Continue, opens-at): +0.5 KiB gzip; budget +1 KiB.
     // Teacher class switcher and titled progress: +0.3 KiB Brotli; budget +1 KiB.
     // Due badges and assignment removal: +0.2 KiB gzip; budget +1 KiB.
-    gzipBudget: 246 * 1024,
-    brotliBudget: 201 * 1024
+    // Assignment edit and missing-item rows: +0.8 KiB gzip, +0.5 KiB Brotli; budget +1 KiB.
+    gzipBudget: 247 * 1024,
+    brotliBudget: 202 * 1024
   },
   {
     label: 'Network Trainer',
