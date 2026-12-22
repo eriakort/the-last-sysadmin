@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, hrefFor, nextItem, itemLabel } = require('./src/project-items');
+const { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, hrefFor, nextItem, itemLabel, dueState } = require('./src/project-items');
 const { buildCatalog } = require('./tools/build-project-catalog');
 
 let failed = 0;
@@ -68,6 +68,14 @@ ok('next item is the first unfinished, or the first when all are done');
 assert.strictEqual(itemLabel({ track: 'network', id: 'first-contact', title: 'First contact' }), 'Network · First contact');
 assert.strictEqual(itemLabel({ track: 'linux', id: 'bearings', title: 'Get your bearings' }), 'Linux · Get your bearings');
 ok('item labels name the track and the title');
+
+const now = Date.parse('2026-12-22T12:00:00Z');
+assert.strictEqual(dueState({ opens_at: '2026-12-23T00:00:00Z' }, 0, 2, now), 'locked');
+assert.strictEqual(dueState({ due_at: '2026-12-21T00:00:00Z' }, 1, 2, now), 'overdue');
+assert.strictEqual(dueState({ due_at: '2026-12-23T00:00:00Z' }, 0, 2, now), 'soon');
+assert.strictEqual(dueState({ due_at: '2026-12-21T00:00:00Z' }, 2, 2, now), 'done');
+assert.strictEqual(dueState({ due_at: '2027-01-15T00:00:00Z' }, 0, 2, now), 'open');
+ok('due state is locked, done, overdue, soon, or open');
 
 if (failed) { console.error('\n' + failed + ' failed'); process.exit(1); }
 console.log('\nProject catalog tests passed.');

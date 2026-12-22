@@ -5537,7 +5537,9 @@ async function openClassroom() {
           const tracks = [...new Set(items.map(i => i.track))];
           const due = a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date';
           const locked = a.opens_at && new Date(a.opens_at).getTime() > Date.now();
+          const state = PI ? PI.dueState(a, done, mids.length) : (locked ? 'locked' : 'open');
           const when = locked ? 'Opens ' + new Date(a.opens_at).toLocaleString() : due;
+          const stateBadge = state === 'overdue' ? '<span class="cx-badge">overdue</span> ' : state === 'soon' ? '<span class="cx-badge">due soon</span> ' : state === 'done' ? '<span class="cx-badge">done</span> ' : '';
           const cert = grade === 100 ? `<button class="btn sm" data-cert="${esc(a.title)}" data-class="${esc(cname)}" type="button">Certificate</button>` : '';
           const chips = tracks.map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' ');
           const next = locked || !PI ? null : PI.nextItem(items, passedSet);
@@ -5547,8 +5549,8 @@ async function openClassroom() {
             const open = locked || !PI ? '' : `<a class="btn sm" href="${esc(PI.hrefFor(i))}">Open</a>`;
             return `<div class="cx-item" style="margin:4px 0"><div>${mark} <span class="cx-badge">${esc(i.track)}</span> ${esc(i.title)} <span class="cx-dim">${esc(i.id)}</span></div>${open}</div>`;
           }).join('');
-          return `<details class="cx-item" open><summary style="cursor:pointer"><b>${esc(a.title)}</b> ${chips}<br><span class="cx-dim">${when} · ${done}/${mids.length} · ${grade}%</span></summary>${rows}</details><div style="display:flex;gap:6px;justify-content:flex-end;margin:-4px 0 10px">${cont}${cert}</div>`;
-        }).join('');
+          return { rank: PI ? PI.DUE_RANK[state] : 2, html: `<details class="cx-item" open><summary style="cursor:pointer"><b>${esc(a.title)}</b> ${stateBadge}${chips}<br><span class="cx-dim">${when} · ${done}/${mids.length} · ${grade}%</span></summary>${rows}</details><div style="display:flex;gap:6px;justify-content:flex-end;margin:-4px 0 10px">${cont}${cert}</div>` };
+        }).sort((a, b) => a.rank - b.rank).map(a => a.html).join('');
       } else {
         asnHtml = '<p class="cx-dim">No assignments yet.</p>';
       }
@@ -5632,7 +5634,14 @@ async function openClassroom() {
       const asns = await loadAssignments(cid);
       assignHtml = `<div class="rlabel" style="margin-top:14px">Assignments</div>` +
         (asns.length
-          ? asns.map(a => { const project = projectOf(a); const tracks = [...new Set(project.items.map(i => i.track))].map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' '); return `<div class="cx-item"><div><b>${esc(a.title)}</b> ${tracks}<br><span class="cx-dim">${a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date'} · ${project.keys.length} items</span></div></div>`; }).join('')
+          ? asns.map(a => {
+              const project = projectOf(a);
+              const PI = window.ProjectItems;
+              const state = PI ? PI.dueState(a, 0, project.keys.length) : 'open';
+              const badge = state === 'overdue' ? '<span class="cx-badge">overdue</span> ' : state === 'soon' ? '<span class="cx-badge">due soon</span> ' : '';
+              const tracks = [...new Set(project.items.map(i => i.track))].map(t => `<span class="cx-badge">${esc(t)}</span>`).join(' ');
+              return `<div class="cx-item"><div><b>${esc(a.title)}</b> ${badge}${tracks}<br><span class="cx-dim">${a.due_at ? new Date(a.due_at).toLocaleString() : 'No due date'} · ${project.keys.length} items</span></div><button class="btn sm" type="button" data-as-remove="${esc(a.id)}">Remove</button></div>`;
+            }).join('')
           : '<p class="cx-dim">No assignments yet.</p>') +
         `<div class="cx-form" style="margin-top:8px;flex-direction:column;align-items:stretch;gap:6px">
            <input id="asTitle" type="text" placeholder="Project title">
@@ -5796,7 +5805,8 @@ async function openClassroom() {
                 const average = pairs ? Math.round(earned / pairs * 100) : null;
                 const complete = scores.filter(score => score.total > 0 && score.passed === score.total).length;
                 const due = a.due_at ? new Date(a.due_at).toLocaleDateString() : 'No due date';
-                const summary = !mids.length ? 'No missions assigned' : !learners.length ? 'No students enrolled' : `${average}% cohort progress · ${complete}/${learners.length} complete`;
+                const late = a.due_at && new Date(a.due_at).getTime() < Date.now() ? scores.filter(score => score.total > 0 && score.passed < score.total).length : 0;
+                const summary = !mids.length ? 'No items assigned' : !learners.length ? 'No students enrolled' : `${average}% cohort progress · ${complete}/${learners.length} complete${late ? ' · ' + late + ' late' : ''}`;
                 const detail = !mids.length
                   ? '<p class="cx-dim">Add mission IDs to this assignment to measure mastery.</p>'
                   : !learners.length
@@ -6268,6 +6278,14 @@ async function openClassroom() {
     const uid = btn.dataset.remove;
     const sb = await getSB(); if (!sb || !d.owned.length) return;
     try { await sb.from('enrollments').delete().eq('class_id', active.id).eq('user_id', uid); } catch (e) {}
+    openClassroom();
+  }));
+  document.querySelectorAll('#raceContent [data-as-remove]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!active || !confirm('Remove this assignment from the class?')) return;
+    const sb = await getSB(); if (!sb) return;
+    const { error } = await sb.from('assignments').delete().eq('id', btn.dataset.asRemove).eq('class_id', active.id);
+    const er = $('#cxErr');
+    if (error) { if (er) { er.hidden = false; er.textContent = error.message; } return; }
     openClassroom();
   }));
   const classSel = $('#cxClass');

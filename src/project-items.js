@@ -102,6 +102,20 @@ function itemLabel(item) {
   return (track ? track.label : n.track) + ' · ' + (n.title || n.id);
 }
 
-const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, networkTrack, hrefFor, nextItem, itemLabel };
+// locked, done, overdue, soon (due within 48h), or open.
+function dueState(assignment, done, total, now) {
+  const t = now || Date.now();
+  const opens = assignment && assignment.opens_at ? new Date(assignment.opens_at).getTime() : 0;
+  const due = assignment && assignment.due_at ? new Date(assignment.due_at).getTime() : 0;
+  if (opens && opens > t) return 'locked';
+  if (total > 0 && done >= total) return 'done';
+  if (due && due < t) return 'overdue';
+  if (due && due - t <= 48 * 3600e3) return 'soon';
+  return 'open';
+}
+
+const DUE_RANK = { overdue: 0, soon: 1, open: 2, locked: 3, done: 4 };
+
+const api = { TRACKS, attemptKey, normalizeItem, itemsFromLegacy, assignmentItems, attemptKeysOf, completion, networkTrack, hrefFor, nextItem, itemLabel, dueState, DUE_RANK };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.ProjectItems = api;
