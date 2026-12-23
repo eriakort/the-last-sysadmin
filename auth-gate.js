@@ -566,33 +566,32 @@
     const cfg = supaConfig();
     const sb = await getSupabaseClient();
     if (requestId !== workspaceAccessRequest) return;
-    if (!cfg || !sb) { applyWorkspaceNavigation([], false, true); return; }
+    if (!cfg || !sb) { applyWorkspaceNavigation([], false, false); return; }
     try {
       const sessionResult = await sb.auth.getSession();
       const token = sessionResult && sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
-      if (!token || (sessionResult && sessionResult.error)) { applyWorkspaceNavigation([], false, true); return; }
+      if (!token || (sessionResult && sessionResult.error)) { applyWorkspaceNavigation([], false, false); return; }
       const response = await fetch(cfg.url + '/functions/v1/access-codes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
         cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'status' })
       });
-      if (response.status === 404 || response.status === 501) {
-        // Optional access-codes Edge Function is not deployed yet; keep standard
-        // navigation (all protected resources remain enforced server-side).
+      // A missing or failing access-codes check must not lock the owner out.
+      // An empty scope list means full access; only a real returned grant restricts.
+      if (response.status === 404 || response.status === 501 || !response.ok) {
         applyWorkspaceNavigation([], false, false);
         return;
       }
-      if (!response.ok) { applyWorkspaceNavigation([], false, true); return; }
       const result = await response.json();
       if (requestId !== workspaceAccessRequest) return;
       if (!result || result.ok !== true || !Array.isArray(result.scopes)) {
-        applyWorkspaceNavigation([], false, true);
+        applyWorkspaceNavigation([], false, false);
         return;
       }
       const scopes = result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app');
       applyWorkspaceNavigation(scopes, result.admin === true);
     } catch (_) {
-      if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, true);
+      if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, false);
     }
   }
 
