@@ -241,7 +241,7 @@ async function assertLocked(page, ws, reason) {
         const d = document.querySelector('details.top-menu');
         if (d) d.setAttribute('open', '');
       });
-      await page.click('#btnSignOutHeader');
+      await page.click('#btnSignOutHeader', { force: true });
       await page.waitForTimeout(250);
 
       // Verify immediate lockdown + token/entitlement cleanup

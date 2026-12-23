@@ -538,7 +538,8 @@
     const activeTrack = active && active.dataset.track;
     if (denyAll || (activeTrack && !allowed.has(activeTrack))) {
       const firstAllowed = nav.querySelector('.apptab[data-track]:not([hidden])');
-      if (!denyAll && firstAllowed && firstAllowed.href) { global.location.replace(firstAllowed.href); return; }
+      // Stay on the page. A silent redirect back to the first allowed tab felt
+      // like the app was unstable, and it hid the reason Linux would not open.
       getAppRoots().forEach((root) => { root.setAttribute('inert', ''); root.setAttribute('aria-hidden', 'true'); });
       let notice = document.getElementById('lsaWorkspaceDenied');
       if (!notice) {
@@ -546,7 +547,11 @@
         notice.id = 'lsaWorkspaceDenied';
         notice.setAttribute('role', 'alert');
         notice.style.cssText = 'position:fixed;inset:0;z-index:2400;display:grid;place-items:center;padding:24px;background:#0f141c;color:#e3e8f0;text-align:center';
-        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your workspace permissions could not be verified, or this access code does not include this workspace. Please retry or contact the administrator.</p></div>';
+        const names = [...nav.querySelectorAll('.apptab[data-track]:not([hidden])')].map((link) => link.getAttribute('aria-label') || link.dataset.track);
+        const allowedLine = names.length ? '<p>This code allows: ' + names.map((n) => '<b>' + n + '</b>').join(', ') + '.</p>' : '';
+        const classroom = activeTrack === 'linux' ? '<p>Classroom is part of Linux Sysadmin. A code with <b>Linux Sysadmin</b> or <b>Full app</b> opens it.</p>' : '';
+        const go = firstAllowed ? '<p><a class="btn" href="' + firstAllowed.href + '">Open ' + (firstAllowed.getAttribute('aria-label') || 'an allowed workspace') + '</a></p>' : '';
+        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your access code does not include this workspace.</p>' + allowedLine + classroom + go + '</div>';
         document.body.appendChild(notice);
       }
     }
