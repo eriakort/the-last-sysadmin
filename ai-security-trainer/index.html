@@ -35,7 +35,7 @@ a{color:var(--blue)}
 .sub{color:var(--muted);font-size:12.5px}
 /* app-tabs:start — shared workspace tabs. Keep this block identical in src/game.html, network-trainer/workstation.css,
    sql-trainer/index.html, automation-trainer/index.html and ai-security-trainer/index.html (test-app-tabs.js checks). */
-nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+nav.apptabs{display:inline-flex;align-items:stretch;gap:4px;margin:0;padding:4px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:rgba(127,127,127,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 nav.apptabs .apptab{--tab:#f2b04b;--tab-rgb:242,176,75;position:relative;display:flex;align-items:center;gap:8px;min-width:0;margin:0;padding:4px 13px 4px 4px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted);font-size:13px;font-weight:600;line-height:1.2;letter-spacing:.01em;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s}
 nav.apptabs .apptab[data-track="network"]{--tab:#22d3ee;--tab-rgb:34,211,238}
 nav.apptabs .apptab[data-track="sql"]{--tab:#a78bfa;--tab-rgb:167,139,250}
@@ -51,8 +51,7 @@ nav.apptabs .apptab.on .apptab-ico{color:#0b1018;background:var(--tab)}
 nav.apptabs .apptab:focus-visible{outline:2px solid var(--tab);outline-offset:2px}
 /* Short names below 2000px; aria-label keeps the full name. */
 @media(max-width:1999.98px){nav.apptabs .apptab-long{display:none}}
-/* From tablet width to 1680px the other tabs show only their icon (title and aria-label keep the name), so five tabs fit one row. */
-@media(min-width:640.02px) and (max-width:1679.98px){nav.apptabs .apptab:not(.on) .apptab-txt{display:none}nav.apptabs .apptab:not(.on){padding:4px}}
+/* Names stay visible. The bar scrolls instead of hiding the other tracks. */
 @media(max-width:640px){
   nav.apptabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%}
   nav.apptabs .apptab{justify-content:center;gap:6px;padding:4px 8px 4px 4px;font-size:12.5px}
@@ -410,7 +409,7 @@ dialog#dlg::backdrop{background:rgba(3,6,12,.62)}
     <div class="apphdr">
       <div class="brand"><div><div class="name">The Last Sysadmin</div><div class="sub">Learn AI agent security · Project Sentinel-AI</div></div></div>
       <nav class="apptabs" aria-label="Application navigation">
-        <a class="apptab" data-track="linux" href="../" title="Learn and practise Linux system administration" aria-label="Linux Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg></span><span class="apptab-txt">Linux<span class="apptab-long"> Sysadmin</span></span></a>
+        <a class="apptab" data-track="linux" href="../index.html" title="Learn and practise Linux system administration" aria-label="Linux Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 16h4"/></svg></span><span class="apptab-txt">Linux<span class="apptab-long"> Sysadmin</span></span></a>
         <a class="apptab" data-track="network" href="../network-trainer/" title="Open the network engineering and device simulation workspace" aria-label="Network Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7h8M7.4 7.8 11 16M16.6 7.8 13 16"/></svg></span><span class="apptab-txt">Network<span class="apptab-long"> Sysadmin</span></span></a>
         <a class="apptab" data-track="sql" href="../sql-trainer/" title="Open the database administration workspace with PostgreSQL and SQL Server tracks" aria-label="SQL Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></span><span class="apptab-txt">SQL<span class="apptab-long"> Sysadmin</span></span></a>
         <a class="apptab" data-track="automation" href="../automation-trainer/" title="Open the network automation workspace with Python, REST APIs and Git" aria-label="Automation Sysadmin"><span class="apptab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7 3 12l5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></svg></span><span class="apptab-txt">Automation<span class="apptab-long"> Sysadmin</span></span></a>

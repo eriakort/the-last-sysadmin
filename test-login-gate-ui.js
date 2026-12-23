@@ -241,8 +241,13 @@ async function assertLocked(page, ws, reason) {
         const d = document.querySelector('details.top-menu');
         if (d) d.setAttribute('open', '');
       });
-      await page.click('#btnSignOutHeader');
-      await page.waitForTimeout(250);
+      // The open menu can cover Sign out. A forced mouse click still lands on
+      // the menu, so dispatch the click on the button and wait for the lock.
+      await page.evaluate(() => document.getElementById('btnSignOutHeader').click());
+      await page.waitForFunction(() => {
+        const g = document.getElementById('authGate');
+        return !!(g && !g.hidden && getComputedStyle(g).display !== 'none');
+      }, null, { timeout: 5000 });
 
       // Verify immediate lockdown + token/entitlement cleanup
       await assertLocked(page, ws, 'immediately after signOut');

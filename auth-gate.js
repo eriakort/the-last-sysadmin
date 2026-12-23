@@ -1,7 +1,11 @@
 /* The Last Sysadmin — Mandatory Authentication Gate & Global Sign-Out Coordinator
- * Enforces fail-closed sign-in across all 5 workspaces (Linux, Network, SQL,
- * Automation, AI Security) and ensures immediate lock on logout, session expiry,
- * or cross-tab sign-out. Only localStorage['lsa-e2e'] === '1' bypasses the gate. */
+ * Sign-in is required. Logout, expiry, and a cross-tab sign-out lock every
+ * workspace immediately. Only localStorage['lsa-e2e'] === '1' bypasses that.
+ *
+ * Access codes are optional and limit the account that redeems one. No active
+ * grant means the full app. An operator (admin secret, or anyone who has
+ * issued a code) is never limited. A failed access check does not lock anyone
+ * out. A signed-in user can release their own grants and return to full access. */
 (function (global) {
   'use strict';
 
@@ -538,7 +542,8 @@
     const activeTrack = active && active.dataset.track;
     if (denyAll || (activeTrack && !allowed.has(activeTrack))) {
       const firstAllowed = nav.querySelector('.apptab[data-track]:not([hidden])');
-      if (!denyAll && firstAllowed && firstAllowed.href) { global.location.replace(firstAllowed.href); return; }
+      // Stay on the page. A silent redirect back to the first allowed tab felt
+      // like the app was unstable, and it hid the reason Linux would not open.
       getAppRoots().forEach((root) => { root.setAttribute('inert', ''); root.setAttribute('aria-hidden', 'true'); });
       let notice = document.getElementById('lsaWorkspaceDenied');
       if (!notice) {
@@ -546,9 +551,40 @@
         notice.id = 'lsaWorkspaceDenied';
         notice.setAttribute('role', 'alert');
         notice.style.cssText = 'position:fixed;inset:0;z-index:2400;display:grid;place-items:center;padding:24px;background:#0f141c;color:#e3e8f0;text-align:center';
-        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your workspace permissions could not be verified, or this access code does not include this workspace. Please retry or contact the administrator.</p></div>';
+        const names = [...nav.querySelectorAll('.apptab[data-track]:not([hidden])')].map((link) => link.getAttribute('aria-label') || link.dataset.track);
+        const allowedLine = names.length ? '<p>This code allows: ' + names.map((n) => '<b>' + esc(n) + '</b>').join(', ') + '.</p>' : '';
+        const classroom = activeTrack === 'linux' ? '<p>Classroom is part of Linux Sysadmin. A code with <b>Linux Sysadmin</b> or <b>Full app</b> opens it.</p>' : '';
+        const go = firstAllowed ? '<p><a class="btn" href="' + esc(firstAllowed.getAttribute('href') || '') + '">Open ' + esc(firstAllowed.getAttribute('aria-label') || 'an allowed workspace') + '</a></p>' : '';
+        notice.innerHTML = '<div><h2>Workspace access not granted</h2><p>Your access code does not include this workspace.</p>' + allowedLine + classroom + go
+          + '<p><button type="button" class="btn" id="lsaReleaseGrants">Remove my access codes</button></p>'
+          + '<p id="lsaReleaseMsg" hidden></p></div>';
+        const release = notice.querySelector('#lsaReleaseGrants');
+        if (release) release.addEventListener('click', () => releaseMyGrants(release));
         document.body.appendChild(notice);
       }
+    }
+  }
+
+  async function releaseMyGrants(button) {
+    const msg = document.getElementById('lsaReleaseMsg');
+    if (button) button.disabled = true;
+    if (msg) { msg.hidden = false; msg.textContent = 'Removing access codes…'; }
+    try {
+      const cfg = supaConfig();
+      const sb = await getSupabaseClient();
+      const sessionResult = sb && sb.auth ? await sb.auth.getSession() : null;
+      const token = sessionResult && sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
+      if (!cfg || !token) throw new Error('Sign in again, then retry.');
+      const response = await fetch(cfg.url + '/functions/v1/access-codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
+        cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'release' })
+      });
+      if (!response.ok) throw new Error('Could not remove the access codes.');
+      global.location.reload();
+    } catch (e) {
+      if (button) button.disabled = false;
+      if (msg) msg.textContent = (e && e.message) || 'Could not remove the access codes.';
     }
   }
 
@@ -561,33 +597,32 @@
     const cfg = supaConfig();
     const sb = await getSupabaseClient();
     if (requestId !== workspaceAccessRequest) return;
-    if (!cfg || !sb) { applyWorkspaceNavigation([], false, true); return; }
+    if (!cfg || !sb) { applyWorkspaceNavigation([], false, false); return; }
     try {
       const sessionResult = await sb.auth.getSession();
       const token = sessionResult && sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
-      if (!token || (sessionResult && sessionResult.error)) { applyWorkspaceNavigation([], false, true); return; }
+      if (!token || (sessionResult && sessionResult.error)) { applyWorkspaceNavigation([], false, false); return; }
       const response = await fetch(cfg.url + '/functions/v1/access-codes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: cfg.key, Authorization: 'Bearer ' + token },
         cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'status' })
       });
-      if (response.status === 404 || response.status === 501) {
-        // Optional access-codes Edge Function is not deployed yet; keep standard
-        // navigation (all protected resources remain enforced server-side).
+      // A missing or failing access-codes check must not lock the owner out.
+      // An empty scope list means full access; only a real returned grant restricts.
+      if (response.status === 404 || response.status === 501 || !response.ok) {
         applyWorkspaceNavigation([], false, false);
         return;
       }
-      if (!response.ok) { applyWorkspaceNavigation([], false, true); return; }
       const result = await response.json();
       if (requestId !== workspaceAccessRequest) return;
       if (!result || result.ok !== true || !Array.isArray(result.scopes)) {
-        applyWorkspaceNavigation([], false, true);
+        applyWorkspaceNavigation([], false, false);
         return;
       }
       const scopes = result.scopes.filter((v) => Object.values(WORKSPACE_SCOPE).includes(v) || v === 'full_app');
       applyWorkspaceNavigation(scopes, result.admin === true);
     } catch (_) {
-      if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, true);
+      if (requestId === workspaceAccessRequest) applyWorkspaceNavigation([], false, false);
     }
   }
 

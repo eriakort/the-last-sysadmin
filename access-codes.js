@@ -63,8 +63,10 @@
     return message ? '<p class="' + (kind === 'error' ? 'ac-error' : 'ac-success') + '" role="status">' + esc(message) + '</p>' : '';
   }
   function activeScopesHtml() {
-    if (!status.scopes.length) return '<p>No temporary access grants are currently active on this account.</p>';
-    return '<ul>' + status.scopes.map((s) => '<li>' + esc(scopeLabel(s)) + '</li>').join('') + '</ul>';
+    if (status.admin) return '<p>This account issues access codes, so a redeemed code does not limit it.</p>';
+    if (!status.scopes.length) return '<p>No temporary access grants are currently active on this account. A signed-in account with no grant has the full app.</p>';
+    return '<ul>' + status.scopes.map((s) => '<li>' + esc(scopeLabel(s)) + '</li>').join('') + '</ul>'
+      + '<p><button type="button" id="lsaReleaseMine">Remove my access codes</button></p><p class="ac-muted">Removing them returns this account to the full app.</p>';
   }
   function render(message, kind) {
     const root = ensureOverlay().querySelector('#lsaAccessCodeContent');
@@ -81,6 +83,7 @@
     root.querySelector('#lsaAccessClose')?.addEventListener('click', close);
     root.querySelector('#lsaGoSignIn')?.addEventListener('click', () => { close(); api()?.openAccountModal(); });
     root.querySelector('#lsaRedeemBtn')?.addEventListener('click', redeem);
+    root.querySelector('#lsaReleaseMine')?.addEventListener('click', releaseMine);
     root.querySelector('#lsaCreateBtn')?.addEventListener('click', createCode);
     root.querySelectorAll('[data-revoke-code]').forEach((btn) => btn.addEventListener('click', () => revokeCode(btn.dataset.revokeCode)));
     root.querySelector('#lsaCopyCode')?.addEventListener('click', async () => {
@@ -132,6 +135,16 @@
     catch (error) { render(error.message || 'Could not load access information.', 'error'); }
     overlay.querySelector('#lsaAccessClose')?.focus();
   }
+  async function releaseMine() {
+    if (busy || !window.confirm('Remove every access code on this account and return to the full app?')) return;
+    busy = true; render();
+    try {
+      await api().accessCodeRequest({ action: 'release' });
+      await loadStatus();
+      render('Access codes removed. This account has the full app.', 'success');
+    } catch (error) { render(error.message || 'Could not remove the access codes.', 'error'); }
+    finally { busy = false; }
+  }
   async function redeem() {
     if (busy) return;
     const input = overlay.querySelector('#lsaRedeemCode');
@@ -142,7 +155,11 @@
       const result = await api().accessCodeRequest({ action: 'redeem', code });
       await api().refreshEntitlements();
       await loadStatus();
-      render(result.grant?.already_redeemed ? 'This account already has this active grant.' : 'Access granted until ' + dateLabel(result.grant?.expires_at) + '.', 'success');
+      const until = dateLabel(result.grant?.expires_at);
+      const note = status.admin
+        ? 'Code accepted. This operator account keeps the full app.'
+        : (result.grant?.already_redeemed ? 'This account already has this active grant.' : 'This account is limited to the code until ' + until + '.');
+      render(note, 'success');
     } catch (error) { render(error.message || 'Code could not be redeemed.', 'error'); }
     finally { busy = false; }
   }
