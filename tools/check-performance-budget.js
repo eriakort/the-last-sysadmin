@@ -98,7 +98,7 @@ const targets = [
     // HUD update animations (c649469): +0.2 KiB Brotli; budget +0.5 KiB.
     // Topic guide entry points (Knowledge card, mission button, loader tag):
     // +0.1 KiB Brotli; budget +1 KiB. The notes themselves load on demand.
-    brotliBudget: 287 * 1024
+    brotliBudget: 288 * 1024
   }
 ];
 
