@@ -29,6 +29,12 @@ assert.match(billing, /Authorization: 'Bearer ' \+ info\.session\.access_token/)
 assert.match(billing, /cache: 'no-store'/);
 assert.match(edge, /auth\.getUser/);
 assert.match(edge, /ACCESS_CODE_ADMIN_USER_IDS/);
+assert.match(edge, /async function isOperator/);
+assert.match(edge, /action === "release"/);
+assert.match(edge, /created_by/);
+assert.match(ui, /Remove my access codes/);
+assert.match(authGate, /lsaReleaseGrants/);
+assert.match(authGate, /action: 'release'/);
 assert.match(edge, /crypto\.subtle\.digest\("SHA-256"/);
 assert.match(edge, /redeem_access_code/);
 assert.match(edge, /max_redemptions/);

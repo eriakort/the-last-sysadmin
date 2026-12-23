@@ -32,6 +32,14 @@ function isAdmin(userId: string) {
     .split(",").map((v) => v.trim()).filter(Boolean);
   return ids.includes(userId);
 }
+// An operator issues codes for other people. A code must never take a workspace
+// away from the account that created one, or from an id in the admin secret.
+async function isOperator(admin: any, userId: string) {
+  if (isAdmin(userId)) return true;
+  const { count, error } = await admin.from("access_codes")
+    .select("id", { count: "exact", head: true }).eq("created_by", userId);
+  return !error && (count || 0) > 0;
+}
 function makeCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   const chars = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]);
@@ -93,7 +101,19 @@ Deno.serve(async (req: Request) => {
         .gt("expires_at", new Date().toISOString());
       if (grantError) throw grantError;
       const scopes = [...new Set((grants || []).flatMap((g: any) => g.scopes || []))];
-      return reply({ ok: true, scopes, admin: isAdmin(user.id) }, 200, origin);
+      const operator = await isOperator(admin, user.id);
+      // Operators keep every workspace. Returning no scopes makes that true
+      // even for a client that only treats an empty list as full access.
+      return reply({ ok: true, scopes: operator ? [] : scopes, admin: operator }, 200, origin);
+    }
+
+    if (action === "release") {
+      // A signed-in user may drop their own grants. No grant means full access.
+      const { data, error } = await admin.from("user_access_grants")
+        .update({ revoked_at: new Date().toISOString() }).eq("user_id", user.id)
+        .is("revoked_at", null).select("id");
+      if (error) throw error;
+      return reply({ ok: true, released: (data || []).length }, 200, origin);
     }
 
     if (action === "redeem") {
